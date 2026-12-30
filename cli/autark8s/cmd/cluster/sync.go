@@ -24,6 +24,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -77,14 +78,20 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c, err := dns.Read(cmd.Context(), env, cluster)
+			p := model.Open(env.Root())
+			used, err := resolve(p, cluster)
 			if err != nil {
 				return err
 			}
-			files, err := entail.For(env.Root(), cluster, c.Bridge())
+			c, err := dns.For(cmd.Context(), env, used)
 			if err != nil {
 				return err
 			}
+			files, err := entail.For(used, c.Bridge())
+			if err != nil {
+				return err
+			}
+			warn(cmd, p)
 			if check {
 				return checkFiles(cluster, files)
 			}
@@ -94,7 +101,7 @@ func syncCommand() *cobra.Command {
 			if filesOnly {
 				return writeFiles(cmd, env, cluster, files)
 			}
-			s := sync{cmd: cmd, env: env, cluster: cluster, files: files, dns: c}
+			s := sync{cmd: cmd, env: env, cluster: cluster, topology: used.Cluster, files: files, dns: c}
 			return s.run()
 		},
 	}
@@ -103,6 +110,15 @@ func syncCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&filesOnly, "files-only", false, "only write the rendered files, without asking")
 	cmd.MarkFlagsMutuallyExclusive("check", "files-only", "apply")
 	return cmd
+}
+
+// resolve is the cluster with all it refers to.
+func resolve(p *model.Project, cluster string) (*model.Resolved, error) {
+	c, err := p.Cluster(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return c.Resolve()
 }
 
 func checkFiles(cluster string, files entail.Plan) error {
@@ -217,11 +233,12 @@ func write(cmd *cobra.Command, env tool.Env, files entail.Plan) error {
 
 // sync is one run of cluster sync.
 type sync struct {
-	cmd     *cobra.Command
-	env     tool.Env
-	cluster string
-	files   entail.Plan
-	dns     dns.Cluster
+	cmd      *cobra.Command
+	env      tool.Env
+	cluster  string
+	topology topology.Cluster
+	files    entail.Plan
+	dns      dns.Cluster
 }
 
 func (s sync) run() error {
@@ -288,12 +305,8 @@ func (s sync) run() error {
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
-	if err != nil {
-		return err
-	}
 	planned := plannedNodes(plan.Machines())
-	skew, err := s.holdSkew(ctx, private, cluster, plan.Machines().NewCluster, planned)
+	skew, err := s.holdSkew(ctx, private, s.topology, plan.Machines().NewCluster, planned)
 	if err != nil {
 		return err
 	}
@@ -303,7 +316,7 @@ func (s sync) run() error {
 		return s.apply(ctx, root, planFile, vmChanges, dnsPlan)
 	}
 	if skew.Upgrades() {
-		return s.upgradeFirst(ctx, private, cluster, skew, nothing, changes, apply)
+		return s.upgradeFirst(ctx, private, s.topology, skew, nothing, changes, apply)
 	}
 	if !changes {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
@@ -450,7 +463,7 @@ func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, t
 // skew policy does not allow and no upgrade would.
 func (s sync) holdSkew(ctx context.Context, private string, cluster topology.Cluster, newCluster bool, planned upgrade.Planned) (upgrade.Skew, error) {
 	none := upgrade.Skew{}
-	if newCluster || cluster.KubernetesVersion == "" && len(planned.Made) == 0 && len(planned.Changed) == 0 {
+	if newCluster {
 		return none, nil
 	}
 	certificate, err := access.Mint(ctx, s.env, s.cluster, access.AdminRole, 1)
@@ -563,11 +576,7 @@ func (s sync) nameVolumes(ctx context.Context, private string) {
 
 // volumes are the cluster's TopoLVM volumes, each with its node.
 func (s sync) volumes(ctx context.Context, private string) ([]string, error) {
-	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
-	if err != nil {
-		return nil, err
-	}
-	kubeconfig, err := access.Kubeconfig(ctx, s.env, cluster, private, access.Once(answerLimit))
+	kubeconfig, err := access.Kubeconfig(ctx, s.env, s.topology, private, access.Once(answerLimit))
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
@@ -97,8 +98,11 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			}
 			var files entail.Plan
 			added, err := project.AddCluster(cmd.Context(), env, c, verify(root), func() (project.Entailed, error) {
-				var err error
-				if files, err = entail.For(root, c.Topology.Name, nil); err != nil {
+				used, err := resolve(model.Open(root), c.Topology.Name)
+				if err != nil {
+					return files, err
+				}
+				if files, err = entail.For(used, nil); err != nil {
 					return files, err
 				}
 				return files, files.WithIngestList(cmd.Context(), env)

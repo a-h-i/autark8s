@@ -26,7 +26,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -153,7 +152,7 @@ func (m *tenantMove) generator() *yaml.Node {
 
 // settle works out the move in memory, and notes what the derived lists would lose.
 func (m *tenantMove) settle() error {
-	tenants, err := entail.ReadTenants(m.env.Root, m.ingest.Cluster, topology.Cluster{})
+	tenants, err := entail.ReadTenants(m.env.Root, m.ingest.Cluster)
 	if err != nil {
 		return err
 	}

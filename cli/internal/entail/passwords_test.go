@@ -24,6 +24,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 const (
@@ -48,7 +50,11 @@ func line(user, password string) string {
 // addCluster gives the project a cluster with its Flux entry; telemetry is its topology's line, or empty for none.
 func addCluster(t *testing.T, root, name, telemetry string) {
 	t.Helper()
-	write(t, root, "topology/clusters/"+name+".yaml", "name: "+name+"\n"+telemetry)
+	others, err := topology.Clusters(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "topology/clusters/"+name+".yaml", topologytest.Cluster(t, fmt.Sprintf("name: %s\nid: %d\n%s", name, 20+len(others), telemetry)))
 	write(t, root, "kubernetes/"+name+"/"+name+".autark8s.yaml", "")
 }
 
@@ -122,7 +128,7 @@ func hostsPasswordOf(t *testing.T, env tool.Env) string {
 
 func forWriters(t *testing.T, env tool.Env) Plan {
 	t.Helper()
-	p, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"})
+	p, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +265,7 @@ func TestEveryWriterGetsItsOwnPasswordAndALineInTheIngestsList(t *testing.T) {
 
 func TestAnIngestOutsideTheProjectHasNoWritersToPlan(t *testing.T) {
 	_, env := ingestProject(t)
-	p, err := ForWriters(context.Background(), env, project.Ingest{URL: "https://x.example.com"})
+	p, err := ForWriters(context.Background(), env, project.Ingest{URL: "https://x.example.com"}, nil)
 	if err != nil || len(p.Changes) != 0 || p.Passwords.Ingest != "" {
 		t.Fatalf("changes %v, %+v, %v", changes(p), p.Passwords, err)
 	}
@@ -354,7 +360,7 @@ func TestAFileThatMayNotBeFilledRefusesThePlan(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, env := ingestProject(t)
 			c.arrange(t, env)
-			_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"})
+			_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
 			refuses(t, err, c.says...)
 		})
 	}
@@ -422,7 +428,7 @@ func TestTwoWritersSendingAsOneUserAreRefused(t *testing.T) {
 	seal(t, env, credentialOf("app"), credentialText("app", "one"))
 	seal(t, env, credentialOf("db"), credentialText("app", "two"))
 	seal(t, env, ingestList, listText(line("app", "two")))
-	_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"})
+	_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
 	refuses(t, err, "two writers send as the user app", credentialOf("db")+" and "+credentialOf("app"))
 }
 
@@ -445,7 +451,7 @@ func TestAPasswordMadeAnewDoesNotTakeTheLineAnotherClusterSendsWith(t *testing.T
 			}
 			seal(t, env, credentialOf("old"), credentialText(c.user, "theirs"))
 			seal(t, env, ingestList, listText(line(c.user, "theirs")))
-			_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"})
+			_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
 			if c.says != nil {
 				refuses(t, err, c.says...)
 			} else if err != nil {
@@ -551,7 +557,11 @@ func TestTheIngestsOwnPlanListsEveryWriterBeforeItRunsLGTM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := ForReceiver(context.Background(), env, c, project.Ingest{Cluster: "t"}, nil)
+	used, err := c.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ForReceiver(context.Background(), env, used, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +592,7 @@ func TestAClustersPlanBringsItsOwnUserIntoTheList(t *testing.T) {
 	seal(t, env, credentialOf("db"), credentialText("db", "two"))
 	seal(t, env, ingestList, listText("me:x\n"))
 
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if err == nil {
 		err = p.WithIngestList(context.Background(), env)
 	}

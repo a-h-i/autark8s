@@ -13,6 +13,7 @@ import (
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 const dnsProject = `observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }
@@ -33,8 +34,8 @@ func newDNSProject(t *testing.T) (syncProject, dnstest.Fake) {
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
 		"case \"$*\" in *encrypt*) sed '/^stringData:/,$ s/^\\( .*: \\).*/\\1ENC[stub]/' ;; *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
 	p.write(t, "autark8s.yaml", dnsProject)
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [letsencrypt-dns01] }\n"+
-		"dns: { app_zones: [dev.example.com] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
+	p.write(t, "topology/clusters/ci.yaml", topologytest.Cluster(t, "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [letsencrypt-dns01] }\n"+
+		"dns: { app_zones: [dev.example.com] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n"))
 	return p, fake
 }
 
@@ -286,7 +287,8 @@ func TestSyncRendersTheBridgeForAProviderWithItsWriterFile(t *testing.T) {
 
 func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *testing.T) {
 	p, _ := newDNSProject(t)
-	p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "dns: { app_zones: [dev.example.com] }\n", "", 1))
+	p.write(t, "topology/clusters/ci.yaml", topologytest.Cluster(t, "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [letsencrypt-dns01] }\n"+
+		"node_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n"))
 	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
 	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
@@ -325,7 +327,7 @@ certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02
 func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testing.T) {
 	p, fake := newOwnDNSTFProject(t)
 	p.write(t, "autark8s.yaml", v01Settings)
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
+	p.write(t, "topology/clusters/ci.yaml", topologytest.Cluster(t, "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n"))
 	before := zones(t, fake)
 	out, err := p.sync(t, noTerminal(), "--apply")
 	if err != nil {

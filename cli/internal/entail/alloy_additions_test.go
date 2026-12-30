@@ -25,7 +25,7 @@ func TestAClusterThatAddsToItsAlloyIsSyncedAgain(t *testing.T) {
 		if len(alloyOf(t, root)) == 0 {
 			t.Fatalf("%s: runs no Alloy", ingest)
 		}
-		if p, err := For(root, "t", nil); err != nil || len(p.Changes) > 0 {
+		if p, err := forCluster(root, "t", nil); err != nil || len(p.Changes) > 0 {
 			t.Errorf("%s: a second sync changes %v, %v", ingest, changes(p), err)
 		}
 	}
@@ -67,7 +67,7 @@ func TestTheRefusalToTakeAlloyAwaySaysWhatTheClusterLacks(t *testing.T) {
 			write(t, root, filterFolder+"kustomization.yaml", metricsFilter)
 			sync(t, root)
 			c.lose(t, root)
-			if _, err := For(root, "t", nil); err == nil || err.Error() != c.want {
+			if _, err := forCluster(root, "t", nil); err == nil || err.Error() != c.want {
 				t.Errorf("got %v\nwant %s", err, c.want)
 			}
 		})

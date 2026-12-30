@@ -19,7 +19,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -56,9 +55,9 @@ func componentAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var ingest project.Ingest
+			var used *model.Resolved
 			if lgtm {
-				if ingest, err = entailingIngest(p); err != nil {
+				if used, err = c.Resolve(); err != nil {
 					return err
 				}
 			}
@@ -68,7 +67,7 @@ func componentAddCommand() *cobra.Command {
 			}
 			added := c.Files().Dirty()
 			if lgtm {
-				if env, files, err = planReceiver(cmd, root, c, args[0], ingest); err != nil {
+				if env, files, err = planReceiver(cmd, used); err != nil {
 					return err
 				}
 			}
@@ -124,16 +123,16 @@ func componentAddCommand() *cobra.Command {
 }
 
 // planReceiver plans what follows from LGTM on the ingest's cluster. It is empty for another cluster, which can't have LGTM.
-func planReceiver(cmd *cobra.Command, root string, c *model.Cluster, cluster string, ingest project.Ingest) (tool.Env, entail.Plan, error) {
-	env, err := tool.For(root)
-	if err != nil || ingest.Cluster != cluster {
+func planReceiver(cmd *cobra.Command, used *model.Resolved) (tool.Env, entail.Plan, error) {
+	env, err := tool.For(used.Root())
+	if err != nil || used.Settings.Ingest.Cluster != used.Cluster.Name {
 		return env, entail.Plan{}, err
 	}
-	d, err := dns.Read(cmd.Context(), env, cluster)
+	d, err := dns.For(cmd.Context(), env, used)
 	if err != nil {
 		return env, entail.Plan{}, err
 	}
-	files, err := entail.ForReceiver(cmd.Context(), env, c, ingest, d.Bridge())
+	files, err := entail.ForReceiver(cmd.Context(), env, used, d.Bridge())
 	return env, files, err
 }
 

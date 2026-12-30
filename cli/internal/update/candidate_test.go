@@ -30,8 +30,8 @@ func v004Project(t *testing.T) string {
 	write(t, root, clusterFile, strings.ReplaceAll(strings.ReplaceAll(read(t, root, clusterFile), "tag: "+pinned, "tag: v0.0.4"), digestOf(pinned), digestOf("v0.0.4")))
 	beforeTheSignatureCheck(t, root, "a")
 	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), releaseAgeLines, "", 1))
-	write(t, root, hostFile, "name: host-1\naddress: 198.51.100.10\nlock_memory: true\nstorage:\n  volume_groups:\n    vms: { on: a }\n")
 	addLGTM(t, root, "a")
+	write(t, root, hostFile, "name: host-1\naddress: 198.51.100.10\nlock_memory: true\nstorage:\n  volume_groups:\n    vms: { on: a }\n")
 	patch, rules := lgtmMerges(t, "")
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): patch.Bases["v0.0.4"], at(rulesFile, "a"): rules.Bases["v0.0.4"]})
 	return root

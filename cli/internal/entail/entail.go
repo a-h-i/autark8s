@@ -24,7 +24,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
-	"github.com/a-h-i/autark8s/cli/internal/trustroots"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -90,8 +89,8 @@ type Plan struct {
 	tsig      []tsig
 	periods   Periods
 	passwords passwords
-	// changed is the topology of the plan's cluster, as it will be.
-	changed topology.Cluster
+	// clusters are all clusters of the project, as they will be; without them, each one's file is read when it is asked for.
+	clusters []topology.Cluster
 	// sends is the cluster, when it sends to the project's own ingest with a password.
 	sends []writer
 	// lists are the entries each of the cluster's own kustomizations lacks, by file.
@@ -135,18 +134,14 @@ func (p *Plan) checkRepoVars() error {
 // RepoVars is the settings file rendered from the project file's repo block.
 const RepoVars = "kubernetes/settings/repo-vars.yaml"
 
-// ForRepo compares the settings file of the project's repository with the project file. It changes nothing.
-func ForRepo(root string) (Plan, error) {
+// ForRepo compares the settings file of the project's repository with the repository. It changes nothing.
+func ForRepo(root string, repo project.Repo) (Plan, error) {
 	p := newPlan(root)
-	return p, p.compareRepo()
+	return p, p.compareRepo(repo)
 }
 
-func (p *Plan) compareRepo() error {
+func (p *Plan) compareRepo(repo project.Repo) error {
 	if err := p.checkRepoVars(); err != nil {
-		return err
-	}
-	repo, err := project.ReadRepo(p.root)
-	if err != nil {
 		return err
 	}
 	content, err := render(project.File, []any{repoVars(repo.URL)})
@@ -165,41 +160,22 @@ type entailed struct {
 
 var generatedEntry = kustomization.Entry{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}
 
-// For compares the cluster's files with what its topology, its DNS providers and the project's ingest entail. It changes
-// nothing, and refuses a project that has not moved to observability.ingest.
-func For(root, cluster string, dns []DNSProvider) (Plan, error) {
-	ingest, err := project.ReadIngest(root)
-	if err != nil {
-		return Plan{root: root}, err
-	}
-	return ForIngest(root, cluster, dns, ingest)
+// For compares the cluster's files with what its topology, its DNS providers and the project's settings entail. It changes nothing;
+// the plan's changes join those that Save of the cluster writes.
+func For(used *model.Resolved, dns []DNSProvider) (Plan, error) {
+	p := planOf(used)
+	return p, p.planCluster(used, dns)
 }
 
-// ForIngest is For as if the project stated this ingest.
-func ForIngest(root, cluster string, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
-	c, err := topology.ReadCluster(root, cluster)
-	if err != nil {
-		return Plan{root: root}, err
-	}
-	p := newPlan(root)
-	p.cluster, p.ingest = cluster, ingest
-	return p, p.planCluster(c, dns)
+// planOf is an empty plan for the cluster.
+func planOf(used *model.Resolved) Plan {
+	return Plan{root: used.Root(), files: used.Files(), cluster: used.Cluster.Name, ingest: used.Settings.Ingest, clusters: used.Clusters}
 }
 
-// ForCluster is ForIngest for the cluster as it was read and changed; the plan's changes join those that c.Save writes.
-func ForCluster(root string, c *model.Cluster, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
-	stated, err := topology.ParseCluster(topology.ClusterFile(root, c.Name()), c.Topology())
-	if err != nil {
-		return Plan{root: root}, err
-	}
-	p := Plan{root: root, files: c.Files(), cluster: stated.Name, ingest: ingest}
-	return p, p.planCluster(stated, dns)
-}
-
-// planCluster plans every file of the plan's cluster, whose topology is c, and the tenants of the project's ingest.
-func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
-	root, cluster, ingest := p.root, p.cluster, p.ingest
-	p.lists, p.changed = map[string][]kustomization.Entry{}, c
+// planCluster plans every file of the plan's cluster, and the tenants of the project's ingest.
+func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider) error {
+	root, cluster, ingest, c := p.root, p.cluster, p.ingest, used.Cluster
+	p.lists = map[string][]kustomization.Entry{}
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
@@ -208,7 +184,7 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 	}
 	configs := path.Join(folder, "configs")
 	ownConfigs := path.Join(configs, "kustomization.yaml")
-	d, err := readDomain(root, c)
+	d, err := readDomain(root, c, used.Settings)
 	if err != nil {
 		return err
 	}
@@ -240,28 +216,21 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 	if err != nil {
 		return err
 	}
-	blocks, err := topology.AddressBlocks(root, cluster)
-	if err != nil {
-		return err
-	}
-	disks, err := clusterDisks(root, c)
+	disks, err := clusterDisks(c, used.Hosts)
 	if err != nil {
 		return err
 	}
 	if err := refuseConflicts(disks); err != nil {
 		return err
 	}
-	roots, err := trustroots.Read(root)
-	if err != nil {
-		return err
-	}
 
+	roots := used.Settings.TrustRoots
 	source := "topology/clusters/" + cluster + ".yaml"
 	generated := path.Join(controllers, Folder)
 	kustomizationFile := path.Join(generated, "kustomization.yaml")
 	files := []entailed{
 		{path.Join(folder, "cluster-vars.yaml"), source + " and autark8s.yaml", []any{clusterVars(c, d)}, false},
-		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
+		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(used.Blocks), false},
 		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil, bridge, alloy)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
@@ -293,7 +262,7 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 	if err := p.compareIngest(url); err != nil {
 		return err
 	}
-	if err := p.compareRepo(); err != nil {
+	if err := p.compareRepo(used.Settings.Repo); err != nil {
 		return err
 	}
 	for _, t := range p.tsig {
@@ -309,10 +278,10 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 			return err
 		}
 	}
-	if err := p.planRetention(c); err != nil {
+	if err := p.planRetention(used); err != nil {
 		return err
 	}
-	return p.planTenants(c)
+	return p.planTenants()
 }
 
 func exists(path string) bool {
@@ -347,18 +316,26 @@ func (p *Plan) removeEntry(rel string, e kustomization.Entry) error {
 }
 
 // ForSettings compares the shared settings that hold the ingest's address, for a project with no cluster.
-func ForSettings(root string, ingest project.Ingest) (Plan, error) {
+func ForSettings(root string, ingest project.Ingest, address string) (Plan, error) {
 	p := newPlan(root)
 	p.ingest = ingest
-	d, err := project.ReadDNS(root)
-	if err != nil {
-		return p, err
+	return p, p.compareIngest(address)
+}
+
+// stated is the cluster as its topology file has it, or is to have it, and whether there is such a file.
+func (p *Plan) stated(cluster string) (c topology.Cluster, there bool, err error) {
+	if p.clusters != nil {
+		i := slices.IndexFunc(p.clusters, func(c topology.Cluster) bool { return c.Name == cluster })
+		if i < 0 {
+			return c, false, nil
+		}
+		return p.clusters[i], true, nil
 	}
-	url, err := ingest.Address(d.Infra.Zone)
-	if err != nil {
-		return p, err
+	if !exists(topology.ClusterFile(p.root, cluster)) {
+		return c, false, nil
 	}
-	return p, p.compareIngest(url)
+	c, err = topology.ReadCluster(p.root, cluster)
+	return c, true, err
 }
 
 // compareList notes whether own lists the generated kustomization, and refuses what both would list.

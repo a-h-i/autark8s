@@ -1,6 +1,19 @@
 name: h5
+region: test
+address: 203.0.113.5
+libvirt_uri: qemu+ssh://root@203.0.113.5/system
+reserve_mib: 0
+cpus: { exclusive: [], shared: [0, 1] }
 storage:
   arrays: { system: { raid: 1, drives: [hdd-a, hdd-b] } }
-  system: { on: system, encrypted: true }
+  system: { on: system, boot_gib: 1, root_gib: 50, encrypted: true, fs: xfs }
   volume_groups: { vms: { on: system, encrypted: true } }
-hardware: { drives: [{ id: hdd-a, type: hdd }, { id: hdd-b, type: hdd }] }
+hardware:
+  {
+    memory_mib: 65536,
+    drives:
+      [
+        { id: hdd-a, capacity_gib: 100, type: hdd, model: test },
+        { id: hdd-b, capacity_gib: 100, type: hdd, model: test },
+      ],
+  }

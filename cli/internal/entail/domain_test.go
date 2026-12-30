@@ -27,7 +27,7 @@ func domainProject(t *testing.T, dnsLines string) string {
 
 func forError(t *testing.T, root string) string {
 	t.Helper()
-	_, err := For(root, "t", nil)
+	_, err := forCluster(root, "t", nil)
 	if err == nil {
 		t.Fatal("For refused nothing")
 	}
@@ -47,7 +47,7 @@ func TestForWritesTheDomainAndTheACMEAddressIntoClusterVars(t *testing.T) {
 
 func TestForWritesNoACMEAddressWhenNoneIsStatedAndTheClusterIsSelfSigned(t *testing.T) {
 	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
-	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\ntelemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [selfsigned] }\n")
+	setCluster(t, root, "telemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [selfsigned] }\n", node)
 	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 	sync(t, root)
 	got := read(t, root, varsFile)
@@ -58,7 +58,7 @@ func TestForWritesNoACMEAddressWhenNoneIsStatedAndTheClusterIsSelfSigned(t *test
 
 func TestForRefusesRetiredSelfSignedComponent(t *testing.T) {
 	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
-	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\ntelemetry: { signals: [metrics, logs, audit] }\n")
+	setCluster(t, root, "telemetry: { signals: [metrics, logs, audit] }\n", node)
 	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/selfsigned-issuer\n")
 	msg := forError(t, root)
 	for _, want := range []string{"configs/selfsigned-issuer", "certificates.issuers", "topology/clusters/t.yaml", "autark8s update"} {
@@ -139,7 +139,7 @@ func TestForTellsWhereToMoveAHandSetACMEAddressThatIsNotStatedYet(t *testing.T) 
 
 func TestForRefusesAnAPINameOutsideTheInfraZone(t *testing.T) {
 	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
-	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\napi_hostname: k8s.example.org\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\n")
+	setCluster(t, root, "api_hostname: k8s.example.org\n", node)
 	if msg := forError(t, root); !strings.Contains(msg, "api_hostname k8s.example.org") || !strings.Contains(msg, "t.infra.example.com") {
 		t.Errorf("message: %s", msg)
 	}

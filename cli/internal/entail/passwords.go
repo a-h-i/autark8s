@@ -208,10 +208,10 @@ func (p *Plan) WithIngestList(ctx context.Context, env tool.Env) error {
 }
 
 // ForWriters plans the missing passwords of every writer to the ingest, the hosts included, and the ingest's list. It is empty
-// for an ingest outside the project.
-func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest) (Plan, error) {
+// for an ingest outside the project. The clusters are all those of the project.
+func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest, clusters []topology.Cluster) (Plan, error) {
 	p := newPlan(env.Root())
-	p.ingest = ingest
+	p.ingest, p.clusters = ingest, clusters
 	writers, err := p.writers()
 	if err != nil {
 		return p, err
@@ -241,16 +241,11 @@ func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err err
 	return p, "", p.bringIn(ctx, env, nil)
 }
 
-// ForReceiver is ForCluster for the ingest's own cluster as if it ran LGTM, with the ingest's list from the passwords the writers have.
-func ForReceiver(ctx context.Context, env tool.Env, c *model.Cluster, ingest project.Ingest, dns []DNSProvider) (Plan, error) {
-	root := env.Root()
-	stated, err := topology.ParseCluster(topology.ClusterFile(root, c.Name()), c.Topology())
-	if err != nil {
-		return Plan{root: root}, err
-	}
-	p := Plan{root: root, files: c.Files(), cluster: stated.Name, ingest: ingest}
+// ForReceiver is For for the ingest's own cluster as if it ran LGTM, with the ingest's list from the passwords the writers have.
+func ForReceiver(ctx context.Context, env tool.Env, used *model.Resolved, dns []DNSProvider) (Plan, error) {
+	p := planOf(used)
 	p.passwords.receives = true
-	if err := p.planCluster(stated, dns); err != nil {
+	if err := p.planCluster(used, dns); err != nil {
 		return p, err
 	}
 	return p, p.WithIngestList(ctx, env)
@@ -267,12 +262,15 @@ func (p *Plan) writers() ([]writer, error) {
 	}
 	var out []writer
 	for _, e := range entries {
-		if e.Cluster == p.ingest.Cluster || !exists(topology.ClusterFile(p.root, e.Cluster)) {
+		if e.Cluster == p.ingest.Cluster {
 			continue
 		}
-		c, err := topology.ReadCluster(p.root, e.Cluster)
+		c, there, err := p.stated(e.Cluster)
 		if err != nil {
 			return nil, err
+		}
+		if !there {
+			continue
 		}
 		signals, err := c.Signals()
 		if err != nil {
@@ -377,7 +375,7 @@ func (p *Plan) planList(ctx context.Context, env tool.Env, list string, there bo
 		case err != nil:
 			return err
 		case user != w.user:
-			tenants, err := ReadTenants(p.root, p.ingest.Cluster, p.changed)
+			tenants, err := p.tenants()
 			if err != nil {
 				return err
 			}
@@ -441,7 +439,7 @@ func (p *Plan) sharedUser(ctx context.Context, env tool.Env, have string, known 
 		if _, opened := known[w.user]; opened || e.Cluster == p.ingest.Cluster || !exists(filepath.Join(p.root, w.file)) {
 			continue
 		}
-		if sends, err := sendsSomewhere(p.root, e.Cluster); err != nil {
+		if sends, err := p.sendsSomewhere(e.Cluster); err != nil {
 			return nil, err
 		} else if !sends {
 			continue
@@ -466,18 +464,15 @@ func (p *Plan) sharedUser(ctx context.Context, env tool.Env, have string, known 
 }
 
 // sendsSomewhere says whether the cluster runs an Alloy, one derived from its signals or one it lists itself.
-func sendsSomewhere(root, cluster string) (bool, error) {
-	if !exists(topology.ClusterFile(root, cluster)) {
-		return false, nil
-	}
-	c, err := topology.ReadCluster(root, cluster)
-	if err != nil {
+func (p *Plan) sendsSomewhere(cluster string) (bool, error) {
+	c, there, err := p.stated(cluster)
+	if err != nil || !there {
 		return false, err
 	}
 	if signals, err := c.Signals(); err != nil || len(signals) > 0 {
 		return true, err
 	}
-	return project.ListsAlloy(root, cluster)
+	return project.ListsAlloy(p.root, cluster)
 }
 
 // keptByHand notes, once, a cluster whose credential has another user.
@@ -524,11 +519,11 @@ func needsKey(file string, err error) error {
 
 // leaveHostsLine keeps the plan off the hosts' line in the list while a cluster of their name sends with it.
 func (p *Plan) leaveHostsLine() error {
-	if p.ingest.Cluster == project.HostsUser || !exists(topology.ClusterFile(p.root, project.HostsUser)) {
+	if p.ingest.Cluster == project.HostsUser {
 		return nil
 	}
-	c, err := topology.ReadCluster(p.root, project.HostsUser)
-	if err != nil {
+	c, there, err := p.stated(project.HostsUser)
+	if err != nil || !there {
 		return err
 	}
 	if signals, err := c.Signals(); err != nil || len(signals) == 0 {

@@ -5,8 +5,10 @@
 package topology
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -36,4 +38,47 @@ func ClusterParts(path string, raw []byte, parts ...string) (Cluster, error) {
 func CheckKnownClusterFields(path string, raw []byte) error {
 	_, err := validate(path, raw, compile("cluster", namesOnly))
 	return err
+}
+
+// WholeCluster judges the whole text of a cluster's topology file, and gives what it states. Unlike Validate, it takes a cluster
+// without hosts or node pools, which is one that is being taken down. The path is relative to the project.
+func WholeCluster(path string, raw []byte) (Cluster, error) {
+	if _, err := validateWhole(path, raw, clusterOrEmptied); err != nil {
+		return Cluster{}, err
+	}
+	return ParseCluster(path, raw)
+}
+
+var clusterOrEmptied = compile("cluster", func(schema map[string]any) {
+	properties := schema["properties"].(map[string]any)
+	delete(properties["hosts"].(map[string]any), "minItems")
+	delete(properties["node_pools"].(map[string]any), "minProperties")
+})
+
+// CheckPlaced refuses a VM on a host that its cluster does not list. The path is that of the cluster's topology file.
+func CheckPlaced(path string, c Cluster) error {
+	var unlisted []string
+	for _, n := range c.Nodes {
+		if !slices.Contains(c.Hosts, n.Host) {
+			unlisted = append(unlisted, n.Name+" on "+n.Host)
+		}
+	}
+	if len(unlisted) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s: a VM is on a host that hosts does not list: %s", path, strings.Join(unlisted, ", "))
+}
+
+// CheckOwnID refuses a cluster whose ID one of the others has too. The path is that of the cluster's topology file.
+func CheckOwnID(path string, c Cluster, others []Cluster) error {
+	var same []string
+	for _, other := range others {
+		if other.Name != c.Name && other.ID == c.ID {
+			same = append(same, other.Name)
+		}
+	}
+	if len(same) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s: id %d is also that of the cluster %s", path, c.ID, strings.Join(same, ", "))
 }

@@ -206,7 +206,7 @@ func TestAClusterThatListsAlloyItselfIsLeftAlone(t *testing.T) {
 				t.Errorf("generated:\n%s\nown:\n%s", read(t, root, generatedFile), read(t, root, ownFile))
 			}
 			state(t, root, "")
-			if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), "has not moved") {
+			if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), "has not moved") {
 				t.Errorf("without an ingest: %v", err)
 			}
 		})
@@ -260,7 +260,7 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 				state(t, root, "{ url: https://x.example.com }")
 				write(t, root, credentialPath, credential)
 				lose()
-				_, err := For(root, "t", nil)
+				_, err := forCluster(root, "t", nil)
 				if c.names == "" {
 					if err != nil {
 						t.Errorf("%s: %v", why, err)
@@ -307,7 +307,7 @@ func TestAClustersOwnTracesFilterKeepsItsTraces(t *testing.T) {
 			sends(t, root, "[metrics, traces]")
 			sync(t, root)
 			sends(t, root, "[metrics]")
-			_, err := For(root, "t", nil)
+			_, err := forCluster(root, "t", nil)
 			if c.names == "" {
 				if err != nil {
 					t.Error(err)
@@ -339,10 +339,10 @@ func TestTheIngestStaysWhileAnyClusterRunsLGTM(t *testing.T) {
 	write(t, root, "kubernetes/mon/mon.autark8s.yaml", "")
 	write(t, root, "kubernetes/mon/apps/kustomization.yaml", "resources: [lgtm]\n")
 	write(t, root, "kubernetes/mon/apps/lgtm/kustomization.yaml", "resources: [../../../autark8s/apps/lgtm]\n")
-	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), "cluster mon runs LGTM") {
+	if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), "cluster mon runs LGTM") {
 		t.Errorf("a sync of another cluster: %v", err)
 	}
-	if p, err := ForIngest(root, "t", nil, project.Ingest{Cluster: "mon"}); err != nil || len(p.Changes) == 0 {
+	if p, err := forChanged(root, "t", nil, setIngest(project.Ingest{Cluster: "mon"})); err != nil || len(p.Changes) == 0 {
 		t.Errorf("with an ingest: %v, %v", changes(p), err)
 	}
 }
@@ -355,7 +355,7 @@ func TestTheIngestStaysWhileAnyClusterAddsToAlloy(t *testing.T) {
 	write(t, root, "kubernetes/ci/controllers/drop/kustomization.yaml", metricsFilter)
 	write(t, root, "kubernetes/ci/controllers/generated/kustomization.yaml", "resources: [../../../autark8s/controllers/alloy]\n")
 	state(t, root, "")
-	if p, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), "cluster ci adds to Alloy") || !strings.Contains(err.Error(), "drop") {
+	if p, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), "cluster ci adds to Alloy") || !strings.Contains(err.Error(), "drop") {
 		t.Errorf("a sync of another cluster: %v, %v", changes(p), err)
 	}
 }
@@ -368,8 +368,8 @@ func TestAnObjectForAlloyInAnotherLayerIsAnAddition(t *testing.T) {
 		write(t, root, folder+"kustomization.yaml", "kind: Kustomization\nresources: [policy.yaml]\n")
 		write(t, root, folder+"policy.yaml", "kind: CiliumNetworkPolicy\nmetadata: { name: ours, namespace: alloy }\n")
 		for name, plan := range map[string]func() error{
-			"no ingest":  func() error { _, err := ForIngest(root, "t", nil, project.Ingest{}); return err },
-			"no signals": func() error { sends(t, root, "[]"); _, err := For(root, "t", nil); return err },
+			"no ingest":  func() error { _, err := forChanged(root, "t", nil, setIngest(project.Ingest{})); return err },
+			"no signals": func() error { sends(t, root, "[]"); _, err := forCluster(root, "t", nil); return err },
 		} {
 			if err := plan(); err == nil || !strings.Contains(err.Error(), "take policy.yaml out of "+folder+"kustomization.yaml first") {
 				t.Errorf("%s, %s: %v", layer, name, err)
@@ -405,7 +405,7 @@ func TestAPlatformPartInTheClustersOwnFileGetsNoSecondOne(t *testing.T) {
 		derived := sendingOut(t)
 		sync(t, derived)
 		write(t, derived, ownFile, own)
-		if _, err := For(derived, "t", nil); err == nil || !strings.Contains(err.Error(), part) || !strings.Contains(err.Error(), "cluster t") {
+		if _, err := forCluster(derived, "t", nil); err == nil || !strings.Contains(err.Error(), part) || !strings.Contains(err.Error(), "cluster t") {
 			t.Errorf("%s beside a derived Alloy: %v", part, err)
 		}
 	}

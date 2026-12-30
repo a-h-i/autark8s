@@ -91,7 +91,7 @@ func set(cmd *cobra.Command, session *interact.Session, env tool.Env, u gitrepo.
 		showKeys(cmd, "keys this takes out of repo.known_hosts:", change.Removed)
 	}
 	if was.URL == u.String() && !change.Changed() {
-		files, err := entail.ForRepo(root)
+		files, err := entail.ForRepo(root, r)
 		if err != nil {
 			return err
 		}

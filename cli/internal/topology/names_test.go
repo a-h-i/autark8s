@@ -24,9 +24,6 @@ func TestALookupRefusesABadNameBeforeItReadsTheFile(t *testing.T) {
 		if _, err := ReadHost(root, "ci_1"); err == nil || err.Error() != `"ci_1" is not a host's name: `+grammar {
 			t.Errorf("host, written %t: %v", written, err)
 		}
-		if _, err := ReadHostAddress(root, "1ci"); err == nil || err.Error() != `"1ci" is not a host's name: `+grammar {
-			t.Errorf("host address, written %t: %v", written, err)
-		}
 	}
 }
 

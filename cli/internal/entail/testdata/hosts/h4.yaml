@@ -1,5 +1,10 @@
 name: h4
+region: test
+address: 203.0.113.4
+libvirt_uri: qemu+ssh://root@203.0.113.4/system
+reserve_mib: 0
+cpus: { exclusive: [], shared: [0, 1] }
 storage:
-  system: { on: nvme-a, encrypted: true }
+  system: { on: nvme-a, boot_gib: 1, root_gib: 50, encrypted: true, fs: xfs }
   volume_groups: { ghost: { on: nvme-z, encrypted: true } }
-hardware: { drives: [{ id: nvme-a, type: nvme }] }
+hardware: { memory_mib: 65536, drives: [{ id: nvme-a, capacity_gib: 100, type: nvme, model: test }] }

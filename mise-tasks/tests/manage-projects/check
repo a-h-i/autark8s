@@ -106,11 +106,12 @@ own_platform() {
 }
 
 # cluster_folder <cluster>: kubernetes/<cluster>/ as the reference's ci is, with its topology, cluster-vars and lb-pools
-# rendered, no data disk, no signals to send, and no controllers of its own, configs or apps.
+# rendered, an ID of its own, no data disk, no signals to send, and no controllers of its own, configs or apps.
 cluster_folder() {
-  local c=$1 ref=$repo/fixture-projects/forgejo/kubernetes/ci
+  local c=$1 ref=$repo/fixture-projects/forgejo/kubernetes/ci id=2
   mkdir -p "$fx/kubernetes/$c"
-  yq ".name = \"$c\" | .api_hostname = \"k8s.$c.infra.example.com\" | .telemetry.signals = [] | del(.node_pools[].nodes[].data_disks) | del(.certificates)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
+  [ "$c" = ci ] || id=$((10 + $(find "$fx/topology/clusters" -name '*.yaml' | wc -l)))
+  yq ".name = \"$c\" | .id = $id | .api_hostname = \"k8s.$c.infra.example.com\" | .telemetry.signals = [] | del(.node_pools[].nodes[].data_disks) | del(.certificates)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   cp "$ref/kustomization.yaml" "$fx/kubernetes/$c/"
   cp "$ref/ci.autark8s.yaml" "$fx/kubernetes/$c/$c.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/$c/kustomization.yaml"
@@ -2107,7 +2108,7 @@ planted() {
 
 @test "cluster-files skips a topology cluster that is not on Flux" {
   project
-  yq '.name = "off"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  yq '.name = "off" | .id = 9' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only cluster-files
   [ "$status" -eq 0 ]
 }
@@ -2178,7 +2179,7 @@ YAML
 
 @test "lb-pools skips a topology cluster that is not on Flux" {
   project
-  yq '.name = "off"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  yq '.name = "off" | .id = 9' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 0 ]
 }

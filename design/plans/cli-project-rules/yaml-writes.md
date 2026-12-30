@@ -52,7 +52,7 @@ A command opens the project, takes a thing from it, changes it in memory and sav
 
 `Cluster` stands for the whole cluster: its topology file, and its folders under `kubernetes/` and `talos/`. `AddComponent(name)` takes any component, and `AddPatch(patch)` one for every node, a role, a pool or a node. The work stays in `project`, `component` and `kustomization`, which give the facade texts and write nothing. `Save` prepares every text before it writes the first, so a file that can't take its change leaves nothing behind. A second change before one `Save` starts from the text the first one prepared. A write that the disk refuses can still stop halfway.
 
-`Resolved` also gives the names and signals of the other clusters when the cluster is the ingest. It sees changes to `Settings` and to the cluster that are not saved yet, which `observability set` and `cluster signal add` plan with.
+`Resolved` also gives the names, IDs and telemetry of the other clusters. It sees changes to `Settings` and to the cluster that are not saved yet, which `observability set` and `cluster signal add` plan with.
 
 ### Where the rules run
 
@@ -142,7 +142,7 @@ Known limit: the refusal of a tag is for a scalar value, such as `!!binary` on a
 Pull request 7 is a stack of three:
 
 - **Derived files, built:** `entail` makes every text of a plan in memory, on the cluster's changes that are not saved yet, and writes none when a file it read has changed. `model.Files` holds the texts for both `Cluster` and `entail`. `entail` no longer uses `gopkg.in/yaml.v3`. `yamledit` writes double quotes where a text needs quotes, as the generated files have had them, so no project's generated files change.
-- **`Resolve`:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability`.
+- **`Resolve`, built:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability` ([the project model](../../the-project-model.md#how-a-clusters-commands-read-and-write-its-files)). It takes a cluster with no host and no VM, which the schema refuses, as `cluster sync` did. `cluster add` resolves the new cluster after it wrote its files, and undoes them when that refuses.
 - **`cluster add` on the facade.**
 
 Known limit: `repo set`, `host add`, `host configure` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `repo set` saves the settings first, and `host add` the host file: pull request 8 takes both, with `host configure`, which writes only the hosts' password and its list. `update` saves topology and tenant files as it goes, and pull request 9 takes it. `cluster add` writes the cluster's files and `autark8s.yaml` first too, plans the derived files after that, and puts the project back when it fails. It moves to the facade in the third part of pull request 7.

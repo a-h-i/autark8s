@@ -47,6 +47,13 @@ func (f *Files) Text(path string) ([]byte, error) {
 	return held.now, nil
 }
 
+// hold takes text as what was read of the file at path, unless the file is held already.
+func (f *Files) hold(path string, text []byte) {
+	if _, ok := f.held[path]; !ok {
+		f.held[path] = &heldText{text, text}
+	}
+}
+
 // Put plans the text of the file at path. One that was not read is taken for a new file, which Check refuses when it is there.
 func (f *Files) Put(path string, text []byte) {
 	if text == nil {

@@ -121,6 +121,11 @@ func ReadRetention(root string) (clusters, hosts topology.Retention, err error) 
 	if err != nil {
 		return nil, nil, err
 	}
+	return ParseRetention(settings)
+}
+
+// ParseRetention is ReadRetention for the settings, the value of the project file.
+func ParseRetention(settings *yamledit.Node) (clusters, hosts topology.Retention, err error) {
 	section, _, err := observability(settings)
 	if err == nil {
 		clusters, hosts, err = topology.ProjectRetention(section)

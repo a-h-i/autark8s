@@ -65,7 +65,7 @@ func write(cmd *cobra.Command, session *interact.Session, p *model.Project, root
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "changed %s\n", project.File)
-	files, err := entail.ForRepo(root)
+	files, err := entail.ForRepo(root, r)
 	if err != nil {
 		return err
 	}

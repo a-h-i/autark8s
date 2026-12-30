@@ -28,6 +28,8 @@ type Settings struct {
 	yaml    *yamledit.File
 	root    *yamledit.Node
 	changed []string // the sections a change touched
+	// repairing says that the change made is one that an unknown field at the top of the file does not stop.
+	repairing bool
 }
 
 // AdminRemoved is what removing an admin did.
@@ -43,8 +45,11 @@ type IngestChange struct {
 	Was, Is string
 }
 
-// Settings reads the project file, and refuses what is not one YAML document.
+// Settings reads the project file, once, and refuses what is not one YAML document.
 func (p *Project) Settings() (*Settings, error) {
+	if p.settings != nil {
+		return p.settings, nil
+	}
 	path := filepath.Join(p.root, project.File)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -57,19 +62,29 @@ func (p *Project) Settings() (*Settings, error) {
 	if len(file.Docs()) > 1 {
 		return nil, fmt.Errorf("%s: expected one YAML document", path)
 	}
-	return &Settings{project: p, path: path, raw: raw, yaml: file, root: file.Docs()[0]}, nil
+	p.settings = &Settings{project: p, path: path, raw: raw, yaml: file, root: file.Docs()[0]}
+	return p.settings, nil
 }
 
 // uses refuses an unknown field at the top of the file and a fault in the sections, and notes one in any other.
 func (s *Settings) uses(sections ...string) error {
-	if err := topology.CheckKnownSettings(s.raw); err != nil {
+	if err := s.known(); err != nil {
 		return err
 	}
-	if err := topology.CheckSettings(s.raw, sections...); err != nil {
+	text, err := s.text(sections...)
+	if err != nil {
 		return err
 	}
-	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, sections...))
+	s.project.unused(project.File, topology.CheckOtherSettings(text, sections...))
 	return nil
+}
+
+// known refuses an unknown field at the top of the file, unless the change made is a repair.
+func (s *Settings) known() error {
+	if s.repairing {
+		return nil
+	}
+	return topology.CheckKnownSettings(s.raw)
 }
 
 // repairs notes an unknown field at the top of the file and a fault outside the sections, and refuses neither.
@@ -217,10 +232,14 @@ func (s *Settings) SetRepo(to project.Repo) error {
 
 // Ingest is where the project's telemetry goes. It also judges the other sections the command uses.
 func (s *Settings) Ingest(others ...string) (project.Ingest, error) {
-	if err := topology.CheckKnownSettings(s.raw); err != nil {
+	if err := s.known(); err != nil {
 		return project.Ingest{}, err
 	}
-	ingest, err := project.StatedIngest(s.project.root, s.root)
+	read := func() (project.Ingest, error) { return project.StatedIngest(s.project.root, s.root) }
+	if slices.Contains(s.changed, "observability") {
+		read = func() (project.Ingest, error) { return project.ParseIngest(s.root) }
+	}
+	ingest, err := read()
 	if err != nil {
 		return project.Ingest{}, err
 	}
@@ -275,6 +294,7 @@ func (s *Settings) UnsetIngest() (IngestChange, error) {
 		return IngestChange{}, err
 	}
 	s.repairs("observability")
+	s.repairing = true
 	return change, nil
 }
 
@@ -295,9 +315,12 @@ func (s *Settings) set(section string, value any, keys ...string) {
 
 // text is the file as the changes leave it, when the sections in it pass their rules.
 func (s *Settings) text(sections ...string) ([]byte, error) {
-	text, err := s.yaml.Bytes()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", project.File, err)
+	text := s.raw
+	if len(s.changed) > 0 {
+		var err error
+		if text, err = s.yaml.Bytes(); err != nil {
+			return nil, fmt.Errorf("%s: %w", project.File, err)
+		}
 	}
 	return text, topology.CheckSettings(text, sections...)
 }

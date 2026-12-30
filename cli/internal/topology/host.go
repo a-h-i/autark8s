@@ -67,18 +67,6 @@ func CheckIPv4(address string) error {
 	return nil
 }
 
-// ReadHostAddress reads the address of the host in the project at root, and refuses one that is not an IPv4 address.
-func ReadHostAddress(root, host string) (string, error) {
-	h, err := ReadHost(root, host)
-	if err != nil {
-		return "", err
-	}
-	if err := CheckIPv4(h.Address); err != nil {
-		return "", fmt.Errorf("%s: %w", HostFile(root, host), err)
-	}
-	return h.Address, nil
-}
-
 // ReadHost reads the topology file of the host in the project at root.
 func ReadHost(root, host string) (Host, error) {
 	raw, err := ReadHostText(root, host)

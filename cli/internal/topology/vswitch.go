@@ -229,6 +229,12 @@ func CheckParts(path string, raw []byte, parts ...string) error {
 	return nil
 }
 
+// CheckClustersListed judges the clusters of a vSwitch file's text by the schema alone, so what it lists can be trusted.
+func CheckClustersListed(path string, raw []byte) error {
+	_, err := validate(path, raw, schema("vswitch", "clusters"))
+	return err
+}
+
 // checkIntegers refuses a provider_id or vlan written as another number, such as 1e3, which the schema takes.
 func checkIntegers(raw []byte, parts []string) error {
 	file, err := yamledit.Parse(raw)

@@ -7,7 +7,7 @@ body: |-
   - A generated file, or a `kustomization.yaml` that gets an entry, that changed after the command read it is kept, and the command stops and names it. It was overwritten or removed before. `cluster sync` checks this before it changes DNS or upgrades Kubernetes, and `observability set` and `unset` before they change `autark8s.yaml`.
   - Two files to change that are links to one file stop the command, which names both. `observability set` and `unset` look at the files of all clusters together, and at the credentials: two clusters that shared a file by a link got one's text or password in both.
 
-  Not checked for a change since it was read: a file `cluster sync` only takes facts from, such as the topology and settings files, and a file edited in the moment between the check and the write. A disk that refuses a write can still stop a command halfway; the command then names the generated files it wrote before that.
+  Not checked for a change since it was read: a file they only take facts from outside `topology/` and `autark8s.yaml`, such as a certificate that `trust.roots` lists, and a file edited in the moment between the check and the write. A disk that refuses a write can still stop a command halfway; the command then names the generated files it wrote before that.
 
   `cluster signal` and `component add` now list the secrets they wrote first, and then the files created, changed and removed. When `component add <cluster> app:lgtm` can't write its secrets, it still writes the other generated files, and says that `autark8s cluster sync` makes the list of the ingest's users.
 custom:

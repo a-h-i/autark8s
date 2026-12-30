@@ -17,7 +17,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 // hosts holds the host files: h1 has volume groups on NVMe (vms, encrypted), on a second NVMe (fast), on a mirror of two HDDs (bulk, encrypted)
@@ -62,12 +65,58 @@ func newProject(t *testing.T, nodes ...string) string {
 
 func setNodes(t *testing.T, root string, nodes ...string) {
 	t.Helper()
-	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+strings.Join(nodes, "\n      ")+"\ntelemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [letsencrypt-dns01] }\n")
+	setCluster(t, root, "telemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [letsencrypt-dns01] }\n", nodes...)
+}
+
+// setCluster gives the cluster t the node lines and the other settings.
+func setCluster(t *testing.T, root, settings string, nodes ...string) {
+	t.Helper()
+	write(t, root, "topology/clusters/t.yaml", topologytest.Cluster(t, "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+strings.Join(nodes, "\n      ")+"\n"+settings))
+}
+
+// forCluster is For of the cluster of the project at root, as it is.
+func forCluster(root, cluster string, dns []DNSProvider) (Plan, error) {
+	return forChanged(root, cluster, dns, nil)
+}
+
+// forChanged is forCluster with the change to the project file, unless it is nil, not saved yet.
+func forChanged(root, cluster string, dns []DNSProvider, change func(*model.Settings) error) (Plan, error) {
+	p := model.Open(root)
+	if change != nil {
+		settings, err := p.Settings()
+		if err == nil {
+			err = change(settings)
+		}
+		if err != nil {
+			return Plan{}, err
+		}
+	}
+	c, err := p.Cluster(cluster)
+	if err != nil {
+		return Plan{}, err
+	}
+	used, err := c.Resolve()
+	if err != nil {
+		return Plan{}, err
+	}
+	return For(used, dns)
+}
+
+// setIngest states the ingest, or drops it for the zero value.
+func setIngest(to project.Ingest) func(*model.Settings) error {
+	return func(s *model.Settings) error {
+		if !to.Stated() {
+			_, err := s.UnsetIngest()
+			return err
+		}
+		_, err := s.SetIngest(to)
+		return err
+	}
 }
 
 func sync(t *testing.T, root string) Plan {
 	t.Helper()
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +301,7 @@ func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
 		},
 		"no such host": {
 			[]string{"w1: { host: h9, storage_pool: vms, " + data},
-			"w1: data disk data in pool vms: no host file for h9: topology/hosts/h9.yaml",
+			"no host file for h9: topology/hosts/h9.yaml",
 		},
 		"no such volume group": {
 			[]string{"w1: { host: h1, storage_pool: nope, " + data},
@@ -268,7 +317,7 @@ func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, err := For(newProject(t, c.nodes...), "t", nil)
+			p, err := forCluster(newProject(t, c.nodes...), "t", nil)
 			if err == nil || err.Error() != c.want || len(p.Changes) != 0 {
 				t.Errorf("got %v, changes %v; want %s", err, changes(p), c.want)
 			}
@@ -332,7 +381,7 @@ func TestTheFirstDataDiskListsTopoLVMAndTheLastOneGoneRemovesIt(t *testing.T) {
 func TestForWritesNothing(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms, data_disks: { data: {} } }")
 	before := read(t, root, ownFile)
-	if _, err := For(root, "t", nil); err != nil {
+	if _, err := forCluster(root, "t", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/cluster-vars.yaml")); err == nil || read(t, root, ownFile) != before {
@@ -348,7 +397,7 @@ func TestTopoLVMListedByHandIsRefused(t *testing.T) {
 	} {
 		root := newProject(t, "w1: { host: h1, storage_pool: vms }")
 		write(t, root, ownFile, "kind: Kustomization\n"+own)
-		if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) || !strings.Contains(err.Error(), entry) {
+		if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) || !strings.Contains(err.Error(), entry) {
 			t.Errorf("%s: %v", entry, err)
 		}
 	}
@@ -403,7 +452,7 @@ func TestAnEditedOrMissingFileIsAChange(t *testing.T) {
 	sync(t, root)
 	write(t, root, "kubernetes/t/cluster-vars.yaml", read(t, root, "kubernetes/t/cluster-vars.yaml")+"# edited\n")
 	os.Remove(filepath.Join(root, "kubernetes/t/lb-pools.yaml"))
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if err != nil || !slices.Equal(changes(p), []string{"change t/cluster-vars.yaml", "create t/lb-pools.yaml"}) {
 		t.Errorf("%v, %v", changes(p), err)
 	}
@@ -412,7 +461,7 @@ func TestAnEditedOrMissingFileIsAChange(t *testing.T) {
 func TestAClusterWithoutAKubernetesFolderIsNamed(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
 	os.Remove(filepath.Join(root, ownFile))
-	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) {
+	if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -510,7 +559,7 @@ func TestTheRootsFileAndTheCallersLineAreCheckedAgainstTheRoots(t *testing.T) {
 	write(t, root, appsFile, "kind: Kustomization\nresources:\n  - lgtm\n")
 	write(t, root, ownFile, "kind: Kustomization\nresources:\n  - ours\n  - generated\n")
 	write(t, root, "trust/root.pem", read(t, root, "trust/root.pem")+read(t, root, "trust/root.pem"))
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if want := []string{"change t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml", "change t/controllers/kustomization.yaml"}; err != nil || !slices.Equal(changes(p), want) || p.TrustRoots != "" {
 		t.Errorf("%v, %v", changes(p), err)
 	}
@@ -545,7 +594,7 @@ func TestAClusterWithoutAnAppsLayerGetsTheRootsAlone(t *testing.T) {
 func TestABadRootIsRefusedAndNothingIsPlanned(t *testing.T) {
 	root := rootsProject(t)
 	withRoots(t, root, "trust/gone.pem")
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if err == nil || err.Error() != "trust/gone.pem: trust.roots names it, but there is no such file" || len(p.Changes) != 0 {
 		t.Errorf("%v, %v", err, changes(p))
 	}

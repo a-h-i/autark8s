@@ -104,20 +104,21 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err != nil {
 		return err
 	}
-	ingest, err := entailingIngest(p)
+	used, err := c.Resolve()
 	if err != nil {
 		return err
 	}
+	ingest := used.Settings.Ingest
 	env, err := tool.For(root)
 	if err != nil {
 		return err
 	}
 	out := cmd.OutOrStdout()
-	d, err := dns.Read(cmd.Context(), env, cluster)
+	d, err := dns.For(cmd.Context(), env, used)
 	if err != nil {
 		return err
 	}
-	files, err := entail.ForCluster(root, c, d.Bridge(), ingest)
+	files, err := entail.For(used, d.Bridge())
 	if err != nil {
 		return err
 	}
@@ -169,15 +170,6 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	return nil
-}
-
-// entailingIngest is the project's ingest, once every section that a cluster's derived files are made from is judged.
-func entailingIngest(p *model.Project) (project.Ingest, error) {
-	settings, err := p.Settings()
-	if err != nil {
-		return project.Ingest{}, err
-	}
-	return settings.Ingest("certificates", "dns", "repo", "trust")
 }
 
 // listed is the signals for a person.
