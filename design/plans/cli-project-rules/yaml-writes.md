@@ -1,6 +1,6 @@
 # The YAML layer and the project facade
 
-Status: draft
+Status: approved 2026-12-30 (the maintainer decided the shape; two design reviews)
 
 Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Nothing here is built.
 
@@ -32,28 +32,35 @@ It uses v4 as [strategy 3 of the migration guide](https://github.com/yaml/go-yam
 
 ## 2. The facade: `cli/internal/model`
 
-A command opens the project, takes a thing from it, changes it in memory and saves it. It never sees YAML, a path or a check. The name is that of the page on these files, [the project model](../../the-project-model.md); `project` is taken.
+A command opens the project, takes a thing from it, changes it in memory and saves it. For these files it never sees YAML, a path or a check. The name is that of the page on these files, [the project model](../../the-project-model.md); `project` is taken.
 
-| Type       | Taken with         | Holds                                                         | Changes                                                                   |
-| ---------- | ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `Project`  | `model.Open(root)` | The names of its clusters, hosts and vSwitches                | `AddCluster`, `AddHost`, `AddVSwitch`, `SyncSecrets`                      |
-| `Settings` | `p.Settings()`     | Admins, repo, DNS, ingest, certificates, state                | `AddAdmin`, `RemoveAdmin`, `SetRepo`, `SetIngest`, `UnsetIngest`          |
-| `Cluster`  | `p.Cluster(name)`  | What `topology.Cluster` holds                                 | `AddSignals`, `RemoveSignals`, `RemoveHost`, `AddComponent`, `AddPatch`   |
-| `Resolved` | `c.Resolve()`      | The cluster with its hosts, its vSwitch and the settings used | None: `cluster sync` and what it calls read from it                       |
-| `Host`     | `p.Host(name)`     | What `topology.Host` holds                                    | `SetHardware`, `Delete`                                                   |
-| `VSwitch`  | `p.VSwitch(name)`  | ID, VLAN, subnets, clusters and their addresses               | `AddClusters`, `RemoveClusters`, `SetNetwork`, `SetID`, `Check`, `Delete` |
+| Type       | Taken with                                | Reads                                                           | Changes                                                                   |
+| ---------- | ----------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `Project`  | `model.Open(root)`                        | The names of its clusters, hosts and vSwitches, and `Elsewhere` | `AddCluster`, `AddHost`, `AddVSwitch`, `SyncSecrets`                      |
+| `Settings` | `p.Settings()`                            | Admins, repo, DNS, ingest, certificates, state                  | `AddAdmin`, `RemoveAdmin`, `SetRepo`, `SetIngest`, `UnsetIngest`          |
+| `Cluster`  | `p.Cluster(name)`, `p.WholeCluster(name)` | What `topology.Cluster` holds                                   | `AddSignals`, `RemoveSignals`, `RemoveHost`                               |
+| `Resolved` | `c.Resolve()`                             | The cluster with its hosts, its vSwitch and the settings used   | None: `cluster sync` and what it calls read from it                       |
+| `Host`     | `p.Host(name)`                            | What `topology.Host` holds                                      | `SetHardware`, `Delete`                                                   |
+| `VSwitch`  | `p.VSwitch(name)`                         | ID, VLAN, subnets, clusters and their addresses                 | `AddClusters`, `RemoveClusters`, `SetNetwork`, `SetID`, `Check`, `Delete` |
 
-`Settings`, `Cluster`, `Host` and `VSwitch` each have `Save()`. With nothing changed it writes nothing.
+`Settings`, `Cluster`, `Host` and `VSwitch` each have `Save()`. With nothing changed it writes nothing. `Settings` also has `SaveWithSecrets()`: it saves, and then brings the secrets in line, or skips that in a project with no age key. `admin add` and `admin remove` use it. The rule stays in `project`.
+
+`Resolved` also gives the names and signals of the other clusters when the cluster is the ingest. It sees changes to `Settings` that are not saved yet, which `observability set` plans with.
 
 ### Where the rules run
 
-The facade has no rule of its own. It calls `topology`, and `project` for what a setting means, such as the last admin with an age key.
+The facade has no rule of its own. It calls `topology`, and `project` for what a setting means, such as the last admin with an age key. The vSwitch's rules outside the schema move from `project` to `topology`: `CheckSubnets`, `checkAddresses`, and the refusal of aliases and nulls.
 
-- **A read is checked when its value is used.** `p.Cluster("ci")` gives values only from a file its schema takes. `Resolve` does the same for the hosts, the vSwitch and the settings it follows, and refuses a listed host with no file, or an ID used twice. So how far a command goes is how much is checked, and no command lists files.
+- **Reading:** opening a file checks its name, and that it is one YAML document. A method checks the parts it reads. `Resolve` checks each whole file it follows, and refuses a listed host with no file, or an ID used twice. A command that needs one whole file, such as `cluster patch add`, opens it with `p.WholeCluster`.
 - **A rule across files runs in the change that needs it.** `AddClusters` refuses a cluster the project lacks or one on another vSwitch. `RemoveClusters` opens no other file, as today.
-- **`Save` checks the text it is about to write, in the parts that changed.** A fault in another part warns and does not stop, so `admin remove` works with a fault under `dns`, and `host pull` with a misspelt `region`. `topology` gets one function for this: check these parts of this file. The narrow read of `host remove` is the same function.
+- **A change refuses a fault in the part as it was read,** before the change. Only `SetIngest` and `UnsetIngest` don't judge the old cluster name, which they replace, [as today](../../the-project-model.md#where-autark8syaml-names-a-cluster).
+- **`Save` runs every rule that involves a changed part** on the text it is about to write, not only the schema of that part. New subnets are checked against the addresses of the unchanged clusters.
+- **An unknown field at the top of a file refuses every `Save`,** since it could be any part, misspelt. Only [the repairs the decision names](decisions.md#a-command-is-refused-for-what-it-uses-and-warned-about-the-rest) go past it. In `autark8s.yaml` they are `admin remove`, `repo set` and `observability unset`; under `topology/`, `host pull`, `host remove` and the refresh in `hetzner vswitch sync`.
+- **A fault inside another known part warns and does not stop.** `p.Elsewhere()` gives the warning line, and a command prints it on stderr after its reads and before its first write.
 - **Nothing new is refused after the first write.** `Check` is what `Save` checks, without writing. `hetzner vswitch sync` calls it before it creates anything at Robot. `cluster add` resolves the files it will use before its first secret.
-- **The warning line** about files not used is printed by `flags.Project`, once, on stderr.
+- **`VSwitch.Check` and `Save` also refuse when a file read for the change has changed since,** the cluster and host files included, as `hetzner vswitch sync` does today. It calls `Check` again before it adds and removes servers.
+
+`topology` gets one function for all of this: check these parts of this file.
 
 ### Three commands
 
@@ -64,7 +71,8 @@ Error handling is left out.
 p := flags.Project(cmd)
 v := p.VSwitch("ingress")
 change := v.AddClusters("staging") // refused here: no such cluster, or on another vSwitch
-v.Save()                           // refused here: the new text breaks the schema
+warn(p.Elsewhere())
+v.Save()                           // refused here: the new text breaks a rule
 report(change)
 ```
 
@@ -72,8 +80,7 @@ report(change)
 // admin remove bob
 s := p.Settings()
 removed := s.RemoveAdmin("bob") // refused here: the last admin with an age key
-s.Save()
-secrets := p.SyncSecrets(ctx, env) // also when bob was gone already: it finishes an interrupted run
+secrets := s.SaveWithSecrets(ctx, env) // also when bob was gone already: it finishes an interrupted run
 report(removed, secrets)
 ```
 
@@ -89,32 +96,32 @@ files := entail.For(used, zones.Bridge())
 It stays under the facade and shrinks.
 
 - **It gives up** every edit of `autark8s.yaml`, the vSwitch files and the host files: `editProject`, `Declaration`, `switch_clusters.go`, `switch_keeps.go`, and the readers that each open the settings again.
-- **It keeps** what is not a file held in memory: what each settings section means, the starters, `.sops.yaml` and the re-encryption, the passphrases, and reading hardware over SSH.
+- **It keeps** `AddComponent` and `AddPatch`, which change files under `kubernetes/` and `talos/` and are given the cluster. It also keeps what each settings section means, the starters, `.sops.yaml` and the re-encryption, the passphrases, and reading hardware over SSH.
 - **Why under:** `entail`, `dns`, `hetzner`, `ansible`, `hostremoval` and `bootstrap` import `project` today. They move to the facade one at a time, and nothing in `project` has to import what is above it.
-- **The alternative** is that `project` becomes the facade: no new package, and the better name. It would put the simple front in the same package as 5,000 lines of SSH, `sops` and templates, where nothing stops a command from reaching past it.
+- **The alternative** is that `project` becomes the facade: no new package, and the better name. It would put the simple front in the same package as 5,000 lines of SSH, `sops` and templates.
+- **What keeps commands on the facade:** each pull request deletes the old exported function with its last caller.
 
 ## 3. The order
 
 Each row is one pull request, with its release note where an adopter sees a refusal. The numbers of the last column are those of [the plan](design.md#the-iterations).
 
-| PR  | Brings                                                                                                                                                                                                  | After   | Settles                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------- |
-| 1   | The base layer, with `admin remove`                                                                                                                                                                     |         | #1938                                    |
-| 2   | The facade, with `VSwitch` and `vswitch cluster add` and `remove`                                                                                                                                       | 1       | The rules on a vSwitch's clusters        |
-| 3   | The rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`                                                                                                                     | 2       | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
-| 4   | `Settings`: `admin`, `repo`, `observability`, `secret`                                                                                                                                                  | 2       | 4.4 with #1511, 6 inside `project`       |
-| 5   | `Cluster`: `cluster signal`, `component`, `patch`, `upgrade`, `bootstrap`, `kubeconfig`, `talosconfig`, and the warning line. A pull request of tests only goes first: it completes their cluster files | 2       | 4.1, 5 (the signal plan)                 |
-| 6   | `Resolve`: `cluster sync` and `cluster add`, with `dns` and `entail`                                                                                                                                    | 3, 4, 5 | 4.5, 4.6 for cluster IDs                 |
-| 7   | `Host`: `host add`, `pull`, `remove`, `unlock`, `passphrase`, `prove`, `replace-drive`, and `hetzner host`                                                                                              | 5       | 4.2, 5 (`host remove`, Hetzner decoding) |
-| 8   | The whole project: the host plays with their inventory, `check` and Tab                                                                                                                                 | 6, 7    | 5 (missing host file), 6                 |
-| 9   | What no command holds: `update`'s steps, `genflows`, the test tools. The old functions of `yamledit` go                                                                                                 | 8       | The last `gopkg.in/yaml.v3`              |
+| PR  | Brings                                                                                                                                                                                     | After | Settles                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | ---------------------------------------- |
+| 1   | The base layer, with `admin remove`                                                                                                                                                        |       | #1938                                    |
+| 2   | The facade, with `VSwitch`, `vswitch cluster add` and `remove`, and the warning line                                                                                                       | 1     | The rules on a vSwitch's clusters        |
+| 3   | The rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`. Only the vSwitch's own file: how `sync` reads clusters and hosts, and its guard on them, wait for 6   | 2     | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
+| 4   | `Settings`: `admin`, `repo`, `observability`, `secret`. It also changes the two callers outside `project` that pass a v3 node: `ansible/inventory.go` and `update/observability_ingest.go` | 2     | 4.4 with #1511, 6 inside `project`       |
+| 5   | `Cluster`: `cluster signal`, `component`, `patch`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig`. A pull request of tests only goes first: it completes their cluster files       | 2     | 4.1, 5 (the signal plan)                 |
+| 6   | `Host`: `host add`, `pull`, `remove`, `unlock`, `passphrase`, `prove`, `replace-drive`, and `hetzner host`, with the clusters and hosts `hetzner vswitch sync` reads                       | 3, 5  | 4.2, 5 (`host remove`, Hetzner decoding) |
+| 7   | `Resolve`: `cluster sync` and `cluster add`, with `dns` and `entail`                                                                                                                       | 4, 6  | 4.5, 4.6 for cluster IDs                 |
+| 8   | The whole project: the host plays with their inventory, `check` and Tab                                                                                                                    | 7     | 5 (missing host file), 6                 |
+| 9   | What no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools. The old functions of `yamledit` go                                                                   | 8     | The last `gopkg.in/yaml.v3`              |
 
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 
-- **[#1903](https://github.com/a-h-i/autark8s/pull/1903) adds YAML code that moves too, once it is merged:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, its changes to `kustomization` and `project/component.go` in 5, and to `entail` in 6. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.
+- **#1903 added YAML code that moves too:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, with `kustomization`, whose nodes they share; its changes to `project/component.go` in 5, and to `entail` in 7. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.
 - **Iterations 4 to 6 are no longer work of their own.** A refusal of iteration 4 needs a place where every command reads, and the facade is that place. Built first, each would change the readers that the adoption then deletes. What a command prints, the repairs and the decisions stay as [design.md](design.md) has them.
-- **A command gets a checked read** from `p.Cluster(name)`. So the scenarios of 4.1 ([#1943](https://github.com/a-h-i/autark8s/pull/1943)) hold for pull request 5: what is printed and refused stays, and their interface section gives way to this page.
-- **What a plan reads (4.7) has no row.** #1943 proposes to drop it, because OpenTofu refuses such a file itself before it changes a VM. This page agrees.
+- **A command gets a checked read** from `p.WholeCluster(name)`, or from `p.Cluster(name)` for the parts it reads. So the scenarios of 4.1 ([#1943](https://github.com/a-h-i/autark8s/pull/1943)) hold for pull request 5: what is printed and refused stays, and their interface section gives way to this page.
 - **The last import of `gopkg.in/yaml.v3`** in `cli/` goes with pull request 9, and with it the line in `cli/go.mod`. Until then `yamledit` has both sets of functions. `adi/bridge`, `scripts/diagrams` and `scripts/playbook-docs` are modules of their own, and are not part of this.
 
 **Watch:**
@@ -125,6 +132,6 @@ Each row is one pull request, with its release note where an adopter sees a refu
 
 ## Calls made without the maintainer
 
-1. **`Save` judges the parts that changed.** `vswitch cluster add` refuses a fault anywhere in its file today, and would warn about one outside `clusters`. One rule for every file then covers all the repairs.
+1. **A fault inside another known part only warns.** `vswitch cluster add` refuses one anywhere in its file today, such as a bad `vlan`, and would warn. One rule for every file then covers the repairs.
 2. **The facade is a package of its own,** called `model`.
-3. **The vSwitch keeps its guard against an edit between preview and save** (`switch_file.go`), because a call to Robot lies between. No other file gets one.
+3. **What a plan reads (4.7 of the approved plan) is dropped.** OpenTofu refuses such a file itself, before it changes a VM. What is lost: `tofu init` may have changed the provider lock file by then, which `cluster sync` names. [#1943](https://github.com/a-h-i/autark8s/pull/1943) proposes the same.
