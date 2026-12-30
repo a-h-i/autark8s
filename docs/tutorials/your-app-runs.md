@@ -20,8 +20,10 @@ node_pools:
         # leave the lines before this one as they are
         ip_last_octet: 11
         data_disks:
-          data: { gib: 10 }
+          data: { gib: 16 }
 ```
+
+The cluster keeps 10 GiB of every such disk free, so 16 leaves enough for a database of 5.
 
 The cluster also needs something that knows how to run Postgres. That is a program called CloudNativePG, one of the parts autark8s can add:
 
@@ -29,7 +31,7 @@ The cluster also needs something that knows how to run Postgres. That is a progr
 autark8s cluster component add demo infra:cloudnative-pg
 ```
 
-Now change the machine. The command shows its plan and asks first. The worker restarts to get its disk:
+Now change the machine. The command shows a long plan and asks first. The one thing it destroys is a small image with the worker's settings, which it makes again. The worker restarts to get its disk:
 
 ```sh
 autark8s cluster sync demo
@@ -85,7 +87,7 @@ git add -A && git commit -m "Add the wiki's database" && git push
 kubectl -n wiki get pods --watch
 ```
 
-A pod is a running copy of a program. Nothing shows for the first minutes, while the cluster installs CloudNativePG. Then a pod with `initdb` in its name prepares the database, and `db-postgres-1` takes over. When that one says `1/1` and `Running`, you have a Postgres. Press Ctrl-C to stop watching.
+A pod is a running copy of a program. Nothing shows for the first minutes, while the cluster installs CloudNativePG. When `db-postgres-1` says `1/1` and `Running`, you have a Postgres. Press Ctrl-C to stop watching.
 
 You never chose a password. CloudNativePG made one, and keeps it in the cluster in a Secret called `db-postgres-app`, with the address of the database.
 
