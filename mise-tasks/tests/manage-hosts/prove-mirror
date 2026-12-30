@@ -42,7 +42,12 @@ setup() {
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   cat >"$fx/topology/hosts/mirror-a.yaml" <<YAML
 name: mirror-a
+region: test
 address: 192.0.2.7
+libvirt_uri: qemu+ssh://root@192.0.2.7/system
+reserve_mib: 1024
+cpus: { exclusive: [], shared: [0] }
+hardware: { memory_mib: 4096 }
 storage:
   arrays:
     system: { raid: 1, drives: [$h1, $h2] }
@@ -52,9 +57,16 @@ storage:
 YAML
   cat >"$fx/topology/hosts/single-a.yaml" <<YAML
 name: single-a
+region: test
 address: 192.0.2.8
+libvirt_uri: qemu+ssh://root@192.0.2.8/system
+reserve_mib: 1024
+cpus: { exclusive: [], shared: [0] }
+hardware: { memory_mib: 4096 }
 storage:
   system: { on: $h1, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: $h1, encrypted: true }
 YAML
   # The stub ssh logs what it was asked and replays the scenario. An unreachable
   # host fails the way ssh does: exit 255 and a message on stderr.
@@ -428,7 +440,12 @@ PASS" ]
 uefi() {
   cat >"$fx/topology/hosts/mirror-u.yaml" <<YAML
 name: mirror-u
+region: test
 address: 192.0.2.9
+libvirt_uri: qemu+ssh://root@192.0.2.9/system
+reserve_mib: 1024
+cpus: { exclusive: [], shared: [0] }
+hardware: { memory_mib: 4096 }
 storage:
   arrays:
     system: { raid: 1, drives: [$u1, $u2] }

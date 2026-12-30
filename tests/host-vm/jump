@@ -50,27 +50,25 @@ expect() {
   [[ $2 == $3 ]] || vm_fail "the installer's $1 is '$2'"
 }
 
-# host_file_is <what wrote it> <file>: fails unless the file's hardware block is the VM's.
+# host_file_is <what wrote it> <file>: fails unless the file's hardware block states the VM's hardware.
 host_file_is() {
-  local memory want
-  memory=$(sed -n 's/^  memory_mib: //p' "$2")
+  local block memory want
+  block=$(mise -C "$HOST_VM_TOOLS" exec -- yq -o=json '.hardware | sort_keys(..)' "$2") || vm_fail "$1 did not write YAML"
+  memory=$(sed -n 's/^  "memory_mib": \([0-9]*\),*$/\1/p' <<<"$block")
   # The kernel keeps some of the VM's 4096 MiB for itself, how much depends on the system.
   [[ $memory =~ ^[0-9]+$ ]] && ((memory > 3500 && memory <= 4096)) || vm_fail "$1 read a memory of '$memory' MiB"
-  want="hardware:
-  memory_mib: $memory
-  uplink:
-    mac: \"$HOST_VM_MAC\"
-    prefix: 24
-    gateway: 10.0.2.2
-  drives:
+  want="memory_mib: $memory
+uplink: { mac: \"$HOST_VM_MAC\", prefix: 24, gateway: 10.0.2.2 }
+drives:
 $(hardware_drive VMDATA0001 "$HOST_VM_DATA_GIB")
 $(hardware_drive VMDATA0002 "$HOST_VM_DATA_GIB")
 $(hardware_drive VMSYS0001 "$HOST_VM_SYSTEM_GIB")"
-  diff <(echo "$want") <(sed -n '/^hardware:/,$p' "$2") >&2 || vm_fail "$1 did not write the VM's hardware (< wanted, > written)"
+  want=$(mise -C "$HOST_VM_TOOLS" exec -- yq -o=json 'sort_keys(..)' <<<"$want")
+  diff <(echo "$want") <(echo "$block") >&2 || vm_fail "$1 did not write the VM's hardware (< wanted, > written)"
 }
 
 hardware_drive() {
-  printf '    - id: %s\n      capacity_gib: %s\n      type: nvme\n      model: "QEMU NVMe Ctrl"' "$(vm_drive_id "$1")" "$2"
+  printf '  - { id: %s, capacity_gib: %s, type: nvme, model: "QEMU NVMe Ctrl" }' "$(vm_drive_id "$1")" "$2"
 }
 
 # read_hardware: describes the VM with `host add` and `host pull`, in place of the fixture's host file, which it puts back.
