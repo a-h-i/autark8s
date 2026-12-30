@@ -13,17 +13,10 @@ import (
 // tempoDefaults is what Tempo 3.1.2 reports under defaults at /status/runtime_config with the platform's values, without what it also
 // reads from there for a tenant with an entry of its own.
 const tempoDefaults = `
-ingestion:
-  rate_limit_bytes: 30000000
-  burst_size_bytes: 30000000
-  max_traces_per_user: 10000
-read:
-  max_bytes_per_tag_values_query: 1000000
-metrics_generator:
-  processors: [service-graphs, span-metrics]
-  generate_native_histograms: classic
-global:
-  max_bytes_per_trace: 5000000
+ingestion: {rate_limit_bytes: 30000000, burst_size_bytes: 30000000, max_traces_per_user: 10000}
+read: {max_bytes_per_tag_values_query: 1000000}
+metrics_generator: {processors: [service-graphs, span-metrics], generate_native_histograms: classic}
+global: {max_bytes_per_trace: 5000000}
 `
 
 func TestAClusterWithItsOwnTracePeriodKeepsTemposLimits(t *testing.T) {
