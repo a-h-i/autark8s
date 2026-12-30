@@ -5,12 +5,13 @@ name: check
 # publish-deb-test.yaml and publish-rpm-test.yaml instead. The job summary holds each unit test area's
 # line coverage and minimum, and the LCOV files are stored as an artifact: `coverage` on a pull request,
 # for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
-# update journey runs here too, replayed the same way. The integration tests of cluster signals and the ingest, and the
-# CLI's unit tests under Go's race detector, each run in a job of their own, with a task cache of their own.
+# update journey runs here too, replayed the same way. The integration tests of cluster signals and the ingest run in a
+# job of their own, with a task cache of their own.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
-# alone, with no stored result.
+# alone, with no stored result. Every test of the CLI runs under Go's race detector at night and when started
+# by hand, in a job of its own.
 on:
   push:
     branches: [main, "release/**"]
@@ -77,7 +78,7 @@ jobs:
         if: env.UNCACHED != 'true'
         env:
           # publish-deb-test.yaml and publish-rpm-test.yaml run the tests of publishing, on a change to what they test,
-          # and the cli-race job unit:cli-race.
+          # and the cli-race job runs unit:cli-race, at night.
           MISE_TASK_SKIP: tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo,unit:cli-race
         # One run of mise, so that its jobs hold one limit over the checks and every test task.
         run: |
@@ -89,7 +90,7 @@ jobs:
           MISE_TASK_CACHE: "off"
           # Each task is traced at night, and by a start by hand: a release only runs the tests.
           TRACED: ${{ !inputs.uncached && '1' || '' }}
-          # The signals-ingest and cli-race jobs run these.
+          # The signals-ingest job runs the first; the cli-race job the second, and a release does not.
           MISE_TASK_SKIP: integration:signals-ingest,unit:cli-race
         run: mise run test
       - name: Static checks, with no stored result
@@ -191,13 +192,11 @@ jobs:
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'
   cli-race:
+    # The night's run and one started by hand: a pull request, a push and a release do not wait for it.
+    if: ${{ !inputs.uncached && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     env:
-      UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-      # Not the check job's folder: an entry's version holds its path, so neither job's entry replaces the other's.
-      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-cli-race
-      MISE_TASK_CACHE_MAX_SIZE: 256MiB
-      KUBECONFORM_CACHE: /tmp/mise-tasks-cli-race/kubeconform
+      KUBECONFORM_CACHE: /tmp/kubeconform
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -209,33 +208,32 @@ jobs:
           version: 2026.12.18
           cache: false
           install_args: --locked
-      # For the traced run at night.
+      # For the traced run.
       - name: strace
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
-      # As in the check job, for the traced run at night.
+      # As in the check job, for the traced run.
       - name: strace may read a process that protects its memory
-        if: env.UNCACHED == 'true' && !inputs.uncached
         run: sudo setcap cap_sys_ptrace,cap_dac_read_search+ep "$(readlink -f "$(command -v strace)")"
-      - uses: ./.github/actions/cache-dependencies
-        if: env.UNCACHED != 'true'
-      - name: Unit tests of the CLI, under the race detector
+      - name: Tests of the CLI, under the race detector
         env:
-          MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
-          TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+          MISE_TASK_CACHE: "off"
+          TRACED: "1"
+        run: mise run unit:cli-race
+      - name: Data races in the job summary
+        if: failure()
         run: |
-          set -o pipefail
-          mise run unit:cli-race 2>&1 | tee "$RUNNER_TEMP/run.log"
-      # Only when the tests ran in this job: a replayed pass has no times.
-      - name: Time of the Go tests that ran
-        if: ${{ !cancelled() }}
-        run: |
-          for times in .cache/coverage/*.times.md; do
-            [[ -e $times ]] || continue
-            echo
-            cat "$times"
-          done | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Every pass is stored
-        if: always() && env.UNCACHED != 'true'
-        run: scripts/check-stored "$RUNNER_TEMP/run.log"
-      - uses: ./.github/actions/save-dependencies
-        if: always() && env.UNCACHED != 'true'
+          [[ ! -e .cache/coverage/cli-race.races.md ]] || {
+            echo '~~~~~~text'
+            cat .cache/coverage/cli-race.races.md
+            echo '~~~~~~'
+          } >>"$GITHUB_STEP_SUMMARY"
+      # scripts/scheduled-run-issue puts it in the night's issue.
+      - name: Store the data races for the issue
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue-report-cli-race
+          path: .cache/coverage/cli-race.races.md
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true

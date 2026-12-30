@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bash
-#MISE description="Go tests of cli, under the race detector"
+#MISE description="Every Go test of cli, under the race detector"
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/go-coverage",
@@ -34,6 +34,6 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 set -euo pipefail
-scripts/go-coverage cli-race cli --race --without tests/ingest
+scripts/go-coverage cli-race cli --race
 mkdir -p .cache/unit
 echo passed >.cache/unit/cli-race
