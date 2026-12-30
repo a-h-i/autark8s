@@ -25,6 +25,12 @@ const (
 // tsigProject is a project whose .sops.yaml encrypts kubernetes/ to a throwaway age key, which sops decrypts with.
 func tsigProject(t *testing.T) (string, tool.Env) {
 	t.Helper()
+	return sopsProject(t, "  - path_regex: kubernetes/.*\\.sops\\.yaml$\n    encrypted_regex: ^stringData$\n")
+}
+
+// sopsProject is a project whose creation rules, each without its recipient, encrypt to a throwaway age key.
+func sopsProject(t *testing.T, rules ...string) (string, tool.Env) {
+	t.Helper()
 	if _, err := exec.LookPath("sops"); err != nil {
 		t.Skip("sops is not installed")
 	}
@@ -36,7 +42,7 @@ func tsigProject(t *testing.T) (string, tool.Env) {
 	if out, err := exec.Command("git", "init", "--quiet", root).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
-	writeFile(t, filepath.Join(root, ".sops.yaml"), "creation_rules:\n  - path_regex: kubernetes/.*\\.sops\\.yaml$\n    encrypted_regex: ^stringData$\n    age: "+recipient+"\n")
+	writeFile(t, filepath.Join(root, ".sops.yaml"), sopsConfigFor(recipient, rules...))
 	keys := filepath.Join(t.TempDir(), "keys.txt")
 	writeFile(t, keys, identity+"\n")
 	t.Setenv("SOPS_AGE_KEY_FILE", keys)
@@ -45,6 +51,14 @@ func tsigProject(t *testing.T) (string, tool.Env) {
 		t.Fatal(err)
 	}
 	return root, env
+}
+
+func sopsConfigFor(recipient string, rules ...string) string {
+	config := "creation_rules:\n"
+	for _, rule := range rules {
+		config += rule + "    age: " + recipient + "\n"
+	}
+	return config
 }
 
 func writeFile(t *testing.T, path, text string) {
