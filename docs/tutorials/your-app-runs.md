@@ -162,20 +162,22 @@ Then choose **Create the homepage**, **Using the Visual Editor**, write somethin
 
 ## 5. Change it with a push
 
-The wiki runs version 3.13.0, and 3.14.0 is out. In `kubernetes/demo/apps/wiki.yaml`, change the end of the `image` line to `3.14.0`. Then push from a second terminal, connected to the cluster like the first:
+The wiki runs version 3.13.0, and 3.14.0 is out. The wiki itself doesn't know: the network policy keeps it from the internet, where it would look. In `kubernetes/demo/apps/wiki.yaml`, change the end of the `image` line to `3.14.0`. Then push from a second terminal, connected to the cluster like the first:
 
 ```sh
 git add -A && git commit -m "Upgrade the wiki" && git push
 kubectl -n wiki get pods --watch
 ```
 
-Within a minute or two the old pod stops and a new one starts. The tunnel ends with the old pod. When the new one says `1/1`, press Ctrl-C and open the tunnel again:
+Within a minute or two the old pod stops, which it may call `Error`, and a new one starts. When the new one says `1/1`, press Ctrl-C.
+
+The tunnel led to the old pod. In the first terminal, end it with Ctrl-C if it still runs, and open a new one:
 
 ```sh
 kubectl -n wiki port-forward deployment/wiki 3000:3000
 ```
 
-Reload the browser. Your page is still there, and **Administration** shows version 3.14.0.
+Reload the browser. Your page is still there. The red tools at the top right open the administration area, and its dashboard says 3.14.0.
 
 What the cluster runs is now in Git. What you write in the wiki is not: it is in the database, and nothing backs that up yet. Keep nothing there that you would miss.
 
