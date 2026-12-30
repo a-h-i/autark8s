@@ -237,15 +237,18 @@ func TestEveryWriterGetsItsOwnPasswordAndALineInTheIngestsList(t *testing.T) {
 
 	app, db := decrypted(t, env, credentialOf("app")), decrypted(t, env, credentialOf("db"))
 	hosts := hostsPasswordOf(t, env)
-	if app["username"] != "app" || db["username"] != "db" || len(app["password"]) < 64 || app["password"] == db["password"] || hosts == db["password"] {
+	if app["username"] != "app" || db["username"] != "db" || len(app["password"]) < 64 || app["password"] == db["password"] || app["password"] == hosts || db["password"] == hosts {
 		t.Fatal("the credentials don't each have their cluster's name and a password of their own")
 	}
 	if got, want := decrypted(t, env, ingestList)[".htpasswd"], line("app", app["password"])+line("db", db["password"])+line("hosts", hosts); got != want {
 		t.Fatalf("list %q, want %q", got, want)
 	}
-	for _, rel := range []string{credentialOf("app"), ingestList, project.HostsSecrets} {
-		if raw := readFile(t, root, rel); !strings.Contains(raw, "ENC[") || strings.Contains(raw, app["password"]) || strings.Contains(raw, hosts) {
-			t.Errorf("%s is not encrypted", rel)
+	for _, rel := range []string{credentialOf("app"), credentialOf("db"), project.HostsSecrets, ingestList} {
+		raw := readFile(t, root, rel)
+		for _, plain := range []string{app["password"], db["password"], hosts, line("app", app["password"])} {
+			if !strings.Contains(raw, "ENC[") || strings.Contains(raw, plain) {
+				t.Errorf("%s is not encrypted", rel)
+			}
 		}
 	}
 	if again := forWriters(t, env); len(again.Changes) != 0 || len(again.Passwords.Made) != 0 {
