@@ -4,7 +4,7 @@
 - **Triggered by:** a control plane still runs, but its etcd, the cluster's state store, says `no leader` because the others are gone, or has lost its data. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
 - **Don't** restart or wipe that control plane before its state is saved: it may be the newest there is. Follow the steps in order instead.
 - **You lose:** with `no leader`, only writes that this control plane had not received. With an older snapshot, every change made after it.
-- **Time:** about 15 minutes on a small cluster.
+- **Time:** on a small cluster, about 15 minutes with lost control planes, about 5 for the only control plane.
 
 **If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 
@@ -182,6 +182,8 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
+   Expected too: `terraform_data.vms` updated in place.
+
    **After [removing a host that is gone for good](../remove-a-host-that-is-gone-for-good.md)** this fits too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed.
 
    If you dropped a control plane, or `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected: its config ISO is written again, and no VM restarts.
@@ -198,7 +200,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected: no line that creates or replaces `talos_cluster`: that would start an empty etcd. Other changes can wait until after step 5.
 
-2. **In this shell, follow all of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md),** then come back.
+2. **In this shell, follow all 7 steps of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md),** then come back to item 3 below.
 
 3. **Reconcile the apps:**
 
@@ -227,9 +229,9 @@ kubectl delete node <dropped>
    kubectl -n flux-system get kustomizations
    ```
 
-   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`.
+   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done.
 
-2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), unless you followed all of it in step 4.
+2. **Check that a new pod starts on each worker.** If you followed all 7 steps in step 4, go to item 3. Otherwise, in this shell, do only step 6 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), then come back to item 3.
 
 3. **Compare the cluster with the project.** If it asks, answer no.
 
