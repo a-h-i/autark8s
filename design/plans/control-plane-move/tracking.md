@@ -25,9 +25,7 @@ All are published.
 
 ## Iteration 2: fit for the reader
 
-| Item                                                                                                                                                                                                                                | Kind   |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| The walks left: the etcd restore, stopped control planes, and the entry page's new routes, now that 3a and 4b are merged. One of three lost, and the only control plane lost with a snapshot and without, were walked on 2026-12-27 | verify |
+Nothing left. On 2026-12-30 three agents walked the pages dry, with only the published pages and a list of what each command prints: a broken etcd with a snapshot, two control planes only shut off, and an empty etcd with a host gone for good. Each ended where it should. A live walk of the runbooks that use a snapshot is iteration 4 of [etcd-snapshots](../etcd-snapshots/design.md#the-iterations), since that plan changes their steps.
 
 ## Iteration 3a: a dead host
 

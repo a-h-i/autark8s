@@ -92,7 +92,7 @@ ssh root@<host> virsh list --all
 ssh root@<host> 'pools=$(virsh pool-list --all --name) || exit 1; for p in $pools; do echo "== $p"; virsh vol-list "$p" || exit 1; done'
 ```
 
-- Expected: every host answers, and no control plane but `<running>` has a VM or a volume. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
+- Expected: every host answers, and no control plane but `<running>` has a VM or a volume. A Talos ISO is not one. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
 - **A VM is `shut off`:** don't wipe. [That page](../../troubleshooting/control-plane-vm-stopped.md) says whether to start it.
 - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state. Only a host that is gone for good is [taken out of the project first](../remove-a-host-that-is-gone-for-good.md), and only while `<running>` says `no leader`: with an etcd that has no data or can't start, there are no steps for it yet.
 
@@ -235,4 +235,4 @@ kubectl delete node <dropped>
    - Expected: `<cluster> matches its topology: nothing changed`, or only changes that have nothing to do with the loss. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
    - **A line that creates or replaces `talos_cluster`:** never answer yes, it would start an empty etcd. There are no steps for this yet.
 
-**The restore is done.** Inspect your apps, make again what was lost, and only now delete the snapshot and its copies.
+**The restore is done.** Inspect your apps, and make again what was lost. Then [take a new snapshot](../../procedures/take-an-etcd-snapshot.md), and only after that delete the old one and its copies.

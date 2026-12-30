@@ -28,6 +28,10 @@ nft list chain inet autark8s input | grep 6443
 - **The servers:** each control plane on this host has `state="UP"` at `1`. A backup, named after another host, is `UP` on `kubernetes` while a control plane behind that host's proxy answers `/readyz`, and on `talos` while that host's proxy accepts TCP.
 - **The firewall:** the input chain accepts 6443 and 50000 on the host's address from an interface group, which holds the uplink ([host-network.md](host-network.md#healthy)).
 
+## When the control plane is gone
+
+When the proxies are healthy and every server is down because the control plane's etcd doesn't run or its VM is gone, the cause is not the proxy: [a control plane has failed](control-plane-failed.md).
+
 ## Causes seen
 
 None yet.
@@ -43,10 +47,6 @@ None of these has been seen on a running host; move one up to "Causes seen" when
 - **The service doesn't start:** `journalctl -u haproxy -b` names the line of the config or the address it can't bind. The config binds the host's own address, so the address must be up when the service starts.
 - **SELinux denies a bind or a connection:** `ausearch -m AVC -c haproxy` shows it. `semanage port -l | grep http_port_t` must list 6443, 50000 and 8405; the role labels them.
 - **`kubectl` reports `EOF` on one address and the others work:** that host has no healthy control plane and no healthy backup. Check its servers above, and the other hosts' proxies.
-
-## When the control plane is gone
-
-When the proxies are healthy and every server is down because the control plane's etcd doesn't run or its VM is gone, the cause is not the proxy: [a control plane has failed](control-plane-failed.md).
 
 ## Reaching a control plane past the proxy
 
