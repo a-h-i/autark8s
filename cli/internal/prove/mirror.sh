@@ -156,7 +156,8 @@ EOF
 remote="ids='${drives[*]}' skip='$degraded'"$'\n'"$remote_body"
 
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+# bash 5.2 can run this in a child signalled before the child has reset its traps.
+trap '[[ $BASHPID != "$$" ]] || rm -rf -- "$work"' EXIT
 # The limit is held here: a read that a drive never answers can't be ended on the host.
 # shellcheck disable=SC2086 # the options are words
 ssh $SSH_OPTIONS -o BatchMode=yes -o ConnectTimeout=10 "root@$address" "$remote" >"$work/answer" 2>"$work/err" &
