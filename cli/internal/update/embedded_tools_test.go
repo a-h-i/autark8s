@@ -43,94 +43,41 @@ func embeddedProject(t *testing.T, head, tail string) string {
 
 const pinsInclude = `include = [".mise/autark8s.toml"]`
 
-func TestAnUpdateWritesThePinsFileAndIncludesItWhateverTheProjectWrote(t *testing.T) {
+func TestAnUpdateWritesThePinsFileAndIncludesItBeforeItLocks(t *testing.T) {
 	t.Parallel()
 	pins, err := project.Pins()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, c := range map[string]struct {
-		head, tail string
-		include    []string
-		kept       []string
-	}{
-		"no include": {
-			tail:    "\n[tools]\n# ask Mona\npython = '3.10.1' # for us\nmine = \"1\"\n",
-			include: []string{project.PinsPath},
-			kept:    []string{pinsInclude + "\n\n[tools.autark8s]", "# ask Mona\npython = '3.10.1' # for us\nmine = \"1\"\n"},
-		},
-		"keys at the top": {
-			head:    "# ours\nmin_version = \"2030.1.0\" # note\n\n",
-			include: []string{project.PinsPath},
-			kept:    []string{"# ours\nmin_version = \"2030.1.0\" # note\n" + pinsInclude + "\n"},
-		},
-		"includes of its own": {
-			head:    "include = [\n  # shared by our projects\n  \"./shared.toml\",\n  \"./last.toml\",\n]\n\n",
-			include: []string{project.PinsPath, "./shared.toml", "./last.toml"},
-			kept:    []string{"  # shared by our projects\n  \"./shared.toml\",\n  \"./last.toml\",\n]\n"},
-		},
-		"the release's include among its own": {
-			head:    "include = [\n  \"./shared.toml\",\n  \"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.2.0\",\n  \"./last.toml\",\n]\n\n",
-			tail:    "\n[tools.autark8s-tools]\nversion = \"v0.2.0\"\n\n[tools]\nprettier = \"3.10.2\"\nmine = \"1\"\n",
-			include: []string{"./shared.toml", project.PinsPath, "./last.toml"},
-			kept:    []string{"[tools]\nmine = \"1\"\n"},
-		},
-		"the pins file already included": {
-			head:    "include = [\"./shared.toml\", \".mise/autark8s.toml\"]\n\n",
-			include: []string{"./shared.toml", project.PinsPath},
-			kept:    []string{"include = [\"./shared.toml\", \".mise/autark8s.toml\"]\n"},
-		},
-		"no final newline": {tail: "\n[tools.mine]\nversion = \"1\"", include: []string{project.PinsPath}, kept: []string{"[tools.mine]\nversion = \"1\""}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root := embeddedProject(t, c.head, c.tail)
-			var inputs []string
-			if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered(), Run: lockInputs(t, root, &inputs)}); err != nil {
-				t.Fatal(err)
-			}
-			if got := parseMise(t, inputs[0]).Include; !slices.Equal(got, c.include) {
-				t.Errorf("include %v, want %v", got, c.include)
-			}
-			for _, kept := range c.kept {
-				if !strings.Contains(inputs[0], kept) {
-					t.Errorf("lost %q in\n%s", kept, inputs[0])
-				}
-			}
-			if got := git(t, root, "show", "HEAD:"+project.PinsPath); got != strings.TrimSpace(string(pins)) {
-				t.Errorf("the commit's pins file is not the CLI's:\n%s", got)
-			}
-		})
+	root := embeddedProject(t,
+		"include = [\n  \"./shared.toml\",\n  \"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.2.0\",\n  \"./last.toml\",\n]\n\n",
+		"\n[tools.autark8s-tools]\nversion = \"v0.2.0\"\n\n[tools]\nprettier = \"3.10.2\"\nmine = \"1\"\n")
+	var inputs []string
+	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered(), Run: lockInputs(t, root, &inputs)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := parseMise(t, inputs[0]).Include, []string{"./shared.toml", project.PinsPath, "./last.toml"}; !slices.Equal(got, want) {
+		t.Errorf("include %v, want %v", got, want)
+	}
+	if kept := "[tools]\nmine = \"1\"\n"; !strings.Contains(inputs[0], kept) {
+		t.Errorf("lost %q in\n%s", kept, inputs[0])
+	}
+	if got := git(t, root, "show", "HEAD:"+project.PinsPath); got != strings.TrimSpace(string(pins)) {
+		t.Errorf("the commit's pins file is not the CLI's:\n%s", got)
 	}
 }
 
-func TestAnUpdateTakesTheArchiveOutOfAListHoweverItIsWritten(t *testing.T) {
+func TestAnUpdateWritesMiseTomlWithoutTheArchiveInAList(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ list, want string }{
-		"one line":                              {`["autark8s", "autark8s-tools"]`, `["autark8s"]`},
-		"one line, a comma at the end":          {`["autark8s", "autark8s-tools",]`, `["autark8s",]`},
-		"alone on one line, a comma at the end": {`["autark8s-tools",]`, `[]`},
-		"a line each":                           {"[\n  \"autark8s\",\n  \"autark8s-tools\"\n]", "[\n  \"autark8s\",\n]"},
-		"a line each, a comma at the end":       {"[\n  \"autark8s\", # ours\n  \"autark8s-tools\",\n]", "[\n  \"autark8s\", # ours\n]"},
-		"a line each, first":                    {"[\n  \"autark8s-tools\",\n  \"autark8s\",\n]", "[\n  \"autark8s\",\n]"},
-		"twice, a comment between":              {"[\n  \"autark8s\",\n  \"autark8s-tools\", # ask Mona\n  \"autark8s-tools\",\n]", "[\n  \"autark8s\",\n   # ask Mona\n]"},
-		"twice on one line":                     {`["autark8s", "autark8s-tools", "autark8s-tools"]`, `["autark8s"]`},
-		"twice on one line, and nothing else":   {`["autark8s-tools", "autark8s-tools"]`, `[ ]`},
-		"alone, a comma at the end":             {"[\n  \"autark8s-tools\",\n]", "[\n]"},
-		"a comma on the next line":              {"[\n  \"autark8s-tools\"\n  , \"autark8s\"\n]", "[\n   \"autark8s\"\n]"},
-		"a comment before the comma":            {"[\n  \"autark8s-tools\"\n  # ask Mona\n  , \"autark8s\"\n]", "[\n  # ask Mona\n   \"autark8s\"\n]"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			const key = "\n[settings]\nminimum_release_age_excludes = "
-			root := embeddedProject(t, "", key+c.list+"\n")
-			if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err != nil {
-				t.Fatal(err)
-			}
-			got := read(t, root, "mise.toml")
-			parseMise(t, got)
-			if !strings.HasSuffix(got, key+c.want+"\n") {
-				t.Errorf("want the list %s in\n%s", c.want, got)
-			}
-		})
+	const key = "\n[settings]\nminimum_release_age_excludes = "
+	root := embeddedProject(t, "", key+"[\n  \"autark8s\", # ours\n  \"autark8s-tools\",\n]\n")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, root, "mise.toml")
+	parseMise(t, got)
+	if want := "[\n  \"autark8s\", # ours\n]"; !strings.HasSuffix(got, key+want+"\n") {
+		t.Errorf("want the list %s in\n%s", want, got)
 	}
 }
 

@@ -95,6 +95,8 @@ includes = ["mise-tasks", "tasks.toml"]
 [settings]
 # A task's `cache` needs it.
 experimental = true
+# A file whose time changed and whose content did not is unchanged, such as after a checkout or a build with the same result.
+task.source_freshness_hash_contents = true
 # The tests start containers and many processes, and machines are shared.
 jobs = 4
 # Tasks run in parallel print each task's output whole, in order, every line

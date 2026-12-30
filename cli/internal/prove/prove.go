@@ -45,9 +45,18 @@ var ErrNoAnswer = errors.New("no answer in time")
 
 // MirrorStays asks the proof about the drive that stays when goes is taken out.
 func MirrorStays(ctx context.Context, env tool.Env, host, goes string) (Stays, error) {
+	return judge(ctx, env, host, goes, "stays")
+}
+
+// MirrorFills asks the proof about the drive that filled is copied from. What only filled holds is passed over.
+func MirrorFills(ctx context.Context, env tool.Env, host, filled string) (Stays, error) {
+	return judge(ctx, env, host, filled, "fill")
+}
+
+func judge(ctx context.Context, env tool.Env, host, goes, mode string) (Stays, error) {
 	env = env.In(env.Root()).With("SSH_OPTIONS", strings.Join(openssh.Options(), " "))
 	var out bytes.Buffer
-	err := run(env.Bash(ctx, mirrorScript, host, goes, "stays"), &out, &out)
+	err := run(env.Bash(ctx, mirrorScript, host, goes, mode), &out, &out)
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) || ctx.Err() != nil {
 		return Stays{}, errors.Join(err, ctx.Err())
