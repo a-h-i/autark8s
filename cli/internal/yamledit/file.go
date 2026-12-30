@@ -11,6 +11,7 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -151,6 +152,9 @@ func uncomment(n *yaml.Node) {
 
 // Get is the value at the path of keys, through aliases and merges; a map it can't read is the File's error.
 func (n *Node) Get(keys ...string) *Node {
+	if !n.file.text(keys) {
+		return &Node{file: n.file}
+	}
 	for _, key := range keys {
 		absent := &Node{file: n.file}
 		if !n.Exists() || deref(n.raw).Kind != yaml.MappingNode {
@@ -289,7 +293,7 @@ func (f *File) fail(err error) {
 
 // make is the value at the path of keys, adding what is missing; override lets the last key be added over a merged one.
 func (n *Node) make(keys []string, override bool) *Node {
-	if !n.live() {
+	if !n.file.text(keys) || !n.live() {
 		return nil
 	}
 	at := n
@@ -367,13 +371,25 @@ func (f *File) some(match func(*yaml.Node) bool) bool {
 	return slices.ContainsFunc(f.docs, in)
 }
 
-// plain says the keys of m, and of each map it merges, are strings written as such, none twice.
+// text says every key can be written as a string, and records the error of one that cannot.
+func (f *File) text(keys []string) bool {
+	if slices.ContainsFunc(keys, func(k string) bool { return !utf8.ValidString(k) }) {
+		f.fail(errors.New("a key is not UTF-8"))
+		return false
+	}
+	return true
+}
+
+// plain says the keys of m, and of each map it merges, are strings written as such, none twice, with one << at most.
 func plain(m *yaml.Node) bool {
-	seen := map[string]bool{}
+	seen, merges := map[string]bool{}, 0
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		k := m.Content[i]
 		switch {
 		case k.Kind == yaml.ScalarNode && isMerge(k):
+			if merges++; merges > 1 || k.Value != "<<" {
+				return false
+			}
 			for _, source := range sources(m.Content[i+1]) {
 				if !plain(source) {
 					return false

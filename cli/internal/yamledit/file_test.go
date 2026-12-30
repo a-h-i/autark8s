@@ -295,6 +295,8 @@ func TestAMapWithKeysThatAreNotPlainStringsIsNeitherReadNorChanged(t *testing.T)
 		"{1: b, a: c}\n",
 		"<<: {!!binary YQ==: b}\nz: 1\n",
 		"<<: [{!!binary YQ==: x}, {a: y}]\n",
+		"{!!merge foo: {a: b}, !!merge bar: {a: c}}\n",
+		"{!!merge foo: {a: b}}\n",
 	} {
 		for name, change := range map[string]func(*Node){
 			"set":    func(d *Node) { d.Set(2, "a") },
@@ -379,6 +381,21 @@ func TestAnErrorOfAChangeNamesNoKey(t *testing.T) {
 		_, err := f.Bytes()
 		if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "line ") {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestAKeyThatIsNotUTF8IsRefused(t *testing.T) {
+	const bad = "\xff"
+	for name, call := range map[string]func(d *Node){
+		"set":    func(d *Node) { d.Set(2, bad) },
+		"append": func(d *Node) { d.Append(2, "new", bad) },
+		"get":    func(d *Node) { d.Get("a", bad) },
+	} {
+		f := parse(t, "a: {x: 1}\n")
+		call(f.Docs()[0])
+		if out, err := f.Bytes(); err == nil {
+			t.Errorf("%s: wrote\n%s", name, out)
 		}
 	}
 }
