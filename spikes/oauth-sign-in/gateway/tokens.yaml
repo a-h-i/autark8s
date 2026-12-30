@@ -1,0 +1,125 @@
+# The token server's name on the shared Gateway, and the ingest's route for its tokens beside the password route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: ListenerSet
+metadata: { name: tokens, namespace: lgtm }
+spec:
+  parentRef: { group: gateway.networking.k8s.io, kind: Gateway, name: public, namespace: gateway }
+  listeners:
+    - name: https-tokens
+      protocol: HTTPS
+      port: 443
+      hostname: tokens.example
+      tls: { mode: Terminate, certificateRefs: [{ name: tokens }] }
+      allowedRoutes: { namespaces: { from: All } }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: dex, namespace: tokens }
+spec:
+  parentRefs: [{ name: tokens, namespace: lgtm, kind: ListenerSet, group: gateway.networking.k8s.io }]
+  rules: [{ matches: [{ path: { type: Exact, value: /token }, method: POST }], backendRefs: [{ name: dex, port: 80 }] }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata: { name: keys, namespace: tokens }
+spec:
+  from: [{ group: gateway.envoyproxy.io, kind: SecurityPolicy, namespace: lgtm }]
+  to: [{ group: "", kind: Service, name: dex }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest-token, namespace: lgtm }
+spec:
+  parentRefs:
+    [{ name: lgtm-listeners, kind: ListenerSet, group: gateway.networking.k8s.io, sectionName: https-observability }]
+  rules:
+    - matches:
+        [
+          {
+            path: { type: PathPrefix, value: /loki/api/v1/push },
+            headers: &bearer [{ name: Authorization, type: RegularExpression, value: "[Bb]earer .+" }],
+          },
+        ]
+      filters:
+        [
+          &tenant {
+            type: RequestHeaderModifier,
+            requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: "%REQ(X-Token-Tenant)%" }] },
+          },
+        ]
+      backendRefs: [{ name: loki, port: 3100 }]
+    - matches: [{ path: { type: PathPrefix, value: /loki/api/v1/rules }, headers: *bearer }]
+      filters: [*tenant]
+      backendRefs: [{ name: loki, port: 3100 }]
+    - matches: [{ path: { type: PathPrefix, value: /mimir/api/v1/push }, headers: *bearer }]
+      filters:
+        [
+          *tenant,
+          { type: URLRewrite, urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /api/v1/push } } },
+        ]
+      backendRefs: [{ name: mimir, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: /mimir/prometheus/config/v1/rules }, headers: *bearer }]
+      filters:
+        [
+          *tenant,
+          {
+            type: URLRewrite,
+            urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /prometheus/config/v1/rules } },
+          },
+        ]
+      backendRefs: [{ name: mimir, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: /tempo/v1/traces }, headers: *bearer }]
+      filters:
+        [
+          *tenant,
+          { type: URLRewrite, urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /v1/traces } } },
+        ]
+      backendRefs: [{ name: echo, port: 80 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata: { name: ingest-token, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-token }]
+  jwt:
+    providers:
+      - name: tokens
+        issuer: https://tokens.example
+        remoteJWKS:
+          {
+            uri: "http://dex.tokens.svc.cluster.local/keys",
+            backendRefs: [{ name: dex, namespace: tokens, port: 80 }],
+            cacheDuration: 10s,
+          }
+        # Never X-Scope-OrgID itself: the JWT filter removes a claim's header from every request of the listener, the password writers' too.
+        # One of the two is in a token: the client's name, or the cluster whose keys signed the exchanged token.
+        claimToHeaders:
+          - { claim: name, header: X-Token-Tenant }
+          - { claim: federated_claims.connector_id, header: X-Token-Tenant }
+          - { claim: federated_claims.user_id, header: X-Writer }
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: one-tenant
+        action: Allow
+        cel: "'x-token-tenant' in request.headers && request.headers['x-token-tenant'].matches('^[a-z0-9-]+$') && (!('x-writer' in request.headers) || request.headers['x-writer'] == 'system:serviceaccount:alloy:alloy')"
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: { name: ingest-retry-refused, namespace: lgtm }
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-token }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest }
+  responseOverride:
+    - match: { statusCodes: [{ type: Value, value: 401 }, { type: Value, value: 403 }] }
+      response: { statusCode: 503 }
+---
+# As the platform has it: the rule syncs escape slashes in their paths.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: ingest-paths, namespace: lgtm }
+spec:
+  targetRefs:
+    [{ group: gateway.networking.k8s.io, kind: ListenerSet, name: lgtm-listeners, sectionName: https-observability }]
+  path: { escapedSlashesAction: KeepUnchanged }

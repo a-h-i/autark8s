@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Usage: new-key <work folder> <seconds to watch>: the token server loses its storage and its signing key; how long are new tokens, an older one and passwords refused?
+set -uo pipefail
+work=$1; . "$work/clients.env"; net=(-s -m 5 --cacert "$work/pki/ca.crt" --connect-to ::127.0.0.1:18443)
+new() { curl "${net[@]}" -u "beta:$SECRET_BETA" -d grant_type=client_credentials -d 'scope=openid profile' https://tokens.example/token | jq -r '.access_token // empty' 2>/dev/null; }
+push() { curl "${net[@]}" -o /dev/null -w '%{http_code}' -X POST "$@" https://ingest.example/tempo/v1/traces; }
+old=$(new); echo "before: $(push -H "Authorization: Bearer $old")"
+kubectl -n tokens delete signingkeies.dex.coreos.com --all >/dev/null; kubectl -n tokens rollout restart deploy/dex >/dev/null; kubectl -n tokens rollout status deploy/dex --timeout 60s >/dev/null
+start=$SECONDS last=
+while (( SECONDS - start < $2 )); do
+  token=$(new) now="new token $(push -H "Authorization: Bearer $token"), older token $(push -H "Authorization: Bearer $old"), password $(push -u alpha:pw-alpha)"
+  [[ $now == "$last" ]] || echo "$((SECONDS - start)) s: $now"; last=$now; sleep 3
+done

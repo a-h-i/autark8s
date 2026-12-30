@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Usage: own-key <work folder> <version>: Alloy signs its own assertion with the host's key and trades it at Hydra; prints whose token each write carries, and the tenant in it.
+set -euo pipefail
+home=$1/own-key-$2; mkdir -p "$home"; : > "$home/log"; cp "$1/pki/host1-own.key" "$home/key"; chmod 644 "$home"/*
+oauth="oauth2 {
+ grant_type = \"urn:ietf:params:oauth:grant-type:jwt-bearer\"
+ client_id = \"host1\"
+ client_certificate_key_file = \"/work/key\"
+ client_certificate_key_id = \"k1\"
+ scopes = [\"hosts\"]
+ token_url = \"http://127.0.0.1:14444/oauth2/token\"
+ endpoint_params = { client_id = \"$(cat "$1/hydra-client")\", client_secret = \"not-a-secret\" }
+}"
+cat > "$home/config.alloy" <<C
+prometheus.exporter.self "a" { }
+prometheus.scrape "a" {
+  targets = prometheus.exporter.self.a.targets
+  scrape_interval = "5s"
+  scrape_timeout = "4s"
+  forward_to = [prometheus.remote_write.a.receiver]
+}
+prometheus.remote_write "a" {
+  endpoint {
+    url = "http://127.0.0.1:18999/metrics"
+    $oauth
+  }
+}
+loki.source.file "a" {
+  targets = [{ "__path__" = "/work/log" }]
+  forward_to = [loki.write.a.receiver]
+}
+loki.write "a" {
+  endpoint {
+    url = "http://127.0.0.1:18999/logs"
+    $oauth
+  }
+}
+C
+python3 -u -c '
+import base64, http.server, json
+class Sink(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        claims = json.loads(base64.urlsafe_b64decode(self.headers["Authorization"].split(".")[1] + "=="))
+        print(self.path, claims["sub"], claims["scope"])
+        self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", 18999), Sink).serve_forever()' > "$home/seen" & sink=$!
+box=oauth-spike-own-key-$2
+podman run -d --rm --name "$box" --network host --security-opt label=disable -v "$home:/work" "docker.io/grafana/alloy:$2" run --server.http.listen-addr=127.0.0.1:15198 --storage.path=/tmp/data --disable-reporting /work/config.alloy >/dev/null
+sleep 5; echo one >> "$home/log"; sleep 7
+echo "$2"; sort "$home/seen" | uniq -c; podman logs "$box" 2>&1 | rg 'level=(warn|error)' | cut -c1-300 | head -3 || true
+podman stop -t 2 "$box" >/dev/null; kill $sink

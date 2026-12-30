@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Usage: assertion <work folder> <version>: Alloy proves itself to Pocket ID on 18411 with a service account token as its client assertion; a local sink prints whose token each path carries.
+set -euo pipefail
+home=$1/assertion-$2; mkdir -p "$home"; [[ -e $home/key ]] || openssl genrsa -out "$home/key" 2048 2>/dev/null; : > "$home/log"
+kubectl -n alloy create token alloy --audience https://tokens.example > "$home/token"; chmod 644 "$home"/*
+# The jwt-bearer grant sends no secret, and its grant_type can be overridden; the key signs an assertion nobody reads.
+oauth="oauth2 {
+ grant_type = \"urn:ietf:params:oauth:grant-type:jwt-bearer\"
+ client_certificate_key_file = \"/work/key\"
+ client_id = \"alpha\"
+ token_url = \"http://localhost:18411/api/oidc/token\"
+ endpoint_params = { grant_type = \"client_credentials\", client_id = \"alpha\", client_assertion_type = \"urn:ietf:params:oauth:client-assertion-type:jwt-bearer\", client_assertion = local.file.token.content }
+}"
+cat > "$home/config.alloy" <<C
+local.file "token" { filename = "/work/token" }
+prometheus.exporter.self "a" { }
+prometheus.scrape "a" {
+  targets = prometheus.exporter.self.a.targets
+  scrape_interval = "5s"
+  scrape_timeout = "4s"
+  forward_to = [prometheus.remote_write.a.receiver]
+}
+prometheus.remote_write "a" {
+  endpoint {
+    url = "http://127.0.0.1:18999/metrics"
+    $oauth
+  }
+}
+loki.source.file "a" {
+  targets = [{ "__path__" = "/work/log" }]
+  forward_to = [loki.write.a.receiver]
+}
+loki.write "a" {
+  endpoint {
+    url = "http://127.0.0.1:18999/logs"
+    $oauth
+  }
+}
+otelcol.receiver.otlp "a" {
+  http { endpoint = "127.0.0.1:15299" }
+  output { traces = [otelcol.exporter.otlphttp.a.input] }
+}
+otelcol.auth.oauth2 "a" {
+  client_id = "alpha"
+  grant_type = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+  client_certificate_key_file = "/work/key"
+  token_url = "http://localhost:18411/api/oidc/token"
+  endpoint_params = { grant_type = ["client_credentials"], client_id = ["alpha"], client_assertion_type = ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"], client_assertion = [local.file.token.content] }
+}
+otelcol.exporter.otlphttp "a" {
+  client {
+    endpoint = "http://127.0.0.1:18999"
+    auth = otelcol.auth.oauth2.a.handler
+  }
+}
+C
+python3 -u -c '
+import base64, http.server, json
+class Sink(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        part = self.headers.get("Authorization", ".").split(".")[1]
+        print(self.path, json.loads(base64.urlsafe_b64decode(part + "==")).get("sub") if part else "no token")
+        self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", 18999), Sink).serve_forever()' > "$home/seen" & sink=$!
+box=oauth-spike-assertion-$2
+podman run -d --rm --name "$box" --network host --security-opt label=disable -v "$home:/work" "docker.io/grafana/alloy:$2" run --server.http.listen-addr=127.0.0.1:15198 --storage.path=/tmp/data --disable-reporting /work/config.alloy >/dev/null
+sleep 6; echo one >> "$home/log"
+curl -s -w "otlp %{http_code}\n" -o /dev/null -H "Content-Type: application/json" -d '{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"00000000000000000000000000000001","spanId":"0000000000000001","name":"s","kind":1,"startTimeUnixNano":"1","endTimeUnixNano":"2"}]}]}]}' 127.0.0.1:15299/v1/traces || true
+sleep 9; echo "$2"; sort "$home/seen" | uniq -c
+podman logs "$box" > "$home/alloy.log" 2>&1
+podman stop -t 2 "$box" >/dev/null; kill $sink

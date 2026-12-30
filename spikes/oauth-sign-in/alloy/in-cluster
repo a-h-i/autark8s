@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Usage: in-cluster <work folder>: the first spike's Alloy, every path of a cluster, signing in with its own projected service account token through Dex.
+set -euo pipefail
+work=$1 here=$(dirname "$(realpath "$0")"); ip=$(kubectl -n envoy-gateway-system get svc envoy-public -o jsonpath='{.spec.clusterIP}')
+kubectl get crd prometheusrules.monitoring.coreos.com >/dev/null 2>&1 || kubectl apply --server-side -f https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.86.1/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml >/dev/null
+kubectl create namespace alloy --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n alloy create configmap server-ca --from-file=ca.crt="$work/pki/ca.crt" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+IP=$ip python3 - "$here/../../mtls-sign-in/alloy/cluster.yaml" <<'P' | kubectl apply -f - >/dev/null
+import os, re, sys
+text = open(sys.argv[1]).read()
+exchange = 'grant_type = "urn:ietf:params:oauth:grant-type:token-exchange", subject_token_type = "urn:ietf:params:oauth:token-type:id_token", connector_id = "alpha", subject_token = local.file.token.content'
+oauth = ('tls_config { ca_file = "/server/ca.crt" }\n    oauth2 {\n      client_id = "clusters"\n      client_secret = "not-a-secret"\n      token_url = "https://tokens.example/token"\n'
+         '      scopes = ["openid", "federated:id"]\n      endpoint_params = { ' + exchange + ' }\n      tls_config { ca_file = "/server/ca.crt" }\n    }\n').replace("\n", "\n    ")
+text = re.sub(r'tls_config \{\n[^}]*\}\n', lambda m: oauth + "\n", text)
+text = re.sub(r'    otelcol\.receiver.*?(?=    mimir\.rules)', '    local.file "token" { filename = "/token/token" }\n', text, flags=re.S)
+parts = [p for p in text.split("\n---\n") if "cert-manager.io" not in p]
+text = "\n---\n".join(parts).replace("INGEST_IP, hostnames: [ingest.example]", os.environ["IP"] + ", hostnames: [ingest.example, tokens.example]")
+text = text.replace("- { name: client, mountPath: /client, readOnly: true }", "- { name: token, mountPath: /token, readOnly: true }")
+text = text.replace("- { name: client, secret: { secretName: ingest-client } }", '- { name: token, projected: { sources: [{ serviceAccountToken: { path: token, audience: "https://tokens.example", expirationSeconds: 600 } }] } }')
+print(text)
+P
+kubectl -n alloy rollout status deploy/alloy --timeout 60s | tail -1

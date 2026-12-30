@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Usage: setup <work folder>: puts the platform's shape, the stores and Dex on the cluster of KUBECONFIG, with throwaway keys and secrets in the folder. LIFE and ROTATION set Dex's token life and key rotation.
+set -euo pipefail
+work=$1 here=$(dirname "$(realpath "$0")"); base=$here/../mtls-sign-in; mkdir -p "$work/pki"
+if [[ ! -e $work/pki/server.key ]]; then
+  for host in server:ingest grafana:grafana tokens:tokens; do
+    name=${host%:*}
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$work/pki/$name.key" -subj "/CN=$name" -addext "subjectAltName=DNS:${host#*:}.example" -days 30 -out "$work/pki/$name.crt" 2>/dev/null
+  done
+  cat "$work"/pki/{server,tokens}.crt > "$work/pki/ca.crt"
+  openssl genrsa -out "$work/pki/gamma.key" 2048 2>/dev/null; openssl genrsa -out "$work/pki/stranger.key" 2048 2>/dev/null
+  for who in BETA HOST1 HOST2; do echo "SECRET_$who=$(openssl rand -hex 24)"; done > "$work/clients.env"
+fi
+put() { kubectl create --dry-run=client -o yaml "$@" | kubectl apply -f - ; }
+kubectl apply -f "$base/gateway/base.yaml" -f "$base/gateway/stores.yaml"
+for name in server grafana tokens; do put -n lgtm secret tls $name --cert "$work/pki/$name.crt" --key "$work/pki/$name.key"; done
+put -n lgtm secret generic ingest-htpasswd --from-literal=.htpasswd="$(printf 'alpha:{SHA}%s\nhosts:{SHA}%s\n' "$(printf pw-alpha | openssl sha1 -binary | base64)" "$(printf pw-hosts | openssl sha1 -binary | base64)")"
+kubectl create namespace tokens --dry-run=client -o yaml | kubectl apply -f -
+put -n tokens secret generic clients --from-env-file "$work/clients.env"
+doc() { jq -nc --arg i "$1" --arg k "$2" '{issuer:$i,jwks_uri:$k,authorization_endpoint:"https://unused",token_endpoint:"https://unused",id_token_signing_alg_values_supported:["RS256"]}'; }
+kubectl get --raw /openid/v1/jwks > "$work/alpha-keys"
+"$here/sign" jwks "$work/pki/gamma.key" > "$work/gamma-keys"
+put -n tokens configmap issuers --from-literal=alpha="$(doc https://kubernetes.default.svc.cluster.local http://issuers.tokens/alpha/keys)" --from-file=alpha-keys="$work/alpha-keys" \
+  --from-literal=gamma="$(doc https://gamma.example:6443 http://issuers.tokens/gamma/keys)" --from-file=gamma-keys="$work/gamma-keys"
+sed "s/LIFE/${LIFE:-5m}/; s/ROTATION/${ROTATION:-6h}/" "$here/server/dex.yaml" | kubectl apply -f -
+yq "select(.metadata.name == \"ingest\")" "$base/gateway/routes-on-stores.yaml" | kubectl apply -f -
+kubectl apply -f "$here/gateway/tokens.yaml"

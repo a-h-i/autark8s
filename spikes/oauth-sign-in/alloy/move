@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Usage: move <work folder> <version>: an Alloy goes from its password to OAuth2 by a reload, while a line is written every 50 ms.
+set -euo pipefail
+. "$1/clients.env"; run=$(date +%s); home=$1/move-$run; mkdir -p "$home"; box=oauth-spike-move-$run
+cp "$1/pki/ca.crt" "$home/"; printf %s "$SECRET_HOST1" > "$home/secret"; : > "$home/log"
+config() {
+  cat <<C
+prometheus.exporter.self "a" { }
+prometheus.scrape "a" {
+  targets = prometheus.exporter.self.a.targets
+  scrape_interval = "5s"
+  scrape_timeout = "4s"
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+prometheus.remote_write "default" {
+  external_labels = { run = "$run" }
+  endpoint {
+    url = "https://ingest.example:18443/mimir/api/v1/push"
+    tls_config { ca_file = "/work/ca.crt" }
+    $1
+  }
+}
+loki.source.file "a" {
+  targets = [{ "__path__" = "/work/log", "run" = "$run" }]
+  forward_to = [loki.write.default.receiver]
+}
+loki.write "default" {
+  endpoint {
+    url = "https://ingest.example:18443/loki/api/v1/push"
+    tls_config { ca_file = "/work/ca.crt" }
+    $1
+  }
+}
+C
+}
+password=$'basic_auth {\n username = "hosts"\n password = "pw-hosts"\n }'
+oauth=$'oauth2 {\n client_id = "host1"\n client_secret_file = "/work/secret"\n token_url = "https://tokens.example:18443/token"\n scopes = ["openid", "profile"]\n tls_config { ca_file = "/work/ca.crt" }\n }'
+config "$password" > "$home/config.alloy"; chmod 644 "$home"/*
+podman run -d --rm --name "$box" --network host --security-opt label=disable --add-host ingest.example:127.0.0.1 --add-host tokens.example:127.0.0.1 -v "$home:/work" "docker.io/grafana/alloy:$2" \
+  run --server.http.listen-addr=127.0.0.1:15190 --storage.path=/tmp/data --disable-reporting /work/config.alloy >/dev/null
+sleep 4
+( for i in $(seq 1 500); do echo "seq=$i" >> "$home/log"; sleep 0.05; done ) & writer=$!
+sleep 12; config "$oauth" > "$home/config.alloy"; curl -s -X POST 127.0.0.1:15190/-/reload; echo
+wait $writer; sleep 6
+curl -s -H 'X-Scope-OrgID: hosts' -G http://127.0.0.1:18900/loki/api/v1/query --data-urlencode "query=sum(count_over_time({run=\"$run\"}[10m]))" | jq -r '"lines written 500, in the tenant hosts "+.data.result[0].value[1]'
+curl -s 127.0.0.1:15190/metrics | rg '^(loki_write_dropped_entries_total|prometheus_remote_storage_samples_(failed|dropped)_total)' | rg -v ' 0$' | cut -c1-140 || true
+podman logs "$box" 2>&1 | rg "level=(warn|error)" | cut -c1-420 | tail -3 || true; podman stop -t 2 "$box" >/dev/null

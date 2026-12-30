@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Usage: more <work folder>: 40 more tenants with nothing changed at the ingest, then one host shut out at the ingest and at the token server.
+set -uo pipefail
+work=$1; . "$work/clients.env"; net=(-s -m 8 --cacert "$work/pki/ca.crt" --connect-to ::127.0.0.1:18443)
+token() { curl "${net[@]}" -u "$1:$2" -d grant_type=client_credentials -d 'scope=openid profile' https://tokens.example/token | jq -r '.access_token // .error'; }
+push() { curl "${net[@]}" -w ' %{http_code}' -X POST -H "Authorization: Bearer $1" https://ingest.example/tempo/v1/traces; }
+config() { kubectl -n tokens get configmap dex -o jsonpath='{.data.config\.yaml}'; }
+use() { kubectl -n tokens create configmap dex --from-file=config.yaml="$1" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; kubectl -n tokens rollout restart deploy/dex >/dev/null; kubectl -n tokens rollout status deploy/dex --timeout 60s >/dev/null; sleep 1; }
+config > "$work/dex-before.yaml"; policy=$(kubectl -n lgtm get securitypolicy ingest-token -o jsonpath='{.metadata.generation}')
+yq '.staticClients += [range(1;41) | {"id": "t" + (. | tostring), "name": "t" + (. | tostring), "secret": "throwaway"}]' "$work/dex-before.yaml" > "$work/dex-many.yaml" 2>/dev/null || python3 - "$work" <<'P'
+import sys
+work = sys.argv[1]
+text = open(f"{work}/dex-before.yaml").read()
+new = "".join(f"  - {{ id: t{i}, name: t{i}, secret: throwaway }}\n" for i in range(1, 41))
+open(f"{work}/dex-many.yaml", "w").write(text.replace("staticClients:\n", "staticClients:\n" + new))
+P
+use "$work/dex-many.yaml"; ok=0
+for i in {1..40}; do [[ $(push "$(token t$i throwaway)" | jq -r '.headers["X-Scope-Orgid"][0]? // empty' 2>/dev/null | head -1) == t$i ]] && ok=$((ok + 1)); done
+echo "$ok of 40 new tenants passed as themselves; the ingest's policy is at generation $(kubectl -n lgtm get securitypolicy ingest-token -o jsonpath='{.metadata.generation}'), was $policy"
+one=$(token host1 "$SECRET_HOST1") two=$(token host2 "$SECRET_HOST2")
+codes() { echo "$1: host 1 $(push "$one" | tail -c 3), host 2 $(push "$two" | tail -c 3), a new token for host 1: $(token host1 "$SECRET_HOST1" | cut -c1-14)"; }
+codes "before"
+kubectl -n lgtm get securitypolicy ingest-token -o json | jq '.spec.authorization.rules |= [{name:"lost-hosts",action:"Deny",principal:{jwt:{provider:"tokens",claims:[{name:"aud",values:["host1"]}]}}}] + .' | kubectl replace -f - >/dev/null; sleep 4
+codes "a deny rule at the ingest"
+kubectl -n lgtm get securitypolicy ingest-token -o json | jq '.spec.authorization.rules |= .[1:]' | kubectl replace -f - >/dev/null
+rg -v 'id: host1,' "$work/dex-before.yaml" > "$work/dex-less.yaml"; use "$work/dex-less.yaml"
+codes "host 1 out of the token server"
+use "$work/dex-before.yaml"

@@ -1,0 +1,103 @@
+# Dex as the token server: clients in its configuration, state in Kubernetes objects, only /token exposed.
+apiVersion: v1
+kind: Namespace
+metadata: { name: tokens }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: dex, namespace: tokens }
+data:
+  config.yaml: |
+    issuer: https://tokens.example
+    storage: { type: kubernetes, config: { inCluster: true } }
+    web: { http: 0.0.0.0:5556 }
+    telemetry: { http: 0.0.0.0:5558 }
+    signer: { type: local, config: { keysRotationPeriod: ROTATION } }
+    expiry: { idTokens: LIFE }
+    oauth2: { grantTypes: [client_credentials, "urn:ietf:params:oauth:grant-type:token-exchange"] }
+    # A writer with a secret: its name is the tenant, and it can't choose another.
+    staticClients:
+      - { id: beta, name: beta, secretEnv: SECRET_BETA }
+      - { id: host1, name: hosts, secretEnv: SECRET_HOST1 }
+      - { id: host2, name: hosts, secretEnv: SECRET_HOST2 }
+      # Clusters that exchange their service account token; the secret proves nothing.
+      - { id: clusters, name: clusters, secret: not-a-secret }
+    # A cluster without a secret: its issuer, and a copy of its public keys. The connector's id is the tenant.
+    connectors:
+      - type: oidc
+        id: alpha
+        name: alpha
+        config: { issuer: "http://issuers.tokens/alpha", issuerAlias: "https://kubernetes.default.svc.cluster.local", clientID: unused, clientSecret: unused, redirectURI: "https://tokens.example/callback", userNameKey: sub, scopes: [openid] }
+      - type: oidc
+        id: gamma
+        name: gamma
+        config: { issuer: "http://issuers.tokens/gamma", issuerAlias: "https://gamma.example:6443", clientID: unused, clientSecret: unused, redirectURI: "https://tokens.example/callback", userNameKey: sub, scopes: [openid] }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dex, namespace: tokens }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: dex }
+rules:
+  - { apiGroups: [dex.coreos.com], resources: ["*"], verbs: ["*"] }
+  - { apiGroups: [apiextensions.k8s.io], resources: [customresourcedefinitions], verbs: [create, get, list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: dex }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: dex }
+subjects: [{ kind: ServiceAccount, name: dex, namespace: tokens }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: dex, namespace: tokens }
+spec:
+  selector: { matchLabels: { app: dex } }
+  template:
+    metadata: { labels: { app: dex } }
+    spec:
+      serviceAccountName: dex
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.46.1
+          args: [dex, serve, /config/config.yaml]
+          envFrom: [{ secretRef: { name: clients } }]
+          readinessProbe: { httpGet: { path: /healthz/ready, port: 5558 } }
+          volumeMounts: [{ name: config, mountPath: /config }]
+      volumes: [{ name: config, configMap: { name: dex } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: dex, namespace: tokens }
+spec: { selector: { app: dex }, ports: [{ port: 80, targetPort: 5556 }] }
+---
+# The clusters' discovery documents and public keys, as plain files.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: issuers, namespace: tokens }
+spec:
+  selector: { matchLabels: { app: issuers } }
+  template:
+    metadata: { labels: { app: issuers } }
+    spec:
+      containers:
+        - name: httpd
+          image: docker.io/library/busybox:1.37
+          command: [httpd, -f, -p, "8080", -h, /www]
+          volumeMounts: [{ name: files, mountPath: /www }]
+      volumes:
+        - name: files
+          configMap:
+            name: issuers
+            items:
+              - { key: alpha, path: alpha/.well-known/openid-configuration }
+              - { key: alpha-keys, path: alpha/keys }
+              - { key: gamma, path: gamma/.well-known/openid-configuration }
+              - { key: gamma-keys, path: gamma/keys }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: issuers, namespace: tokens }
+spec: { selector: { app: issuers }, ports: [{ port: 80, targetPort: 8080 }] }

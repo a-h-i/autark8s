@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: hydra <work folder>: Hydra on 14444, a host that signs with its own key and a cluster with its service account token; what each gets, and what is refused.
+set -uo pipefail
+work=$1 here=$(dirname "$(realpath "$0")"); url=http://127.0.0.1:14444 admin=http://127.0.0.1:14445
+podman run -d --rm --name oauth-hydra --network host -e DSN=memory -e URLS_SELF_ISSUER=$url -e SECRETS_SYSTEM=$(openssl rand -hex 16) -e STRATEGIES_ACCESS_TOKEN=jwt -e STRATEGIES_JWT_SCOPE_CLAIM=string \
+  -e SERVE_PUBLIC_PORT=14444 -e SERVE_ADMIN_PORT=14445 -e SERVE_ADMIN_HOST=127.0.0.1 -e TTL_ACCESS_TOKEN=5m docker.io/oryd/hydra:v26.2.0 serve all --dev >/dev/null
+for _ in {1..30}; do curl -sf $admin/health/ready >/dev/null && break; sleep 0.5; done
+post() { curl -s -H 'Content-Type: application/json' "$admin/admin/$1" -d "$2"; }
+client=$(post clients '{"client_name":"writers","grant_types":["urn:ietf:params:oauth:grant-type:jwt-bearer"],"scope":"hosts alpha beta","token_endpoint_auth_method":"client_secret_post","client_secret":"not-a-secret"}' | jq -r .client_id)
+trust() { post trust/grants/jwt-bearer/issuers "$(jq -nc --arg i "$1" --arg s "$2" --arg c "$3" --argjson k "$4" '{issuer:$i,subject:$s,scope:[$c],jwk:$k,expires_at:"2036-01-01T00:00:00Z"}')" | jq -c '{issuer,subject,scope,error}'; }
+[[ -e $work/pki/host1-own.key ]] || openssl genrsa -out "$work/pki/host1-own.key" 2048 2>/dev/null
+trust host1 host1 hosts "$("$here/../sign" jwks "$work/pki/host1-own.key" | jq -c '.keys[0]')"
+trust https://kubernetes.default.svc.cluster.local system:serviceaccount:alloy:alloy alpha "$(jq -c '.keys[0]' "$work/alpha-keys")"
+echo "$client" > "$work/hydra-client"
+ask() { local out; out=$(curl -s $url/oauth2/token -d grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer -d "client_id=$client" -d client_secret=not-a-secret -d "scope=$2" --data-urlencode "assertion=$3")
+  echo "$1: $(jq -r '.access_token // empty' <<<"$out" | cut -d. -f2 | tr _- /+ | base64 -d 2>/dev/null) $(jq -r '.error_description // empty' <<<"$out" | tail -c 170)"; }
+own() { "$here/../sign" jwt "$work/pki/${2:-host1-own}.key" "{\"iss\":\"$1\",\"sub\":\"$1\",\"aud\":\"$url/oauth2/token\",\"jti\":\"$RANDOM$RANDOM\"}"; }
+sa=$(kubectl -n alloy create token alloy --audience $url/oauth2/token)
+ask "host 1 asks for hosts" hosts "$(own host1)"
+ask "host 1 asks for alpha" alpha "$(own host1)"
+ask "host 1 asks for hosts and alpha" "hosts alpha" "$(own host1)"
+ask "a stranger as host 1" hosts "$(own host1 stranger)"
+ask "alpha's service account token" alpha "$sa"
+ask "the same token again" alpha "$sa"
+ask "alpha's token for another audience" alpha "$(kubectl -n alloy create token alloy --audience other)"
+ask "another service account" alpha "$(kubectl -n default create token default --audience $url/oauth2/token)"

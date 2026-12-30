@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Usage: judge <work folder>: asks the token server and the ingest for each case, and prints the status and the tenant the backend saw.
+set -uo pipefail
+work=$1 here=$(dirname "$(realpath "$0")") H=X-Scope-OrgID; . "$work/clients.env"
+net=(-s -m 8 --cacert "$work/pki/ca.crt" --connect-to ::127.0.0.1:18443)
+ask() { curl "${net[@]}" "$@" https://tokens.example/token; }
+# token <client> <secret> [more form fields]: the client credentials grant.
+token() { local id=$1 secret=$2; shift 2; ask -u "$id:$secret" -d grant_type=client_credentials --data-urlencode "scope=${SCOPE:-openid profile}" "$@" | jq -r '.access_token // "refused: \(.error) \(.error_description)"'; }
+# trade <connector> <service account token> [scope]: the exchange grant.
+trade() { ask -u clusters:not-a-secret -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange -d subject_token_type=urn:ietf:params:oauth:token-type:id_token -d "connector_id=$1" -d "subject_token=$2" --data-urlencode "scope=${3:-openid federated:id}" | jq -r '.access_token // "refused: \(.error) \(.error_description)"'; }
+try() {
+  local want=$1 seen=$2 name=$3 out code got mark=BAD; shift 3
+  out=$(curl "${net[@]}" -w '\n%{http_code}' -X POST "$@" https://ingest.example/tempo/v1/traces)
+  code=${out##*$'\n'}; got=$(jq -r '.headers["X-Scope-Orgid"]//[]|join("+")' <<<"${out%$'\n'*}" 2>/dev/null)
+  [[ $code == "$want" && $got == "$seen" ]] && mark=ok
+  printf '%-4s %s (want %s)  tenant %-10s %s\n' "$mark" "$code" "$want" "[$got]" "$name"
+}
+with() { printf 'Authorization: Bearer %s' "$1"; }
+deny() { local mark=BAD; [[ $2 == refused:* ]] && mark=ok; printf '%-4s %s: %s\n' "$mark" "$1" "${2:0:110}"; }
+beta=$(token beta "$SECRET_BETA") host1=$(token host1 "$SECRET_HOST1")
+kubectl create namespace alloy --dry-run=client -o yaml | kubectl apply -f - >/dev/null; kubectl -n alloy create serviceaccount alloy --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+sa=$(kubectl -n alloy create token alloy --audience https://tokens.example) other=$(kubectl -n default create token default --audience https://tokens.example) wrong=$(kubectl -n alloy create token alloy --audience someone-else)
+gamma=$("$here/sign" jwt "$work/pki/gamma.key" '{"iss":"https://gamma.example:6443","sub":"system:serviceaccount:alloy:alloy","aud":["https://tokens.example"]}')
+alpha=$(trade alpha "$sa")
+if [[ -n ${SHOW:-} ]]; then for t in "$beta" "$alpha"; do cut -d. -f2 <<<"$t" | tr _- /+ | base64 -d 2>/dev/null; echo; done; fi
+echo "At the ingest"
+try 200 beta "beta, names no tenant" -H "$(with "$beta")"
+try 200 beta "beta claims alpha" -H "$(with "$beta")" -H "$H: alpha"
+try 200 beta "beta claims alpha in two headers" -H "$(with "$beta")" -H "$H: alpha" -H "$H: gamma"
+try 200 hosts "host 1 claims alpha" -H "$(with "$host1")" -H "$H: alpha"
+try 200 hosts "host 2" -H "$(with "$(token host2 "$SECRET_HOST2")")"
+try 200 alpha "alpha by its service account token, claims beta" -H "$(with "$alpha")" -H "$H: beta"
+try 200 gamma "gamma by its service account token" -H "$(with "$(trade gamma "$gamma")")"
+try 200 alpha "alpha forges the header of the writer's name" -H "$(with "$alpha")" -H "X-Writer: x"
+try 503 "" "another workload of alpha" -H "$(with "$(trade alpha "$other")")"
+try 503 "" "alpha asks for the scope profile too" -H "$(with "$(trade alpha "$sa" "openid federated:id profile")")"
+try 503 "" "alpha asks for the scope profile only" -H "$(with "$(trade alpha "$sa" "openid profile")")"
+try 503 "" "beta asks for no scope with its name, claims alpha" -H "$(with "$(SCOPE=openid token beta "$SECRET_BETA")")" -H "$H: alpha"
+try 503 "" "beta asks for no scope with its name, forges the claim's header" -H "$(with "$(SCOPE=openid token beta "$SECRET_BETA")")" -H "X-Token-Tenant: alpha"
+try 503 "" "the service account token itself" -H "$(with "$sa")" -H "$H: alpha"
+try 503 "" "a token of another issuer's key, with our issuer's name" -H "$(with "$("$here/sign" jwt "$work/pki/stranger.key" '{"iss":"https://tokens.example","name":"alpha"}')")"
+try 503 "" "a token of another issuer" -H "$(with "$("$here/sign" jwt "$work/pki/stranger.key" '{"iss":"https://other.example","name":"alpha"}')")" -H "$H: alpha"
+try 503 "" "a token whose claims were changed" -H "$(with "$(cut -d. -f1 <<<"$beta").$(printf '{"iss":"https://tokens.example","exp":4000000000,"name":"alpha"}' | base64 -w0 | tr /+ _- | tr -d =).$(cut -d. -f3 <<<"$beta")")"
+[[ -e $work/old-token ]] && try 503 "" "an ended token" -H "$(with "$(cat "$work/old-token")")"
+try 503 "" "no token, claims alpha" -H "$H: alpha"
+try 200 alpha "password of alpha claims beta" -u alpha:pw-alpha -H "$H: beta"
+echo "At the token server"
+deny "beta with host 1's secret" "$(token beta "$SECRET_HOST1")"
+deny "beta as client alpha" "$(token alpha "$SECRET_BETA")"
+deny "beta asks for another client's audience" "$(SCOPE="openid profile audience:server:client_id:host1" token beta "$SECRET_BETA")"
+deny "alpha's token through gamma's connector" "$(trade gamma "$sa")"
+deny "gamma's token through alpha's connector" "$(trade alpha "$gamma")"
+deny "a stranger with gamma's names" "$(trade gamma "$("$here/sign" jwt "$work/pki/stranger.key" '{"iss":"https://gamma.example:6443","sub":"system:serviceaccount:alloy:alloy","aud":["https://tokens.example"]}')")"
+echo "What Dex lets through (nothing is gained without alpha's own token)"
+known() { printf '     %s: %s\n' "$1" "$([[ $2 == refused:* ]] && echo "$2" || echo accepted)"; }
+known "a client with a secret uses the exchange" "$(ask -u "beta:$SECRET_BETA" -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange -d subject_token_type=urn:ietf:params:oauth:token-type:id_token -d connector_id=alpha -d "subject_token=$sa" -d "scope=openid federated:id" | jq -r '.access_token // "refused: \(.error)"')"
+known "alpha's service account token made for another audience" "$(trade alpha "$wrong")"
