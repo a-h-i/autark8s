@@ -432,8 +432,13 @@ e2e_runbook_repeats() {
 # The address is that of the first of the control planes, given as one word with spaces between them; the others join it.
 # A worker that left with its host (E2E_DROPPED_WORKER) has its node deleted once the API answers.
 e2e_recover_etcd() {
-  local stage=$1 cluster=$2 cp_ip=$3 worker_ip=$5 cps
-  read -ra cps <<<"$4"
+  e2e_recover_start "$@"
+  e2e_recover_rest "$@"
+}
+
+# Steps 1 and 2 of the procedure, with the arguments of e2e_recover_etcd.
+e2e_recover_start() {
+  local stage=$1 cluster=$2 cp_ip=$3
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$stage:recover"; then
     e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $cluster)\" &&
@@ -445,6 +450,12 @@ e2e_recover_etcd() {
   [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
   e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
   e2e_runbook_repeats 60 "kubectl get --raw /readyz"
+}
+
+# Steps 3 to 5 of the procedure, with the arguments of e2e_recover_etcd.
+e2e_recover_rest() {
+  local stage=$1 cp_ip=$3 worker_ip=$5 cps
+  read -ra cps <<<"$4"
   if [[ -n ${E2E_DROPPED_WORKER:-} ]]; then
     e2e_runbook "kubectl delete node $E2E_DROPPED_WORKER"
   fi

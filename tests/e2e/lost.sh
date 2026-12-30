@@ -7,12 +7,19 @@
 # and brings them back on the same hosts from an etcd snapshot, with the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md,
 # in the run's copy. The second server cannot hold a control plane of the first one's size beside the worker. Each runbook command
 # runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands in the order the page gives them.
+# With --one-left broken the second control plane by name is left with a broken etcd, and the commands are those of
+# docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md: that one is wiped and recovered, and then sync makes the other two again.
 # The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
 
-# shellcheck disable=SC2034
+# shellcheck disable=SC2034,SC2153 # B_* are of rebuild.sh.
 e2e_lost_names() {
   e2e_lost_cps
   L_CLUSTER=small L_CP_IP=10.32.1.10
+  L_LOST=("${E2E_CPS[@]}") L_LOST_HOSTS=("${E2E_CP_HOSTS[@]}")
+  if [[ -n ${E2E_ONE_LEFT:-} ]]; then
+    e2e_rebuild_names
+    L_CP_IP=$B_CP_IP L_LOST=("${B_LOST[@]}") L_LOST_HOSTS=("${B_LOST_HOSTS[@]}")
+  fi
   L_TOPOLOGY=topology/clusters/small.yaml
   L_BEFORE=e2e-lost-before L_AFTER=e2e-lost-after L_SECRET=e2e-lost-secret L_SECRET_VALUE=e2e-lost-value
   L_CLAIM=e2e-lost-claim L_FILE_VALUE="e2e-lost-file-$(date +%s%N)" L_WORKER=small-worker-1 L_WORKER_IP=10.32.1.11
@@ -107,6 +114,7 @@ e2e_lost_churn() {
 }
 
 e2e_lost_destroy() {
+  local -a E2E_CPS=("${L_LOST[@]}") E2E_CP_HOSTS=("${L_LOST_HOSTS[@]}")
   e2e_lose_cps
   e2e_lost_credentials
 }
@@ -132,18 +140,21 @@ fi'
 }
 
 e2e_lost_sync_dry() {
+  local -a E2E_CPS=("${L_LOST[@]}") E2E_CP_HOSTS=("${L_LOST_HOSTS[@]}")
   e2e_lost_cps_plan "$E2E_WORK/sync-lost.log"
 }
 
 e2e_lost_sync_apply() {
   e2e_runbook "autark8s cluster sync $L_CLUSTER --apply"
+  [[ -z ${E2E_ONE_LEFT:-} ]] || return 0
   e2e_wait 300 e2e_etcd_waits "$L_CP_IP" || e2e_fail bootstrap "etcd must wait without data on the new VM: sync's apply did not bootstrap it, and it did not start by itself ($(e2e_etcd_shown "$L_CP_IP"))"
   e2e_runbook "talosctl -n $L_CP_IP service etcd" || true
   e2e_runbook "talosctl -n $L_CP_IP get etcdmembershipstatus" || true
 }
 
+# e2e_lost_recover [<part>]: the procedure, or with --one-left its steps before the sync (e2e_recover_start) or after it (e2e_recover_rest).
 e2e_lost_recover() {
-  e2e_recover_etcd "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "${E2E_CPS[*]}" "$L_WORKER_IP"
+  "${1:-e2e_recover_etcd}" "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "${E2E_CPS[*]}" "$L_WORKER_IP"
 }
 
 e2e_judge_lost_nodes() {
@@ -214,16 +225,21 @@ kubectl get pvc -A" | tee "$E2E_WORK/sync-after.log"
 }
 
 e2e_lost_stage() {
-  local step
+  local step recover=()
   e2e_lost_names
   export TALOSCONFIG
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig "$L_CLUSTER")
   e2e_step lost-snapshot "$E2E_WORK/lost-snapshot.log" e2e_lost_snapshot
   e2e_step lost-destroy "$E2E_WORK/lost-destroy.log" e2e_lost_destroy
+  if [[ -n ${E2E_ONE_LEFT:-} ]]; then
+    e2e_step lost-left "$E2E_WORK/lost-left.log" e2e_rebuild_left
+    e2e_step lost-recover "$E2E_WORK/lost-recover.log" e2e_lost_recover e2e_recover_start
+    recover=(e2e_recover_rest)
+  fi
   e2e_step lost-sync-dry "$E2E_WORK/lost-sync-dry.log" e2e_lost_sync_dry
   cat "$E2E_WORK/lost-sync-dry.log" >&2
   e2e_step lost-sync-apply "$E2E_WORK/lost-sync-apply.log" e2e_lost_sync_apply
-  e2e_step lost-recover "$E2E_WORK/lost-recover.log" e2e_lost_recover
+  e2e_step "lost-recover${recover:+-rest}" "$E2E_WORK/lost-recover${recover:+-rest}.log" e2e_lost_recover "${recover[@]}"
   [[ $E2E_THREE != true ]] || e2e_step lost-join "$E2E_WORK/lost-join.log" e2e_judge_etcd join
   for step in nodes pods scheduling flux state secret claim sync; do
     e2e_step "lost-$step" "$E2E_WORK/lost-$step.log" "e2e_judge_lost_$step"
