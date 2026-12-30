@@ -233,3 +233,27 @@ func TestEndOfMappingRefusesAValueThatGoesOnToTheNextLineAndEndsAtOneThatDoesNot
 		}
 	}
 }
+
+func TestACRLFFileKeepsItsCommentsWithNoLineAdded(t *testing.T) {
+	const text = "# one\n#\n# two\n\n# three\na: 1 # beside\n# four\n# five\nb: |\n  x\n  y\n"
+	crlf := strings.ReplaceAll(text, "\n", "\r\n")
+
+	path := filepath.Join(t.TempDir(), "a.yaml")
+	if err := os.WriteFile(path, []byte(crlf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Edit(path, func([]*yaml.Node) (bool, error) { return true, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != text {
+		t.Errorf("Edit: %q, %v", got, err)
+	}
+
+	file, err := Parse([]byte(crlf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := file.Bytes(); err != nil || string(got) != text {
+		t.Errorf("Bytes: %q, %v", got, err)
+	}
+}

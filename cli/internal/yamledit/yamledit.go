@@ -65,9 +65,9 @@ func Read(path string) ([]*yaml.Node, error) {
 	return docs, nil
 }
 
-// Decode decodes every document of raw.
+// Decode decodes every document of raw, with each CRLF as LF.
 func Decode(raw []byte) ([]*yaml.Node, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec := yaml.NewDecoder(bytes.NewReader(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))))
 	var docs []*yaml.Node
 	for {
 		var doc yaml.Node
