@@ -10,12 +10,12 @@ import (
 	"testing"
 )
 
-// tempoDefaults is what Tempo 3.1.2 reports under defaults at /status/runtime_config with the platform's values, without what it also
-// reads from there for a tenant with an entry of its own.
-const tempoDefaults = `
+// tempoBuiltIn are the defaults of Tempo 3.1.2's own, as it reports them at /status/runtime_config, without those it also reads for a
+// tenant with an entry of its own.
+const tempoBuiltIn = `
 ingestion: {rate_limit_bytes: 30000000, burst_size_bytes: 30000000, max_traces_per_user: 10000}
 read: {max_bytes_per_tag_values_query: 1000000}
-metrics_generator: {processors: [service-graphs, span-metrics], generate_native_histograms: classic}
+metrics_generator: {generate_native_histograms: classic}
 global: {max_bytes_per_trace: 5000000}
 `
 
@@ -23,10 +23,15 @@ func TestAClusterWithItsOwnTracePeriodKeepsTemposLimits(t *testing.T) {
 	p := newRetentionProject(t, "mon", "dev")
 	p.retains(t, "dev", map[string]any{"traces": "3d"})
 	p.syncs(t, "dev")
-	entry, _ := at(p.inForce(t)["tempo"], "tempo", "per_tenant_overrides", "dev").(map[string]any)
+	tempo := p.inForce(t)["tempo"]
+	entry, _ := at(tempo, "tempo", "per_tenant_overrides", "dev").(map[string]any)
 	limits := maps.Clone(entry)
 	delete(limits, "compaction")
-	if want := decoded(t, []byte(tempoDefaults))[0]; !reflect.DeepEqual(limits, want) {
+	platforms, _ := at(tempo, "tempo", "overrides", "defaults").(map[string]any)
+	if len(platforms) == 0 {
+		t.Fatal("the HelmRelease of Tempo has no defaults for every tenant")
+	}
+	if want := laidOver(decoded(t, []byte(tempoBuiltIn))[0], platforms); !reflect.DeepEqual(limits, want) {
 		t.Errorf("Tempo holds dev to %v, want its defaults %v", limits, want)
 	}
 }
