@@ -10,6 +10,7 @@
 #MISE   "tofu/modules/**",
 #MISE   "docs/troubleshooting/**",
 #MISE   "scripts/check-fixture",
+#MISE   "scripts/lib/lib.sh",
 #MISE   ".gitignore",
 #MISE   ".mise/**",
 #MISE   "mise.lock",

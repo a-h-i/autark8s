@@ -4,6 +4,9 @@
 #MISE   "scripts/traced",
 #MISE   "tests/e2e/**",
 #MISE   "tests/scripts/e2e_run.bash",
+#MISE   "adi/**",
+#MISE   "cli/**",
+#MISE   "go.work",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-run"]
 #MISE output="summary"
