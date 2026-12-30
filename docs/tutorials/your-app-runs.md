@@ -10,7 +10,7 @@ eval "$(autark8s cluster kubeconfig demo)"
 
 ## 1. Give the worker a disk
 
-A database needs a disk that stays when its program restarts or is replaced. In `topology/clusters/demo.yaml`, add `data_disks` at the end of `demo-worker-1`:
+A database needs a disk that stays when its container restarts or is replaced. In `topology/clusters/demo.yaml`, add `data_disks` at the end of `demo-worker-1`:
 
 ```yaml
 node_pools:
@@ -25,7 +25,7 @@ node_pools:
 
 The cluster keeps 10 GiB of every such disk free, so 16 leaves enough for a database of 5.
 
-The cluster also needs something that knows how to run Postgres. That is a program called CloudNativePG, one of the parts autark8s can add:
+The cluster also needs something that knows how to run Postgres: CloudNativePG, one of the parts autark8s can add. This command only writes files; your next push installs it:
 
 ```sh
 autark8s cluster component add demo infra:cloudnative-pg
@@ -76,9 +76,9 @@ spec:
 
 It holds three things:
 
-- **The Namespace** is a folder in the cluster for everything of the wiki.
-- **The NetworkPolicy** lets the programs in that folder talk to each other. On your cluster, a program reaches only what you allow.
-- **The Cluster** is the database: one Postgres, with 5 GiB of the new disk. Its `kind` says `Cluster` because it can have several copies; yours has one.
+- **The Namespace** keeps what belongs to the wiki together, apart from other apps.
+- **The NetworkPolicy** lets the wiki's containers talk to each other: `podSelector: {}` means every pod in the namespace. What no policy allows is blocked, the internet included.
+- **The Cluster** is the database: one Postgres, with 5 GiB of the new disk. `any-disk` is the storage class autark8s made for your data disks. The `kind` says `Cluster` because a database can have several copies; yours has one.
 
 Add the file to the list in `kubernetes/demo/apps/kustomization.yaml`, which becomes `resources: [hello.yaml, wiki-database.yaml]`. Then push, and watch:
 
@@ -87,7 +87,7 @@ git add -A && git commit -m "Add the wiki's database" && git push
 kubectl -n wiki get pods --watch
 ```
 
-A pod is a running copy of a program. Nothing shows for the first minutes, while the cluster installs CloudNativePG. When `db-postgres-1` says `1/1` and `Running`, you have a Postgres. Press Ctrl-C to stop watching.
+A pod is a running container, or a few that belong together. The list stays empty for a few minutes, while the cluster installs CloudNativePG. When `db-postgres-1` says `1/1` and `Running`, you have a Postgres. Press Ctrl-C to stop watching.
 
 You never chose a password. CloudNativePG made one, and keeps it in the cluster in a Secret called `db-postgres-app`, with the address of the database.
 
@@ -131,12 +131,12 @@ spec:
               memory: 320Mi
 ```
 
-A Deployment keeps a program running, and starts it again when it stops. From the top:
+A Deployment keeps a container running, and finds its own by the label `app: wiki`. From the top:
 
-- **`strategy`** says how a new version replaces the old one: stop the old, then start the new. That leaves the wiki away for a moment, and the worker never needs room for two.
-- **`image`** is the program and its version.
+- **`strategy`** says how a new version replaces the old one: stop the old, then start the new. The wiki is down for a moment, and the worker doesn't need memory for both.
+- **`image`** is what to run, and which version.
 - **`env`** hands the wiki the address and password from the Secret, so neither is in your repository.
-- **`readinessProbe`** is the page the cluster asks to learn whether the wiki is ready.
+- **`readinessProbe`** is the health check: the cluster asks this path whether the wiki is ready.
 - **`resources`** keeps 320 MiB of the worker's memory for the wiki.
 
 Add this file to the list as well, `resources: [hello.yaml, wiki-database.yaml, wiki.yaml]`, and push:
@@ -162,16 +162,14 @@ Then choose **Create the homepage**, **Using the Visual Editor**, write somethin
 
 ## 5. Change it with a push
 
-The wiki runs version 3.13.0, and 3.14.0 is out. In `kubernetes/demo/apps/wiki.yaml`, change the end of the `image` line to `3.14.0`. Then push from a second terminal, connected to the cluster like the first:
+The wiki runs version 3.13.0, and 3.14.0 is out. Stop the tunnel with Ctrl-C. In `kubernetes/demo/apps/wiki.yaml`, change the end of the `image` line to `3.14.0`, and push:
 
 ```sh
 git add -A && git commit -m "Upgrade the wiki" && git push
 kubectl -n wiki get pods --watch
 ```
 
-Within a minute or two the old pod stops, which it may call `Error`, and a new one starts. When the new one says `1/1`, press Ctrl-C.
-
-The tunnel led to the old pod. In the first terminal, end it with Ctrl-C if it still runs, and open a new one:
+Within a minute or two the old pod stops and a new one starts. The old one may say `Error` as it stops, which is expected. When the new one says `1/1`, press Ctrl-C and open the tunnel again:
 
 ```sh
 kubectl -n wiki port-forward deployment/wiki 3000:3000
@@ -179,7 +177,7 @@ kubectl -n wiki port-forward deployment/wiki 3000:3000
 
 Reload the browser. Your page is still there. The red tools at the top right open the administration area, and its dashboard says 3.14.0.
 
-What the cluster runs is now in Git. What you write in the wiki is not: it is in the database, and nothing backs that up yet. Keep nothing there that you would miss.
+What the cluster runs is now in Git. What you write in the wiki is only in the database, and nothing backs that up yet, so don't keep anything there that you can't afford to lose.
 
 ## Where to go next
 
