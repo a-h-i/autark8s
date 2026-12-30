@@ -161,10 +161,9 @@ func addLGTM(t *testing.T, root, cluster string) {
 	autark8s(t, "--project", root, "cluster", "component", "add", cluster, "app:lgtm")
 }
 
-// newProject renders a project pinned to tools with a cluster for each name and commits the result. The first cluster's OCIRepository pins a digest; its modules are by tag.
-func newProject(t *testing.T, tools string, clusters ...string) string {
+// buildProject renders into root a project pinned to tools with a cluster for each name and commits it. The first cluster's OCIRepository pins a digest; its modules are by tag.
+func buildProject(t *testing.T, root, tools string, clusters ...string) {
 	t.Helper()
-	root := t.TempDir()
 	projectTag := tools
 	folder := ""
 	if strings.Contains(tools, "/") {
@@ -229,7 +228,6 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	}
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "init")
-	return root
 }
 
 func TestUpdateFromV011AddsTheCompleteV020DashboardTree(t *testing.T) {
