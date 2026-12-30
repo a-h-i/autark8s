@@ -96,6 +96,9 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkRetention(path, doc); err != nil {
+		return nil, err
+	}
 	return doc, nil
 }
 

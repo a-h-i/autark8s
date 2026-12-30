@@ -121,6 +121,16 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if err != nil {
 		return err
 	}
+	// Every cluster's plan has the periods of all, and the notes on its own.
+	said := map[string]bool{}
+	for _, c := range clusters {
+		for _, line := range report.Retention(c.files.Retention) {
+			if !said[line] {
+				fmt.Fprintln(out, line)
+			}
+			said[line] = true
+		}
+	}
 	paths := changed(clusters, shared, writers)
 	if from == to && len(paths) == 0 {
 		fmt.Fprintf(out, "%s states %s already, and every cluster's files follow it\n", project.File, describe(to, is))

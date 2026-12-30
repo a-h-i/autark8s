@@ -8,6 +8,7 @@ resources:
   - certificates.yaml
   - networkpolicy.yaml
   - from-node-alloy.yaml
+  - retention
   - mimir
   - loki
   - tempo

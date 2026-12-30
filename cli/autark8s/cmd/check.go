@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/check"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -69,6 +70,9 @@ func checkCommand() *cobra.Command {
 				if r.Output != "" {
 					fmt.Fprintf(cmd.OutOrStdout(), "%s:\n  %s\n", r.Name, strings.ReplaceAll(r.Output, "\n", "\n  "))
 				}
+			}
+			for _, line := range report.RetentionNotes(env.Root()) {
+				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
 			if len(failed) > 0 {
 				return fmt.Errorf("%d of %d checks failed: %s", len(failed), len(results), strings.Join(names, ", "))

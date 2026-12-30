@@ -50,6 +50,7 @@ func componentAddCommand() *cobra.Command {
 					return err
 				}
 			}
+			nameRetention(cmd, files)
 			added, err := project.AddComponent(root, args[0], args[1])
 			report.Created(cmd.OutOrStdout(), root, added.Created...)
 			report.Changed(cmd.OutOrStdout(), root, added.Changed...)

@@ -116,6 +116,7 @@ func checkFiles(cluster string, files entail.Plan) error {
 }
 
 func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
+	nameRetention(cmd, files)
 	nameEffects(cmd, cluster, files)
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
@@ -141,6 +142,13 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 func nameTenants(cmd *cobra.Command, files entail.Plan) {
 	for _, line := range report.Tenants(files.Tenants) {
 		fmt.Fprintln(cmd.OutOrStdout(), "tenants: "+line)
+	}
+}
+
+// nameRetention says which periods become shorter, before anything else a command says.
+func nameRetention(cmd *cobra.Command, files entail.Plan) {
+	for _, line := range report.Retention(files.Retention) {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 }
 
@@ -221,6 +229,7 @@ type sync struct {
 
 func (s sync) run() error {
 	ctx, out := s.cmd.Context(), s.cmd.OutOrStdout()
+	nameRetention(s.cmd, s.files)
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}

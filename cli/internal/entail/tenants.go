@@ -37,7 +37,7 @@ const (
 
 var (
 	// TenantsEntry lists the derived folder in the kustomization of the ingest's LGTM.
-	TenantsEntry = kustomization.Entry{List: "components", Value: Folder, Comment: "The tenants' Alertmanager configs and Grafana's lists of them, written by `autark8s cluster sync`."}
+	TenantsEntry = kustomization.Entry{List: "components", Value: Folder, Comment: "The tenants' Alertmanager configs, Grafana's lists of them and how long the stores keep telemetry, written by `autark8s cluster sync`."}
 	// SlackEntry lists the Slack file there, while the project has one.
 	SlackEntry = kustomization.Entry{List: "resources", Value: SlackFile, Comment: "Each tenant's Slack incoming webhook URL, under a key named after the tenant."}
 
@@ -156,6 +156,9 @@ func ForTenants(root string, ingest project.Ingest, without []string) (Plan, err
 		return p, err
 	}
 	tenants.Own = slices.DeleteFunc(tenants.Own, func(t string) bool { return slices.Contains(without, t) })
+	if p.periods, err = ReadPeriods(root, topology.Cluster{}); err != nil {
+		return p, err
+	}
 	return p, p.deriveTenants(tenants, keys)
 }
 
@@ -203,7 +206,7 @@ func (p *Plan) planTenants(changed topology.Cluster) error {
 // deriveTenants compares the files of the derived folder with what the tenants and the filled Slack keys make of them.
 func (p *Plan) deriveTenants(tenants TenantSet, keys map[string]bool) error {
 	generated := path.Join(LGTMFolder(p.ingest.Cluster), Folder)
-	files, err := derivedFiles(p.root, p.ingest.Cluster, tenants, keys)
+	files, err := derivedFiles(p.root, p.ingest.Cluster, tenants, keys, p.periods)
 	if err != nil {
 		return err
 	}
@@ -229,15 +232,11 @@ func (p *Plan) deriveTenants(tenants TenantSet, keys map[string]bool) error {
 
 // listDerived lists the derived folder in the person's kustomization, and the Slack file while it is there.
 func (p *Plan) listDerived(own string, slack bool) error {
-	file := filepath.Join(p.root, own)
-	listed, err := lists(file, TenantsEntry.List, Folder)
-	if err != nil {
+	if err := p.listFolder(own); err != nil {
 		return err
 	}
-	if !listed {
-		p.edit(own, addEntries(TenantsEntry))
-	}
-	if listed, err = lists(file, SlackEntry.List, SlackFile); err != nil {
+	listed, err := lists(filepath.Join(p.root, own), SlackEntry.List, SlackFile)
+	if err != nil {
 		return err
 	}
 	if slack && !listed {
@@ -246,6 +245,15 @@ func (p *Plan) listDerived(own string, slack bool) error {
 		p.edit(own, func(file string) error { return kustomization.Remove(file, SlackEntry) })
 	}
 	return nil
+}
+
+// listFolder lists the derived folder in the person's kustomization of LGTM.
+func (p *Plan) listFolder(own string) error {
+	listed, err := lists(filepath.Join(p.root, own), TenantsEntry.List, Folder)
+	if err == nil && !listed {
+		p.edit(own, addEntries(TenantsEntry))
+	}
+	return err
 }
 
 // SlackKeys are the keys of the Slack file of the cluster's LGTM, each with whether it is filled; nil without the file. It needs no
@@ -297,22 +305,32 @@ type derivedFile struct {
 
 func configFile(tenant string) string { return path.Join(OwnConfigs, tenant+".yaml") }
 
+// derivedSource is what the header of a derived file says it comes from.
+const derivedSource = "the project's clusters"
+
 // derivedFiles are all files of the derived folder, the component that lists the others last.
-func derivedFiles(root, ingest string, tenants TenantSet, slack map[string]bool) ([]derivedFile, error) {
+func derivedFiles(root, ingest string, tenants TenantSet, slack map[string]bool, stated Periods) ([]derivedFile, error) {
 	configs, err := tenantConfigs(root, ingest, tenants, slack)
 	if err != nil {
 		return nil, err
 	}
-	const source = "the project's clusters"
-	grafana, err := render(source, []any{grafanaPatch(tenants)})
+	grafana, err := render(derivedSource, []any{grafanaPatch(tenants)})
 	if err != nil {
 		return nil, err
 	}
-	list, err := render(source, []any{derivedComponent(configs)})
+	retention, err := renderRetention(stated)
 	if err != nil {
 		return nil, err
 	}
-	return append(configs, derivedFile{GrafanaPatch, grafana}, derivedFile{"kustomization.yaml", list}), nil
+	names := make([]string, len(configs))
+	for i, c := range configs {
+		names[i] = c.name
+	}
+	list, err := render(derivedSource, []any{derivedComponent(names, []string{GrafanaPatch, RetentionPatch})})
+	if err != nil {
+		return nil, err
+	}
+	return append(configs, derivedFile{GrafanaPatch, grafana}, derivedFile{RetentionPatch, retention}, derivedFile{"kustomization.yaml", list}), nil
 }
 
 // tenantConfigs are the tenants' Alertmanager configs: a tenant's own as it is, or one that sends to Slack when its key is filled
@@ -346,8 +364,8 @@ func derivedConfig(tenant string, self, slack bool) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// derivedComponent is the kustomization of the derived folder.
-func derivedComponent(configs []derivedFile) any {
+// derivedComponent is the kustomization of the derived folder with these files of configs and patches.
+func derivedComponent(configs, patches []string) any {
 	type options struct {
 		DisableNameSuffixHash bool              `yaml:"disableNameSuffixHash"`
 		Labels                map[string]string `yaml:"labels"`
@@ -358,16 +376,20 @@ func derivedComponent(configs []derivedFile) any {
 		Options   options  `yaml:"options"`
 		Files     []string `yaml:"files"`
 	}
-	made := generator{Name: ConfigsMap, Namespace: "lgtm", Options: options{true, map[string]string{"autark8s.org/alertmanager-config": "true"}}}
-	for _, c := range configs {
-		made.Files = append(made.Files, c.name)
+	var made []generator
+	if len(configs) > 0 {
+		made = []generator{{ConfigsMap, "lgtm", options{true, map[string]string{"autark8s.org/alertmanager-config": "true"}}, configs}}
+	}
+	var listed []map[string]string
+	for _, p := range patches {
+		listed = append(listed, map[string]string{"path": p})
 	}
 	return struct {
 		APIVersion string              `yaml:"apiVersion"`
 		Kind       string              `yaml:"kind"`
 		Patches    []map[string]string `yaml:"patches"`
-		ConfigMaps []generator         `yaml:"configMapGenerator"`
-	}{"kustomize.config.k8s.io/v1alpha1", "Component", []map[string]string{{"path": GrafanaPatch}}, []generator{made}}
+		ConfigMaps []generator         `yaml:"configMapGenerator,omitempty"`
+	}{"kustomize.config.k8s.io/v1alpha1", "Component", listed, made}
 }
 
 // The keys of Grafana's values that the derived folder states.

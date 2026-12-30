@@ -37,6 +37,10 @@ spec:
               spec:
                 selector:
                   autark8s.org/gateway-backend: "true"
+  # The periods that ../retention renders. Not optional: without them the chart's own would apply.
+  valuesFrom:
+    - kind: ConfigMap
+      name: tempo-retention
   values:
     podLabels:
       autark8s.org/gateway-backend: "true"
@@ -60,8 +64,6 @@ spec:
       multitenancyEnabled: true
       # The network policy allows no egress to stats.grafana.org.
       reportingEnabled: false
-      # Every tenant's traces.
-      retention: 336h
       storage:
         trace:
           backend: s3
@@ -75,6 +77,7 @@ spec:
       metricsGenerator:
         enabled: true
         remoteWriteUrl: http://mimir-gateway.lgtm.svc.cluster.local/api/v1/push
+      # ../retention repeats the processors for a tenant with a period of its own.
       overrides:
         defaults:
           metrics_generator:
