@@ -83,8 +83,8 @@ func TestTheStepsKeepWhatAnAdopterChanged(t *testing.T) {
 				}
 			}
 			if err != nil {
-				said += err.Error() + "\n" + strings.Join(unsettled, "\n")
-				if !slices.ContainsFunc(slices.Collect(maps.Keys(folderText(t, root))), func(f string) bool { return strings.Contains(said, f) }) {
+				refusal := err.Error() + "\n" + strings.Join(unsettled, "\n")
+				if !slices.ContainsFunc(slices.Collect(maps.Keys(folderText(t, root))), func(f string) bool { return strings.Contains(refusal, f) }) {
 					fail("failed and named no file: %v", err)
 				}
 			}
@@ -97,8 +97,10 @@ func TestTheStepsKeepWhatAnAdopterChanged(t *testing.T) {
 				}
 			}
 			for mark, file := range marks {
-				if !strings.Contains(after[file], mark) && !strings.Contains(said, file) {
-					fail("lost %q of %s and did not name the file", mark, file)
+				// Only the notice that repo-vars.yaml was written anew excuses a loss.
+				rewritten := file == repoVarsPath && strings.Contains(said, "wrote "+repoVarsPath+" anew ")
+				if !strings.Contains(after[file], mark) && !rewritten {
+					fail("lost %q of %s", mark, file)
 				}
 			}
 			if err != nil {
@@ -107,9 +109,15 @@ func TestTheStepsKeepWhatAnAdopterChanged(t *testing.T) {
 			if _, err := applySteps(root, true); err != nil {
 				fail("the second run failed: %v", err)
 			}
-			for file, text := range folderText(t, root) {
-				if text != after[file] {
-					fail("the second run changed %s", file)
+			again := folderText(t, root)
+			for file, text := range after {
+				if now, ok := again[file]; !ok || now != text {
+					fail("the second run changed or removed %s", file)
+				}
+			}
+			for file := range again {
+				if _, ok := after[file]; !ok {
+					fail("the second run added %s", file)
 				}
 			}
 		})
