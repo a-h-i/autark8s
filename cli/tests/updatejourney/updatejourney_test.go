@@ -5,6 +5,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net"
 	"net/http"
@@ -515,6 +516,59 @@ func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
 			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Errorf("%s, %s: error %v", name, fault, err)
 			}
+		}
+	}
+}
+
+func TestWhatWasSaidBeforeAConflictIsKept(t *testing.T) {
+	t.Parallel()
+	root := repository(t, "v1.0.0", map[string]string{"x.txt": "<<<<<<< ours\na\n||||||| base\n=======\nb\n>>>>>>> theirs\n"}).Root
+	_, out, err := settle(journeyMachine(), root,
+		func() (string, error) { return "wrote it anew\n", errors.New("a conflict") },
+		func() (string, error) { return "committed\n", nil })
+	if err != nil || out != "wrote it anew\ncommitted\n" {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
+func TestAMissingFileIsWrittenAgainByThisSourcesUpdate(t *testing.T) {
+	t.Parallel()
+	const tag, was = "v0.2.1", "collections:\n  - name: a\n"
+	missing := edit{Kind: "a missing file", File: restored, Place: removed, Variation: true}
+	said := restored + wroteAnew
+	for name, c := range map[string]struct {
+		writes, says, want string
+		released           bool
+	}{
+		"written and said":              {writes: was, says: said},
+		"written otherwise":             {writes: "collections: []\n", says: said, want: "differs from a new one"},
+		"not said":                      {writes: was, want: "did not say"},
+		"not written":                   {says: said, want: "lost an edit"},
+		"a released CLI keeps the file": {writes: was, released: true},
+	} {
+		files := map[string]string{restored: was, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+		updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+		m := journeyMachine()
+		for _, root := range []string{updated, fresh} {
+			if err := m.commit(root, "the adopter's"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cli := t.TempDir()
+		writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+		w := &way{name: "in one update", root: updated, legs: []leg{{tag: tag, fresh: project{root: fresh, cli: cli, release: tag}, ownCLI: !c.released, goThere: func() ([]string, string, error) {
+			_, err := os.Stat(filepath.Join(updated, restored))
+			if gone := os.IsNotExist(err); gone == c.released {
+				return nil, "", fmt.Errorf("the file is gone: %t", gone)
+			}
+			if c.writes != "" {
+				writeAll(t, updated, map[string]string{restored: c.writes})
+			}
+			return []string{"a conflict elsewhere"}, c.says, nil
+		}}}}
+		err := w.travel(m, t.TempDir(), route{Unreleased: []string{tag}, Next: tag}, nil, []edit{missing})
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: error %v", name, err)
 		}
 	}
 }

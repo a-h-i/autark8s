@@ -22,11 +22,11 @@ The seed picks a file for each of these, among those that are not the same in ev
 | ----------------- | ------------------------------------------------------------------ |
 | No last newline   | Any of them                                                        |
 | A second document | A YAML file under `kubernetes/` that is not a `kustomization.yaml` |
-| Other quotes      | A YAML or TOML file with a value to quote another way              |
+| Other quotes      | A YAML or TOML file with a value to quote another way              | \n  | A missing file | `ansible/requirements.yml`, when the adopter wrote nothing in it |
 
 The new project gets the same changes, and the two are compared as for any other file. A file the update did not rewrite is as the variation wrote it. In one it rewrote, the data and comments count, not the spacing, blank lines, line ends or quoting. A refusal or a stop of the update fails the journey, which names the files written another way.
 
-Two more are in `variations.go` and switched off, until the maintainer decides about what `update` does with them: CRLF line ends and a missing file.
+The missing file is taken out before each leg your checkout runs: that update says it wrote it anew, and it is as a new project has it. A leg a released CLI runs keeps the file, since that CLI stops without it.\n\nCRLF line ends are in `variations.go` and switched off.
 
 - **It runs in CI** as a step of the job `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
 - **A pass is replayed** while nothing it reads has changed, in seconds and without a new seed ([section 2](#2-when-a-pass-is-replayed)).
@@ -94,5 +94,5 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - What a step does on a cluster, a host or at a provider.
 - A project that is not on github.com, or that uses a mirror.
 - How a released CLI hands the update in one go over to the newer CLI: the journey starts it with your checkout's.
-- What `update` does with a file with CRLF line ends, or a file that is gone: both variations are off.
+- What `update` does with a file with CRLF line ends: the variation is off.\n- What `update` does when a file other than `ansible/requirements.yml` is gone.
 - A project of a version between the oldest and the latest. The tests in `cli/internal/update/` cover each version's steps.

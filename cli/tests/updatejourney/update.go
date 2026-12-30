@@ -24,13 +24,14 @@ import (
 // maxStops is how often an update may stop before the journey gives up on it.
 const maxStops = 20
 
-// settle calls start, then goOn as often as the update stops on conflicts, resolving them, and returns the files that had one and the final output.
+// settle calls start, then goOn as often as the update stops on conflicts, resolving them, and returns the files that had one and all that was said.
 func settle(m *machine, root string, start, goOn func() (string, error)) ([]string, string, error) {
 	var settled []string
 	out, err := start()
+	said := out
 	for range maxStops {
 		if err == nil {
-			return settled, out, nil
+			return settled, said, nil
 		}
 		names, listErr := m.run(root, "", "git", "grep", "-lE", "^<<<<<<< ")
 		if listErr != nil {
@@ -52,6 +53,7 @@ func settle(m *machine, root string, start, goOn func() (string, error)) ([]stri
 			settled = append(settled, name)
 		}
 		out, err = goOn()
+		said += out
 	}
 	return settled, out, failure(out, fmt.Errorf("the update still stops after %d times", maxStops))
 }

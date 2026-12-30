@@ -20,14 +20,18 @@ var (
 	doubleQuoted = regexp.MustCompile(`^( *(?:- )?[\w./-]+(?:: | = ))"([^"'\\]*)"\n$`)
 	// plainWord is a YAML line whose value is a word without quotes.
 	plainWord = regexp.MustCompile(`^( *(?:- )?[\w./-]+: )([a-zA-Z][\w./-]*)\n$`)
-	// needed is a file a project cannot run without; without .gitignore the journey's own commits take in the tools' files.
-	needed = regexp.MustCompile(`^(kubernetes|tofu|topology)/|^(mise\.toml|autark8s\.yaml|\.gitignore)$`)
 	// notString is a plain YAML word that quotes would turn into another value.
 	notString = regexp.MustCompile(`(?i)^(true|false|null|yes|no|on|off|y|n)$`)
 )
 
-// waiting are the variations that are off: CRLF line ends and a missing file wait for pull requests 2033 and 2031.
-var waiting = map[string]bool{"CRLF line ends": true, "a missing file": true}
+// waiting are the variations that are off: CRLF line ends wait for pull request 2033.
+var waiting = map[string]bool{"CRLF line ends": true}
+
+// restored is the one file an update writes again when it is gone, and says it did with its name and wroteAnew.
+const (
+	restored  = "ansible/requirements.yml"
+	wroteAnew = " was missing: wrote it anew from the starter"
+)
 
 // requoted is the line with its value quoted another way, and whether it has such a value.
 func requoted(path, line string) (string, bool) {
@@ -82,12 +86,13 @@ func variations(r *rand.Rand, word func() string, files []shared, edits []edit) 
 			}
 			return edit{}, false
 		}},
-		{"a missing file", func(f shared) (edit, bool) {
-			return edit{Place: removed}, !edited[f.path] && !needed.MatchString(f.path)
-		}},
 	}
 	var out []edit
 	used := map[string]bool{}
+	// An adopter who wrote in the file keeps it.
+	if !edited[restored] && slices.ContainsFunc(rewritten, func(f shared) bool { return f.path == restored }) {
+		out, used[restored] = append(out, edit{Kind: "a missing file", File: restored, Place: removed, Variation: true}), true
+	}
 	for _, way := range ways {
 		if waiting[way.kind] {
 			continue

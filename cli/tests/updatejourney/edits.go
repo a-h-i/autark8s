@@ -100,9 +100,6 @@ func (e edit) apply(root string) error {
 // kept says whether the project at root still holds the edit; what a varied file holds is for the comparison to check.
 func (e edit) kept(root string) bool {
 	raw, err := os.ReadFile(filepath.Join(root, e.File))
-	if e.Place == removed {
-		return os.IsNotExist(err)
-	}
 	if err != nil {
 		return false
 	}

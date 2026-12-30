@@ -97,6 +97,10 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	}
 	for _, p := range []project{old, latest, next} {
 		for _, e := range edits {
+			// A file is removed before each leg that can write it again, and only from the project on its way.
+			if e.Place == removed {
+				continue
+			}
 			if err := e.apply(p.root); err != nil {
 				return err
 			}
@@ -115,11 +119,11 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	}
 	ways := []*way{
 		{name: "by way of " + r.Latest, root: old.root, midCLI: latest.cli, legs: []leg{
-			{r.Latest, latest, r.Oldest, false, between(steps, r.Oldest, r.Latest), func() ([]string, string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }},
-			{r.Next, next, r.Latest, false, between(steps, r.Latest, r.Next), toNext(old.root)},
+			{r.Latest, latest, r.Oldest, false, between(steps, r.Oldest, r.Latest), func() ([]string, string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }, false},
+			{r.Next, next, r.Latest, false, between(steps, r.Latest, r.Next), toNext(old.root), true},
 		}},
 		{name: "in one update", root: direct, midCLI: latest.cli, legs: []leg{
-			{r.Next, next, r.Oldest, true, between(steps, r.Oldest, r.Next), toNext(direct)},
+			{r.Next, next, r.Oldest, true, between(steps, r.Oldest, r.Next), toNext(direct), true},
 		}},
 	}
 	var wait sync.WaitGroup
@@ -162,6 +166,8 @@ type leg struct {
 	expectV02Stop bool
 	scripts       []string
 	goThere       func() ([]string, string, error)
+	// ownCLI says this source's update runs the leg.
+	ownCLI bool
 }
 
 // way is how the project at root gets to this source, and what was found on it.
@@ -204,6 +210,23 @@ func unended(edits []edit) []string {
 	return out
 }
 
+// remove takes the files the adopter is missing out of the project, before a leg that writes them again.
+func (w *way) remove(m *machine, l leg, edits []edit) (gone []string, err error) {
+	for _, e := range edits {
+		if e.Place != removed || !l.ownCLI {
+			continue
+		}
+		if err := e.apply(w.root); err != nil {
+			return nil, err
+		}
+		gone = append(gone, e.File)
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	return gone, m.commit(w.root, "Without "+strings.Join(gone, ", "))
+}
+
 // stoppedAtTag reads the autark8s version currently pinned in mise.toml.
 func stoppedAtTag(root string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, "mise.toml"))
@@ -240,9 +263,18 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
 	var lastOut string
+	gone, err := w.remove(m, l, edits)
+	if err != nil {
+		return nil, nil, err
+	}
 	conflicts, lastOut, err = l.goThere()
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
+	}
+	for _, file := range gone {
+		if !strings.Contains(lastOut, file+wroteAnew) {
+			return nil, nil, fmt.Errorf("the update to %s did not say it wrote %s anew:\n%s", tag, file, lastOut)
+		}
 	}
 	scripts := l.scripts
 	if tag == r.Next {
