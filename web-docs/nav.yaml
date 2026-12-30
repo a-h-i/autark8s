@@ -48,11 +48,22 @@ sections:
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
       - docs/runbooks/update-a-project.md
-      - page: docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md
-        was: [runbooks/replace-a-lost-control-plane]
-      - page: docs/runbooks/restore-etcd-after-quorum-is-lost.md
-        was: [runbooks/restore-etcd-from-a-snapshot]
       - glob: docs/runbooks/*.md
+      - group: When a control plane has failed
+        route: control-plane-failure
+        index: docs/runbooks/control-plane-failure/README.md
+        pages:
+          - page: docs/runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md
+            was: [runbooks/replace-a-lost-control-plane, runbooks/replace-a-control-plane-while-etcd-has-quorum]
+          - page: docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md
+            was: [runbooks/restore-etcd-from-a-snapshot, runbooks/restore-etcd-after-quorum-is-lost]
+          - page: docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md
+            was: [runbooks/recover-every-control-plane-with-a-snapshot]
+          - page: docs/runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md
+            was: [runbooks/recover-every-control-plane-without-a-snapshot]
+          - page: docs/runbooks/control-plane-failure/recreate-a-cluster.md
+            was: [runbooks/recreate-a-cluster]
+          - glob: docs/runbooks/control-plane-failure/*.md
   - label: Procedures
     route: procedures
     index: docs/procedures/README.md
@@ -193,7 +204,6 @@ sections:
           - glob: design/requirements/*.md
 exclude:
   - docs/contributing/**
-  - docs/runbooks/recreate-a-cluster.md
   - docs/runbooks/recreate-a-host.md
   - docs/procedures/restore-openbao.md
   - docs/releases/**

@@ -51,6 +51,8 @@ type Alloy struct {
 	Lacks string
 	// NoSignals says the project has an ingest, and the cluster's topology file does not say what it sends there.
 	NoSignals bool
+	// NoLGTM says the cluster is the ingest, sends signals and does not run LGTM yet, whose stores its Alloy writes to.
+	NoLGTM bool
 	// NoCluster is the ingest's cluster while the project does not have it.
 	NoCluster string
 	// Removed says the plan takes the cluster's derived Alloy away.
@@ -77,11 +79,14 @@ func (a alloyParts) components() []string {
 }
 
 // writerOf is the writer the ingest gives a cluster that sends the signals, or the credential file it lacks for one. Both are
-// empty for a cluster that sends nothing. For the project's own ingest, a file without a password is no credential.
-func writerOf(root, cluster string, signals []string, ingest project.Ingest) (writer, lacks string, err error) {
+// empty for a cluster that sends nothing, and for the ingest's own until lgtm says it runs LGTM. For the project's own ingest, a
+// file without a password is no credential.
+func writerOf(root, cluster string, signals []string, ingest project.Ingest, lgtm bool) (writer, lacks string, err error) {
 	w := clusterWriter(cluster)
 	switch {
 	case !ingest.Stated() || len(signals) == 0:
+		return "", "", nil
+	case ingest.Cluster == cluster && !lgtm:
 		return "", "", nil
 	case ingest.Cluster == cluster:
 		return "write/local", "", nil
@@ -105,8 +110,17 @@ func AlloyOf(root string, c topology.Cluster, ingest project.Ingest) (Alloy, err
 	if err != nil || byHand {
 		return Alloy{ByHand: byHand}, err
 	}
-	_, lacks, err := writerOf(root, c.Name, signals, ingest)
-	return Alloy{Lacks: lacks, NoSignals: ingest.Stated() && !c.StatesSignals()}, err
+	lgtm, err := receives(root, ingest, false)
+	if err != nil {
+		return Alloy{}, err
+	}
+	_, lacks, err := writerOf(root, c.Name, signals, ingest, lgtm)
+	return Alloy{Lacks: lacks, NoSignals: ingest.Stated() && !c.StatesSignals(), NoLGTM: waitsForLGTM(c.Name, signals, ingest, lgtm)}, err
+}
+
+// waitsForLGTM says whether the cluster would run Alloy if it ran LGTM: it is the ingest and sends signals.
+func waitsForLGTM(cluster string, signals []string, ingest project.Ingest, lgtm bool) bool {
+	return ingest.Cluster == cluster && len(signals) > 0 && !lgtm
 }
 
 // planAlloy derives the cluster's Alloy from the ingest and its signals, and lists its credential in the cluster's own
@@ -134,8 +148,13 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		return alloyParts{}, p.refuseLeftParts(controllers, c.Name)
 	}
 	p.Alloy.NoSignals = ingest.Stated() && !c.StatesSignals()
+	lgtm, err := receives(p.root, ingest, p.passwords.receives)
+	if err != nil {
+		return alloyParts{}, err
+	}
+	p.Alloy.NoLGTM = waitsForLGTM(c.Name, signals, ingest, lgtm)
 	parts := alloyParts{signals: signals}
-	if parts.writer, p.Alloy.Lacks, err = writerOf(p.root, c.Name, signals, ingest); err != nil {
+	if parts.writer, p.Alloy.Lacks, err = writerOf(p.root, c.Name, signals, ingest, lgtm); err != nil {
 		return parts, err
 	}
 	p.planPassword(c.Name, &parts)
@@ -174,7 +193,7 @@ func (p *Plan) planPassword(cluster string, parts *alloyParts) {
 		return
 	}
 	if cluster == project.HostsUser {
-		p.keptByHand(cluster, project.HostsUser)
+		p.keptByHand(ByHand{cluster, project.HostsUser, true})
 		return
 	}
 	p.sends = []writer{clusterWriter(cluster)}
@@ -277,6 +296,9 @@ func (p *Plan) refuseAdditions(controllers, cluster string) error {
 	}
 	if p.Alloy.Lacks != "" {
 		why = "it would run none without its credential, " + p.Alloy.Lacks
+	}
+	if p.Alloy.NoLGTM {
+		why = fmt.Sprintf("it would run none until it runs LGTM, which `autark8s cluster component add %s app:lgtm` adds", cluster)
 	}
 	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s first", cluster, why, added)
 }

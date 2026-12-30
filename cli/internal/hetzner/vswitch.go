@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -46,7 +47,7 @@ func (s summary) print(out io.Writer) {
 	if *s.Cancelled {
 		state = "cancelled"
 	}
-	fmt.Fprintf(out, "%s ID %d VLAN %d %s\n", printable(s.Name), s.ID, s.VLAN, state)
+	fmt.Fprintf(out, "%s ID %d VLAN %d %s\n", printable.Text(s.Name), s.ID, s.VLAN, state)
 }
 
 func (n network) print(out io.Writer) {
@@ -130,7 +131,7 @@ func (r robot) resolve(ctx context.Context, rows []summary, name string, id int)
 				continue
 			}
 			if s.Name != name {
-				return network{}, fmt.Errorf("%s: provider_id %d renamed to %s, verify binding", name, id, printable(s.Name))
+				return network{}, fmt.Errorf("%s: provider_id %d renamed to %s, verify binding", name, id, printable.Text(s.Name))
 			}
 			if *s.Cancelled {
 				return network{}, fmt.Errorf("%s: provider_id %d cancelled, verify binding", name, id)

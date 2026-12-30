@@ -29,7 +29,7 @@ stage() {
 
 @test "full accepts its breaks and refuses the cluster and init breaks" {
   require_cluster_tools
-  for step in certificates ingest cluster-sends alerts sign-in host-sends host-stops; do
+  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends host-stops; do
     run env STUB_NO_CLUSTER=1 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" full --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"full stage needs DNS, registry and OIDC users"* ]]

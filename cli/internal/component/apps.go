@@ -24,7 +24,6 @@ var lgtm = Component{
 		{File: "kubernetes/%s/apps/lgtm/observability-s3.sops.yaml", Name: "lgtm/observability-s3", Keys: "AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY"},
 		{File: "kubernetes/%s/apps/lgtm/grafana-oidc.sops.yaml", Name: "lgtm/grafana-oidc", Keys: "client-secret"},
 		{File: "kubernetes/%s/apps/lgtm/ingest-htpasswd.sops.yaml", Name: "lgtm/ingest-htpasswd", Keys: ".htpasswd"},
-		{File: "kubernetes/%s/apps/lgtm/alertmanager-slack.sops.yaml", Name: "lgtm/alertmanager-slack", Keys: "%tenants"},
 		{File: "kubernetes/%s/apps/lgtm/alertmanager-dead-mans-switch.sops.yaml", Name: "lgtm/alertmanager-dead-mans-switch", Keys: "url"},
 	},
 	Changes: []Change{
