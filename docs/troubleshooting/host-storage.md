@@ -105,7 +105,7 @@ The plan refuses before any change, and names the command and the device. On a r
 
 - **What it reads doesn't add up:** a command failed or printed nothing, or two tools disagree about a device. Run the named command by hand. When udev was still probing, a second run is enough.
 
-- **A keyfile isn't 64 bytes** (`/etc/luks/<volume group>.key holds <n> bytes, not the 64 random bytes this role writes`). An earlier run failed while it wrote the keyfile, on a full root for one, and left it short or empty. cryptsetup takes any file as a key: if a run before this refusal existed formatted the volume with that file, or added it as a key, the volume opens for anyone with a file of the same bytes. Give the volume a new keyfile, on the host:
+- **A keyfile isn't 64 bytes** (`/etc/luks/<volume group>.key holds <n> bytes, not the 64 random bytes this role writes`). An earlier run failed while it wrote the keyfile, on a full root for one, and left it short or empty. cryptsetup takes any file as a key: if an earlier run formatted the volume with that file, or added it as a key, the volume opens for anyone with a file of the same bytes. Give the volume a new keyfile, on the host:
 
   1. **Find the volume's device:** `mdadm --assemble --scan`, which assembles an array the volume may be on, then `blkid -L <volume group>`. If that prints nothing, no volume was formatted: delete the file and go to step 4.
   2. **Check that the host's passphrase opens the volume,** typing what `autark8s host passphrase <host>` (on your workstation) prints:
@@ -165,7 +165,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 - `/proc/mdstat` shows `recovery = <n>%` and a finish time. A rebuild takes as long as the array is big: minutes for `/boot` and the root, 9 to 14 hours for a volume group that takes the rest of a 6 TB HDD.
 - The plan holds the system drives with the same note until every array is `[UU]` again.
-- **An `autark8s host configure` run is slow, not hung,** while a big array rebuilds or syncs: the storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads. Let it run.
+- **An `autark8s host configure` run is slow, not hung,** while a big array rebuilds or syncs: the storage dry run takes several minutes where it usually takes under a minute on an idle host, because `mdadm --examine` of each whole drive waits on the HDDs' heads. Let it run.
 
 ## Causes seen
 
@@ -178,9 +178,10 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 A storage run sends the passphrase over SSH's input, never as a file. To see it on a run that formats a LUKS volume:
 
 ```sh
-autark8s host configure <host> --apply -- -vvv > /tmp/storage-run.log 2>&1
-grep -c 'AnsiballZ_' /tmp/storage-run.log
-rm /tmp/storage-run.log
+log=$(mktemp) &&
+  autark8s host configure <host> --apply -- -vvv > "$log" 2>&1
+grep -c 'AnsiballZ_' "$log"
+rm -f "$log"
 ```
 
-The count is `0`. A `PUT … AnsiballZ_` line means a module went to the host as a file, with its arguments: tell an admin. The log itself holds no secret.
+The count is `0`. A `PUT … AnsiballZ_` line means a module went to the host as a file, with its arguments: tell an admin. When the count is `0` and `no_log` held on the tasks that handle the passphrase, the log holds no secret; `mktemp` keeps the file private while it exists in case verbose output ever leaks one.
