@@ -33,18 +33,20 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
    - **Shown by:** a restore from a downloaded object.
 3. **The schedule and its alert.**
    - **Shown by:** scheduled snapshots arrive, one is restored, and the alert fires when the job is broken.
-   - **Watch:** [the spike](#a-spike-before-iteration-3) comes first.
+   - **Watch:** the job [stays off the control planes](#how-the-job-reaches-the-talos-api).
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
    - **The walk** checks that the pages agree with each other, and notes every step that is copied by hand, looked up elsewhere or easy to get wrong.
    - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, `decrypt` fetching the latest one, and a wrapper over `talosctl bootstrap --recover-from`.
    - **Before v0.3 is tagged,** while names and flags can still change without breaking an adopter. A large rework is a pull request of its own.
 
-## A spike before iteration 3
+## How the job reaches the Talos API
 
-**Does the job's pod reach the Talos API?** The role says what the pod may do, not whether it gets there. By the source it does, from a worker: Cilium sends pod traffic to another node from the pod's own node's address, which the control planes' `apid` firewall rule allows. The spike runs it once on the dev platform, and finds the egress policy the namespace needs.
+Run on the dev platform on 2026-12-30 ([findings](findings.md#the-job-on-the-platform)). It needs no new firewall rule:
 
-**Watch:** the job stays off the control planes. From there a pod keeps its own address on the way to its own node, which the rule does not allow.
+- **The Talos document** `KubeTalosAPIAccessConfig`, which applies without a reboot.
+- **An egress policy** in the job's namespace, to Cilium's entity `kube-apiserver` on port 50000, and one to the object store.
+- **A worker to run on.** The job tolerates no control-plane taint: from there the firewall drops its connection.
 
 ## Settled when the hold ends
 
