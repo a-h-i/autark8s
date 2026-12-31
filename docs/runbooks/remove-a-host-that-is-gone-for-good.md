@@ -130,13 +130,16 @@ If you dropped a worker and `kubectl get nodes` still lists it, delete its node:
 kubectl delete node <worker>
 ```
 
+- This also deletes the claims of the TopoLVM volumes that were on it, and their apps start again with empty volumes where there is room.
+- It can say `deleted` and then wait for more than five minutes. Let it finish.
+
 ```sh
 talosctl -n <ip> etcd members
 kubectl get nodes
 kubectl -n flux-system get kustomizations
 ```
 
-- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
+- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down until step 6, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
 
 ```sh
 autark8s cluster sync <cluster>
@@ -144,7 +147,43 @@ autark8s cluster sync <cluster>
 
 - Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer no and stop.
 
-## 6. Make sure the server never comes back
+## 6. Bring back the apps that had a volume on the host
+
+Only if a worker was on it. Every node and Kustomization can look healthy while such an app is down.
+
+1. For each worker you moved, list the pods that don't run:
+
+   ```sh
+   kubectl get pods -A -o wide --field-selector spec.nodeName=<worker> | grep -v Running
+   ```
+
+   One that stays in `ContainerCreating` may wait for a volume that died with the host. Look at its last events:
+
+   ```sh
+   kubectl -n <namespace> describe pod <pod>
+   ```
+
+   - **`failed to find LV`:** its volume is gone. Go on with 2.
+   - **Anything else** is another fault: don't delete its claims.
+
+2. The message names the volume, `pvc-...`. Find its claim, the line with that name under `VOLUME`:
+
+   ```sh
+   kubectl -n <namespace> get pvc
+   ```
+
+   Delete each such claim, then the pod. The data was on the dead host, so nothing more is lost.
+
+   ```sh
+   kubectl -n <namespace> delete pvc <claim> --wait=false
+   kubectl -n <namespace> delete pod <pod>
+   ```
+
+   - Expected: a StatefulSet makes the claim and the pod again, and the pod is `Running` within a minute or so, with an empty volume. This was run with a StatefulSet. A claim you declared in the project comes back when Flux applies it again. A database that an operator runs was not tried.
+
+3. Restore each app's data from its own backup, such as [a Postgres database](../procedures/restore-postgres.md). This also goes for the apps of a worker you dropped. [An app's data](../concepts/app-data.md) says how to be ready for the next time.
+
+## 7. Make sure the server never comes back
 
 **Still never start it or unlock its disks.** They hold the cluster's keys and an old control plane.
 
