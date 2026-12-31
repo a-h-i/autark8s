@@ -99,7 +99,9 @@ is "the initramfs's network in /etc/kernel/cmdline" "$network" new_kernel_networ
 
 is "the volume groups" "data system vms" bash -c "vgs --noheadings -o vg_name | xargs -n 1 | sort | xargs"
 is "what the volume group vms sits on" "crypt disk part" under vms
-is "the partition under the volume group vms" "${system}p4" \
+# The install makes three partitions, and a fourth, the BIOS boot partition, on a host that boots with BIOS and with UEFI.
+of_install=$(lsblk -nro PARTTYPE "$system" | grep -c 21686148-6449-6e6f-744e-656564454649)
+is "the partition under the volume group vms" "${system}p$((4 + of_install))" \
   bash -c "lsblk -slnpo NAME,TYPE \$(pvs --noheadings -o pv_name -S vg_name=vms) | awk '\$2 == \"part\" { print \$1 }'"
 is "what the volume group data sits on" "crypt disk raid1" under data
 is "the members of the mirror" "2" bash -c "cat /sys/block/md*/md/raid_disks"
