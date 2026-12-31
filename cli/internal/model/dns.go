@@ -22,7 +22,9 @@ type InfraChange struct {
 	WasParent, Parent     string
 	// ParentAdded says the parent is stated in dns.zones too, at the domain's provider.
 	ParentAdded bool
-	Clusters    []string
+	// ZoneWasProvider is the provider of the domain's entry in dns.zones, when the change moves that entry too.
+	ZoneWasProvider string
+	Clusters        []string
 	// Resent is what the ingest's address is sent, when the zone moves it.
 	Resent Resent
 }
@@ -141,6 +143,11 @@ func (s *Settings) SetInfra(zone, provider, parent string) (InfraChange, error) 
 	}
 	if change.Provider != change.WasProvider {
 		s.set("dns", change.Provider, "infra", "provider")
+		was, ok := s.root.Get("dns", "zones", change.Zone, "provider").Text()
+		if ok && was != change.Provider {
+			change.ZoneWasProvider = was
+			s.set("dns", change.Provider, "zones", change.Zone, "provider")
+		}
 	}
 	dns, err := s.DNS()
 	if err != nil {

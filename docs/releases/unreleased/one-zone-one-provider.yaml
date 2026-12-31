@@ -1,7 +1,7 @@
 component: Breaking
 kind: cli
 body: |-
-  A project can no longer give one zone name at two providers: `dns.infra.zone` at `dns.infra.provider`, and an entry of the same name under `dns.zones` with another `provider`. `autark8s check` and every command that reads the project's DNS refuse it. Only one provider answers for a name in public DNS. `autark8s cluster sync` no longer reads or changes the copy at the provider you drop.
+  A project can no longer give one zone name at two providers: `dns.infra.zone` at `dns.infra.provider`, and an entry of the same name under `dns.zones` with another `provider`. `autark8s check` and every command that reads the project's DNS refuse it. Only one provider answers for a name in public DNS. `autark8s cluster sync` no longer reads or changes the copy at the provider you drop. `autark8s dns infra set --provider` now moves the entry of your domain in `dns.zones` together with `dns.infra.provider`.
 custom:
   Title: |-
     One DNS zone name is at one provider.
