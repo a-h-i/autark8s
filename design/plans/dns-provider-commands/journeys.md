@@ -1,10 +1,10 @@
 # DNS user journeys and command tree
 
-Status: draft for owner review (Refs [#2082](https://github.com/a-h-i/autark8s/issues/2082))
+Status: command tree approved 2026-12-31
 
-Replaces the file-shaped flow in [design.md](design.md) (`dns provider add`, `dns infra set`, `cluster dns-writer add`) with journeys shaped around zones, keeping the security and CLI rules that stand: no credential on argv/output/plain files written by autark8s, generated files replaced with `replaces <path>`, preview + confirm in a terminal, dry-run without `--apply` outside a terminal (exit `0`), errors listing everything missing (exit `1`), rules in `cli/internal/model`. ACME issuers stay out of scope ([#1676](https://github.com/a-h-i/autark8s/issues/1676)).
+What an adopter types and sees, for [#2082](https://github.com/a-h-i/autark8s/issues/2082). How it is built and in which order is in [design.md](design.md), and why in [decisions.md](decisions.md). The transcripts show what a command says and asks; their exact words are the builder's.
 
-## Pushback on the sketch
+## Choices behind the tree
 
 - **`--params` vs typed flags:** a single `--params` bag hides options from `--help`, shell Tab completion (`cli/autark8s/cmd/flag_completion_test.go`), and missing-flag errors. **Alternative:** every prompt has a named flag; dynamic driver settings use repeatable `--setting key=value`. **Cost:** driver settings are not top-level flags (they come from `describe` at runtime).
 - **`cluster dns add` creating an unknown _provider_ inline:** tempting, but it mixes admin-only `mise.toml`/`mise.lock` edits, rollback, and _two_ credential sets on one stdin into a cluster command. **Alternative:** `cluster dns add` creates unknown _zones_ in `autark8s.yaml`, defaults `--provider` when only one exists, and refuses an unknown provider with the exact `autark8s dns provider add` command. **Cost:** one extra command when a zone sits at a brand-new provider.
@@ -41,16 +41,16 @@ autark8s cluster dns
 
 ### Existing and planned commands
 
-| Command                                     | Status                                | Why                                                                                                                                                                                                 |
-| ------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `autark8s dns infra set`                    | **Stays** (merged, unreleased)        | Changes `dns.infra.zone` or switches `dns.infra.provider` later; `dns provider add` handles the initial set.                                                                                        |
-| `autark8s dns provider add`                 | **Stays** (planned)                   | Adds `--infra-zone` and `--set-infra` so a new project gets DNS in one command.                                                                                                                     |
-| `autark8s dns provider list`                | **New**                               | Shows providers, drivers, credential paths, and declared capabilities.                                                                                                                              |
-| `autark8s dns zone {add,list,remove}`       | **New**                               | Manages `dns.zones` in `autark8s.yaml` without hand edits.                                                                                                                                          |
-| `autark8s cluster dns-writer add`           | **Moves** to `cluster dns writer add` | Planned in [#2139](https://github.com/a-h-i/autark8s/pull/2139), not built yet; one tree under `cluster dns`.                                                                                       |
-| `autark8s cluster dns writer {list,remove}` | **New**                               | Lists writer status without decrypting secrets; removes `dns.writers.<p>`, the file, and the `kustomization.yaml` entry together (avoiding `refuseMissingWriters` in `cli/internal/entail/dns.go`). |
-| `autark8s cluster dns {add,remove,list}`    | **New**                               | Zone-first flow: adds missing zone to `autark8s.yaml`, adds to `dns.app_zones`, sets up writer if missing, and writes entailed files (`--files-only` behavior).                                     |
-| `autark8s secret new`                       | **Stays**                             | Unchanged for non-DNS secrets; removed from DNS docs' main path.                                                                                                                                    |
+| Command                                     | Status                | Why                                                                                                                                                                                                 |
+| ------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `autark8s dns infra set`                    | **Built**, unreleased | Changes `dns.infra.zone` or switches `dns.infra.provider` later; `dns provider add` handles the initial set.                                                                                        |
+| `autark8s dns provider add`                 | **New**               | A provider, with its pin, its settings and its credentials. Takes `--infra-zone` and `--set-infra` so a new project gets DNS in one command.                                                        |
+| `autark8s dns provider list`                | **New**               | Shows providers, drivers, credential paths, and declared capabilities.                                                                                                                              |
+| `autark8s dns zone {add,list,remove}`       | **New**               | Manages `dns.zones` in `autark8s.yaml` without hand edits.                                                                                                                                          |
+| `autark8s cluster dns writer add`           | **New**               | A cluster's writer: its identity and its credentials, or new credentials in place of the old.                                                                                                       |
+| `autark8s cluster dns writer {list,remove}` | **New**               | Lists writer status without decrypting secrets; removes `dns.writers.<p>`, the file, and the `kustomization.yaml` entry together (avoiding `refuseMissingWriters` in `cli/internal/entail/dns.go`). |
+| `autark8s cluster dns {add,remove,list}`    | **New**               | Zone-first flow: adds missing zone to `autark8s.yaml`, adds to `dns.app_zones`, sets up writer if missing, and writes entailed files (`--files-only` behavior).                                     |
+| `autark8s secret new`                       | **Stays**             | Unchanged for non-DNS secrets; removed from DNS docs' main path.                                                                                                                                    |
 
 ### What `cluster add` and `cluster sync` should do and say
 
@@ -99,7 +99,7 @@ Every prompt maps to a flag. Input modes across all mutating commands:
 
 Main journey: **new project with Route 53 + first cluster `ci` (API, Grafana, Radar) + first app zone `apps.example.com` (created under `example.com`) until `cluster sync --apply` finishes.** (Excludes `cluster add ci`, which runs in all three columns; `cluster add` also stops needing `--api-hostname` under Proposed.)
 
-| Metric                             | Today (`docs/project/dns.md`)                                                                                                                                                                                                                                                     | Previous plan (`design.md`)                                                                                                        | Proposed                                                                                                                                                   |
+| Metric                             | Today (`docs/project/dns.md`)                                                                                                                                                                                                                                                     | The earlier three commands                                                                                                         | Proposed                                                                                                                                                   |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Commands typed                     | **8** (`dns infra set`, `mise install`, 2× `secret new`, 2× `sops edit`, `sync`, `sync --apply`)                                                                                                                                                                                  | **6** (`provider add`, `infra set`, `dns-writer add`, `sync`, `sync --apply` + `mise` already inside)                              | **4** (`provider add --set-infra`, `cluster dns add`, `sync`, `sync --apply`); **3** in a terminal if confirming inside `sync`                             |
 | Hand-edited YAML/TOML blocks       | **4 blocks / 3 files** (`dns.providers`, `dns.zones`, 8 lines in `mise.toml`, `dns.app_zones`+`dns.writers`)                                                                                                                                                                      | **3 blocks / 2 files** (`dns.zones`, `dns.app_zones`, `dns.writers`)                                                               | **0**                                                                                                                                                      |
@@ -113,7 +113,7 @@ From `adi/proto/autark8s/adi/v1/adi.proto`, `adi/sdk/server.go`, and the four bu
 | Operation                                                                                 | `route53` | `azure` | `google` | `rfc2136` | Used by autark8s?                                                                                                                    |
 | ----------------------------------------------------------------------------------------- | --------- | ------- | -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Read/write records (`records-list`, `records-apply`)                                      | Yes       | Yes     | Yes      | Yes       | Yes (`cluster sync`, bridge)                                                                                                         |
-| Describe keys (`describe`, ADI 1.2, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) | Yes       | Yes     | Yes      | Yes       | Planned (commands below)                                                                                                             |
+| Describe keys (`describe`, ADI 1.2, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) | Yes       | Yes     | Yes      | Yes       | The commands below                                                                                                                   |
 | Make/read/delete zones (`zones`)                                                          | Yes       | Yes     | Yes      | **No**    | `zone-get`/`zone-ensure` yes; `zone-delete` never called                                                                             |
 | Grant/list/revoke writer rights (`writer-grants`)                                         | Yes       | Yes     | Yes      | **No**    | `writer-grant-list`/`writer-grant` yes; `writer-revoke` never called                                                                 |
 | Create/delete writer identities (`writers`)                                               | **No**    | **No**  | **No**   | **No**    | Protocol defines `WriterEnsure` (returning `credentials`), but `adi/sdk/server.go` returns `unsupported` and no driver implements it |
@@ -259,7 +259,7 @@ autark8s cluster dns writer add ci main \
 autark8s cluster sync ci --apply </dev/null
 ```
 
-Prints `warning: delete /run/secrets/r53-ci.yaml...`, exits `0`. Omit `--writer` for a pre-granted writer or Route 53 role (no error; sync prints the quiet `info:` line).
+Prints `warning: delete /run/secrets/r53-ci.yaml...`, exits `0`. With a writer file in place, `--writer` alone changes the identity and asks for no credentials. Omit `--writer` for a pre-granted writer or Route 53 role (no error; sync prints the quiet `info:` line).
 
 ---
 
@@ -670,64 +670,3 @@ autark8s dns provider add corp --driver rfc2136 --setting server=198.51.100.53 -
 autark8s cluster dns writer add ci corp --credentials /run/secrets/tsig-ci.yaml --apply </dev/null
 autark8s cluster sync ci --apply </dev/null
 ```
-
----
-
-## Open questions for the owner
-
-1. **Should `cluster dns add` ever create a missing _provider_ inline?**
-   - **Recommended:** no — require the provider to exist (defaulting to the sole provider), and refuse with the exact `autark8s dns provider add` command.
-   - **Option A (refuse):** keeps one credential mapping on stdin and avoids `mise.toml`/`mise.lock` rollback inside a cluster command; **cost:** one extra command for a brand-new provider.
-   - **Option B (inline):** single command even for a new provider; **cost:** two credential sets on one stdin and tangled rollback across `mise.toml`, `dns/`, `autark8s.yaml`, topology, and cluster files.
-
-2. **Should `dns provider add` set `dns.infra` (`--set-infra` / `--infra-zone`, prompting on the first provider)?**
-   - **Recommended:** yes, keeping `dns infra set` for later edits.
-   - **Option A (yes):** new project gets DNS in one command instead of two; **cost:** two commands can write `dns.infra`.
-   - **Option B (keep `dns infra set` separate):** one command per setting; **cost:** +1 command on every new project's main journey.
-
-3. **When `cluster dns remove` removes a cluster's last zone at a provider, should it keep or delete `dns-<provider>.sops.yaml`?**
-   - **Recommended:** remove the dangling `dns.writers.<provider>` (required for `cluster sync`), keep `dns-<provider>.sops.yaml` and its kustomization entry, and print `autark8s cluster dns writer remove <cluster> <provider>`.
-   - **Option A (keep file):** reversible and matches `cluster signal remove` keeping `alloy-ingest.sops.yaml`; **cost:** unused secret stays until `writer remove` runs.
-   - **Option B (delete file + kustomization entry):** cleaner repo immediately; **cost:** silently removes an encrypted Secret from Flux when the user may be swapping zones.
-
-4. **Should `cluster dns add --parent <p>` auto-add `<p>` to `dns.zones` when it is missing (at the same provider)?**
-   - **Recommended:** yes, printed clearly in preview (`would add example.com (provider: main) to autark8s.yaml`).
-   - **Option A (auto-add):** avoids failing on `project.DNS.check()`'s rule that `parent` must be in `dns.zones`; **cost:** one call inserts two entries in `dns.zones`.
-   - **Option B (refuse):** stricter; **cost:** adopter must run `dns zone add example.com --provider main` first.
-
-5. **Carry-over from [#2139](https://github.com/a-h-i/autark8s/pull/2139): does `--credentials -` still require `--apply` without a terminal?**
-   - **Recommended:** yes, matching every other mutating command.
-   - **Option A (require `--apply`):** lets agents dry-run piped credentials against `describe` without writing; **cost:** one extra flag.
-   - **Option B (pipe implies yes):** shorter command; **cost:** breaks CLI convention and removes dry-run for piped input.
-
-6. **Carry-over from [#2139](https://github.com/a-h-i/autark8s/pull/2139): for standalone `cluster dns writer add <cluster> <provider>`, refuse when `<cluster>` writes no zone at `<provider>`?**
-   - **Recommended:** yes (naming `cluster dns add <cluster> <zone>` or `dns infra set --provider <provider>`).
-   - **Option A (refuse):** no unused encrypted writer files; **cost:** cannot pre-stage credentials before adding the zone.
-   - **Option B (allow):** allows pre-staging; **cost:** writes a file sync ignores until a zone exists.
-
-7. **Verb for `cluster dns writer`: `add` (replaces in place) or `set`?**
-   - **Recommended:** `add` (matches `admin add` and `dns provider add`, both of which replace with `replaces <path>`).
-   - **Option A (`add`):** consistent with the rest of the CLI; **cost:** slightly odd when rotating credentials.
-   - **Option B (`set`):** reads naturally for rotation; **cost:** diverges from `admin add` / `dns provider add`.
-
-8. **Should `autark8s` implement ADI `writers` (`WriterEnsure`) so it creates cloud identities itself?**
-   - **Recommended:** no for `v0.3.0`; revisit only after these journeys ship.
-   - **Option A (no for now):** keeps admin credentials narrower (no `iam:CreateUser`/app-registration rights) and ships sooner; **cost:** adopters still create writer identities outside autark8s.
-   - **Option B (implement `writers`):** removes external identity setup on AWS/Azure/GCP; **cost:** major SDK + 3-driver + IAM-scope expansion, and still impossible on `rfc2136`.
-
-_(Note: [#2139](https://github.com/a-h-i/autark8s/pull/2139)'s third question — when to speak of `dns.writers` — is folded into the journeys: prompt/print only when the driver declares `writer-grants` and `dns.writers.<p>` is unset, with a one-line `info:` otherwise.)_
-
-## Proposed iterations
-
-Each iteration is small and usable alone:
-
-| #   | Iteration                                                                                                                                                                                        | Depends on | Usable alone?                                                                             |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------- |
-| 1   | `dns infra set` (done, [#2099](https://github.com/a-h-i/autark8s/pull/2099))                                                                                                                     | —          | Yes                                                                                       |
-| 2   | ADI 1.2 `describe` (in review, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) + 4 driver releases (+1 day mise age)                                                                       | —          | Yes                                                                                       |
-| 3   | Missing `dns.infra.zone` refusal ([#2153](https://github.com/a-h-i/autark8s/issues/2153)) + sync creates `dns.infra.zone` when parented ([#2154](https://github.com/a-h-i/autark8s/issues/2154)) | —          | Yes                                                                                       |
-| 4   | Shared credentials input + `cluster dns writer {add,list,remove}` (rescoped from [#2139](https://github.com/a-h-i/autark8s/pull/2139))                                                           | 2          | Yes: replaces `secret new --k8s-secret` + `sops edit` and cleans up writers safely        |
-| 5   | `dns provider add` (with `--infra-zone` / `--set-infra`) + `dns provider list`                                                                                                                   | 4          | Yes: replaces hand-editing `mise.toml`, `autark8s.yaml`, `secret new`                     |
-| 6   | `dns zone {add,list,remove}` (model facade + commands)                                                                                                                                           | 1          | Yes: manages `dns.zones` with parent/child/cluster checks (can run beside 4 and 5)        |
-| 7   | `cluster dns {add,remove,list}`                                                                                                                                                                  | 4, 6       | Yes: the zone-first journey across `autark8s.yaml`, topology, writer, and generated files |
-| 8   | `cluster add` default `api_hostname` + `cluster add`/`sync` DNS notices + `docs/project/dns.md` rewrite                                                                                          | 5, 7       | Yes: removes the last DNS lookup friction from onboarding                                 |
