@@ -288,10 +288,10 @@ new_ok && echo ok
 The checks run here again, in front of the command. In a new shell `new_ok` doesn't exist, and the command doesn't run.
 
 ```sh
-new_ok && sfdisk --dump "$GOOD" | sed -E '/^(label-id|device|last-lba):/d; s/, *uuid=[^,]*//' | sfdisk "$NEW"
+new_ok && sfdisk --dump "/dev/$GK" | sed -E '/^(label-id|device|last-lba):/d; s/, *uuid=[^,]*//' | sfdisk --wipe always "$NEW"
 ```
 
-- **The first `sfdisk` only reads `$GOOD`. The second overwrites `$NEW`.** With the two drives swapped, it would destroy the good drive's partition table, and the host's only copy of its data with it.
+- **The first `sfdisk` only reads the good drive, `$GK`. The second overwrites `$NEW`,** and erases the signature of a file system that a used drive held without partitions. With the two drives swapped, it would destroy the good drive's partition table, and the host's only copy of its data with it.
 - Without the good drive's ids, `sfdisk` gives the new drive GUIDs of its own. Two drives with the same ones confuse the kernel and GRUB, and the storage plan refuses to change either.
 - It ends with `The partition table has been altered.`
 
@@ -306,8 +306,7 @@ new_same && echo same
 - **After an interruption,** such as a lost connection, name the drives again (steps 2 and 4), run the check above, and go by what it prints. Erase nothing on `$NEW` before it prints `same`, except as a line below says:
   - **`same`:** the copy is complete. Go on below.
   - **"has no partitions":** the copy didn't run. Run it. If `new_ok` stops it with "holds partitions", do as for "has other partitions".
-  - **"has other partitions than":** `new_stop && wipefs -a "$NEW"`, then the copy again.
-  - **"has a GUID of",** as a cloned drive has them: `new_stop && sgdisk --randomize-guids "$NEW"`, then the check again.
+  - **"has other partitions than",** or **"has a GUID of",** as a cloned drive has them: `new_stop && wipefs -a "$NEW"`, then the copy again.
   - **"the kernel has other partitions":** what the kernel calls a partition of `$NEW` may be another place on it. `new_stop && blockdev --rereadpt "$NEW"`, then the check again. If that prints `Device or resource busy`, `lsblk "/dev/$NK"` shows what holds the drive, such as an old volume group, which `vgchange -an <volume group>` stops. If nothing helps, stop here: a reboot reads the table again, and the start of this page says what it risks before step 8.
   - **"the partition table of … can't be read":** `$GOOD` is wrong or failing. Write nothing. Go back to step 1.
 - `new_stop` stops the arrays that `new_clear` stops, and ends with the same `STOP:` lines, listed below. After step 6 has begun it stops nothing: go on with step 6.
