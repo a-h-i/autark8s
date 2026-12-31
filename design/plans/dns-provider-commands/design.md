@@ -108,20 +108,18 @@ One input, for `dns provider add`, `cluster dns writer add` and `cluster dns add
 
 Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)) and 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
-| #   | Iteration                                                                    | Size   | After | v0.3.0 (recommended) |
-| --- | ---------------------------------------------------------------------------- | ------ | ----- | -------------------- |
-| 3   | `cluster dns writer add`                                                     | large  |       | needs it             |
-| 4   | `dns provider add`, with the domain                                          | large  | 3     | needs it             |
-| 5   | `dns zone add`                                                               | small  |       | needs it             |
-| 6   | `cluster dns add`                                                            | medium | 3, 5  | needs it             |
-| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove`         | medium | 6     | can follow           |
-| 8   | The four `list` commands                                                     | small  | 7     | can follow           |
-| 9   | `cluster add` fills in `--api-hostname`; it and `cluster sync` name commands | small  | 6     | can follow           |
-| 10  | `docs/project/dns.md` rewritten around the journeys                          | small  | 9     | can follow           |
+| #   | Iteration                                                                    | Size   | After | Can run beside |
+| --- | ---------------------------------------------------------------------------- | ------ | ----- | -------------- |
+| 3   | `cluster dns writer add`                                                     | large  |       | 5              |
+| 4   | `dns provider add`, with the domain                                          | large  | 3     | 5, 6           |
+| 5   | `dns zone add`                                                               | small  |       | 3, 4           |
+| 6   | `cluster dns add`                                                            | medium | 3, 5  | 4              |
+| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove`         | medium | 6     | 9              |
+| 8   | The four `list` commands                                                     | small  | 7     | 9              |
+| 9   | `cluster add` fills in `--api-hostname`; it and `cluster sync` name commands | small  | 4, 6  | 7, 8           |
+| 10  | `docs/project/dns.md` rewritten around the journeys                          | small  | 8, 9  |                |
 
-5 can be built beside 3 or 4. 3 and 4 share the credentials input, so 4 waits.
-
-**The split is the owner's to decide.** With 3 to 6, the main journey has no hand edit left. Without 7 to 10, an adopter still removes a zone, looks up what is stated and types the API's name, as today. If one more goes in, take 9: it is small, and it tells a new adopter the next command.
+**v0.3.0 waits for all of them** ([the decision](decisions.md#v030-waits-for-every-iteration)). Side by side they are five steps: 3 with 5, 4 with 6, 7 with 9, 8, then 10. The longest chain is 3, 6, 7, 8, 10, so 3 is the one to start first. 4 waits for 3, since they share the credentials input.
 
 **No remove verb has to come early.** Before a commit, git takes back what an `add` wrote. After it, the edits by hand are today's, and sync refuses the likely mistakes by name: a `dns.writers` entry with no zone, and a listed writer file that is gone. A zone made at a provider is not deleted by any verb.
 

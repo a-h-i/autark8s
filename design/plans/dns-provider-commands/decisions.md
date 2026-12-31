@@ -23,6 +23,11 @@
 - **Decided (the maintainer, 2026-12-31):** "Not for v0.3.0; revisit after the journeys ship".
 - **Why:** the project's credentials would need the right to create users, and no driver implements it.
 
+### v0.3.0 waits for every iteration
+
+- **Decided (the maintainer, 2026-12-31):** "All of them, 3 to 10".
+- **Rejected:** releasing with 3 to 6, which leave the main journey with no hand edit, and the rest after it.
+
 ### The driver names its settings and credentials
 
 - **Decided (the maintainer, 2026-12-31):** the driver tells the CLI, through `describe` of ADI 1.2 ([#2097](https://github.com/a-h-i/autark8s/pull/2097)). The CLI has no table of driver keys.
@@ -73,10 +78,9 @@ Taken on 2026-12-31 from rules that exist.
 
 ## Still the maintainer's to decide
 
-He approved the journeys on 2026-12-31 and delegated the rest: "yes we agreed on the journey, merge it yourself unless you feel like there is something in the scenarios I need to decide on". Two choices stay with him:
+He approved the journeys on 2026-12-31 and delegated the rest: "yes we agreed on the journey, merge it yourself unless you feel like there is something in the scenarios I need to decide on". One choice stays with him:
 
-1. **What v0.3.0 waits for.** [The plan](design.md#iterations) recommends iterations 3 to 6.
-2. **What `cluster dns writer remove` does while the cluster still writes a zone there,** for iteration 7. Recommended: do it, after a preview that says the cluster's names stop being updated.
+- **What `cluster dns writer remove` does while the cluster still writes a zone there,** for iteration 7. Recommended: do it, after a preview that says the cluster's names stop being updated.
 
 ## Calls made in planning
 
