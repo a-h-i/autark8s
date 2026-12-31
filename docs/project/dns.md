@@ -198,26 +198,27 @@ Make an identity for the cluster at the provider, with a credential of its own, 
 autark8s cluster dns writer add ci main
 ```
 
-It asks for the identity that sync grants the zones to, and for the credentials the provider's driver takes. What you type of them is not shown. It then shows what it would write, and asks. After the yes, the cluster has the encrypted file and the files sync makes from it ([below](#what-sync-writes-for-the-writer)), and `dns.writers.<provider>`. Run `autark8s cluster sync <cluster>` next, which grants the identity its zones.
+It asks for the identity that sync grants the zones to, and for the credentials the provider's driver takes. The identity shows as you type it, and the credentials don't. It then shows what it would write, and asks. After the yes, the cluster has the encrypted file and the files sync makes from it ([below](#what-sync-writes-for-the-writer)), and `dns.writers.<provider>`. Run `autark8s cluster sync <cluster>` next, which grants the identity its zones.
 
-| You want to                                                | Do                                                                                                                                |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Give the credentials from a file of your own               | `--credentials writer.yaml`, one JSON or YAML mapping of the driver's names to values. Delete the file afterwards.                |
-| Pipe them in from a secret tool, with no question asked    | `<tool> \| autark8s cluster dns writer add ci main --credentials - --apply`                                                       |
-| State the identity, or change it, and keep the credentials | `--writer <identity>`                                                                                                             |
-| Rotate the credentials                                     | Run the command again. It replaces the file, also one made by hand, and keeps the identity.                                       |
-| Try it with the project's own credentials                  | `--same-credentials`, as an admin. The cluster then has all the project's rights at the provider: in production, give it its own. |
+| You want to                                                        | Do                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pipe the credentials in from a secret tool, with no question asked | `<tool> \| autark8s cluster dns writer add ci main --writer <identity> --credentials - --apply`. The tool prints one JSON or YAML mapping of the driver's names to values. Leave `--writer` out for credentials that need no grant from sync, or when the identity is stated already. |
+| Give them from a file of your own                                  | `--credentials <path>`, the same mapping. Keep the file outside the project's checkout, readable by you alone, and delete it afterwards.                                                                                                                                              |
+| State the identity, or change it, and keep the credentials         | `--writer <identity>`                                                                                                                                                                                                                                                                 |
+| Rotate the credentials                                             | Run the command again. It replaces the file, also one made by hand, and keeps the identity.                                                                                                                                                                                           |
+| Try it with the project's own credentials                          | `--same-credentials`, as an admin. The cluster then has all the project's rights at the provider: in production, give it its own.                                                                                                                                                     |
 
 - **The names it takes are the driver's:** those marked `credentials` in the [driver reference](#built-in-driver-reference), and it lists them when one is wrong. Give one type of credential, whole.
 - **A credential that is a file,** such as Google's `credentials_json`, is asked for as the file's path. In a mapping it is the file's text as one string.
+- **When it fails while it writes,** it names the files it wrote. Check those before you run a sync, and run the command again with both the identity (`--writer`) and the credentials: one of the two can be new and the other old.
 - **It doesn't try the credentials at the provider.** A wrong one shows in the logs of the cluster's `external-dns-<provider>`.
-- **It is refused** for a provider the cluster writes no zone at, and `--writer` for a driver that [can't grant](#when-a-driver-lacks-a-capability).
+- **It is refused** for a provider the cluster writes no zone at, `--writer` for a driver that [can't grant](#when-a-driver-lacks-a-capability), and a writer file that is a symbolic link.
 
 For `rfc2136`, which takes no `--writer`, the writer is a TSIG key of the cluster's own that the server lets transfer and update the zone. In a zone clusters share, limit it to the cluster's names in the server's update policy, such as BIND's `update-policy { grant <key> subdomain <cluster>.<dns.infra.zone> ANY; };`, so one cluster can't write another's names.
 
 ### The writer by hand
 
-`cluster dns writer add` needs a driver that speaks ADI 1.2: the built-in ones from 0.3, and `rfc2136` from 0.2. For an older one, or one of your own that can't say what it takes, make the file with the keys of the driver's credentials:
+To take credentials, `cluster dns writer add` needs a driver that speaks ADI 1.2: the built-in ones from 0.3, and `rfc2136` from 0.2. For an older one, or one of your own that can't say what it takes, make the file with the keys of the driver's credentials:
 
 ```sh
 autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml access_key_id secret_access_key

@@ -80,6 +80,7 @@ Taken on 2026-12-31 from rules that exist.
 3. **`--parent` adds a parent zone that is missing** to `dns.zones`, at the same provider, `--infra-parent` too, and the preview shows it.
 4. **The verb for a writer is `add`, also when it replaces,** as for `admin add` and `dns provider add`.
 5. **Every value has a named flag, and a driver's settings a repeatable `--setting key=value`.** There is no `--params`: it would hide the options from `--help` and from Tab.
+6. **`cluster dns writer add` does not print the driver's version and capabilities,** which the [journeys](journeys.md) show: what a missing capability changes, it says where it matters.
 
 ## Still the maintainer's to decide
 

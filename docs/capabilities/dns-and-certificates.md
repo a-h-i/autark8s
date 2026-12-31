@@ -63,7 +63,7 @@ Bare metal has no cloud identity for a pod to assume, so each cluster signs in t
 autark8s cluster dns writer add <cluster> <provider>
 ```
 
-What you type is not shown, and no value passes through your shell history or a plain file.
+The credentials are not shown as you type them, and are not in your shell history. autark8s writes them only encrypted. A credential that is a file, such as Google's `credentials_json`, is asked for by its path: that file is yours, and stays readable until you delete it. The writer's identity is no secret, and shows as you type it.
 
 ## 4. Sync, push and check
 
