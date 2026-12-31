@@ -43,6 +43,27 @@ func TestTheNamedControlPlaneHasToBeOneThatWaits(t *testing.T) {
 	}
 }
 
+func TestAControlPlaneThatHoldsAMembersDataDoesNotWait(t *testing.T) {
+	for _, c := range []struct {
+		membership spec
+		stage      string
+		want       state
+	}{
+		{spec{Phase: "joining"}, "running", waits},
+		{spec{Phase: "joining"}, "installing", notReady},
+		{spec{Phase: "preparing"}, "running", notReady},
+		{spec{}, "booting", notReady},
+		{spec{Phase: "joining", MemberID: "5d0d12a43b2d2c28"}, "running", hasEtcd},
+		{spec{Phase: "learner", MemberID: "5d0d12a43b2d2c28"}, "running", hasEtcd},
+		{spec{Phase: "member"}, "running", hasEtcd},
+		{spec{Phase: "left"}, "running", hasEtcd},
+	} {
+		if got := ofMembership(c.membership, c.stage); got != c.want {
+			t.Errorf("%+v, %s: %v, want %v", c.membership, c.stage, got, c.want)
+		}
+	}
+}
+
 func TestAnOldRefusalIsNotTakenForANewOne(t *testing.T) {
 	const (
 		waiting = "error getting etcd member list: context deadline exceeded"
@@ -90,9 +111,7 @@ func TestTheNodesTimeIsNotItsTimeServers(t *testing.T) {
 	if want := time.Date(2027, 1, 2, 3, 4, 5, 678e6, time.UTC); err != nil || !got.Equal(want) {
 		t.Errorf("%v, %v", got, err)
 	}
-	for _, table := range []string{"", "NODE   NTP-SERVER   NODE-TIME   NTP-SERVER-TIME\n", "a table\n2027-01-02 03:04:05 +0000 UTC"} {
-		if got, err := nodeTime(table); err == nil {
-			t.Errorf("%q gives %v", table, got)
-		}
+	if got, err := nodeTime("NODE   NTP-SERVER   NODE-TIME   NTP-SERVER-TIME\n"); err == nil {
+		t.Errorf("no time gives %v", got)
 	}
 }

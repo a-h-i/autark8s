@@ -89,8 +89,8 @@ func restoreSnapshot(cmd *cobra.Command, cluster, file, node string, gone []stri
 		fmt.Fprintln(out, whose)
 	}
 	fmt.Fprintln(out, "every change made after the snapshot is lost")
-	for _, name := range target.Gone {
-		fmt.Fprintf(out, "warning: %s does not answer. If it still runs, or ever starts again with its disk, this restore makes a second cluster beside it\n", name)
+	for _, gone := range target.Gone {
+		fmt.Fprintf(out, "warning: %s\nIf it still runs, or ever starts again with its disk, this restore makes a second cluster beside it\n", gone)
 	}
 	yes, err := interact.New(cmd).Confirm(fmt.Sprintf("start etcd of %s from this snapshot, on %s?", cluster, target.Name), "nothing was restored")
 	if err != nil || !yes {

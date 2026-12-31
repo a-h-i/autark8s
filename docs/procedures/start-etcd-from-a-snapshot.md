@@ -25,8 +25,8 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - Expected, within five minutes: `etcd of <cluster> runs on` the control plane. Its member has a new ID: the restore makes a new etcd cluster from the snapshot's data.
-   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it says to wait, wait and run it again. For anything else, stop.
-   - **`etcd refused the snapshot`:** the control plane waits again. Don't wipe. Keep the node and every copy of the snapshot, and run this step with another snapshot if you have one. If none is left to try and this is the cluster's only control plane, go to [recreating a cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). With several, there are no steps for this yet.
+   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it says to wait, or that a control plane `does not answer`, wait a few minutes and run it again: a new one restarts once. Don't add `--gone` here. For anything else, stop.
+   - **`etcd refused the snapshot`:** the control plane waits again. Don't wipe. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. If none is left to try and this is the cluster's only control plane, go to [recreating a cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). With several, there are no steps for this yet.
    - **`The outcome is unknown`:** don't restore again, and don't wipe. Repeat only the commands it prints, which change nothing. Go on once `service etcd` says `Running` and `OK`. If it doesn't, stop, and keep the node and every copy of the snapshot.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:

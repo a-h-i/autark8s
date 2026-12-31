@@ -102,7 +102,7 @@ On another host, or after removing one, the plan differs as step 2 says. The app
 autark8s cluster sync <cluster>
 ```
 
-The new VMs install Talos and restart once. Repeat these for a minute or two. Expected, all three at once:
+The new VMs install Talos and restart once. Repeat these for a minute or two, for each control plane by its own address. Expected on every one, all three at once:
 
 - `service "etcd" is not registered on any nodes`;
 - `PHASE` `joining`, with or without an `ERROR` beside it;

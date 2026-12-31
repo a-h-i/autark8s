@@ -149,7 +149,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected, within five minutes: `etcd of <cluster> runs on <running>`.
    - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it says to wait, wait and run it again. If it says that a lost control plane `does not answer`, you left out its `--gone`. For anything else, stop, and don't wipe again.
-   - **`etcd refused the snapshot`:** `<running>` waits again. Don't wipe again. Keep the node and every copy of the snapshot, and run this step with another snapshot if you have one. If none is left to try, go to [recreating a cluster](recreate-a-cluster.md).
+   - **`etcd refused the snapshot`:** `<running>` waits again. Don't wipe again. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. If none is left to try, go to [recreating a cluster](recreate-a-cluster.md).
    - **`The outcome is unknown`:** don't restore again, and don't wipe. Repeat only the commands it prints, which change nothing. Go on once `service etcd` says `Running` and `OK`. If it doesn't, stop, and keep the node and every copy of the snapshot.
 
 2. **Check etcd's members:**

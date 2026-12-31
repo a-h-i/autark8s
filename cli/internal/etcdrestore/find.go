@@ -91,7 +91,7 @@ type Target struct {
 	Name, Address string
 	// Time is the node's.
 	Time time.Time
-	// Gone are the control planes that don't answer and were named as gone.
+	// Gone says of each control plane that was named as gone how it doesn't answer.
 	Gone []string
 	// said is the error its membership status showed before the restore.
 	said string
@@ -123,7 +123,7 @@ func (t Talos) Find(ctx context.Context, node string, gone []string) (Target, er
 		target.Time, err = nodeTime(said)
 	}
 	if err != nil {
-		return Target{}, fmt.Errorf("the time of %s could not be read: %w", target.Name, err)
+		return Target{}, fmt.Errorf("the time of %s could not be read, for which it has to reach its first time server: %w", target.Name, err)
 	}
 	return target, nil
 }
@@ -142,7 +142,7 @@ func choose(planes []plane, node string, gone []string) (Target, error) {
 			continue
 		case silent:
 			if !named && slices.Contains(gone, p.name) {
-				absent = append(absent, p.name)
+				absent = append(absent, fmt.Sprintf("%s does not answer: %v", p.name, p.why))
 				continue
 			}
 			refusals = append(refusals, fmt.Sprintf("%s does not answer, and may still run etcd: %v\nOnce the checks on the hosts show that it is gone, name it: --gone %s", p.name, p.why, p.name))
@@ -204,21 +204,27 @@ func (t Talos) look(ctx context.Context, p *plane) {
 		return
 	}
 	p.said = membership.Error
-	switch membership.Phase {
-	case "", "preparing":
-		p.state = notReady
-	case "joining":
-		p.state = notReady
-		if machine.Stage == "running" {
-			p.state = waits
-		}
-	default:
-		p.state = hasEtcd
+	p.state = ofMembership(membership, machine.Stage)
+}
+
+// ofMembership is the state of a control plane that runs no etcd. One that joins with a member's ID still has that member's data.
+func ofMembership(membership spec, stage string) state {
+	switch {
+	case membership.MemberID != "":
+		return hasEtcd
+	case membership.Phase == "joining" && stage == "running":
+		return waits
+	case membership.Phase == "" || membership.Phase == "preparing" || membership.Phase == "joining":
+		return notReady
 	}
+	return hasEtcd
 }
 
 // spec has the fields that are read of a machinestatus and an etcdmembershipstatus.
-type spec struct{ Stage, Phase, Error string }
+type spec struct {
+	Stage, Phase, Error string
+	MemberID            string `yaml:"memberID"`
+}
 
 // get reads the node's one resource of the kind; it is empty while the node has none.
 func (t Talos) get(ctx context.Context, address, kind string) (spec, error) {
@@ -254,12 +260,9 @@ var goTime = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)? \+0000 U
 
 // nodeTime reads the first time that `talosctl time` prints, which is the node's; its time server's follows.
 func nodeTime(table string) (time.Time, error) {
-	header, row, _ := strings.Cut(table, "\n")
-	found := goTime.FindString(row)
-	if found == "" || !nodeTimeFirst.MatchString(header) {
+	found := goTime.FindString(table)
+	if found == "" {
 		return time.Time{}, errors.New("talosctl's answer is not a node's time")
 	}
 	return time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", found)
 }
-
-var nodeTimeFirst = regexp.MustCompile(`\bNODE-TIME\b.*\bNTP-SERVER-TIME\b`)

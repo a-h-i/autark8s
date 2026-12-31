@@ -45,7 +45,7 @@ Nothing in the cluster changes in this step.
 
 4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints and wherever you or another admin keep copies, and each one you found was refused, in one of two ways:
    - `autark8s cluster snapshot verify` said that it is `not whole`, or that the cluster's key `opens none of its Secrets`. [Any other error](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) is no refusal.
-   - `autark8s cluster snapshot restore` said `etcd refused the snapshot`. On Talos 1.14: `talosctl bootstrap` printed no error, but etcd then didn't run.
+   - `autark8s cluster snapshot restore` said `etcd refused the snapshot`, twice for that file: a full disk or another fault of the node ends like this too. On Talos 1.14: `talosctl bootstrap` printed no error, but etcd then didn't run.
 
    Otherwise:
    - **If one passes `verify` and nobody has tried it,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
