@@ -42,9 +42,9 @@ snapshot=<file>
 autark8s cluster snapshot verify <cluster> "$snapshot"
 ```
 
-- Expected: it is whole, its Secrets open with the cluster's key, and it was taken when you think. Everything changed since then is lost.
+- Expected: it is whole, a Secret in it opens with the cluster's key, and it was taken when you think. Everything changed since then is lost.
 - **If it says `taken: unknown`,** ask who took it. If nobody can say when that was, stop.
-- **If it prints an error, stop.** Keep the file as it is, and look for another snapshot or another copy of this one.
+- **If it prints an error, stop.** Keep the file as it is, and see [what the error means](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot).
 
 If its name ends in `.age`, decrypt it. A plain one is ready:
 
@@ -52,8 +52,8 @@ If its name ends in `.age`, decrypt it. A plain one is ready:
 autark8s cluster snapshot decrypt "$snapshot"
 ```
 
-- Expected: the path of the plain snapshot, beside it, which ends in `.snap`. If that file is there already, you have decrypted it before: go on.
-- **On any other error, stop.**
+- Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
+- **On an error, stop.** If it says that the plain file `already exists with other content`, leave both files as they are. Copy the encrypted one to a new, empty private folder, and check that copy from the start of this section.
 
 ## 2. Where it comes back
 

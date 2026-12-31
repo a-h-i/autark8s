@@ -46,6 +46,9 @@ func Read(ctx context.Context, path string, identities Identities) (Snapshot, er
 	if err := checkPath(path); err != nil {
 		return Snapshot{}, err
 	}
+	if err := checkName(path); err != nil {
+		return Snapshot{}, err
+	}
 	folder, err := os.MkdirTemp("", "autark8s-snapshot-*")
 	if err != nil {
 		return Snapshot{}, err
@@ -69,7 +72,7 @@ func Read(ctx context.Context, path string, identities Identities) (Snapshot, er
 func state(plain string) (Snapshot, error) {
 	status, err := snapshot.NewV3(zap.NewNop()).Status(plain)
 	if err != nil {
-		return Snapshot{}, notWhole{"etcd's own check says: " + err.Error()}
+		return Snapshot{}, libraryFault(err)
 	}
 	last, err := lastValues(plain)
 	if err != nil {
@@ -85,6 +88,14 @@ func state(plain string) (Snapshot, error) {
 		found.Secrets = append(found.Secrets, value)
 	}
 	return found, nil
+}
+
+// libraryFault is what etcd's library says of the database.
+func libraryFault(err error) error {
+	if ofTheMachine(err) {
+		return fmt.Errorf("its database could not be read: %w", err)
+	}
+	return notWhole{"etcd's own check says: " + err.Error()}
 }
 
 // lastValues are the values at the last revision of the keys that say whose a snapshot is.

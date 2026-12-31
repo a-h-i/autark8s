@@ -12,9 +12,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/fnv"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -69,6 +71,21 @@ func newKey(t *testing.T) *[32]byte {
 func sealed(key *[32]byte) []byte {
 	var nonce [nonceSize]byte
 	return secretbox.Seal(append([]byte(secretboxPrefix+"key2:"), nonce[:]...), []byte("a Secret"), &nonce, key)
+}
+
+// encryptedSnapshot is a whole snapshot as take writes it, and the key that opens it.
+func encryptedSnapshot(t *testing.T) (path string, identity age.Identity) {
+	t.Helper()
+	key, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := summed(t, database(t, func(store mvcc.WatchableKV) { store.Put([]byte("/registry/a"), []byte("b"), lease.NoLease) }))
+	path = filepath.Join(t.TempDir(), "small.snap.zst.age")
+	if err := Encrypt(t.Context(), plain, path, []age.Recipient{key.Recipient()}); err != nil {
+		t.Fatal(err)
+	}
+	return path, key
 }
 
 func noKeys() ([]age.Identity, error) { return nil, errors.New("no key was needed") }
@@ -176,6 +193,92 @@ func TestAFileThatAppearsMeanwhileIsKept(t *testing.T) {
 	}
 	if left, err := os.ReadDir(filepath.Dir(path)); err != nil || len(left) != 1 {
 		t.Errorf("the folder holds %v, %v", left, err)
+	}
+}
+
+func TestDecryptEndsWellBesideThePlainSnapshotItWouldWrite(t *testing.T) {
+	encrypted, identity := encryptedSnapshot(t)
+	keys := func() ([]age.Identity, error) { return []age.Identity{identity}, nil }
+	first, err := Decrypt(t.Context(), encrypted, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Decrypt(t.Context(), encrypted, keys); err != nil || again != first {
+		t.Errorf("the second time it says %q, %v", again, err)
+	}
+	whole, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, other := range map[string][]byte{
+		"cut short":          whole[:len(whole)/2],
+		"of the same length": append(bytes.Clone(whole[:len(whole)-1]), whole[len(whole)-1]^1),
+	} {
+		if err := os.WriteFile(first, other, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Decrypt(t.Context(), encrypted, keys); err == nil || !strings.Contains(err.Error(), "already exists") {
+			t.Errorf("%s: it ends with %v", name, err)
+		}
+		if got, err := os.ReadFile(first); err != nil || !bytes.Equal(got, other) {
+			t.Errorf("%s: the file that was there changed, %v", name, err)
+		}
+	}
+	if left, err := os.ReadDir(filepath.Dir(first)); err != nil || len(left) != 2 {
+		t.Errorf("the folder holds %v, %v", left, err)
+	}
+}
+
+func TestAPackedSnapshotUnderAPlainOnesNameIsRefused(t *testing.T) {
+	encrypted, identity := encryptedSnapshot(t)
+	keys := func() ([]age.Identity, error) { return []age.Identity{identity}, nil }
+	if _, err := Read(t.Context(), encrypted, keys); err != nil {
+		t.Fatal(err)
+	}
+	compressed := filepath.Join(t.TempDir(), "small.snap.zst")
+	if err := os.WriteFile(compressed, []byte(zstdMagic+"more"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"monday-backup", "small.snap", "small.snap.age", "small.snap.zst(1).age"} {
+		renamed := filepath.Join(t.TempDir(), name)
+		if err := os.Link(encrypted, renamed); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Read(t.Context(), renamed, noKeys); err == nil || !strings.Contains(err.Error(), "ends in .snap.zst.age") {
+			t.Errorf("%s: it ends with %v", name, err)
+		}
+	}
+	if _, err := Read(t.Context(), compressed, noKeys); err == nil || !strings.Contains(err.Error(), "ends in .snap.zst.age") {
+		t.Errorf("one that is only compressed: it ends with %v", err)
+	}
+}
+
+// failing is a file on a drive that can't be read.
+type failing struct{}
+
+func (failing) Read([]byte) (int, error) {
+	return 0, &os.PathError{Op: "read", Path: "a.snap", Err: syscall.EIO}
+}
+
+func TestAFaultOfTheMachineIsNotDamageOfTheSnapshot(t *testing.T) {
+	_, reading := io.ReadAll(packed{t.Context(), failing{}})
+	for name, err := range map[string]error{
+		"a drive that can't be read":       reading,
+		"no memory to map the database":    libraryFault(&os.SyscallError{Syscall: "mmap", Err: syscall.ENOMEM}),
+		"no memory left while it was read": crashed("fatal error: runtime: cannot allocate memory", errors.New("exit status 2")),
+	} {
+		if err == nil || strings.Contains(err.Error(), "not whole") {
+			t.Errorf("%s: it ends with %v", name, err)
+		}
+	}
+	for name, err := range map[string]error{
+		"a fault the library found":   libraryFault(errors.New("page 3: unreachable")),
+		"a page that made it end":     crashed("panic: page 7 already freed", errors.New("exit status 2")),
+		"a page outside the database": crashed("unexpected fault address 0x7f0000000000", errors.New("exit status 2")),
+	} {
+		if !strings.Contains(err.Error(), "not whole") {
+			t.Errorf("%s: it ends with %v", name, err)
+		}
 	}
 }
 

@@ -117,13 +117,19 @@ func controlPlanes(cluster topology.Cluster, name string) ([]topology.Node, erro
 
 // answer is what a control plane said of its etcd.
 type answer struct {
-	node   topology.Node
-	leader bool
-	err    error
+	node topology.Node
+	// leader says that its etcd has one, and leads that it is this one.
+	leader, leads bool
+	err           error
 }
 
-// choose picks the control plane to take a snapshot from. An etcd without a leader is taken only when it is named.
+// choose picks the control plane to take a snapshot from: the leader itself, since another may lack the last writes. An etcd without a leader is taken only when it is named.
 func choose(answers []answer, named bool) (answer, error) {
+	for _, a := range answers {
+		if a.leads {
+			return a, nil
+		}
+	}
 	var without, silent []string
 	for _, a := range answers {
 		switch {
@@ -163,7 +169,7 @@ func (t talosctl) askAll(ctx context.Context, cluster topology.Cluster, planes [
 			out, err := t.run(limited, cluster.Address(node), "etcd", "status")
 			answers[i] = answer{node: node, err: err}
 			if err == nil {
-				answers[i].leader, answers[i].err = hasLeader(string(out))
+				answers[i].leader, answers[i].leads, answers[i].err = readStatus(string(out))
 			}
 		})
 	}
@@ -175,14 +181,14 @@ var memberID = regexp.MustCompile(`(?:^|\s)([0-9a-f]{16})(?:\s|$)`)
 
 const noLeader = "0000000000000000"
 
-// hasLeader reads the table `talosctl etcd status` prints for one node, whose two IDs are the member's and its leader's.
-func hasLeader(table string) (bool, error) {
+// readStatus reads the table `talosctl etcd status` prints for one node, whose two IDs are the member's and its leader's.
+func readStatus(table string) (leader, leads bool, err error) {
 	header, row, _ := strings.Cut(strings.TrimSpace(table), "\n")
 	ids := memberID.FindAllStringSubmatch(row, -1)
 	if strings.Contains(row, "\n") || len(ids) != 2 || !leaderAfterMember.MatchString(header) {
-		return false, errors.New("talosctl's answer is not the status of one etcd member")
+		return false, false, errors.New("talosctl's answer is not the status of one etcd member")
 	}
-	return ids[1][1] != noLeader, nil
+	return ids[1][1] != noLeader, ids[1][1] == ids[0][1], nil
 }
 
 var leaderAfterMember = regexp.MustCompile(`\bMEMBER\b.*\bLEADER\b`)

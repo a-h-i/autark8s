@@ -22,7 +22,7 @@ Take one before anything that can lose etcd's data, such as a reboot or an upgra
    autark8s cluster snapshot verify <cluster> <file>
    ```
 
-   - Expected: the snapshot is whole, and its Secrets open with the cluster's key.
+   - Expected: the snapshot is whole, and a Secret in it opens with the cluster's key.
    - **If it prints an error,** don't count on this snapshot, and don't start the work you wanted it for.
 
 3. **Move the file to a private place of your own,** off this machine and the cluster's hosts, and keep its name: only that says when it was taken. Git ignores it in the project. Delete it when it has served.

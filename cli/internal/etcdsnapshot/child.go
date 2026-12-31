@@ -59,10 +59,7 @@ func readDatabase(ctx context.Context, plain string) (Snapshot, error) {
 		if ctx.Err() != nil {
 			return Snapshot{}, ctx.Err()
 		}
-		if crash := crashLine(errs.Bytes()); crash != "" {
-			return Snapshot{}, notWhole{"its database can't be read: " + crash}
-		}
-		return Snapshot{}, fmt.Errorf("the reading of its database ended early: %w", err)
+		return Snapshot{}, crashed(crashLine(errs.Bytes()), err)
 	}
 	var said answer
 	if err := gob.NewDecoder(&out).Decode(&said); err != nil {
@@ -75,6 +72,17 @@ func readDatabase(ctx context.Context, plain string) (Snapshot, error) {
 		return Snapshot{}, errors.New(said.Fault)
 	}
 	return said.Found, nil
+}
+
+// crashed is the fault of a child that crashed with the line, or ended with err without one.
+func crashed(line string, err error) error {
+	switch {
+	case strings.HasPrefix(line, "fatal error: ") && strings.Contains(line, "memory"):
+		return fmt.Errorf("its database could not be read: %s", line)
+	case line != "":
+		return notWhole{"its database can't be read: " + line}
+	}
+	return fmt.Errorf("the reading of its database ended early: %w", err)
 }
 
 // crashLine is the line with which Go says why a process crashed, or empty.

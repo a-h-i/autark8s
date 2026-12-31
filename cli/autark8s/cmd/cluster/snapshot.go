@@ -39,7 +39,7 @@ func snapshotTakeCommand() *cobra.Command {
 		Short: "Save etcd's whole state in an encrypted file, in the current folder",
 		Long: "Saves the state of the cluster's etcd as `<cluster>-<time>.snap.zst.age` in the current folder, which only you can read, compressed and encrypted to every admin's age key in `autark8s.yaml`. " +
 			"Prints the file's path on stdout, and which control plane it is from on stderr. It changes nothing on the cluster.\n\n" +
-			"It takes the snapshot from a control plane whose etcd has a leader, and checks its SHA-256. When it fails or is interrupted, it leaves no file. " +
+			"It takes the snapshot from etcd's leader, or from another control plane whose etcd has one when the leader doesn't answer, and checks its SHA-256. When it fails or is interrupted, it leaves no file. " +
 			"Without a leader an etcd may hold old state, so the command refuses; `--node` takes what the control plane you name holds, with or without a leader.\n\n" +
 			"It needs your age key. Until the file is encrypted, the snapshot is in a folder of its own in `TMPDIR`, which only you can read.",
 		Example:           "  autark8s cluster snapshot take ci",
@@ -108,7 +108,7 @@ func snapshotDecryptCommand() *cobra.Command {
 		Short: "Write the plain snapshot beside an encrypted one",
 		Long: "Decrypts and decompresses a snapshot that `autark8s cluster snapshot take` or `talos-backup` wrote, and checks its SHA-256. " +
 			"Writes it beside the file, under the same name without `.zst.age`, for you alone to read, and prints its path. The encrypted file stays as it is.\n\n" +
-			"It never replaces a file, and leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. " +
+			"It never replaces a file: one that is there with the same content is fine, and with any other the command fails. It leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. " +
 			"In the plain file a cluster's Secrets are still encrypted, and everything else can be read: delete it when it has served.",
 		Example: "  autark8s cluster snapshot decrypt ci-2026-12-30T12:15:00Z.snap.zst.age",
 		Args:    cobra.ExactArgs(1),
@@ -128,7 +128,7 @@ func snapshotVerifyCommand() *cobra.Command {
 		Use:   "verify <cluster> <file>",
 		Short: "Check that a snapshot is whole and the cluster's own, before a restore",
 		Long: "Checks a snapshot, encrypted or plain, and exits 1 unless it is whole and this cluster's: its SHA-256 has to match, and a Secret in it has to open with the encryption key in `talos/<cluster>/secrets.sops.yaml`. " +
-			"Then it shows the cluster, etcd's revision, and when the snapshot was taken, which only the file's name can say.\n\n" +
+			"Then it shows the cluster, etcd's revision, and when the snapshot was taken, which only the file's name can say. An encrypted file has to end in `.snap.zst.age`, since the name says whether to decrypt it before a restore.\n\n" +
 			"It asks no node, so it works while the cluster is down, and changes nothing. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read.",
 		Example:           "  autark8s cluster snapshot verify ci ci-2026-12-30T12:15:00Z.snap.zst.age",
 		Args:              cobra.ExactArgs(2),
@@ -154,7 +154,7 @@ func snapshotVerifyCommand() *cobra.Command {
 			if at, ok := etcdsnapshot.TakenAt(file); ok {
 				when = at.UTC().Format(time.RFC3339) + ", by the file's name"
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "the snapshot is whole, and its Secrets open with the cluster's key\ncluster: %s\nrevision: %d\ntaken: %s\n", cluster, found.Revision, when)
+			fmt.Fprintf(cmd.OutOrStdout(), "the snapshot is whole, and a Secret in it opens with the cluster's key\ncluster: %s\nrevision: %d\ntaken: %s\n", cluster, found.Revision, when)
 			return nil
 		},
 	}

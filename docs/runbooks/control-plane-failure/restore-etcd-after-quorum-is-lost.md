@@ -92,9 +92,9 @@ snapshot=<file>
 autark8s cluster snapshot verify <cluster> "$snapshot"
 ```
 
-- Expected: it is whole, its Secrets open with the cluster's key, and it was taken when you think.
+- Expected: it is whole, a Secret in it opens with the cluster's key, and it was taken when you think.
 - **If it says `taken: unknown`,** ask who took it. If nobody can say when that was, don't wipe.
-- **If it prints an error, don't wipe.** Keep the file as it is. If you took it just now, stop. Otherwise look for another snapshot or another copy of this one.
+- **If it prints an error, don't wipe.** Keep the file as it is. If you took it just now, stop. Otherwise see [what the error means](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot).
 
 If its name ends in `.age`, decrypt it. A plain one is ready:
 
@@ -102,8 +102,8 @@ If its name ends in `.age`, decrypt it. A plain one is ready:
 autark8s cluster snapshot decrypt "$snapshot"
 ```
 
-- Expected: the path of the plain snapshot, beside it, which ends in `.snap`. If that file is there already, you have decrypted it before: go on.
-- **On any other error, don't wipe.**
+- Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
+- **On an error, don't wipe.** If it says that the plain file `already exists with other content`, leave both files as they are. Copy the encrypted one to a new, empty private folder, and check that copy from the start of this section.
 
 ## 2. Wipe etcd's data
 
@@ -154,7 +154,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: the snapshot is whole, then `talosctl` prints its hash, revision and key count, and no error.
-   - **An error of `verify`:** etcd was asked nothing. In a new shell, set `snapshot` to the file of step 1 again, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
+   - **An error of `verify`:** etcd was asked nothing. In a new shell, set `TALOSCONFIG` and `snapshot` again as in step 1, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
    - **An error of `talosctl`,** even after the hash: stop here, and don't wipe again. etcd has not taken the snapshot, which is still untried. Keep the node and every copy of the snapshot.
 
 2. **Check etcd,** and again for a minute or two:

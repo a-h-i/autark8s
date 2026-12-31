@@ -118,8 +118,12 @@ Look where you or another admin keep them, in the project's root, and in the fol
 autark8s cluster snapshot verify <cluster> <file>
 ```
 
-- Expected: it is whole, and its Secrets open with the cluster's key. You have a snapshot.
-- **If it prints an error,** keep the file as it is, and look for another one. If none passes, go on as if there were none anywhere, unless it says that nothing shows whose the snapshot is: for that [there are no steps yet](#no-steps-for-your-case-yet).
+- Expected: it is whole, and a Secret in it opens with the cluster's key. You have a snapshot.
+- **On an error,** keep the file as it is. What the error says decides:
+  - **The snapshot is `not whole`, or the cluster's key `opens none of its Secrets`:** it is no use here. Look for another one. Only when every file you found ended like this, go on as if there were none anywhere.
+  - **`none of your age keys opens` it:** it may be a good one. Ask another admin to run this.
+  - **Nothing shows whose it is, or it is a copy of etcd's own database file:** [there are no steps yet](#no-steps-for-your-case-yet).
+  - **Anything else** says nothing about the snapshot, such as a full disk. Fix what it names, and run this again.
 
 A move's `etcd-before-move.snapshot` isn't tested, also when it passes: if it is all you have, keep it, and [there are no steps for it yet](#no-steps-for-your-case-yet).
 

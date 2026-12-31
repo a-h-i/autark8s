@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"filippo.io/age"
@@ -41,7 +42,7 @@ func FileName(cluster string, at time.Time) string {
 	return cluster + "-" + at.UTC().Format(time.RFC3339) + plainEnding + encryptedEnding
 }
 
-var nameTime = regexp.MustCompile(`-(\d{4}-\d\d-\d\dT[^/]+?)\.snap(\.zst)?(\.age)?$`)
+var nameTime = regexp.MustCompile(`-(\d{4}-\d\d-\d\dT[^/]+?)\.snap(\.zst\.age)?$`)
 
 // TakenAt is when the snapshot was taken, by the file's name; ok is false when the name doesn't say.
 func TakenAt(path string) (at time.Time, ok bool) {
@@ -126,6 +127,23 @@ func checkPath(path string) error {
 	return nil
 }
 
+// checkName refuses an encrypted or compressed snapshot under the name of a plain one: a restore would send it as it is.
+func checkName(path string) error {
+	if strings.HasSuffix(path, encryptedEnding) {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	in := bufio.NewReader(file)
+	if startsWith(in, ageMagic) || startsWith(in, zstdMagic) {
+		return fmt.Errorf("%s is encrypted or compressed, and its name doesn't say so: rename it, so that it ends in %s", path, plainEnding+encryptedEnding)
+	}
+	return nil
+}
+
 // notWhole says that a snapshot is damaged, and how that shows.
 type notWhole struct{ why string }
 
@@ -180,10 +198,18 @@ func startsWith(in *bufio.Reader, magic string) bool {
 	return string(start) == magic
 }
 
-// damaged is the fault that decrypting or decompressing met, unless the run was interrupted.
+// ofTheMachine says that the system refused something, so that the fault says nothing of the snapshot.
+func ofTheMachine(err error) bool {
+	return errors.As(err, new(syscall.Errno))
+}
+
+// damaged is the fault that decrypting or decompressing met, unless the run was interrupted or the system refused something.
 func damaged(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if ofTheMachine(err) {
+		return err
 	}
 	return notWhole{err.Error()}
 }
@@ -231,7 +257,7 @@ func checkWhole(ctx context.Context, plain string) error {
 		return notWhole{"it is empty"}
 	}
 	if size%pageUnit == 0 && isDatabase(file) {
-		return notWhole{"it has no checksum. It is a copy of etcd's own database file, or a snapshot that was cut short"}
+		return errors.New("the snapshot has no checksum: it is a copy of etcd's own database file, or a snapshot that was cut short")
 	}
 	if size < sha256.Size || size%pageUnit != sha256.Size {
 		return notWhole{"it was cut short, or it is no etcd snapshot"}
@@ -256,11 +282,9 @@ func isDatabase(file io.ReaderAt) bool {
 	return err == nil && string(magic) == boltMagic
 }
 
-// create makes a new file at path with what write puts in it, for its owner alone. It replaces no file, and leaves none when it fails.
+// create makes a new file at path with what write puts in it, for its owner alone. It replaces no file, and leaves none when it
+// fails. A file there that holds the same is as good as a new one.
 func create(path string, write func(*os.File) error) error {
-	if _, err := os.Lstat(path); err == nil {
-		return fmt.Errorf("%s already exists, and is kept as it is", path)
-	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".partial-*-"+filepath.Base(path))
 	if err != nil {
 		return err
@@ -276,7 +300,10 @@ func create(path string, write func(*os.File) error) error {
 	// An empty file takes the name, so that the rename replaces nobody else's.
 	claimed, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("%s already exists, and is kept as it is", path)
+		if same, err := sameContent(temporary.Name(), path); err != nil || same {
+			return err
+		}
+		return fmt.Errorf("%s already exists with other content, and is kept as it is", path)
 	}
 	if err != nil {
 		return err
@@ -287,4 +314,37 @@ func create(path string, write func(*os.File) error) error {
 		return err
 	}
 	return nil
+}
+
+// sameContent compares two files; one that is no regular file is never the same.
+func sameContent(a, b string) (bool, error) {
+	var sums [2][]byte
+	for i, path := range []string{a, b} {
+		info, err := os.Stat(path)
+		if err != nil {
+			return false, err
+		}
+		if !info.Mode().IsRegular() {
+			return false, nil
+		}
+		sum, err := sumOf(path)
+		if err != nil {
+			return false, err
+		}
+		sums[i] = sum
+	}
+	return bytes.Equal(sums[0], sums[1]), nil
+}
+
+func sumOf(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, file); err != nil {
+		return nil, err
+	}
+	return sum.Sum(nil), nil
 }

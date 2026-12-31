@@ -42,8 +42,8 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
    autark8s cluster snapshot verify <cluster> <file>
    ```
 
-   - Expected: it is whole, and its Secrets open with the cluster's key.
-   - **If it prints an error,** keep the file as it is, and look for another one. If none passes, you have no snapshot.
+   - Expected: it is whole, and a Secret in it opens with the cluster's key.
+   - **On an error,** keep the file as it is. [What it says decides](../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) whether it is no use, or whether another admin or another try can still open it. You have no snapshot only when every file you found is no use.
 
 4. **Accept what is lost.** The last writes may be only on the dead servers' disks. If you can't accept that, or don't know, stop: leave the project as it is, and keep the servers off, with their drives.
 

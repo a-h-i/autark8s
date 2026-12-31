@@ -24,7 +24,7 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - Expected: the snapshot is whole, then `talosctl` prints its hash, revision and key count, and no error.
-   - **If `verify` prints the error,** etcd was asked nothing. In a new shell, set `snapshot` again as the caller's page says, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
+   - **If `verify` prints the error,** etcd was asked nothing. In a new shell, set `TALOSCONFIG` and `snapshot` again as the caller's page says, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
    - **Stop if `talosctl` prints an error,** even after the hash: etcd has not taken the snapshot, which is still untried. Don't recover again or wipe. Keep the node and every copy of the snapshot: there are no steps for this yet.
 
    ```sh
