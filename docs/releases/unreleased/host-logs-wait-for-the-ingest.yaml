@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  Alloy on a host dropped a batch of logs after 10 attempts, about 6 minutes, when the ingest was down or could not be reached. The journal and the SELinux audit log are among those logs. It now tries until the ingest answers. Logs are still lost when Alloy or the host restarts during the outage, when the audit log is rotated twice before Alloy gets to it, and while the ingest refuses the password.
+custom:
+  Title: |-
+    A host's logs wait for an ingest that is down, however long that takes.
+  Action: |-
+    run `autark8s host configure <host>...` on each host that sends its logs. Until then it keeps the old limit.

@@ -99,6 +99,15 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **Rejected: one command that makes every password,** one more thing to run. **Rejected: every password derived from one project secret,** whose rotation would rotate every tenant.
 - **Rotation has no command.** It has an order of its own between writer and ingest, and a cluster's Alloy reads its password when it starts.
 
+### When the ingest doesn't answer
+
+- **Logs are retried without a limit,** by a cluster's Alloy, the ingest's own cluster included, and by a host's. The audit log is among them, and an upgrade of the ingest's cluster can outlast Alloy's default of 10 attempts, about 6 minutes, after which it drops the batch.
+- **The files are the buffer.** Alloy's queue is small and in memory. Once it is full Alloy stops reading, and goes on from there afterwards. So a restart of Alloy loses the queue, and a file rotated twice meanwhile is lost ([measured](../research/alloy.md#a-writer-that-is-refused)).
+- **All logs of a node or a host wait together,** as they share one writer.
+- **A refused password is not retried:** Alloy drops a batch that gets a 401.
+- **Metrics and traces keep Alloy's own limits.** Metrics wait on disk for up to 8 hours.
+- **Rejected: Alloy's write-ahead log for logs.** It is experimental, and lost the same lines in the measurement.
+
 ## 6. What runs in a cluster
 
 - **Alloy runs on every node,** in the node's network namespace, at the priority of the cluster's own system pods, so a node short of memory evicts it last. A second, small Alloy syncs the cluster's alert rules ([alerting.md](alerting.md#2-where-alerts-are-defined)).
