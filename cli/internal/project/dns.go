@@ -81,6 +81,21 @@ func (d DNS) Stated() bool {
 	return d.Infra.Zone != "" || len(d.Providers) > 0 || len(d.Zones) > 0
 }
 
+// WrittenProviders are the providers of the zones that a cluster naming appZones writes, sorted.
+func (d DNS) WrittenProviders(appZones []string) []string {
+	var names []string
+	if d.Infra.Zone != "" && d.Infra.Provider != "" {
+		names = append(names, d.Infra.Provider)
+	}
+	for _, zone := range appZones {
+		if z, ok := d.Zones[zone]; ok {
+			names = append(names, z.Provider)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 // CheckInfraName refuses a project that states no dns.infra.zone, and an api_hostname that is not below the cluster's
 // infra zone, `<cluster>.<dns.infra.zone>`.
 func (d DNS) CheckInfraName(cluster, apiHostname string) error {

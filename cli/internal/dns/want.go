@@ -97,7 +97,7 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 	if err := w.refuseSandwiches(); err != nil {
 		return w, err
 	}
-	providers := w.writtenProviders()
+	providers := d.WrittenProviders(c.DNS.AppZones)
 	for _, p := range slices.Sorted(maps.Keys(c.DNS.Writers)) {
 		switch {
 		case !slices.Contains(providers, p):
@@ -193,14 +193,4 @@ func apiRecord(c topology.Cluster, addresses func(string) (string, error)) (Reco
 		return r, fmt.Errorf("the cluster %s has no control plane, so its API name %s has no address", c.Name, c.APIHostname)
 	}
 	return r, nil
-}
-
-// writtenProviders are the providers of the zones the cluster's apps write, sorted.
-func (w Wanted) writtenProviders() []string {
-	var names []string
-	for _, z := range w.Zones {
-		names = append(names, z.Provider)
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
 }
