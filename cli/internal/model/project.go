@@ -20,16 +20,40 @@ type Project struct {
 	hosts  []*Host  // the opened ones
 	// settings is the project file once it is opened, so that all of a command sees its changes.
 	settings *Settings
+	// read holds what the clusters' files read, so that each file is read once for all of them.
+	read *Files
 }
 
 // Open is the project at root.
-func Open(root string) *Project { return &Project{root: root} }
+func Open(root string) *Project { return &Project{root: root, read: NewFiles()} }
+
+// NewFiles holds no file yet, and reads each through the project, which reads it once for all that share it.
+func (p *Project) NewFiles() *Files {
+	files := NewFiles()
+	files.shared = p.read
+	return files
+}
 
 // Hosts is the names of the project's hosts, sorted.
 func (p *Project) Hosts() ([]string, error) { return topology.Hosts(p.root) }
 
 // Clusters is the names of the project's clusters, sorted.
 func (p *Project) Clusters() ([]string, error) { return topology.Clusters(p.root) }
+
+// OnFlux is the names of the clusters that have both a topology file and Flux's entry file, sorted.
+func (p *Project) OnFlux() ([]string, error) {
+	clusters, err := p.Clusters()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := topology.EntryFiles(p.root)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(clusters, func(name string) bool {
+		return !slices.ContainsFunc(entries, func(e topology.Entry) bool { return e.Cluster == name })
+	}), nil
+}
 
 // VSwitches is the names of the project's vSwitches, sorted.
 func (p *Project) VSwitches() ([]string, error) { return topology.VSwitchNames(p.root) }
