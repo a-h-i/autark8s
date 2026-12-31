@@ -7,6 +7,7 @@ package project
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,9 +31,11 @@ var hardwareScript string
 
 // Hardware is a host file's hardware block.
 type Hardware struct {
-	MemoryMiB int     `yaml:"memory_mib"`
-	Uplink    Uplink  `yaml:"uplink,omitempty"`
-	Drives    []Drive `yaml:"drives,omitempty"`
+	MemoryMiB int    `yaml:"memory_mib"`
+	Uplink    Uplink `yaml:"uplink,omitempty"`
+	// NoUplink says why Uplink is empty when the server's network does not tell which card it is.
+	NoUplink string  `yaml:"-"`
+	Drives   []Drive `yaml:"drives,omitempty"`
 }
 
 // Uplink is a host file's hardware.uplink: the network card that carries the default route.
@@ -78,6 +82,9 @@ func readHardware(ctx context.Context, address string, stderr io.Writer, options
 	if err != nil {
 		return Hardware{}, nil, fmt.Errorf("root@%s: %w", address, err)
 	}
+	if hw.NoUplink != "" {
+		fmt.Fprintf(stderr, "no hardware.uplink written: %s\n", hw.NoUplink)
+	}
 	return hw, cpus, nil
 }
 
@@ -93,7 +100,7 @@ func parseHardware(out []byte, address string) (Hardware, []int, error) {
 	if err != nil {
 		return Hardware{}, nil, err
 	}
-	if hw.Uplink, err = uplink(s["route"], s["links"], s["addresses"], address); err != nil {
+	if hw.Uplink, hw.NoUplink, err = uplink(s["route"], s["links"], s["addresses"], address); err != nil {
 		return Hardware{}, nil, err
 	}
 	if hw.Drives, err = drives(s["drives"], s["by-id"]); err != nil {
@@ -151,14 +158,27 @@ func cpus(lscpu string) ([]int, error) {
 	return ids, nil
 }
 
-func uplink(route, links, addresses, address string) (Uplink, error) {
+// link is one device of ip's JSON.
+type link struct {
+	Ifname, Address, Permaddr, Master string
+	Linkinfo                          struct {
+		Kind string `json:"info_kind"`
+	}
+}
+
+// mac is the link's permanent MAC, which ip names only when the link uses another.
+func (l link) mac() string { return cmp.Or(l.Permaddr, l.Address) }
+
+// uplink is the network card that carries the default route. On a bridge that is the bridge's one card, as the bridge's
+// own MAC can be that of another port; without exactly one, it is empty and the text says why.
+func uplink(route, links, addresses, address string) (Uplink, string, error) {
 	var routes []struct{ Dev, Gateway string }
 	if err := json.Unmarshal([]byte(route), &routes); err != nil || len(routes) == 0 || routes[0].Dev == "" {
-		return Uplink{}, errors.New("no default route")
+		return Uplink{}, "", errors.New("no default route")
 	}
-	var nics []struct{ Ifname, Address string }
+	var nics []link
 	if err := json.Unmarshal([]byte(links), &nics); err != nil {
-		return Uplink{}, fmt.Errorf("ip link's output: %w", err)
+		return Uplink{}, "", fmt.Errorf("ip link's output: %w", err)
 	}
 	var holders []struct {
 		Ifname   string
@@ -168,7 +188,7 @@ func uplink(route, links, addresses, address string) (Uplink, error) {
 		} `json:"addr_info"`
 	}
 	if err := json.Unmarshal([]byte(addresses), &holders); err != nil {
-		return Uplink{}, fmt.Errorf("ip address's output: %w", err)
+		return Uplink{}, "", fmt.Errorf("ip address's output: %w", err)
 	}
 	up := Uplink{Gateway: routes[0].Gateway}
 	for _, holder := range holders {
@@ -178,16 +198,38 @@ func uplink(route, links, addresses, address string) (Uplink, error) {
 			}
 		}
 	}
-	for _, nic := range nics {
-		if nic.Ifname == routes[0].Dev && nic.Address == "" {
-			return Uplink{}, nil // A host file names no uplink without a MAC.
-		}
-		if nic.Ifname == routes[0].Dev {
-			up.MAC = nic.Address
-			return up, nil
-		}
+	at := slices.IndexFunc(nics, func(l link) bool { return l.Ifname == routes[0].Dev })
+	if at < 0 {
+		return Uplink{}, "", fmt.Errorf("no link %s, which the default route goes through", routes[0].Dev)
 	}
-	return Uplink{}, fmt.Errorf("no link %s, which the default route goes through", routes[0].Dev)
+	card := nics[at]
+	if card.Linkinfo.Kind == "bridge" {
+		var cards []link
+		for _, port := range nics {
+			if port.Master == card.Ifname && port.Linkinfo.Kind == "" {
+				cards = append(cards, port)
+			}
+		}
+		if len(cards) != 1 {
+			return Uplink{}, bridgeWithoutOneCard(card.Ifname, cards), nil
+		}
+		card = cards[0]
+	}
+	if up.MAC = card.mac(); up.MAC == "" {
+		return Uplink{}, "", nil // A host file names no uplink without a MAC.
+	}
+	return up, "", nil
+}
+
+func bridgeWithoutOneCard(bridge string, cards []link) string {
+	if len(cards) == 0 {
+		return fmt.Sprintf("the default route goes through the bridge %s, which no network card is directly in", bridge)
+	}
+	names := make([]string, len(cards))
+	for i, card := range cards {
+		names[i] = fmt.Sprintf("%s (%s)", card.Ifname, card.mac())
+	}
+	return fmt.Sprintf("the default route goes through the bridge %s, which has several network cards: %s. Write the one that is cabled to the gateway yourself", bridge, strings.Join(names, ", "))
 }
 
 // lsblkDevice is one device of lsblk's JSON, whose numbers and booleans older versions print as strings.
