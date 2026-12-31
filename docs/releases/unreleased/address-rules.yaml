@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s check` now lists a wrong subnet, gateway or public address in a vSwitch file, two VMs of a cluster with one `ip_last_octet` and two hosts with one `address`. `vswitch add`, `vswitch address add`, `cluster sync` and `hetzner vswitch sync` refuse the same vSwitch faults before they write, where OpenTofu used to refuse them at the plan ([the rules](https://github.com/a-h-i/autark8s/blob/main/docs/project/topology.md)). A subnet's mask may now be 30.
+custom:
+  Title: |-
+    `autark8s` refuses a wrong subnet, gateway or address where it is typed and in `check`.
+  Action: |-
+    run `autark8s check`, and correct what it lists. `autark8s vswitch address remove` takes out a wrong address.
