@@ -75,13 +75,8 @@ func TestAStackWaitsForEveryFileItsKustomizationsName(t *testing.T) {
 resources: [../../../autark8s/apps/lgtm, https://example.com/x.yaml, github.com/o/p?ref=v1]
 bases: [mine]
 openapi: { path: schema.json }
-patches:
-  - path: a@patch.yaml
-  - patch: "in: place"
-configMapGenerator:
-  - name: x
-    files: [key=a-file.txt]
-    envs: [an.env]
+patches: [{ path: a@patch.yaml }, { patch: "in: place" }]
+configMapGenerator: [{ name: x, files: [key=a-file.txt], envs: [an.env] }]
 `)
 	write(t, root, stackFolder+"mine/kustomization.yaml", "kind: Kustomization\nresources: [nested.yaml]\n")
 	want := map[string]string{
