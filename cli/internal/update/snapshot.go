@@ -76,7 +76,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}, retentionHeader, KeepRetention{}, IgnoreSnapshots{}, issuerPort, hostsLogsStopped, runnersLogsStopped}},
+	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}, retentionHeader, KeepRetention{}, IgnoreSnapshots{}, issuerPort, hostsLogsStopped, runnersLogsStopped, lokiStreamLimit}},
 	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}, ClusterIssuers{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
@@ -296,6 +296,16 @@ var (
 		Bases:  map[string]string{"v0.0.1": runnersLogsStoppedV001},
 	}
 )
+
+// lokiStreamLimit adds LokiTenantNearStreamLimit to the project's copy of the stack's own alerts, which v0.1.0 to v0.2.6 ship alike.
+var lokiStreamLimit = Merge{
+	Path:   mimirRules.Path,
+	Theirs: mimirRulesV030,
+	Bases:  map[string]string{"v0.0.1": mimirRulesV001, "v0.0.4": mimirRulesV004, "v0.1.0": mimirRulesV010},
+}
+
+//go:embed snapshots/v0.3.0/mimir.yaml
+var mimirRulesV030 string
 
 //go:embed snapshots/v0.3.0/hosts-alloy.yaml
 var hostsAlloyRulesV030 string

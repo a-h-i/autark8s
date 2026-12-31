@@ -52,6 +52,10 @@ spec:
           memory: 128Mi
     singleBinary:
       replicas: 1
+      extraArgs:
+        # The overrides exporter publishes each tenant's limits, which LokiTenantNearStreamLimit reads.
+        # Loki takes the last -target; the chart ignores targetModule and always writes -target=all.
+        - -target=all,overrides-exporter
       resources:
         requests:
           memory: 1Gi
