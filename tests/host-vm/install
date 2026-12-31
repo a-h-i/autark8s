@@ -185,7 +185,7 @@ grub_updates() {
     tail -n 40 "$log" >&2
     vm_die "host update failed ($log)"
   }
-  grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"$'\n'"wrote the BIOS boot loader on $one"
+  grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"$'\n'"$both"
   prove_grub current
 }
 

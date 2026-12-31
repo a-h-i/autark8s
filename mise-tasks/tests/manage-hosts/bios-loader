@@ -32,30 +32,40 @@ setup() {
 
   cat >stubs/findmnt <<'STUB'
 #!/usr/bin/env bash
-echo /dev/md126
+[[ -z ${NO_MOUNT:-} ]] && echo /dev/md126
 STUB
   cat >stubs/lsblk <<'STUB'
 #!/usr/bin/env bash
+[[ -n ${@: -1} && ${@: -1} != "$HERE/${UNREAD:-none}" ]] || exit 1
 if [[ $1 == -s* ]]; then
   printf '%s\n' "/dev/md126 raid1" "$HERE/sda2 part" "$HERE/sda disk" "$HERE/sdb2 part" "$HERE/sdb disk"
 else
   printf '%s\n' "$3  " "${3}4 21686148-6449-6e6f-744e-656564454649 $(<"$HERE/start")" "${3}2 0fc63daf-8483-4772-8e79-3d69d8477de4 526336"
 fi
 STUB
-  # grub2-install: copies the modules and boot.img, makes core.img of the images, and writes the drive's boot code and core image.
+  # grub2-install: removes the images, copies the modules and boot.img, makes core.img of the images, and writes the drive's boot code and core image.
+  # When it can't write the drive it puts the folder back as it was.
   cat >stubs/grub2-install <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$HERE/calls"
 drive=$2
+rm -rf "$HERE/backup" && cp -r "$HERE/installed" "$HERE/backup"
+rm -f "$HERE"/installed/*.img
 cp "$HERE"/package/{normal.mod,boot.img} "$HERE/installed/"
 { head -c 1024 /dev/zero; cat "$HERE"/package/{kernel,diskboot,lzma_decompress}.img; head -c 600 /dev/zero; } >"$HERE/installed/core.img"
-[[ $drive != "$HERE/${BROKEN:-none}" ]] || { echo "grub2-install: error: cannot open $drive" >&2; exit 1; }
-python3 -I - "$drive" "$HERE/installed/core.img" <<'PY'
+if [[ " ${BROKEN:-} " == *" ${drive##*/} "* ]]; then
+  rm -r "$HERE/installed" && mv "$HERE/backup" "$HERE/installed"
+  echo "grub2-install: error: cannot write to $drive" >&2
+  exit 1
+fi
+python3 -I - "$drive" "$HERE/installed/core.img" "$HERE/installed/boot.img" <<'PY'
 import sys
-drive, core = sys.argv[1:]
+drive, core, boot = sys.argv[1:]
 code = bytearray(440)
 code[92:100] = (34).to_bytes(8, "little")
 code[200:204] = b"GRUB"
+text = open(boot, "rb").read()
+code[210:210 + len(text)] = text
 open(drive, "wb").write(code)
 image = bytearray(open(core, "rb").read())
 image[500:502] = b"\x23\x00"
@@ -133,13 +143,54 @@ wrote the BIOS boot loader on ata-TWO" ]
   : >calls
   run bash "$script"
   [ "$status" -eq 0 ]
-  [ "$output" = "wrote the BIOS boot loader on ata-ONE" ]
+  [ "$output" = "wrote the BIOS boot loader on ata-ONE
+wrote the BIOS boot loader on ata-TWO" ]
 }
 
-@test "leaves a host alone whose BIOS boot partition is not before the first megabyte" {
-  echo 2048 >start
-  release 2
+@test "an update that changes only the boot code reaches the drive that could not be written the first time" {
+  local broken drive release=1
+  for broken in sda sdb "sda sdb"; do
+    release=$((release + 1))
+    echo "boot.img of release $release" >"$package/boot.img"
+    BROKEN=$broken run bash "$script"
+    [ "$status" -eq 1 ]
+    for drive in $broken; do grep -aq "boot.img of release $((release - 1))" "$drive"; done
+    run bash "$script"
+    [ "$status" -eq 0 ]
+    grep -aq "boot.img of release $release" sda
+    grep -aq "boot.img of release $release" sdb
+  done
+  : >calls
   run bash "$script"
   [ "$status" -eq 0 ]
+  [ ! -s calls ]
+}
+
+@test "a drive whose partitions can't be read is named, and the other one is written" {
+  release 2
+  UNREAD=sda run bash "$script"
+  [ "$status" -eq 1 ]
+  [[ $output == *"wrote the BIOS boot loader on ata-TWO"* ]]
+  [[ $output == *"could not write the BIOS boot loader on ata-ONE:"* ]]
+}
+
+@test "fails when it finds no drive under /boot" {
+  NO_MOUNT=1 run bash "$script"
+  [ "$status" -eq 1 ]
+  [[ $output == *"found no drive under /boot"* ]]
+}
+
+@test "--wanted says yes only for system drives with the partition before the first megabyte, and writes nothing" {
+  release 2
+  run bash "$script" --wanted
+  [ "$status" -eq 0 ]
+  [ "$output" = yes ]
+  echo 272 >start
+  run bash "$script" --wanted
+  [ "$output" = yes ]
+  echo 2048 >start
+  run bash "$script" --wanted
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   [ ! -s calls ]
 }

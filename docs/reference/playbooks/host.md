@@ -327,11 +327,11 @@ flowchart TB
 From `roles/bios_loader/tasks/main.yml`.
 
 Keeps the BIOS boot loader of each system drive at the installed GRUB package, also on a host that runs with UEFI.
-Only on a host that the install gave both boot loaders: its BIOS boot partition comes before the first megabyte.
+Only on a host that the install gave both boot loaders: its system drives have a BIOS boot partition before the first megabyte.
 
 ```mermaid
 flowchart TB
-  n1["Look for the partitions' types and starts"]:::step
+  n1["Ask whether the system drives have the partition of the BIOS boot loader"]:::step
   subgraph p2 ["Set up the service of a host with both boot loaders"]
     n3["Install the script that writes the BIOS boot loader where it is old"]:::step
     n4["Install its unit"]:::step

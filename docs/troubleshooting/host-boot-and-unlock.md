@@ -37,7 +37,7 @@ ssh root@<ip> 'journalctl -u autark8s-bios-loader.service'          # names the 
 ssh root@<ip> 'systemctl start autark8s-bios-loader.service'        # tries again
 ```
 
-- **The other drive's boot loader is written and works.** With BIOS, the server may not start from the drive that is named. UEFI is not affected.
+- **With BIOS, the server may not start from a drive that is named.** It starts from the other one when the journal says `wrote the BIOS boot loader on` that one. UEFI is not affected.
 - **When it fails again,** look at the drive's health ([a drive that fails](host-storage.md)). Replace a drive that can't be written with [`host replace-drive`](../procedures/replace-a-mirrored-drive.md), which writes both boot loaders on the new one.
 
 ## Which stage is it in

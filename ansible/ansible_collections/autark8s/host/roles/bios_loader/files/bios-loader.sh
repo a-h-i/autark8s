@@ -3,9 +3,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Usage: bios-loader.sh [--wanted]
+#
 # Brings the BIOS boot loader of each system drive to the installed GRUB package, and writes only where something differs.
-# The system drives are the ones under /boot. A host whose drives have no BIOS boot partition before the first megabyte,
-# where autark8s's install puts it, is left alone. Exits 1 and names each drive that could not be written.
+# The system drives are the ones under /boot. Each must have a BIOS boot partition before the first megabyte, where
+# autark8s's install puts it. Exits 1 and names each drive that could not be written, or when it finds no system drive.
+# --wanted prints yes when a system drive has that partition, and changes nothing.
 set -uo pipefail
 
 # i386-pc is GRUB's name for BIOS.
@@ -14,13 +17,15 @@ installed=/boot/grub2/i386-pc
 # The core image is made of these, and grub2-install leaves them out of /boot.
 sources=(kernel.img diskboot.img lzma_decompress.img)
 
-# system_drives: prints "<drive> <its BIOS boot partition> <the sector it starts at>" for each drive under /boot that has one.
+# system_drives: prints the drives under /boot.
 system_drives() {
-  local drive
-  while read -r drive; do
-    lsblk -nrpo NAME,PARTTYPE,START "$drive" | awk -v drive="$drive" \
-      'tolower($2) == "21686148-6449-6e6f-744e-656564454649" && $3 < 2048 { print drive, $1, $3 }'
-  done < <(lsblk -snrpo NAME,TYPE "$(findmnt -no SOURCE /boot)" | awk '$2 == "disk" { print $1 }' | sort -u)
+  lsblk -snrpo NAME,TYPE "$(findmnt -nvo SOURCE --target /boot)" | awk '$2 == "disk" { print $1 }' | sort -u
+}
+
+# bios_partition <drive>: prints its BIOS boot partition before the first megabyte, and the sector it starts at.
+bios_partition() {
+  lsblk -nrpo NAME,PARTTYPE,START "$1" \
+    | awk 'tolower($2) == "21686148-6449-6e6f-744e-656564454649" && $3 != "" && $3 < 2048 { print $1, $3; exit }'
 }
 
 # files_current: GRUB's files under /boot are the package's.
@@ -53,20 +58,37 @@ drive_id() {
   echo "$1"
 }
 
+mapfile -t drives < <(system_drives)
+if [[ ${1:-} == --wanted ]]; then
+  for drive in "${drives[@]}"; do
+    [[ -z $(bios_partition "$drive") ]] || {
+      echo yes; break
+    }
+  done
+  exit 0
+fi
+[[ ${#drives[@]} -gt 0 ]] || {
+  echo "found no drive under /boot" >&2; exit 1
+}
+
 old=no
 files_current || old=yes
 wrote=no failed=()
-while read -r drive partition sector; do
+for drive in "${drives[@]}"; do
+  read -r partition sector < <(bios_partition "$drive") || {
+    failed+=("$(drive_id "$drive")"); continue
+  }
   [[ $old == yes ]] || ! drive_current "$drive" "$partition" "$sector" || continue
-  if grub2-install --target=i386-pc "$drive" </dev/null && sync "$drive" && drive_current "$drive" "$partition" "$sector"; then
+  if grub2-install --target=i386-pc "$drive" && sync "$drive" && drive_current "$drive" "$partition" "$sector"; then
     wrote=yes
     echo "wrote the BIOS boot loader on $(drive_id "$drive")"
   else
     failed+=("$(drive_id "$drive")")
   fi
-done < <(system_drives)
+done
 
-if [[ $wrote == yes ]]; then
+# A grub2-install that succeeds removes the sources from /boot: they are back once no drive failed, and until then each run writes every drive.
+if [[ $wrote == yes && ${#failed[@]} -eq 0 ]]; then
   (cd "$package" && cp "${sources[@]}" "$installed/" && sync -f "$installed") || failed+=("/boot")
 fi
 if [[ ${#failed[@]} -gt 0 ]]; then

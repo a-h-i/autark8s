@@ -86,6 +86,7 @@ What a host installed before our own installer has, on BIOS. UEFI was not looked
 
 - **`grub2-install --target=i386-pc` works on a host started with UEFI,** and on a drive with sectors of 4096 bytes. The BIOS boot partition at sector 34 takes the core image. V (VM, 2026-12-31: grub2-pc 2.12-56.el10_3.1, a loop device of each sector size).
 - **What `grub2-install` puts in `/boot/grub2/i386-pc` is the package's:** its modules, lists and `boot.img` equal those in `/usr/lib/grub/i386-pc` byte for byte. It doesn't copy `kernel.img`, `diskboot.img` and `lzma_decompress.img`, of which it makes `core.img`. A second run writes the same `core.img`. V (the same VM).
+- **`grub2-install` clears that folder when it succeeds, and restores it when it fails.** The three images put there by hand were gone after a write that succeeded. After one that failed, on a drive that refuses writes or has no BIOS boot partition, they were back, with the `boot.img` from before. V (VM, 2026-12-31: grub2-pc 2.12-56.el10_3.1, loop devices)
 
 ## How long it takes
 

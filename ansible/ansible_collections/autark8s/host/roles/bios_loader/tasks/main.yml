@@ -1,9 +1,9 @@
 ---
 # Keeps the BIOS boot loader of each system drive at the installed GRUB package, also on a host that runs with UEFI.
-# Only on a host that the install gave both boot loaders: its BIOS boot partition comes before the first megabyte.
-- name: Look for the partitions' types and starts
-  ansible.builtin.command: lsblk -nro PARTTYPE,START
-  register: bios_loader_partitions
+# Only on a host that the install gave both boot loaders: its system drives have a BIOS boot partition before the first megabyte.
+- name: Ask whether the system drives have the partition of the BIOS boot loader
+  ansible.builtin.script: bios-loader.sh --wanted
+  register: bios_loader_wanted
   changed_when: false
   check_mode: false
 
@@ -36,8 +36,11 @@
         owner: root
         group: root
         mode: "0644"
+      register: bios_loader_unit
 
+    # A dry run has not installed the unit.
     - name: Run it at each boot
+      when: not (ansible_check_mode and bios_loader_unit is changed)
       ansible.builtin.systemd_service:
         name: autark8s-bios-loader.service
         enabled: true
