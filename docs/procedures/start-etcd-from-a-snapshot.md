@@ -14,8 +14,6 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 Run every command from the project's root, in the shell the caller's page set up, with `TALOSCONFIG` from `cluster talosconfig`.
 
-For what the commands do, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
-
 1. **Restore, on one control plane only.** Others join it by themselves; a second restore could start a second cluster. **On Talos 1.14** the command refuses: [recover by hand](#recover-by-hand-on-talos-114) instead, then go on with step 2.
 
    The command shows what it will do, and asks. **Answer `y` only when it names your cluster, the control plane at `<ip>` and the snapshot you mean, and prints no warning.** Otherwise answer `n` and stop.
@@ -24,9 +22,9 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    autark8s cluster snapshot restore <cluster> "$snapshot"
    ```
 
-   - Expected, within five minutes: `etcd of <cluster> runs on` the control plane. Its member has a new ID: the restore makes a new etcd cluster from the snapshot's data.
-   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it says to wait, or that a control plane `does not answer`, or that `nothing shows whether` it has an etcd, wait a few minutes and run it again: a new one restarts once. Don't add `--gone` here. For anything else, stop.
-   - **`etcd refused the snapshot`:** the control plane waits again. Don't wipe. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. If none is left to try and this is the cluster's only control plane, go to [recreating a cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). With several, there are no steps for this yet.
+   - Expected, within five minutes: `etcd of <cluster> runs on` the control plane.
+   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it names the file, or says that the path is empty, set `TALOSCONFIG` and `snapshot` again as in step 1 of the runbook, and run it again. If it says to wait, that a control plane `does not answer`, that `nothing shows whether` it has an etcd, or something about its time or clock, wait a few minutes and run it again. If it still says so, or for anything else, stop. Don't add `--gone` here.
+   - **`etcd refused the snapshot`:** the control plane waits again. Don't wipe. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. **With none left to try, stop.** The command had checked the file, so the fault is probably the node's: keep the node and every copy, since there are no steps for this yet.
    - **`The outcome is unknown`:** don't restore again, and don't wipe. Repeat only the commands it prints, which change nothing. Go on once `service etcd` says `Running` and `OK`. If it doesn't, stop, and keep the node and every copy of the snapshot.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
@@ -146,4 +144,4 @@ talosctl -n <ip> service etcd
 ```
 
 - Expected: `STATE` is `Running`; repeat the command for a minute or two. Then go back to where you came from.
-- **Stop if `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot. If this is the cluster's only control plane and no other snapshot is left to try, go to [recreating a cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). With several, there are no steps for this yet.
+- **Stop if `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot, and any other snapshot you have: there are no steps for this yet.

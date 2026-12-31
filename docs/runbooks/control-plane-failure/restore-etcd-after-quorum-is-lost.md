@@ -53,7 +53,7 @@ You restore your snapshot. A move's `etcd-before-move.snapshot` isn't one to use
    - Expected: [etcd has no data](../../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data.
    - **If it says `Running`,** this isn't your case, whatever `HEALTH` says: it may hold newer state than your snapshot. Go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md).
 
-2. **Find the snapshot,** one you or another admin took, and put it in a private folder of your own. You check it below.
+2. **Find the snapshot,** one you or another admin took, or the newest in [the bucket in `etcd.backups`](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot), and put it in a private folder of your own. You check it below.
 
    - **If there is none,** don't wipe here, since the disk may hold the only copy: [recreate the cluster](recreate-a-cluster.md), which saves it first.
 
@@ -139,28 +139,20 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
 1. **Restore** the snapshot of step 1. **On Talos 1.14** the command refuses: [recover by hand](../../procedures/start-etcd-from-a-snapshot.md#recover-by-hand-on-talos-114) instead, then go on with item 2.
 
-   For each lost control plane that `topology/clusters/<cluster>.yaml` still names, add `--gone <name>`. Name only those that step 1 showed to be gone: a restore beside one that still runs makes a second cluster.
+   `<lost>` is a lost control plane that `topology/clusters/<cluster>.yaml` still names. Repeat `--gone` for each, and leave it out if there is none. Name only those that step 1 showed to be gone: a restore beside one that still runs makes a second cluster.
 
    The command shows what it will do, and asks. **Answer `y` only when it names your cluster, `<running>` and the snapshot of step 1, and warns only of the control planes you named.** Otherwise answer `n` and stop.
 
    ```sh
-   autark8s cluster snapshot restore <cluster> "$snapshot"
+   autark8s cluster snapshot restore <cluster> "$snapshot" --gone <lost>
    ```
 
    - Expected, within five minutes: `etcd of <cluster> runs on <running>`.
-   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it says to wait, wait and run it again. If it says that a lost control plane `does not answer`, you left out its `--gone`. For anything else, stop, and don't wipe again.
-   - **`etcd refused the snapshot`:** `<running>` waits again. Don't wipe again. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. If none is left to try, go to [recreating a cluster](recreate-a-cluster.md).
+   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it names the file, or says that the path is empty, set `TALOSCONFIG` and `snapshot` again as in step 1 of the runbook, and run it again. If it says to wait, that `<running>` `does not answer`, that `nothing shows whether` it has an etcd, or something about its time or clock, wait a few minutes and run it again. If it still says so, or for anything else, stop, and don't wipe again.
+   - **`etcd refused the snapshot`:** `<running>` waits again. Don't wipe again. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. **With none left to try, stop.** The command had checked the file, so the fault is probably the node's: keep the node and every copy, since there are no steps for this yet.
    - **`The outcome is unknown`:** don't restore again, and don't wipe. Repeat only the commands it prints, which change nothing. Go on once `service etcd` says `Running` and `OK`. If it doesn't, stop, and keep the node and every copy of the snapshot.
 
-2. **Check etcd's members:**
-
-   ```sh
-   talosctl -n <ip> etcd members
-   ```
-
-   - Expected: one member, `<running>`.
-
-3. **Get new credentials, then ask the API** for up to five minutes. After you removed a dead host, each `kubectl` command can hang for 10 seconds per dead host until step 5 is done:
+2. **Get new credentials, then ask the API** for up to five minutes. After you removed a dead host, each `kubectl` command can hang for 10 seconds per dead host until step 5 is done:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"

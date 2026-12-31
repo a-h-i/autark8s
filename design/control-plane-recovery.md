@@ -67,7 +67,7 @@ What is left of etcd decides the recovery, however many control planes the clust
 - **Nothing changed:** refused before the file was sent, or by the node before it began.
 - **etcd runs,** also when the connection broke after the file was sent.
 - **etcd refused the file:** the node waits again. Talos keeps showing an old refusal until an etcd starts, followed by the error of its latest try to join. So a refusal counts as new only when its reason differs from the one shown before, or when it stands without such an error.
-- **Unknown:** the node can't be asked, etcd did not start within five minutes, or the command was interrupted after the file was sent. The node may then hold the only copy of the state, so the command says not to restore or wipe again, and names the commands that only look.
+- **Unknown:** the node can't be asked, sending took 30 minutes, etcd did not start within the five after it, or the command was interrupted after the file was sent. The node may then hold the only copy of the state, so the command says not to restore or wipe again, and names the commands that only look.
 
 **It needs Talos 1.15,** by what the nodes run. Talos 1.14 doesn't say that etcd refused a file, and leaves that file's data in place, so the pages keep the steps by hand for it.
 

@@ -36,7 +36,7 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
    - **One is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) before anything else. That page asks every control plane at its end, and one on a dead host doesn't answer: come back once all the others name the same leader. etcd then has quorum and nothing is wiped, so go to step 2. If they name none, go on only with a control plane that ran all the time.
 
 2. **One still runs:** save its state now, with the credentials and the two points for an etcd that says no leader in [step 1 of restoring etcd](control-plane-failure/restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), then come back. If it has restarted since the others were lost, or its etcd has no data or can't start, or you can't save its state, stop: there are no steps for this yet. Leave the project as it is, and keep every VM, disk and dead server.
-3. **None is left:** look for a snapshot now, where you or another admin keep them, and check it:
+3. **None is left:** look for a snapshot now, where you or another admin keep them and in [the bucket in `etcd.backups`](../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot), and check it:
 
    ```sh
    autark8s cluster snapshot verify <cluster> <file>

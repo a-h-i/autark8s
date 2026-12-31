@@ -1,7 +1,7 @@
 # Recreating a cluster
 
 - **The goal:** a cluster whose state is lost runs again from the project, and its workers keep their disks.
-- **Triggered by:** a control plane still runs, its etcd, the cluster's state store, has no data or can't start, any others are gone, and no snapshot works. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
+- **Triggered by:** a control plane still runs, its etcd, the cluster's state store, has no data or can't start, any others are gone, and there is no snapshot that passes its check. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
 - **Don't** wipe that control plane while its state may still be somewhere: in a snapshot, or on another control plane's disk. Step 1 looks for it.
 - **You lose** for good what only etcd held: the Secrets made in the cluster, the certificates issued in it, and each volume's link to its data. The data stays on the workers' disks.
 - **Time:** about 15 minutes on a small cluster.
@@ -29,7 +29,7 @@ Nothing in the cluster changes in this step.
    talosctl -n <ip> get etcdmembershipstatus
    ```
 
-   - Expected: [etcd has no data](../../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data. After a snapshot that etcd refused, `failed to recover etcd from the snapshot` can stand under `ERROR`.
+   - Expected: [etcd has no data](../../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data.
 
 3. **Every other control plane is gone.** Run both on each of the cluster's `hosts`:
 
@@ -43,13 +43,11 @@ Nothing in the cluster changes in this step.
 
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. A Talos ISO is not one. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
 
-4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints and wherever you or another admin keep copies, and each one you found was refused, in one of two ways:
-   - `autark8s cluster snapshot verify` said that it is `not whole`, or that the cluster's key `opens none of its Secrets`. [Any other error](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) is no refusal.
-   - `autark8s cluster snapshot restore` said `etcd refused the snapshot`, twice for that file: a full disk or another fault of the node ends like this too. On Talos 1.14: `talosctl bootstrap` printed no error, but etcd then didn't run.
+4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints, in [the bucket in `etcd.backups`](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) and wherever you or another admin keep copies. `autark8s cluster snapshot verify` said of each one you found that it is `not whole`, or that the cluster's key `opens none of its Secrets`. [Any other error](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) doesn't make a snapshot useless.
 
    Otherwise:
    - **If one passes `verify` and nobody has tried it,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
-   - **If the recovery command ended any other way,** such as `nothing was restored`, `The outcome is unknown` or an error of `talosctl`, etcd has not refused that snapshot: keep it, and stop.
+   - **If one passes `verify` and a restore from it failed,** also with `etcd refused the snapshot`, keep it, and stop. The fault can be the node's, and there are no steps for this yet.
 
 ## 2. Save etcd's file
 
