@@ -110,9 +110,9 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 
 ## 3. Do you have a snapshot?
 
-A file with etcd's whole state. Nothing takes one on a schedule: there is one only if someone took it. Its name is `<cluster>-<time>.snap.zst.age`, or what its owner called it.
+A file with etcd's whole state. If `topology/clusters/<cluster>.yaml` has `etcd.backups`, the newest is in the bucket it names, under `etcd/`: download it with your provider's console or client, and keep its name. Its name is `<cluster>-<time>.snap.zst.age`, or what its owner called it.
 
-Look where you or another admin keep them, in the project's root, and in the folder that `autark8s cluster runtime-folder <cluster>` prints. Then check it, from the project's root. This works while the cluster is down:
+Look also where you or another admin keep them, in the project's root, and in the folder that `autark8s cluster runtime-folder <cluster>` prints. Then check it, from the project's root. This works while the cluster is down:
 
 ```sh
 autark8s cluster snapshot verify <cluster> <file>
