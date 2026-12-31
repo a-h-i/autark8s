@@ -1,10 +1,10 @@
 # Design
 
-Status: approved 2026-12-31
+Status: approved 2026-12-31; "The schedule" waits for the maintainer's yes
 
 What is wanted and why is in [outline.md](outline.md), and what was decided in [decisions.md](decisions.md).
 
-**Iterations 1 and 2 can start.** They use only what the facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) has already: `Settings`, `Cluster` and the credentials of `cli/internal/access`. **3 and 4 are on hold** until #1834 is complete. Then the code is read again and this page corrected before iteration 3 gets its scenarios.
+**Iterations 1 to 3 can start.** The facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) that they rest on is merged. 3 is built beside 1: they share only the file format and the snapshot procedure, and 3 is shown last, since its proof uses `verify`.
 
 ## Goals
 
@@ -76,6 +76,28 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
    - **What no run has shown yet** about a restore, to be covered on the way where it is cheap: more than one worker; a TopoLVM volume that is bound again; a recovery on another host while the old one lives.
    - **Before v0.3 is tagged,** while names and flags can still change without breaking an adopter. A large rework is a pull request of its own.
 
+## The schedule
+
+A cluster gets one by stating it in its topology file:
+
+```yaml
+etcd:
+  backups:
+    schedule: "17 2 * * *"
+    s3:
+      bucket: production-etcd-snapshots
+      endpoint: https://s3.region-1.example.com
+      region: region-1
+    recipients: [age1...] # optional; the project's admins when it is left out
+```
+
+- **`cluster sync` derives the rest,** and takes it away when the section goes: the CronJob's settings and its entry in the generated folder, the egress to the endpoint's host, and the Talos document. The platform holds the CronJob, its namespace `etcd-backup`, the Talos ServiceAccount and the alert.
+- **The credential** is a SOPS file of the project, `etcd-backup-s3.sops.yaml`, made with `autark8s secret new`. Without it sync says which file to make and writes nothing.
+- **The object** is `etcd/<cluster>-<time>.snap.zst.age`, so clusters can share a bucket.
+- **The recipients** are read when sync runs. After `admin add` or `admin remove`, the job goes on with the old ones until the next sync, and `autark8s check` says so.
+- **One kind of age key.** `talos-backup` refuses a mix of classic and post-quantum recipients ([findings](findings.md#age-with-both-kinds-of-key)), so sync refuses it first, and names the admins of each kind and the two ways on: `recipients`, or new keys.
+- **The alert** fires when the last scheduled run has not succeeded for two hours, or when no run was started though one was due. It compares the CronJob with its own schedule, so it holds for any schedule. It reaches someone only where the cluster sends metrics to an ingest with alerts, which the page says.
+
 ## How the job reaches the Talos API
 
 Run on the dev platform on 2026-12-30 ([findings](findings.md#the-job-on-the-platform)). It needs no new firewall rule:
@@ -83,12 +105,6 @@ Run on the dev platform on 2026-12-30 ([findings](findings.md#the-job-on-the-pla
 - **The Talos document** `KubeTalosAPIAccessConfig`, which applies without a reboot.
 - **An egress policy** in the job's namespace, to Cilium's entity `kube-apiserver` on port 50000, and one to the object store.
 - **A worker to run on.** The job tolerates no control-plane taint: from there the firewall drops its connection.
-
-## Settled when the hold ends
-
-- **The shape of `etcd.backups`:** adopters' files keep these names, so the maintainer chooses from two or three options.
-- **Where the bucket's credential lives:** a SOPS file that Flux applies; the CLI doesn't read it.
-- **A scheduled snapshot that is damaged:** `talos-backup` checks only the size. Either `decrypt` finding it is enough, or the check goes upstream.
 
 ## Calls made without the maintainer
 
@@ -99,6 +115,9 @@ Run on the dev platform on 2026-12-30 ([findings](findings.md#the-job-on-the-pla
 5. **`verify` and `restore` take the encrypted file too,** so neither needs `decrypt` first.
 6. **etcd's library, not `etcdutl` as a tool each project pins.** The tool could raise the revision, but not say whose the snapshot is. It adds 4.3 MB to a CLI of 22.7 MB, and 37 modules to keep up to date.
 7. **A Go zstd library:** a project does not pin `zstd`.
+8. **`schedule` has no default,** so that a file says what runs.
+9. **A damaged scheduled snapshot is found by `verify`,** not by the job: `talos-backup` checks only the size.
+10. **A refusal of mixed keys,** not a fork or a wrapper of `talos-backup`.
 
 ## Left to the builder
 
