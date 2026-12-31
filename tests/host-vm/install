@@ -6,7 +6,7 @@
 # Usage: tests/host-vm/install [--keep] [<scenario>...]
 #
 # Runs the install playbook against throwaway VMs, one for each scenario; with none named, all three:
-#   uefi-mirror-reinstalled  installs it, runs host configure, proves the mirror, and installs over it while it runs with a VM on it
+#   uefi-mirror-reinstalled  installs it, runs host configure, proves the mirror, updates GRUB, and installs over it while it runs with a VM on it
 #   bios-one-drive           installs it, and starts it with UEFI
 #   bios-mirror              installs it while /boot's array loses a member, which the install must add back, sets it up, proves
 #                            the mirror, boots it from each drive, and starts it with UEFI
@@ -21,6 +21,8 @@
 # Installs over it: the install's dry run must pass on the running host, and say that it runs an installed system and
 #   which VMs run. The install with --apply then starts from the host's own disk, and a new system is in the old one's place.
 # Proves the mirror: `autark8s host prove mirror` must pass. It reads the boot loader of both drives and boots neither.
+# Updates GRUB: the BIOS boot loader of both drives comes from another GRUB. A restart, and `autark8s host update`, must bring
+#   the installed one to them. An update that can't write one drive must fail, name it, and write the other.
 # Replaces a drive: `autark8s host replace-drive` takes one out and fills it again, with a power cut in the middle
 #   (tests/host-vm/replace.sh), before it boots from each drive.
 # Boots it from each drive: the host starts with one of its two system drives gone, then with the other one gone
@@ -117,6 +119,64 @@ set_up() {
   play "host configure's dry run, after the reboot" plan-again.log
 }
 
+# grub_ages: every system drive gets the BIOS boot loader of another GRUB, as if the installed package were newer.
+grub_ages() {
+  local drives=()
+  mapfile -t drives < <(system_drives)
+  vm_ssh "set -e
+    rm -rf /tmp/old-grub && cp -r /usr/lib/grub/i386-pc /tmp/old-grub
+    sed -i 's/Welcome to GRUB!/Welcome to grub!/' /tmp/old-grub/kernel.img
+    ! cmp -s /usr/lib/grub/i386-pc/kernel.img /tmp/old-grub/kernel.img
+    for drive in ${drives[*]}; do grub2-install --target=i386-pc --directory=/tmp/old-grub \$drive; done
+    cp /tmp/old-grub/*.img /boot/grub2/i386-pc/" >&2 || vm_die "can't put another GRUB on the system drives"
+}
+
+system_drives() {
+  local serial
+  for serial in "${HOST_VM_SYSTEM_SERIALS[@]}"; do
+    echo "/dev/disk/by-id/$(vm_drive_id "$serial")"
+  done
+}
+
+# grub_written <lines>: what the service wrote since the host started, one drive on a line.
+grub_written() {
+  local said
+  said=$(vm_ssh journalctl --unit autark8s-bios-loader.service --boot --output cat | grep '^wrote ' || true)
+  [[ $said == "$1" ]] || vm_die "autark8s-bios-loader.service wrote '$said', not '$1'"
+}
+
+# grub_updates: an older GRUB on the drives is replaced by the installed one after a restart, and by host update, which names a drive it can't write.
+grub_updates() {
+  local both one two log=$HOST_VM_STATE/update.log
+  one=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}") two=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[1]}")
+  both="wrote the BIOS boot loader on $one"$'\n'"wrote the BIOS boot loader on $two"
+  vm_ssh systemctl start autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service failed on the host as installed"
+  grub_written ""
+  grub_ages
+  vm_say "a restart brings the installed GRUB to the BIOS boot loader of both drives"
+  vm_reboot "$HOST_VM_STATE/tree-head"
+  grub_written "$both"
+  vm_ssh systemctl start autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service failed where every drive is current"
+  grub_written "$both"
+  prove_mirror
+
+  grub_ages
+  vm_say "host update, with a drive whose BIOS boot loader can't be written"
+  vm_ssh "blockdev --setro /dev/disk/by-id/$one-part4" >&2 || vm_die "can't make the BIOS boot partition of $one read-only"
+  ! tree_play "$HOST_VM_STATE/tree-head" update "$log" --apply || vm_die "host update passed, and $one could not be written ($log)"
+  grep -q "could not write the BIOS boot loader on $one:" "$log" || vm_die "host update did not name $one ($log)"
+  vm_ssh systemctl is-failed --quiet autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service is not a failed unit"
+  grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"
+  vm_say "host update again, with both drives writable"
+  vm_ssh "blockdev --setrw /dev/disk/by-id/$one-part4" >&2 || vm_die "can't make the BIOS boot partition of $one writable"
+  tree_play "$HOST_VM_STATE/tree-head" update "$log" --apply || {
+    tail -n 40 "$log" >&2
+    vm_die "host update failed ($log)"
+  }
+  grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"$'\n'"wrote the BIOS boot loader on $one"
+  prove_mirror
+}
+
 # host_state: what tells one boot of the host from another, and whether its VM runs.
 host_state() {
   vm_ssh 'cat /proc/sys/kernel/random/boot_id; ! pgrep -x qemu-kvm >/dev/null || echo "a VM runs"; test ! -e /run/autark8s-install && echo "no kickstart"'
@@ -182,6 +242,7 @@ for scenario in "${scenarios[@]}"; do
     uefi-mirror-reinstalled)
       configure
       prove_mirror
+      grub_updates
       install_over
       ;;
     bios-one-drive)

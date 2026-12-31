@@ -24,9 +24,21 @@ A host whose system is on a mirror (`storage.system.on` names an array) boots th
 - **It fails when one is missing,** and names the drive and the boot loader. [Write the BIOS boot loader or the boot entry again](../procedures/replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays).
 - **It fails when a file is missing from the EFI partition,** and names the file. `dnf reinstall shim-x64 grub2-efi-x64` on the host puts them all back, `EFI/BOOT/BOOTX64.EFI` too.
 - **It fails when the drives have different BIOS boot loaders.** One that is older than GRUB's files in `/boot` may not start.
-- **It warns when the BIOS boot loader is the same on every drive and older than the installed package.** The host still starts with it, without the package's fixes. Writing it again on each drive brings it up to date.
+- **It warns when the BIOS boot loader is the same on every drive and older than the installed package.** The host still starts with it, without the package's fixes. Bring it up to date with the service below.
 - **On a host that runs with BIOS it says nothing of boot entries,** which can't be read there. It checks that `EFI/BOOT/BOOTX64.EFI` is on the EFI partition, the file UEFI falls back to.
 - **After a host installed with BIOS has started with UEFI,** it fails for a drive without a boot entry. The host starts, and [the entry is made by hand](../procedures/replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays).
+
+### `autark8s-bios-loader.service` has failed
+
+The service keeps the BIOS boot loader of each system drive at the installed GRUB package, on a host with both boot loaders. It runs at each boot and in `autark8s host update`, and writes only where something differs. When it fails, the unit is a failed one, and `host update` ends with an error.
+
+```sh
+ssh root@<ip> 'journalctl -u autark8s-bios-loader.service'          # names the drive it could not write
+ssh root@<ip> 'systemctl start autark8s-bios-loader.service'        # tries again
+```
+
+- **The other drive's boot loader is written and works.** With BIOS, the server may not start from the drive that is named. UEFI is not affected.
+- **When it fails again,** look at the drive's health ([a drive that fails](host-storage.md)). Replace a drive that can't be written with [`host replace-drive`](../procedures/replace-a-mirrored-drive.md), which writes both boot loaders on the new one.
 
 ## Which stage is it in
 

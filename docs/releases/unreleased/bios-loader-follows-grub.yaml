@@ -1,0 +1,11 @@
+component: Added
+kind: host
+body: |-
+  On a host that has the boot loaders of both BIOS and UEFI, `autark8s host update` brings the BIOS boot loader of each system drive to the GRUB it installed. After a plain `dnf update` the next boot does it. The new `autark8s-bios-loader.service` does the work, and writes only where something differs.
+
+  When it can't write a drive, `host update` ends with an error that names it, and the unit stays failed. The other drive's boot loader is written all the same.
+
+  A host with one boot loader doesn't get the service.
+custom:
+  Title: |-
+    An update of GRUB reaches the BIOS boot loader of every system drive.
