@@ -387,6 +387,24 @@ func TestAddClusterThatFailsToWriteWhatItEntailsPutsBackEveryFileThatChanged(t *
 	}
 }
 
+func TestAddClusterThatFailsAfterWhatItEntailsChangedAFileOfTheClusterLeavesNothing(t *testing.T) {
+	root := addable(t)
+	before := tree(t, root)
+	const own = "kubernetes/ci/kustomization.yaml"
+	broken := errors.New("broken halfway")
+	_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(*Resolved) (Entailed, error) {
+		return stubEntailed{[]string{own}, func() error {
+			return errors.Join(os.WriteFile(filepath.Join(root, own), []byte("changed\n"), 0o644), broken)
+		}}, nil
+	})
+	if !errors.Is(err, broken) || strings.Contains(err.Error(), "undo:") {
+		t.Fatalf("got %v", err)
+	}
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("the project changed")
+	}
+}
+
 func TestAddClusterThatCannotUndoNamesWhatIsLeft(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes to a read-only folder")
@@ -537,8 +555,9 @@ func TestAddClusterRefusesAFileThatWouldFailItsSchemaBeforeItMakesASecret(t *tes
 	}
 }
 
-func TestAddClusterDoesNotReplaceSettingsItDidNotPlanFrom(t *testing.T) {
+func TestAddClusterRefusesSettingsItDidNotPlanFromBeforeItMakesASecret(t *testing.T) {
 	root := addable(t)
+	t.Setenv("PATH", "")
 	settings := filepath.Join(root, project.File)
 	want := tree(t, root)
 	edited := want[settings] + "# saved meanwhile\n"
@@ -749,8 +768,9 @@ func TestWhatAnAddedClusterEntailsIsPlannedFromAllClustersAndItsWrittenFiles(t *
 	}
 }
 
-func TestAddClusterRefusesAFileItPlannedFromThatChanged(t *testing.T) {
+func TestAddClusterRefusesAFileItPlannedFromThatChangedBeforeItMakesASecret(t *testing.T) {
 	root := addable(t)
+	t.Setenv("PATH", "")
 	host := filepath.Join(root, "topology/hosts/host-1.yaml")
 	want := tree(t, root)
 	want[host] += "# saved meanwhile\n"
