@@ -48,8 +48,14 @@
 
 - **Decided (the maintainer, 2026-12-31):** `cluster sync` has a sub-plan for the bootstrap.
 - **Why:** with the hosts, the DNS and the machines in the plan, it is the last part of making a cluster outside it.
-- **Proposed (the line lead, 2026-12-31):** the Flux step waits until the cluster's files are pushed, and `cluster bootstrap` stays as a command on the same steps.
-- **Rejected:** a sync that commits and pushes by itself. What reaches the project's `main` is the operator's to decide.
+- **Proposed (the line lead, 2026-12-31):** `cluster bootstrap` stays as a command on the same steps.
+
+### Commit and push are steps
+
+- **Decided (the maintainer, 2026-12-31):** a sync commits and pushes as steps of the plan, shown in the preview.
+- **Why:** Flux applies what is pushed, so a sync that stops at written files leaves the cluster half in line. The operator sees the push before the yes.
+- **Proposed (the line lead, 2026-12-31):** the push comes after the machines. The commit has only the files the sync read or wrote for the cluster.
+- **Rejected:** holding Flux until the operator has pushed, which takes a second sync.
 
 ### `cluster upgrade` stays, on the same parts
 

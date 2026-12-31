@@ -40,7 +40,7 @@ flowchart TB
 
 - **Gather** runs queries, at once where one does not need another's answer ([the order](#what-is-gathered)). Every answer is kept with its own error.
 - **A strategy** is a pure function from the facts to a decision, which is a value, or to nothing. Kubernetes and Talos decide this way. `dns`, `entail` and `tofu` already read and decide in one call, so their plans are gathered as they are, and a small adapter turns each into a step.
-- **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, the parts of the DNS, files, hosts, machines and the bootstrap. The one of `cluster upgrade` always has Kubernetes, and nothing else.
+- **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. The one of `cluster upgrade` always has Kubernetes, and nothing else.
 - **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order Kubernetes, DNS, files, machines.
@@ -216,6 +216,8 @@ sequenceDiagram
 | Hosts, before | nothing                                                       | `host configure`: the cluster's bridge and firewall on a host new to it, and its [API proxy](../../networking/api-proxy.md): the new control plane on its own host, and that host as a backup on the others |
 | DNS           | each action for itself, [below](#dns)                         | Its actions differ in what needs them                                                                                                                                                                       |
 | Files         | nothing                                                       | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                                 |
+| Commit        | Files                                                         | The files this sync read or wrote for the cluster                                                                                                                                                           |
+| Push          | Commit, Machines                                              | Flux applies what is pushed, so the nodes it needs exist first                                                                                                                                              |
 | Machines      | Kubernetes, Hosts before, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies                |
 | Hosts, after  | Machines, and five minutes since the API's record changed     | `host configure`: the proxy leaves a host that runs no control plane any more, and the others drop it as a backup. Until the record's time to live has passed, clients still come to it                     |
 | Bootstrap     | each phase for itself, [below](#bootstrap)                    | Cilium, the core policies and Flux, on a cluster that Flux does not manage yet                                                                                                                              |
@@ -232,20 +234,30 @@ The API's record names hosts, and the HAProxy on each host answers. A record wit
 - **`host configure` can make the password for the ingest,** which is a file of the project. The guard on the files as read has to know of it.
 - **A reload keeps open connections,** so the other clusters of a host are not disturbed.
 
+### Commit and push
+
+- **The preview shows both:** the files, the commit's message, the branch and the remote. The one question covers them, and so does `--apply`.
+- **The commit has only the files this sync read or wrote for the cluster,** the topology that was edited included. Other changes in the checkout are named and left alone.
+- **It refuses a secrets file that is not encrypted.**
+- **The push also takes earlier commits of the branch that are not pushed,** so the preview lists them.
+- **git runs as the operator has it set up:** their identity, signing, hooks and credentials. No hook is skipped, and nothing is ever forced.
+- **It pushes the branch that is checked out.** Flux follows `main` ([`flux-instance.yaml`](../../../kubernetes/cluster/flux-system/flux-instance.yaml)). From another branch, or where `main` takes only pull requests, the Flux step is held until `main` has the files, and sync says so.
+- **Nothing to commit or push means neither step.**
+
 ### Bootstrap
 
 A cluster whose machines were just made has an API server and nothing else. What `cluster bootstrap` does to it is a sub-plan, with a step for each [phase](../../bootstrap.md#3-the-order-and-why):
 
-| Phase         | Waits for                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| Cilium        | Machines, and Files: it is built from the cluster's files                                   |
-| Core policies | Cilium                                                                                      |
-| Flux          | Core policies, and the cluster's files being pushed: from here on Flux applies what git has |
+| Phase         | Waits for                                                       |
+| ------------- | --------------------------------------------------------------- |
+| Cilium        | Machines, and Files: it is built from the cluster's files       |
+| Core policies | Cilium                                                          |
+| Flux          | Core policies, and Push: from here on Flux applies what git has |
 
 - **The strategy plans the phases that are missing.** A phase whose objects Flux manages already is left alone, as today, so a sync of a running cluster has none of them.
 - **On a new cluster there is no API to ask before the question.** The plan then has all three phases, and each step's `Observe` looks again once the API answers.
 - **A cluster that exists and does not answer gets no bootstrap.** It is not a new one.
-- **Files that are not pushed hold the Flux step alone.** The way on is to commit, push and sync again. After `--files-only`, a commit and a push, one sync makes the whole cluster.
+- **A push that fails holds the Flux step alone.**
 - **What it needs is checked before the question:** the age key, and the SSH keys of the Git host. That the deploy key is on the repository can't be seen from here before Flux tries it.
 - **`cluster bootstrap` stays,** on the same steps: `--only security` is the way back for a cluster that has cut itself off.
 
@@ -268,7 +280,7 @@ The DNS strategy makes a sub-plan for each action, and gives each its own order:
 - **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3.
 
 - **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. Talos gets its place in the sketch that comes first.
-- **While the machines are held, sync says not to push the files yet.** Flux would apply them before the nodes they need exist.
+- **While the machines are held, so is the push.** Flux would apply the files before the nodes they need exist. The commit stays local, and the next sync pushes it.
 
 ## What the operator sees
 
@@ -327,5 +339,6 @@ An annotation on a node records intent: who is changing it, and towards which ve
 3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live.
-6. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, proven live. `cluster bootstrap` moves to the same steps.
-7. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.
+6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
+7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, proven live. `cluster bootstrap` moves to the same steps.
+8. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.
