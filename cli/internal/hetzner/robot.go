@@ -157,46 +157,14 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 	if len(body) > limit {
 		return fmt.Errorf("cannot read Robot %s: the reply is over 8 MiB", path)
 	}
-	want := http.StatusOK
-	if method == http.MethodPost && path == "/key" {
-		want = http.StatusCreated
+	if !succeeded(method, path, target != nil, resp.StatusCode) {
+		return refusal(method, path, resp.StatusCode, body)
 	}
-	if method == http.MethodPost && path == "/vswitch" && resp.StatusCode == http.StatusCreated {
-		want = http.StatusCreated
-	}
-	created := method == http.MethodPost && resp.StatusCode == http.StatusCreated
-	if target == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || created) {
+	if target == nil {
 		if len(body) != 0 {
 			return fmt.Errorf("unexpected Robot response for %s", path)
 		}
 		return nil
-	}
-	if resp.StatusCode != want {
-		var failure struct {
-			Error struct {
-				Code   string
-				Status int
-			}
-		}
-		status := fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-		wellFormed := json.Unmarshal(body, &failure) == nil
-		if wellFormed {
-			code := failure.Error.Code
-			wellFormed = code != "NOT_FOUND" || failure.Error.Status == resp.StatusCode
-			switch code {
-			case "VSWITCH_IN_PROCESS", "CONFLICT", "VSWITCH_LIMIT_REACHED", "VSWITCH_NOT_AVAILABLE", "VSWITCH_VLAN_NOT_UNIQUE", "VSWITCH_SERVER_LIMIT_REACHED", "VSWITCH_PER_SERVER_LIMIT_REACHED",
-				"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
-				"BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE", "NOT_FOUND",
-				"BOOT_ACTIVATION_FAILED", "BOOT_DEACTIVATION_FAILED", "RESET_NOT_AVAILABLE", "RESET_MANUAL_ACTIVE", "RESET_FAILED",
-				"KEY_ALREADY_EXISTS", "KEY_CREATE_FAILED", "INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
-				status += " (" + code + ")"
-			}
-		}
-		err := fmt.Errorf("Robot %s %s: %s", method, path, status)
-		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-			return rejection{error: err, status: resp.StatusCode, code: failure.Error.Code, wellFormed: wellFormed}
-		}
-		return err
 	}
 	if json.Unmarshal(body, target) != nil {
 		return fmt.Errorf("invalid Robot response for %s", path)
@@ -204,9 +172,51 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 	return nil
 }
 
+// succeeded says whether the status is what Robot answers with when it did what was asked; reads says that the caller reads the reply.
+func succeeded(method, path string, reads bool, status int) bool {
+	created := method == http.MethodPost && status == http.StatusCreated
+	switch {
+	case !reads:
+		return status == http.StatusOK || status == http.StatusNoContent || created
+	case method == http.MethodPost && path == "/key":
+		return created
+	case method == http.MethodPost && path == "/vswitch":
+		return status == http.StatusOK || created
+	}
+	return status == http.StatusOK
+}
+
+// refusal is the error for a reply that is no success, with Robot's code when it is a known one; a 4xx is a rejection.
+func refusal(method, path string, code int, body []byte) error {
+	var failure struct {
+		Error struct {
+			Code   string
+			Status int
+		}
+	}
+	status := fmt.Sprintf("%d %s", code, http.StatusText(code))
+	wellFormed := json.Unmarshal(body, &failure) == nil
+	if reason := failure.Error.Code; wellFormed {
+		wellFormed = reason != "NOT_FOUND" || failure.Error.Status == code
+		switch reason {
+		case "VSWITCH_IN_PROCESS", "CONFLICT", "VSWITCH_LIMIT_REACHED", "VSWITCH_NOT_AVAILABLE", "VSWITCH_VLAN_NOT_UNIQUE", "VSWITCH_SERVER_LIMIT_REACHED", "VSWITCH_PER_SERVER_LIMIT_REACHED",
+			"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
+			"BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE", "NOT_FOUND",
+			"BOOT_ACTIVATION_FAILED", "BOOT_DEACTIVATION_FAILED", "RESET_NOT_AVAILABLE", "RESET_MANUAL_ACTIVE", "RESET_FAILED",
+			"KEY_ALREADY_EXISTS", "KEY_CREATE_FAILED", "INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
+			status += " (" + reason + ")"
+		}
+	}
+	err := fmt.Errorf("Robot %s %s: %s", method, path, status)
+	if code >= 400 && code < 500 {
+		return rejection{error: err, status: code, code: failure.Error.Code, wellFormed: wellFormed}
+	}
+	return err
+}
+
 func (r robot) rescue(ctx context.Context, id int) (string, error) {
 	var result struct{ Rescue struct{ Active *bool } }
-	err := r.get(ctx, fmt.Sprintf("/boot/%d/rescue", id), &result)
+	err := r.get(ctx, rescuePath(id), &result)
 	var refused rejection
 	if errors.As(err, &refused) && (refused.is(http.StatusNotFound, "BOOT_NOT_AVAILABLE") || refused.is(http.StatusNotFound, "RESCUE_NOT_AVAILABLE")) {
 		return "unknown", nil
