@@ -59,7 +59,7 @@ autark8s cluster sync <cluster> --files-only
 
 `<cluster>.autark8s.yaml` holds three [Flux](../concepts/flux-and-the-three-layers.md) objects, and is managed by the CLI: don't edit it by hand. `autark8s update` moves the release of its `OCIRepository` and nothing else in it.
 
-1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. Flux's source-controller then needs to reach `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s cluster add` warns.
+1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. Flux's source-controller then needs to reach `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s cluster add` warns.
 2. An `ArtifactGenerator` lays the platform under `kubernetes/autark8s/`, beside your repository's `kubernetes/` folder, as one tree.
 3. A Flux `Kustomization` applies the platform's cluster entry from that tree, which starts the three layers below.
 
@@ -111,7 +111,7 @@ It builds every cluster as Flux would, validates the result against its schemas,
 
 ## The repository Flux syncs from
 
-Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](settings.md#repo), on the branch `main`, over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#3-describe-the-cluster)).
+Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](settings.md#repo), on the branch `main`: over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#3-describe-the-cluster)), or over HTTPS when the repository is public.
 
 ```sh
 autark8s repo set ssh://git@git.example.com:2222/org/project
