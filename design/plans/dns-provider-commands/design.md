@@ -86,16 +86,20 @@ flowchart LR
 
 ### `dns provider add`, in order
 
-1. **Refuse what can be refused without the driver:** the provider or its credentials file exists, a bad name, no `mise.lock`, a credentials file that can't be opened.
+1. **Refuse what can be refused without the driver:** the provider is in `autark8s.yaml`, another provider there names `dns/<name>.sops.yaml`, a bad name, no `mise.lock`, a credentials file that can't be opened.
 2. **Pin, lock and install the driver.**
 3. **Ask the driver, check the settings, then read or prompt for the credentials.**
-4. **Write** the encrypted file, then `autark8s.yaml`, which makes the provider count.
+4. **Show what will be written and ask, then write** the encrypted file, then `autark8s.yaml`, which makes the provider count.
 
 **When it does not get to the end:**
 
 - **An abort or a failure before the credentials file is written** puts `mise.toml` and `mise.lock` back, each only if it is still as the command wrote it. One that changed since is left, and named. Ctrl-C at a prompt is such an abort. The driver stays installed in mise's own folder, where nothing uses it.
-- **After that nothing is undone.** When the last save fails or is interrupted, the command names each file it left, the pin and the lock included, and the way to go on: remove the credentials file and run the same command again, which uses the pin that is there.
-- **A credentials file whose provider is not in `autark8s.yaml`** is what a killed run leaves. The next run refuses it as a leftover, and gives the command that removes it.
+- **After that nothing is undone.** The command says to run it again.
+
+**Run again, it just works:**
+
+- **A credentials file that no provider in `autark8s.yaml` names is replaced.** The preview says so in one line: `replaces dns/<name>.sops.yaml`.
+- **A pin for the driver that is in `mise.toml` is kept as it is,** and is locked and installed again. `mise.toml` is replaced in one step, so a killed run leaves a whole pin or none.
 
 ### What a credential never does
 
@@ -146,6 +150,7 @@ flowchart LR
 - **Holds:** the command, the credentials input (hidden prompt, file, stdin), `--same-credentials`, and the refusal of a driver too old to answer.
 - **Shown by:** `cluster sync --files-only` lists the new file and writes the cluster's external-dns, for a cluster that writes a zone at that provider.
 - **Watch:**
+  - A writer file that the cluster's `controllers/kustomization.yaml` does not list yet is replaced, and the preview says so: `replaces <path>`. One that it lists is in use, and is refused.
   - What [a credential never does](#what-a-credential-never-does) is built here, for both commands.
   - `dns.writers` is needed only when sync is to grant the writer its zones. A writer that has its rights already goes without, and a Route 53 role must, since it can't take a grant. The command says this and leaves the entry to the adopter.
 
@@ -182,14 +187,15 @@ flowchart LR
 - **Unit tests** of what is newly computed: the pin from a name, a setting's type from the description, and which group was given and what it lacks. The Google key gives the same string from a file, stdin and the prompt, line ends included.
 - **Credentials, with the real sops:** a rule that leaves a credential readable is refused, also when the value starts with `ENC[`. A value pasted as a key, broken YAML and a failing sops print none of the input.
 - **The versions:** the SDK's test asks for 1.0, 1.1 and 1.2 (`adi/sdk/transports_test.go:258`), and a driver of 1.1 is never sent `describe`.
+- **`cluster dns-writer add`:** a writer file that is not listed is replaced and the preview names it; a listed one is refused and left as it was.
 - **The conformance test** covers `describe` for every driver, on the fakes and in the live workflows.
 - **On a real server, locally:** `adi/drivers/rfc2136/live-bind` runs the rfc2136 driver against BIND in a container.
 - **In rootless podman, with the real mise and sops:** iteration 3 with a driver built from the checkout. Iteration 4 needs GitHub for the published driver, so its walk is run by hand and recorded.
 - **Iteration 4, offline in CI:** the real sops, the suite's fake driver (`cli/internal/dns/dnstest`), and a fake mise only for what needs the network: `latest`, `lock` and `install`. It covers:
   - a `PATH` read before the install, a pin that was there, and no `mise.lock`;
   - a cancel at the prompt, with the two mise files unchanged and with one edited meanwhile;
-  - a failed final save, which names what is left and the way to go on;
-  - a run after a leftover credentials file;
+  - a rerun after a failed final save, which succeeds: the preview names the file it replaces, and the pin is as it was;
+  - a credentials file that another provider names, which is refused and left as it was;
   - a driver of one's own, without the driver and without `--image`.
 - **On the dev platform:** the end-to-end cluster stage makes its writer file with `cluster dns-writer add` in place of its own steps, and the cluster writes a name.
 - **Nothing runs against a real provider by hand.** Only the drivers' existing live workflows reach one, in their sandbox accounts.

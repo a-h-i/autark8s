@@ -23,6 +23,12 @@
 - **It replaces** "no credential is in a plain file" of #2082, for a file the adopter makes.
 - **Rejected:** environment variables.
 
+### A command that is run again just works
+
+- **Decided (the maintainer, 2026-12-31):** a file that nothing uses yet is replaced, and the preview says so. One in use is refused.
+- **Why:** nobody should have to clean up after a run that failed.
+- **Rejected:** refusing the file with instructions to remove it.
+
 ### No command for ACME issuers
 
 - **Decided (the maintainer, 2026-12-31):** [#1676](https://github.com/a-h-i/autark8s/issues/1676) keeps it.
