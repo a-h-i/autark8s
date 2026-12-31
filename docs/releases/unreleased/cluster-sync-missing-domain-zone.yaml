@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When the zone of `dns.infra.zone` is not at `dns.infra.provider`, `autark8s cluster sync` printed the driver's own error, or advised a `parent` in `dns.zones`, which changed nothing. It now names the zone and the provider, and says to make the zone there and delegate it from its parent. The missing parent of an app zone gets the same refusal, and so does a missing app zone at a driver that can't make zones ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#what-sync-makes-and-leaves-behind)).
+custom:
+  Title: |-
+    `autark8s cluster sync` says what to do when the zone of your domain is missing.

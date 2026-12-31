@@ -89,6 +89,14 @@ func (f Fake) AddZone(t *testing.T, name string) {
 	f.Write(t, s)
 }
 
+// RemoveZone takes a zone away, with its sets.
+func (f Fake) RemoveZone(t *testing.T, name string) {
+	t.Helper()
+	s := f.Read(t)
+	delete(s.Zones, name)
+	f.Write(t, s)
+}
+
 // Put adds or replaces a set in a zone that exists.
 func (f Fake) Put(t *testing.T, zone string, set *adiv1.RecordSet) {
 	t.Helper()

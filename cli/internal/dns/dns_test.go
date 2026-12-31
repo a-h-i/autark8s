@@ -308,13 +308,33 @@ func TestSyncMakesAnAppZoneDelegatedForTheProjectAndKeepsItWhenTheClusterDropsIt
 	}
 }
 
-func TestSyncRefusesAnAppZoneThatDoesNotExistWithNoParent(t *testing.T) {
-	w := newWorld(t)
-	w.dns.Zones["gone.example.org"] = project.DNSZone{Provider: "aws"}
-	w.cluster.DNS.AppZones = []string{"gone.example.org"}
-	_, err := w.sync(t, false)
-	if err == nil || !strings.Contains(err.Error(), "there is no zone gone.example.org at aws") {
-		t.Fatalf("got %v", err)
+func TestSyncRefusesAMissingZoneWithTheWayOnThatWorks(t *testing.T) {
+	const makeIt = ": make it there and delegate it from its parent, then run sync again"
+	for _, tc := range []struct {
+		name, capabilities, missing string
+		appZones                    []string
+		want                        string
+	}{
+		{"the domain's, on a driver that can make zones", "zones", "infra.example.com", nil,
+			"there is no zone infra.example.com at main" + makeIt},
+		{"the domain's, on a driver that can't", "", "infra.example.com", nil,
+			"there is no zone infra.example.com at main" + makeIt},
+		{"an app zone's parent", "zones", "example.com", []string{"dev.example.com"},
+			"there is no zone example.com at main" + makeIt},
+		{"an app zone with no parent, on a driver that can make zones", "zones", "example.com", []string{"example.com"},
+			"there is no zone example.com at main: make it, or give it a parent in dns.zones for autark8s to make it"},
+		{"an app zone with no parent, on a driver that can't", "", "example.com", []string{"example.com"},
+			"there is no zone example.com at main" + makeIt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			dnstest.Capabilities(t, "fake", tc.capabilities)
+			w.fake.RemoveZone(t, tc.missing)
+			w.cluster.DNS.AppZones = tc.appZones
+			if _, err := w.sync(t, true); err == nil || err.Error() != tc.want {
+				t.Errorf("got  %v\nwant %s", err, tc.want)
+			}
+		})
 	}
 }
 

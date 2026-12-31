@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
@@ -196,7 +197,11 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 			return t, err
 		}
 		t.delegate = &delegation{parent: z.Parent, driver: drivers[z.ParentProvider], owner: z.DelegationOwner, nameServers: zone.GetNameServers()}
-		if t.delegate.listed, err = lists.list(ctx, t.delegate.driver, z.Parent); err != nil {
+		t.delegate.listed, err = lists.list(ctx, t.delegate.driver, z.Parent)
+		if notFound(err) {
+			return t, missingZone(z.Parent, z.ParentProvider)
+		}
+		if err != nil {
 			return t, err
 		}
 		if t.create = zone == nil; t.create {
@@ -207,6 +212,9 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 		return t, err
 	}
 	listed, err := lists.list(ctx, d, z.Name)
+	if notFound(err) && (z.Below != "" || !d.Has(sdk.Zones)) {
+		return t, missingZone(z.Name, z.Provider)
+	}
 	if notFound(err) {
 		return t, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
 	}
@@ -231,6 +239,11 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 	}
 	p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: the cluster's records go into %s, under %s, and its writer can write all of %s", z.Provider, z.Name, z.Below, z.Name))
 	return t, nil
+}
+
+// missingZone refuses a zone that sync needs and doesn't make.
+func missingZone(zone, provider string) error {
+	return fmt.Errorf("there is no zone %s at %s: make it there and delegate it from its parent, then run sync again", zone, provider)
 }
 
 // planLines is what the step would do, in order.
