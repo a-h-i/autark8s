@@ -4,7 +4,7 @@ Connects a cluster's hosts through a vSwitch, a provider's private network betwe
 
 - **Needs:** each of the cluster's hosts has a host file ([describe-a-host.md](describe-a-host.md)) and is listed in `topology/clusters/<cluster>.yaml`.
 - **Leaves:** `topology/vswitches/<vswitch>.yaml` naming the cluster, every host of the cluster connected to the vSwitch, and, for a running cluster, its VMs on the vSwitch's bridge.
-- **A new cluster** stops after step 3: each host's bridge appears with its next `autark8s host configure <host> --apply`, before any VM exists. **A running cluster** also takes step 4, which moves its VMs off their old bridge, and is down for about a minute in it.
+- **A new cluster** stops after step 3: each host's bridge appears with its next `autark8s host configure <host>`, before any VM exists. **A running cluster** also takes step 4, which moves its VMs off their old bridge, and is down for about a minute in it.
 
 Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID, `<vswitch>` the vSwitch and `<vlan>` its VLAN. [docs/project/topology.md](../project/topology.md#vswitchesnameyaml-one-per-vswitch) has every field of the file. What the `network` role does, step by step: [host#network](../reference/playbooks/host.md#network).
 
@@ -72,14 +72,14 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
 
 **Moving from another vSwitch,** a move nobody has run yet: the cluster can go down from step 4.1, not only in 4.3. Where no other cluster on a host uses the old vSwitch, 4.1 removes the old bridge's VLAN port, and the nodes lose each other across hosts until their NICs move. So tell the users (4.2) first, and go straight on to 4.3. At Hetzner, sync the old vSwitch only after this section: that sync disconnects the servers it no longer needs.
 
-1. **The new bridges:** `autark8s host configure <each host> --apply`.
+1. **The new bridges:** `autark8s host configure <each host>`. It shows the storage plan and its changes, then asks: answer yes only when the plan's `actions` are empty and the changes are the new network's.
    - Expected: `br-vlan<vlan>` exists, with the port `vlan<vlan>` on the uplink, MTU 1400.
    - The old bridge, such as `br-local-<id>`, stays: the role keeps a bridge the topology dropped while VMs have ports on it, and only removes its addresses. It has none, so the running VMs and the forwarded API ports are untouched.
 2. Tell the cluster's users that it goes down for about a minute (allow a few minutes' margin).
 3. **The NICs:** `autark8s cluster sync <cluster>`. It shows the plan and asks: read it before you answer.
    - Expected: each VM changes in place, and only its node NIC's bridge, from the old bridge to `br-vlan<vlan>`. `terraform_data.vms` changes in place too. Any other change to the cluster in the same commit, such as new VMs, shows up beside them.
    - **Answer no** if a volume is destroyed or replaced, or a VM is on another host's provider.
-4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The running VMs move without a restart. When one still shows the old bridge, restart the VMs one at a time, the control plane first.
+4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The sync restarts each running VM to move its NIC. When one still shows the old bridge, restart the VMs one at a time, the control plane first.
 5. **The nodes:**
 
    ```sh
@@ -92,7 +92,7 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
    - Expected: every node `Ready` and both DaemonSets rolled out. The workers showed `NotReady` for about a minute while their NICs moved; that is the downtime.
    - `kubectl -n kube-system exec <cilium pod> -c cilium-agent -- cilium-dbg status` shows WireGuard with one peer for each other node.
 
-6. **The old bridge:** `autark8s host configure <each host> --apply` deletes it, as no VM uses it any more. Without this, it stays, empty.
+6. **The old bridge:** `autark8s host configure <each host>` deletes it, as no VM uses it any more. Answer yes only when the storage plan's `actions` are empty and the changes are the old bridge's removal. Without this, it stays, empty.
 7. **Public addresses,** when the cluster takes them from the vSwitch: `autark8s cluster prove public-reply <cluster> <hostname>` prints `PASS` for each; [public-address-not-answering.md](../troubleshooting/public-address-not-answering.md) says what a healthy address looks like and how to read a capture.
 
 When it doesn't work: [cross-vswitch-connectivity.md](../troubleshooting/cross-vswitch-connectivity.md).

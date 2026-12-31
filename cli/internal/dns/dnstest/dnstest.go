@@ -7,6 +7,7 @@
 package dnstest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -76,6 +77,15 @@ func Install(t *testing.T, names ...string) Fake {
 	return f
 }
 
+// Separate gives the driver name a state of its own, empty, as a provider that shares no zone with the others.
+func (f Fake) Separate(t *testing.T, name string) Fake {
+	t.Helper()
+	own := Fake{filepath.Join(t.TempDir(), "state.json")}
+	t.Setenv(stateVar+"_"+name, own.state)
+	own.Write(t, State{})
+	return own
+}
+
 // Capabilities sets the optional capabilities of the driver name.
 func Capabilities(t *testing.T, name string, capabilities ...string) {
 	t.Setenv(capsVar+name, strings.Join(capabilities, ","))
@@ -86,6 +96,14 @@ func (f Fake) AddZone(t *testing.T, name string) {
 	t.Helper()
 	s := f.Read(t)
 	s.Zones[name] = &Zone{NameServers: nameServers()}
+	f.Write(t, s)
+}
+
+// RemoveZone takes a zone away, with its sets.
+func (f Fake) RemoveZone(t *testing.T, name string) {
+	t.Helper()
+	s := f.Read(t)
+	delete(s.Zones, name)
 	f.Write(t, s)
 }
 
@@ -202,7 +220,7 @@ func driver(name string) sdk.Driver {
 			if credentials["token"] != Credential {
 				return nil, sdk.Errorf(sdk.Unauthenticated, "the token is not the fake's")
 			}
-			return &provider{state: os.Getenv(stateVar), argv: strings.Join(os.Args, " ")}, nil
+			return &provider{state: cmp.Or(os.Getenv(stateVar+"_"+name), os.Getenv(stateVar)), argv: strings.Join(os.Args, " ")}, nil
 		},
 	}
 }

@@ -155,7 +155,7 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
          patch: |
            - { op: add, path: /spec/listeners/0/hostname, value: <hostname> }
      ```
-2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}` (`dns.infra.zone`), which Flux fills in from the cluster's `cluster-vars.yaml`, in your own layer too. **Rule:** the `substitution` check fails on a `${NAME}` that no settings file defines.
+2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}` (`dns.infra.zone`), which Flux fills in from the cluster's `cluster-vars.yaml`, in your own layer too. **Rule:** the `substitution` check fails on a `${NAME}` that neither that cluster's `cluster-vars.yaml` nor a shared settings file under `kubernetes/settings/` (or its `generated/`) defines.
 3. **Secrets.** Create each file encrypted. A value that only has to be random, such as a password nobody has to know, takes `--generate <key>`: the command makes it and prints nothing of it. Every other key is left empty:
 
    ```sh

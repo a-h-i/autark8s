@@ -19,6 +19,9 @@ providers: { main: { driver: rfc2136, credentials: dns/main.sops.yaml }, other: 
 zones: { apps.example.com: { provider: main } } }
 `
 
+// withParent is twoProviders with a parent for the domain.
+var withParent = strings.NewReplacer("provider: main },\nproviders", "provider: main, parent: example.com },\nproviders", "zones: {", "zones: { example.com: { provider: main },").Replace(twoProviders)
+
 // withClusters is a project with these settings and the clusters demo and ci, demo with the lines of its topology file.
 func withClusters(t *testing.T, settings, demo string) string {
 	t.Helper()
@@ -45,6 +48,18 @@ func TestSettingTheProviderKeepsAWriterThatAnAppZoneStillWrites(t *testing.T) {
 	holds(t, root, strings.Replace(twoProviders, "provider: main }", "provider: other }", 1))
 }
 
+func TestSettingTheProviderKeepsTheParent(t *testing.T) {
+	root := withClusters(t, withParent, "")
+	_, s := openSettings(t, root)
+	if _, err := s.SetInfra("", "other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, root, strings.Replace(withParent, "provider: main, parent", "provider: other, parent", 1))
+}
+
 func TestSettingTheZoneRefusesEveryClusterItWouldStop(t *testing.T) {
 	root := withClusters(t, twoProviders, "")
 	_, s := openSettings(t, root)
@@ -58,6 +73,8 @@ func TestSettingInfraRefusesAProjectItCanNotState(t *testing.T) {
 		{"dns: {}\n", "", "main", "the project has no provider"},
 		{"dns: { providers: { main: { driver: rfc2136, credentials: dns/main.sops.yaml } } }\n", "", "main", "dns.infra.provider needs dns.infra.zone"},
 		{twoProviders, "Example.com.", "", "is not a zone's name"},
+		{withParent, "example.org", "", "dns.infra.parent: example.org is not below example.com"},
+		{strings.Replace(withParent, "zones: {", "zones: { infra.example.com: { provider: main, parent: example.com },", 1), "", "other", "dns.infra.parent is example.com, and dns.zones.infra.example.com has the parent example.com at main"},
 		{twoProviders + "observabilty: {}\n", "infra.example.com", "other", "observabilty"},
 	} {
 		root := settingsProject(t, c.settings)

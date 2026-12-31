@@ -190,16 +190,28 @@ func openAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluste
 		names[p] = true
 	}
 	drivers := map[string]*Driver{}
-	for _, name := range slices.Sorted(maps.Keys(names)) {
+	open := func(name string) error {
 		p, ok := d.Providers[name]
-		if !ok {
-			continue
+		if !ok || drivers[name] != nil {
+			return nil
 		}
 		driver, err := Open(ctx, env, name, p)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		drivers[name] = driver
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if err := open(name); err != nil {
+			return nil, err
+		}
+	}
+	// The parent of the zone of the domain is written only when sync can make that zone.
+	if parent := d.Infra.Parent; parent != "" && drivers[d.Infra.Provider] != nil && drivers[d.Infra.Provider].Has(sdk.Zones) {
+		if err := open(d.Zones[parent].Provider); err != nil {
+			return nil, err
+		}
 	}
 	return drivers, nil
 }

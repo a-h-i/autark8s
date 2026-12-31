@@ -189,6 +189,8 @@ If you leave it, the browser keeps trusting what was signed under the old root, 
 autark8s-dev namespace rm try
 ```
 
+- Expected: at a terminal, it lists what will be removed and waits for `y` (or `yes`) before deleting it; anything else cancels and removes nothing.
+
 Once the namespace is gone, finish cleaning up. Skip `autark8s-dev ca rm` if you have other namespaces: it removes the root CA shared by all your namespaces and runs only once no namespace remains.
 
 ```sh

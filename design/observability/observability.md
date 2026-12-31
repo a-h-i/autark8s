@@ -77,7 +77,7 @@ How every cluster and host is observed: one observability cluster that all of th
 
 Where the ingest is a cluster of the project, both sides of a password are files of the project, so the commands that set a writer up make it and bring the ingest's list in line, as a sync makes the DNS TSIG key. There is no command of its own: a step nobody runs can't be forgotten.
 
-- **A missing password is made, one that is there is kept.** The list follows the writer's file, so changing a password by hand is one edit and a sync. Only a sync of the ingest's cluster, `observability set` and the adding of LGTM look at every writer.
+- **A missing password is made, one that is there is kept.** The list follows the writer's file, so changing a password by hand is one edit and a sync. Only a sync of the ingest's cluster and `observability set` look at every writer.
 - **A credential with empty values holds no password.** sops leaves an empty value in clear, so this is seen without a key.
 - **Creating a missing credential file needs no key, while filling in an existing file that holds no password or updating the ingest's list needs a key that opens it.** A new file is encrypted to its recipients with their public keys; the ingest's list can only be changed by someone who opens it. Without an admin's key the writer gets its password and the list waits for the ingest's sync. A run that made nothing says nothing of a list it can't open, so that a sync in the `repo` role stays quiet; the full sync, which needs an admin anyway, says it.
 - **The list goes in place before the writer's file,** and both only once both are ready. A run that ends between the two leaves the password missing, so the next command makes it anew with its line. In the other order the hosts would be refused, and no host command would say so, as none looks at the list once the password is there.
@@ -88,7 +88,7 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **A broken file is not a missing key.** sops ends with a code of its own when no key fits. Any other failure stops the command and points to git, since a list that is passed over in silence would keep every writer out.
 - **A file of several YAML documents is refused,** as sops sets a value in the first alone.
 - **A list that is missing is made whole or not at all.** One that lacks a writer whose file could not be opened would look finished. With no password yet it is not made: an empty list accepts nobody, and the `sops-encrypted` check asks for a value.
-- **Before LGTM is there,** the writer still gets its password, and adding LGTM makes the list. The first host is set up before the cluster behind the ingest exists.
+- **Before LGTM is there,** the writer still gets its password, and the sync that lists LGTM makes the list. The first host is set up before the cluster behind the ingest exists.
 - **A user that is not the cluster's name is left alone,** with its line. To follow the user it finds, two clusters with one user would overwrite each other's line at every sync. Where such a user is also another writer's, the hosts' or a cluster's, a command that would replace its line stops and names both files. A user without a line yet gets one, as nobody loses access by it.
 - **No cluster takes the name `hosts`.** An older one that has it is left by hand, since refusing its sync would stop a cluster that works. The line `hosts` is then a person's: the hosts still get their password, and no command brings it in.
 - **A host command makes the password after the yes.** The dry run gives Ansible a stand-in, as `host install` does for a new disk passphrase, so a no leaves the project as it was. Where the hosts have a password, no host command looks at the list.
@@ -108,7 +108,11 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **A tenant over its limit of active streams stops a writer.** Loki answers 429, which Alloy retries, so all logs of the node or host wait until the tenant is under the limit ([measured](../research/alloy.md#a-writer-that-is-refused)). That is chosen over a limit on retries, which drops the refused batch and lets the rest go on: an outage is likelier than 5,000 streams, and `AlloyLogsStopped` watches for logs that stop.
   - Rejected: `retry_on_http_429 = false`. It would drop logs whenever a backlog meets the rate limit after an outage.
 - **A refusal is not retried:** Alloy drops a batch that gets another 4xx, such as the 401 of a wrong password.
-- **Metrics and traces keep Alloy's own limits.** Metrics wait on disk for up to 8 hours.
+- **Metrics and traces go on by themselves too,** seconds after the ingest answers and with no restart of Alloy ([measured](../research/alloy.md#an-ingest-that-is-down-for-metrics-and-traces)). The aim is that every signal reconnects, not that nothing is lost.
+  - Metrics are retried without a limit, `30ms` to `5s` apart, and wait on disk for up to 8 hours.
+  - A trace batch is retried for 5 minutes and then dropped, and the next one is tried. Up to 1,000 batches wait in memory; past that new ones are dropped. Hosts send no traces.
+- **The values that decide retrying and queueing are stated for them as well,** at Alloy's defaults of today. Those that only set the throughput or the shape of the wait, such as shards, consumers and jitter, are inherited.
+- **Rejected: a queue on disk for traces.** It would only save traces of an outage, which is not the aim.
 - **Rejected: Alloy's write-ahead log for logs.** It is experimental, and lost the same lines in the measurement.
 
 ## 6. What runs in a cluster
@@ -148,6 +152,23 @@ The ingest's cluster has to know its tenants: Mimir takes an Alertmanager config
 - **Rejected: a config that sends nowhere for a cluster that is gone,** until a person removes it. Something would have to remember a cluster the project no longer has.
 - **Rejected: the ingest is whichever cluster runs LGTM.** A writer may come before LGTM, and an ingest outside the project has no such cluster.
 
+### How LGTM comes to its cluster
+
+The ingest that names a cluster of the project brings the stack to that cluster. No person adds it: `cluster component add` refuses `app:lgtm` and names `observability set`, and the name stays for what needs the stack, as Radar does. `autark8s cluster sync` adds it unasked, so the rule is about what it must not do: break the build of the cluster's apps, start a second stack, or change a project that runs one.
+
+- **The folder first.** Where the cluster runs no stack, every command that derives its files writes the starter's files into `apps/lgtm/` and `configs/platform-monitoring/lgtm/`, in each that has no kustomization, and never over a file. A cluster that reaches the platform's stack through a folder of its own runs it already, and gets nothing.
+- **It is listed once its folder can be built:** the cluster has the shared gateway, whose kinds the stack uses; every file the folders' kustomizations name is there; each Secret among them has a value for every key the stack reads; the object store is not the starter's example, in either file; and the ingest's list of users is there or made in the same run. A stack listed before its files exist breaks the build of every app of the cluster.
+- **The person's list counts, not the starter's.** One who signs in to Grafana without OpenID Connect takes that Secret out of the kustomization, and it is not waited for.
+- **Until then nothing is listed,** and each missing thing has its line, in the sync, `observability set` and `autark8s check`. The check passes, since a sync has nothing to change.
+- **Listing it turns on the rest in the same run:** the cluster's own Alloy, the tenants, the periods and the list of users.
+- **One stack at a time.** While another cluster of the project lists one, none is listed, and the line to take out is named. Both would ask a certificate and a DNS record for the one ingest name.
+- **Nothing removes a stack.** Its entry is the person's from then on, and what its volumes and buckets hold is theirs to move or leave. An entry they take out comes back while the ingest names the cluster.
+- **What files can't show is not waited for:** the buckets, a default StorageClass, a data disk of the right size, a sign-in that works. The starter's sign-in provider and its host of the dead man's switch are named, and hold nothing back.
+- **The stack's parts are plain HelmReleases,** which a person changes with Kustomize patches. A setting the project states is rendered into a values ConfigMap, as [the periods](#10-retention) are.
+- **Rejected: listing it at once,** right for a command a person runs on purpose, wrong for a sync after an update. **Rejected: a check that fails while it waits.** [Waiting issuers](../dns.md) do not fail it either. **Rejected: `observability set` alone brings it.** A stated ingest without a stack would stay a state every command has to explain. **Rejected: looking for the buckets,** which needs the provider's key and the network at every sync.
+- **Rejected: a second stack, named and listed,** a clash of our making. **Rejected: taking the old one out.**
+- **Rejected: the whole app as a ResourceSet with every size as a setting.** A patch of a HelmRelease that a ResourceSet makes finds no target: without a `target` it fails the build, and with one it is dropped without a word (kustomize 5.8.3). That breaks each size a person set. Reopen when the same sizes are asked for often enough to be stated in the project.
+
 ### What decides a cluster's Alloy
 
 One fact of the project, `observability.ingest`, says where telemetry goes. The cluster's `telemetry.signals` say what it sends. `autark8s cluster sync` derives the rest into `controllers/generated/`, as it does for storage and DNS:
@@ -156,14 +177,14 @@ One fact of the project, `observability.ingest`, says where telemetry goes. The 
 | -------------------------------------------------------- | ------------------------------------------------------------ |
 | is in a project with no ingest, or states no signals     | no Alloy                                                     |
 | is the ingest's, and runs LGTM                           | Alloy, its signals and the local writer                      |
-| is the ingest's, before it runs LGTM                     | no Alloy, and the command names `component add`              |
+| is the ingest's, before it runs LGTM                     | no Alloy, and the command says what LGTM waits for           |
 | is another, and the ingest is a cluster of the project   | Alloy, its signals, the remote writer and its password       |
 | is another, the ingest is outside, and it has its file   | Alloy, its signals and the remote writer                     |
 | is another, the ingest is outside, without that file     | no Alloy, and the command names the file                     |
 | lists the platform's Alloy itself, in a project with one | nothing: it is the way out for a cluster with its own writer |
 
 - **Why derived, not picked:** Alloy without a writer crash-loops and holds its Flux layer back. A person who picks the writer by hand can write such a cluster; a derived one always has somewhere to send.
-- **The ingest's own Alloy waits for LGTM,** as it has nowhere to write before. Adding LGTM gives it in the same run.
+- **The ingest's own Alloy waits for LGTM,** as it has nowhere to write before. The sync that lists LGTM gives it in the same run.
 - **No ingest means no Alloy,** not an Alloy that collects and sends nothing, which would cost memory on every node for nothing anyone can look at.
 - **A missing credential for an ingest outside the project means no Alloy** for the same reason: a pod without its Secret never starts, and the layer never becomes Ready.
 - **The credential's entry is in the cluster's own kustomization,** since `generated/` can't list a file outside its folder. Sync adds the entry and takes it out; the file stays.
