@@ -26,6 +26,11 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 - **The ingest** is the one address everything sends to. The project states it in `observability.ingest` of `autark8s.yaml` ([Project settings](../project/settings.md#observabilityingest)), and each cluster's Alloy follows from it. The observability cluster's listener and certificate take its host, which has to be a name the cluster writes ([DNS and certificates](dns-and-certificates.md)).
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver once you give it one, such as a Slack channel.
+- **While the ingest is down, logs wait.** The Alloy of a cluster or a host holds the lines it has read, tries again until the ingest answers, however long that takes, and then reads on. It can be about five minutes between two tries, and a backlog takes time to send. Some lines are still lost:
+  - those Alloy holds when it restarts, with its node or host for example;
+  - those that are gone from the node or host before Alloy gets to them, such as a busy pod's when its log file is rotated twice in the outage;
+  - those the ingest refuses, for a wrong password for example. They are not sent again.
+- **A tenant over its limit of active log streams stops the logs of whole nodes.** Loki takes 5,000 streams per tenant by default, and refuses new ones past it. A node or host that sends one waits, with all its logs, the audit log included, until the tenant is under the limit. `AlloyLogsStopped` is the alert for it.
 - **How long each signal is kept** is stated in the project, for the clusters, for the hosts and for one cluster: [`observability.retention`](../project/settings.md#observabilityretention).
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 

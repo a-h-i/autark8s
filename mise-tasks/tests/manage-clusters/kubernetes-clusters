@@ -143,10 +143,14 @@ components() {
   done
 }
 
-@test "every cluster folder lists its two generated files, the settings and its <cluster>.autark8s.yaml" {
-  local c
+@test "every cluster folder lists its two generated files, the settings, its <cluster>.autark8s.yaml and, with a snapshot schedule alone, etcd-backup.yaml" {
+  local c backup
   for c in $(cluster_dirs); do
-    [ "$(yq -o=json -I0 '[.resources, .components]' "$c/kustomization.yaml")" = '[["cluster-vars.yaml","lb-pools.yaml","../settings","'"${c##*/}"'.autark8s.yaml"],null]' ]
+    backup=
+    if yq -e '.etcd.backups' "$project/topology/clusters/${c##*/}.yaml" >/dev/null 2>&1; then
+      backup=',"etcd-backup.yaml"'
+    fi
+    [ "$(yq -o=json -I0 '[.resources, .components]' "$c/kustomization.yaml")" = '[["cluster-vars.yaml","lb-pools.yaml","../settings","'"${c##*/}"'.autark8s.yaml"'"$backup"'],null]' ]
   done
 }
 

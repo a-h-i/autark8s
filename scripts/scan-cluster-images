@@ -108,7 +108,7 @@ list() {
   # shellcheck source=lib/lib.sh
   source "$repo/scripts/lib/lib.sh"
   cd "$REPO_ROOT"
-  for part in "$repo"/kubernetes/{controllers,apps}/*/; do
+  for part in "$repo"/kubernetes/{controllers,apps}/*/ "$repo/kubernetes/etcd-backup/"; do
     part=${part#"$repo/kubernetes/"}
     [[ $part != controllers/adi-bridge/ ]] || continue
     grep -rqE "autark8s/${part%/}(/|\$)" kubernetes || fail "the fixture takes no ${part%/}, so its images can't be listed"
@@ -117,7 +117,7 @@ list() {
     tree=$work/$cluster
     mkdir "$tree"
     compose_cluster "$tree"
-    for layer in controllers configs apps; do
+    for layer in controllers configs apps etcd-backup; do
       [[ -f $tree/kubernetes/$cluster/$layer/kustomization.yaml ]] || continue
       kustomize build "$tree/kubernetes/$cluster/$layer" | cluster_substitute "$cluster"
       echo ---

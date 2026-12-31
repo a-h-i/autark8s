@@ -1,6 +1,6 @@
 name: macos
 # What an adopter runs on a Mac, run as they run it: the CLI built for macOS, on a sample project with the tools it pins,
-# and the Go tests of the CLI. Red means that something we ship is broken on a Mac.
+# and the Go tests of the CLI's packages that do something else on a Mac. Red means that something we ship is broken on a Mac.
 # Every day on main, where a failure opens an issue (scheduled-run-issue.yaml), and by hand. The release gate reads the
 # run of the commit it releases, so a release branch gets its run by hand (scripts/cut-release-branch starts a new one's):
 #   gh workflow run macos.yaml --ref release/vX.Y
@@ -22,8 +22,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # A test of the CLI asks whether a release is tagged.
-          fetch-tags: true
       # What docs/runbooks/set-up-a-workstation.md asks of a Mac: macOS's own bash is 3.2.
       - name: bash 5 and xorriso, from Homebrew
         run: brew install --quiet bash xorriso
@@ -136,9 +134,9 @@ jobs:
             eof { exit 1 }
           }
           EOF
-      - name: The Go tests of the CLI
+      # The packages with code for macOS: one that gets such code is added here.
+      - name: The Go tests of the CLI's code for macOS
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
           tools=$(cd "$PROJECT" && mise bin-paths | paste -sd: -)
-          # A package takes minutes on macOS, near the default limit of ten.
-          PATH=$tools:$PATH go -C cli test -timeout 20m ./autark8s/... ./internal/...
+          PATH=$tools:$PATH go -C cli test ./internal/{doctor,hetzner/auction,release,runtimedir,secrets}

@@ -1,0 +1,11 @@
+component: Added
+kind: host
+body: |-
+  `autark8s host install` and `autark8s host wipe` now accept a server whose address and default route are on a bridge that the host file's network card is in, as on a server set up with Proxmox. The new system has its address on the card itself. A bond or a VLAN is still refused, and the message names the device that holds the address.
+
+  On such a server, `autark8s host pull` and `autark8s host add --read-hardware` wrote the MAC of the bridge, which can be that of a VM. They now write the MAC of the card. When the bridge has several cards, or none of its own, they write no `uplink` and say why.
+
+  The plans of `host install` and `host wipe` also say when the host file's `hardware.uplink.gateway` isn't the server's gateway. This can mean the wrong server. It stops nothing.
+custom:
+  Title: |-
+    A server with its address on a bridge can be installed and wiped.
