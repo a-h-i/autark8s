@@ -20,7 +20,7 @@ import (
 func TestTabOnAFlagsValueOffersNoFileNames(t *testing.T) {
 	const path, free = "a path", "free text"
 	fileNames := map[string]string{
-		"cluster dns add --credentials": path, "cluster dns writer add --credentials": path, "--project": path, "admin add --ssh": path, "check --checks": path, "check --root": path,
+		"cluster dns add --credentials": path, "cluster dns writer add --credentials": path, "dns provider add --credentials": path, "--project": path, "admin add --ssh": path, "check --checks": path, "check --root": path,
 		"cluster add --modules": path, "hetzner auction --config": path, "init --checkout": path,
 		"admin add --age": free, "cluster add --api-hostname": free, "cluster add --artifact": free, "cluster add --digest": free,
 		"cluster add --kubernetes-version": free, "cluster add --state-s3-bucket": free, "cluster add --state-s3-endpoint": free,

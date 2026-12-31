@@ -103,10 +103,12 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 		return report.NoZones(zone, provider)
 	}
 	if !known {
-		yes, err := e.session.Agree(topology.Printable(zone) + " is not in " + project.File + "; add it?")
-		if err != nil || !yes {
-			fmt.Fprintln(cmd.ErrOrStderr(), "nothing changed")
-			return err
+		if e.session.Terminal() && !e.session.ApplyGiven() {
+			yes, err := e.session.Accept(topology.Printable(zone) + " is not in " + project.File + "; add it?")
+			if err != nil || !yes {
+				fmt.Fprintln(cmd.ErrOrStderr(), "nothing changed")
+				return err
+			}
 		}
 		if given.parent == "" && driver.Has(sdk.Zones) && !e.session.ApplyGiven() {
 			ask := interact.Arg("parent", "parent zone to create and delegate it from; none if "+topology.Printable(zone)+" exists already", &given.parent)
@@ -292,7 +294,7 @@ func (e *edit) saveZone(plan entail.Plan, readable []string) error {
 	if err != nil || !saved {
 		return err
 	}
-	warnReadable(e.cmd, readable)
+	credentials.WarnReadable(e.cmd.ErrOrStderr(), readable)
 	fmt.Fprintf(e.cmd.OutOrStdout(), "next: `autark8s cluster sync %s`, which makes the cluster's zones and grants\n", e.cluster.Name())
 	return nil
 }

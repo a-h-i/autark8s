@@ -1247,6 +1247,7 @@ Say what serves the project's DNS
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+* [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
 * [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
 
 ## autark8s dns infra
@@ -1314,6 +1315,80 @@ autark8s dns infra set [flags]
 **SEE ALSO**
 
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+
+## autark8s dns provider
+
+Say which DNS providers the project uses, and with which credentials
+
+**Options**
+
+```text
+  -h, --help   help for provider
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
+* [autark8s dns provider add](#autark8s-dns-provider-add)	 - Add a DNS provider with its driver and credentials, or replace one
+
+## autark8s dns provider add
+
+Add a DNS provider with its driver and credentials, or replace one
+
+**Synopsis**
+
+Adds `<name>` to `dns.providers` in `autark8s.yaml`, writes the project's credentials for it to `dns/<name>.sops.yaml`, encrypted, and pins its driver in `mise.toml` and `mise.lock`. A provider that is there is replaced whole, settings and credentials: what you leave out is dropped.
+
+`--driver` is one that autark8s publishes, azure, google, rfc2136, route53, or one of your own, which `mise.toml` pins already and which needs `--image`. mise installs the driver, and the driver says which settings and credentials it takes. In a terminal the command asks for them, and does not show the credentials as you type. Elsewhere give each setting with `--setting`, and the credentials with `--credentials`, as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. Never put a credential in `--setting`: the shell keeps it.
+
+`--infra-zone` and `--infra-parent` also have the provider serve the project's domain, and `--set-infra` alone does that for the zone that is stated. Without them, a terminal asks about the domain while no provider serves it, and a script leaves it as it is. `autark8s dns infra set` changes it later.
+
+It refuses a credentials file that another provider uses, a driver too old to say what it takes, `--infra-parent` when the driver can't make zones, and a driver that can't do what a cluster uses the provider for. It does not ask the provider whether the credentials work.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns provider add <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns provider add main --driver route53
+  autark8s dns provider add main --driver route53 --setting region=eu-central-1 --infra-zone infra.example.com --credentials admin.yaml
+  secret-tool lookup dns admin | autark8s dns provider add corp --driver rfc2136 --setting server=198.51.100.53 --set-infra --credentials - --apply
+  autark8s dns provider add acme --driver acme --image registry.example.com/acme/adi-driver-acme
+```
+
+**Options**
+
+```text
+      --apply                 make the change without asking; outside a terminal the change is made only with it
+      --credentials string    the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them
+      --driver string         the driver that speaks to the provider, such as route53
+  -h, --help                  help for add
+      --image string          the repository of the driver's image, without a tag; needed for a driver of your own
+      --infra-parent string   the zone above the domain that sync delegates it from, such as example.com
+      --infra-zone string     the domain the clusters' names are under, which this provider is to serve, such as infra.example.com
+      --set-infra             have this provider serve the project's domain
+      --setting stringArray   a setting of the driver, as key=value; repeat it for each one
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
 
 ## autark8s dns zone
 

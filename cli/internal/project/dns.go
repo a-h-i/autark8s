@@ -106,6 +106,9 @@ const (
 	DNSNamespace = "external-dns"
 )
 
+// DNSCredentialsPath is the file of the project's own credentials for the provider, relative to the project's root, as a command makes it.
+func DNSCredentialsPath(provider string) string { return "dns/" + provider + ".sops.yaml" }
+
 // DNSWriterPath is the file of the cluster's writer at the provider, relative to the project's root.
 func DNSWriterPath(cluster, provider string) string {
 	return path.Join("kubernetes", cluster, "controllers", fmt.Sprintf(DNSWriterFile, provider))

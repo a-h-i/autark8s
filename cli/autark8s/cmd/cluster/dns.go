@@ -162,7 +162,7 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	if err != nil || !saved {
 		return err
 	}
-	warnReadable(cmd, files)
+	credentials.WarnReadable(cmd.ErrOrStderr(), files)
 	if change.Was.HasFile && change.Was.Identity == change.Is.Identity {
 		return nil
 	}
@@ -204,13 +204,6 @@ func (e *edit) writerCredentials(env tool.Env, provider string, stated project.D
 		return nil, nil, fmt.Errorf("the project's credentials for %s: %w", provider, err)
 	}
 	return copied, nil, nil
-}
-
-// warnReadable names the files that still hold the credentials readable.
-func warnReadable(cmd *cobra.Command, files []string) {
-	for _, file := range files {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: delete %s once you no longer need it: it holds the credentials readable\n", file)
-	}
 }
 
 // provider is what the project states of the provider.

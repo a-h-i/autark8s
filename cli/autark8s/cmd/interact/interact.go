@@ -111,26 +111,6 @@ func (s *Session) Offer(v Value) error {
 	return err
 }
 
-// Agree asks in a terminal whether to go on, where a blank answer is yes. On --apply it asks nothing.
-func (s *Session) Agree(question string) (bool, error) {
-	if s.ApplyGiven() || !s.terminal {
-		return true, nil
-	}
-	for {
-		answer, err := s.answer(question+" [Y/n] ", false)
-		if err != nil {
-			return false, fmt.Errorf("no answer: %w", err)
-		}
-		switch strings.ToLower(answer) {
-		case "", "y", "yes":
-			return true, nil
-		case "n", "no":
-			return false, nil
-		}
-		fmt.Fprintln(s.cmd.ErrOrStderr(), "answer y or n")
-	}
-}
-
 // Choose asks in a terminal for one of the options, and gives its index; a blank answer is the first.
 func (s *Session) Choose(what string, options []string) (int, error) {
 	out := s.cmd.ErrOrStderr()
@@ -294,6 +274,17 @@ func (s *Session) line() (string, error) {
 		}
 		return strings.TrimSpace(r.line), nil
 	}
+}
+
+// Accept asks a yes or no question in a terminal; a blank answer is yes.
+func (s *Session) Accept(question string) (bool, error) {
+	fmt.Fprintf(s.cmd.ErrOrStderr(), "%s [Y/n] ", question)
+	answer, err := s.line()
+	if err != nil {
+		return false, fmt.Errorf("no answer for %s: %w", question, err)
+	}
+	a := strings.ToLower(answer)
+	return a == "" || a == "y" || a == "yes", nil
 }
 
 // ApplyGiven says whether --apply was given.

@@ -4,13 +4,12 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 
 ## Give a cluster DNS
 
-1. **State it in `autark8s.yaml`,** once for the project: the providers under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Then set your domain and the provider that serves it, `autark8s dns infra set --zone infra.example.com --provider main`, and state each app zone, `autark8s dns zone add apps.example.com --provider main` (`--parent` needs the driver installed first, step 3). Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
+1. **Add the provider,** once for the project: `autark8s dns provider add main --driver route53`. It asks for what the driver needs, and for your domain ([below](#the-drivers-and-their-credentials)). Then state each app zone, `autark8s dns zone add apps.example.com --provider main`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
 2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
-3. **Pin each provider's driver** in `mise.toml`, make its credentials file, and fill it in ([below](#the-drivers-and-their-credentials)).
-4. **State it in the cluster's file:** the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
-5. **Give the cluster its app zones and its writer:** `autark8s cluster dns add <cluster> <zone>` for each app zone ([below](#an-app-zone-for-a-cluster)). A cluster that writes only its infra zone needs `autark8s cluster dns writer add <cluster> <provider>` ([below](#the-clusters-writer)).
-6. **Run the dry run,** `autark8s cluster sync <cluster>`. It shows each change to the DNS by zone, the files that would change and OpenTofu's plan. Then run it again with `--apply`.
-7. **Commit and push.** Flux applies the files.
+3. **State it in the cluster's file:** the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
+4. **Give the cluster its app zones and its writer:** `autark8s cluster dns add <cluster> <zone>` for each app zone ([below](#an-app-zone-for-a-cluster)). A cluster that writes only its infra zone needs `autark8s cluster dns writer add <cluster> <provider>` ([below](#the-clusters-writer)).
+5. **Run the dry run,** `autark8s cluster sync <cluster>`. It shows each change to the DNS by zone, the files that would change and OpenTofu's plan. Then run it again with `--apply`.
+6. **Commit and push.** Flux applies the files.
 
 ## What sync makes and leaves behind
 
@@ -119,7 +118,7 @@ certificates:
 autark8s cluster dns add ci apps.example.com
 ```
 
-It adds the zone to the cluster's `dns.app_zones`, and to `dns.zones` when the project lacks it. A cluster with no writer at the zone's provider gets one, as [`cluster dns writer add`](#the-clusters-writer) makes it, so [install the driver](#the-drivers-and-their-credentials) first. It shows everything it would write, and asks.
+It adds the zone to the cluster's `dns.app_zones`, and to `dns.zones` when the project lacks it. A cluster with no writer at the zone's provider gets one, as [`cluster dns writer add`](#the-clusters-writer) makes it. The provider comes first, with its driver installed ([below](#the-drivers-and-their-credentials)). It shows everything it would write, and asks.
 
 | You want to                                     | Do                                                                                                                                                                                                                                 |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -132,7 +131,39 @@ It writes nothing when the provider is not under `dns.providers`, when the zone 
 
 ## The drivers and their credentials
 
-Pin each driver in `mise.toml` with the project's other tools, then `mise install`:
+Add a provider with its driver:
+
+```sh
+autark8s dns provider add main --driver route53
+```
+
+mise installs the driver, and the driver says which settings and credentials it takes. The command asks for them, and the credentials don't show as you type. For the first provider it also asks for your domain. It then shows what it would write, and asks. Until the yes, nothing in the project changes. After it, the project has the driver's pin in `mise.toml` and `mise.lock`, the credentials encrypted in `dns/<name>.sops.yaml`, the entry under `dns.providers`, and `dns.infra`.
+
+From a script, every answer is a flag. Without `--apply` it checks everything and writes nothing:
+
+```sh
+<tool> | autark8s dns provider add main --driver route53 --setting region=eu-central-1 \
+  --infra-zone infra.example.com --credentials - --apply
+```
+
+| You want to                                        | Do                                                                                                                                                                          |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pipe the credentials in from a secret tool         | `--credentials -`. The tool prints one JSON or YAML mapping of the driver's names to values.                                                                                |
+| Give them from a file of your own                  | `--credentials <path>`, the same mapping. Keep the file outside the project's checkout, readable by you alone, and delete it once the command has written the credentials.  |
+| Give a setting                                     | `--setting key=value`, once for each. Never a credential: the shell keeps what you type.                                                                                    |
+| Have sync make your domain's zone                  | `--infra-parent example.com`, a zone above it that exists at the provider.                                                                                                  |
+| Have this provider serve the domain that is stated | `--set-infra`. Without a flag for the domain, a second provider leaves it alone, and so does a script.                                                                      |
+| Rotate the credentials, or change a setting        | Run the command again with every setting. It replaces the provider whole: a setting you leave out is dropped, and the preview shows it. It then names the clusters to sync. |
+| Use a driver of your own                           | Pin and install it as `autark8s-dns-<driver>` first, then give `--driver <driver> --image <repository>`. The command leaves its pin alone.                                  |
+
+- **It refuses** a credentials file that another provider uses, `--infra-parent` when the driver can't make zones, and a new driver that can't do what a cluster uses the provider for.
+- **It warns** when the project already states `dns.infra.parent` and the new driver of your domain's provider can't make zones: sync then makes neither the domain's zone nor its delegation, so make them by hand.
+- **It doesn't try the credentials at the provider.** A wrong one shows in the dry run of `autark8s cluster sync`.
+- **When it fails while it writes,** it names the files it wrote. Run the same command again.
+
+### A provider by hand
+
+The command needs a driver that speaks ADI 1.2: the built-in ones from 0.3, and `rfc2136` from 0.2. For another one, state the provider in `autark8s.yaml` ([above](#autark8syaml)), and pin its driver in `mise.toml` with the project's other tools. Then run `mise lock` and `mise install`:
 
 ```toml
 [tool_alias]
@@ -152,7 +183,7 @@ autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
 
 ### Built-in driver reference
 
-Each built-in driver ships as `autark8s-dns-<driver>`, which you pin in `mise.toml`.
+Each built-in driver ships as `autark8s-dns-<driver>`, which `autark8s dns provider add` pins in `mise.toml`.
 
 <!-- tabs -->
 
@@ -201,7 +232,7 @@ Driver: `google`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 
 **RFC 2136**
 
-Driver: `rfc2136`, pinned with `version = "0.2"`. Works with any server supporting TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are managed on the server itself.
+Driver: `rfc2136`. Works with any server supporting TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are managed on the server itself.
 
 | Key              | In          | Meaning                                                                     |
 | ---------------- | ----------- | --------------------------------------------------------------------------- |

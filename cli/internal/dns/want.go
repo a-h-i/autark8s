@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/adi/sdk"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -83,10 +84,10 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		}
 		zone := Zone{Name: name, Provider: z.Provider}
 		if z.Parent != "" {
-			if !has(z.Provider, sdk.Zones) {
-				return w, fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
+			err := checkMakes(name, z, has)
+			if err != nil {
+				return w, err
 			}
-			var err error
 			if zone, err = projectZone(d, name, z.Provider, z.Parent); err != nil {
 				return w, err
 			}
@@ -101,15 +102,51 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 	}
 	providers := d.WrittenProviders(c.DNS.AppZones)
 	for _, p := range slices.Sorted(maps.Keys(c.DNS.Writers)) {
-		switch {
-		case !slices.Contains(providers, p):
+		if !slices.Contains(providers, p) {
 			return w, fmt.Errorf("dns.writers.%s: the cluster writes to no zone of %s", p, p)
-		case !has(p, sdk.WriterGrants):
-			return w, fmt.Errorf("dns.writers.%s: the driver of %s can't grant a writer its zones: grant them by hand and remove dns.writers.%s", p, p, p)
+		}
+		if err := checkGrants(p, has); err != nil {
+			return w, err
 		}
 		w.Writers[p] = c.DNS.Writers[p]
 	}
 	return w, nil
+}
+
+// checkMakes refuses an app zone with a parent at a provider whose driver can't make it.
+func checkMakes(name string, z project.DNSZone, has Capable) error {
+	if z.Parent != "" && !has(z.Provider, sdk.Zones) {
+		return fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
+	}
+	return nil
+}
+
+// checkGrants refuses a writer's identity at a provider whose driver can't grant it its zones.
+func checkGrants(provider string, has Capable) error {
+	if !has(provider, sdk.WriterGrants) {
+		return fmt.Errorf("dns.writers.%s: the driver of %s can't grant a writer its zones: grant them by hand and remove dns.writers.%s", provider, provider, provider)
+	}
+	return nil
+}
+
+// CheckServes refuses a driver that can't do what a cluster uses its provider for: make the app zones that have a parent, and grant
+// the writer's identity.
+func (d *Driver) CheckServes(stated project.DNS, user model.ProviderUser) error {
+	has := func(_, capability string) bool { return d.Has(capability) }
+	for _, name := range user.AppZones {
+		if z := stated.Zones[name]; z.Provider == d.Provider {
+			if err := checkMakes(name, z, has); err != nil {
+				return fmt.Errorf("%s: %w", user.Cluster, err)
+			}
+		}
+	}
+	if user.Writer.Identity == "" {
+		return nil
+	}
+	if err := checkGrants(d.Provider, has); err != nil {
+		return fmt.Errorf("%s: %w", user.Cluster, err)
+	}
+	return nil
 }
 
 // inOrder are all the zones, each once: the domain's after the zones above it, which may hold its delegation, and before the rest.

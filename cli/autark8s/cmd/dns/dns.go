@@ -35,7 +35,12 @@ func Command() *cobra.Command {
 		Short: "Say which zones the project's apps get names in, and what serves them",
 	}
 	zone.AddCommand(zoneAddCommand())
-	cmd.AddCommand(infra, zone)
+	provider := &cobra.Command{
+		Use:   "provider",
+		Short: "Say which DNS providers the project uses, and with which credentials",
+	}
+	provider.AddCommand(providerAddCommand())
+	cmd.AddCommand(infra, provider, zone)
 	return cmd
 }
 
@@ -107,18 +112,7 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 		fmt.Fprintf(out, "%s states that already\n", project.File)
 		return nil
 	}
-	if change.ParentAdded {
-		report.ParentAdded(out, change.Parent, change.Provider)
-	}
-	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
-	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)
-	show(cmd, "dns.infra.parent", change.WasParent, change.Parent)
-	if change.ZoneWasProvider != "" {
-		show(cmd, "dns.zones."+change.Zone+".provider", change.ZoneWasProvider, change.Provider)
-	}
-	if line := report.Resent(change.Resent); line != "" {
-		fmt.Fprintln(out, line)
-	}
+	showInfra(cmd, change)
 	yes, err := interact.New(cmd).Confirm("write this to "+project.File+"?", "nothing changed")
 	if err != nil || !yes {
 		return err
@@ -131,6 +125,22 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 		fmt.Fprintf(out, "next: `autark8s cluster sync %s`\n", cluster)
 	}
 	return nil
+}
+
+// showInfra prints a change of dns.infra.
+func showInfra(cmd *cobra.Command, change model.InfraChange) {
+	if change.ParentAdded {
+		report.ParentAdded(cmd.OutOrStdout(), change.Parent, change.Provider)
+	}
+	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
+	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)
+	show(cmd, "dns.infra.parent", change.WasParent, change.Parent)
+	if change.ZoneWasProvider != "" {
+		show(cmd, "dns.zones."+change.Zone+".provider", change.ZoneWasProvider, change.Provider)
+	}
+	if line := report.Resent(change.Resent); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
 }
 
 // show prints the change of one setting, if it changes.
