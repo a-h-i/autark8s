@@ -32,6 +32,20 @@ func accepted(t *testing.T) dns.Accepted {
 	return a
 }
 
+func TestTheRefusalOfAnOldDriverFollowsWhoChoseItsVersion(t *testing.T) {
+	dnstest.Install(t, "old")
+	for chosen, want := range map[bool]string{false: "raise its version in mise.toml", true: "mise gave that version"} {
+		d, err := dns.Find(t.Context(), tooltest.Env(t, t.TempDir()), "main", "old")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Chosen = chosen
+		if _, err := d.Settings(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("chosen by the command %v: error %v, want %q", chosen, err, want)
+		}
+	}
+}
+
 func TestACredentialIsOneWholeType(t *testing.T) {
 	a := accepted(t)
 	for name, tc := range map[string]struct {
