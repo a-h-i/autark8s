@@ -34,8 +34,9 @@
 ## Calls made without the maintainer
 
 1. **The command is `autark8s dns infra set`,** after the setting it writes.
-2. **A credential can belong to a `way`** of signing in. Route 53 takes a key or a role, and Azure a secret or a token file, so "required or optional" alone can't say what to ask for.
+2. **The driver lists its ways of signing in as groups of credentials.** Route 53 takes a key or a role, and Azure a secret or a token file, so "required or optional" alone can't say what to ask for.
 3. **mise edits `mise.toml`,** by `mise config set`. The facade and the YAML layer hold YAML only, and mise keeps the comments.
 4. **The pin is the driver's newest release,** written as `<major>.<minor>`. So the CLI holds no driver version either.
 5. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool, and `doctor` would take it for a whole one.
-6. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
+6. **`--same-credentials` always warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file: Google's does so inside its JSON.
+7. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.

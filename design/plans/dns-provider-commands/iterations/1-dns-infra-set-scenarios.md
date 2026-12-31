@@ -40,6 +40,24 @@ Scenario: a domain that a cluster's API name is not under
 
 **For the adopter:** they can't leave a running cluster with a project that no longer syncs.
 
+```text
+Scenario: the domain and the provider together
+  Given a new project to which the provider "main" was added
+  When the adopter sets their domain and the provider "main" in one command and confirms
+  Then the project states both
+```
+
+**For the adopter:** a fresh project needs one command, not two in the right order.
+
+```text
+Scenario: a provider change that leaves a cluster's writer behind
+  Given the provider "main" serves the domain, and the cluster "demo" names a writer for "main" and has no other zone there
+  When the adopter sets the provider to "other", which the project has
+  Then the command refuses it, names "demo" and its entry dns.writers.main, and the project is as it was
+```
+
+**For the adopter:** they learn which entry to change first, before sync stops working.
+
 **Not covered here,** because it exists and has tests: a domain that is not a zone's name, a provider with no domain, the question in a terminal and `--apply` without one, and an unknown field in `autark8s.yaml`.
 
 **How they run:** as Go tests of the command on a project in a temporary folder. They need no driver, no key and no network. No live run: the command writes one file, and `cluster sync` reads the same setting as before.

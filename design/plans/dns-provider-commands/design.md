@@ -19,7 +19,7 @@ autark8s dns infra set --zone infra.example.com --provider main
 
 # A provider: settings, pin, lock and dns/main.sops.yaml
 autark8s dns provider add main --driver rfc2136 --setting server=198.51.100.1 --setting port=10053
-autark8s dns provider add main --driver google --setting project_id=example --credentials credentials.yaml
+autark8s dns provider add main --driver azure --setting subscription_id=… --setting resource_group=dns --credentials credentials.yaml
 <a secret tool> | autark8s dns provider add main --driver route53 --credentials -
 
 # A cluster's writer: kubernetes/demo/controllers/dns-main.sops.yaml
@@ -30,9 +30,21 @@ autark8s cluster dns-writer add demo main --same-credentials
 The tutorial's order is `dns provider add`, `dns infra set --provider`, `cluster dns-writer add`, `cluster sync`.
 
 - **`--credentials` takes one mapping of names to values,** YAML or JSON, from a path or from `-`. After it has used a path, the command warns to delete the file.
-- **In a terminal it asks for what is missing.** A secret value is not shown. A value of several lines, such as Google's key, is asked for as the path of its file, with the same warning.
+- **`--setting` takes only the settings the driver declares.** A credential's name there is refused, without its value.
+- **In a terminal it asks for what is missing.** No credential is ever shown, whatever it holds.
 - **Without a terminal it names everything that is missing** and writes nothing.
-- **`--same-credentials` decrypts the project's file,** so it needs an admin's age key. It can't be given with `--credentials`.
+- **`--same-credentials` decrypts the project's file,** so it needs an admin's age key. It can't be given with `--credentials`. It copies values only, and always says so: a credential that names a file, such as `web_identity_token_file`, or a Google configuration that does, brings no file to the cluster.
+
+**A value of several lines,** such as Google's `credentials_json`, is the exact text of the key file, its line ends included:
+
+```sh
+# On stdin. With `--credentials <path>`, the file holds the same mapping.
+yq -n -o json '{"credentials_json": load_str("key.json")}' |
+  autark8s dns provider add main --driver google --setting project_id=example --credentials -
+
+# At the prompt, which asks for the path of key.json, reads it as it is, and warns to delete it
+autark8s dns provider add main --driver google --setting project_id=example
+```
 
 ## Architecture
 
@@ -53,30 +65,43 @@ flowchart LR
 
 ### `describe`, ADI 1.2
 
-`autark8s-dns-<driver> describe` lists the driver's settings and credentials. Its request is empty: it needs no settings and no credentials, and reaches no provider. Each field has:
+`autark8s-dns-<driver> describe </dev/null` lists what the driver takes. Its request is empty: it needs no settings and no credentials, and reaches no provider. The answer has two lists, never mixed:
 
-| Field       | Says                                                                                                         |
-| ----------- | ------------------------------------------------------------------------------------------------------------ |
-| `name`      | The key, such as `tsig_secret`                                                                               |
-| `kind`      | `text` or `number`; a caller takes another one for text                                                      |
-| `required`  | Whether it must be given; with a `way`, whether that way needs it                                            |
-| `secret`    | Whether a prompt hides it                                                                                    |
-| `multiline` | Whether the value can have several lines                                                                     |
-| `help`      | One line for the person who is asked                                                                         |
-| `way`       | The way of signing in it belongs to, such as `key` or `role`; empty when every way needs it, or there is one |
+- **Settings:** each with its `name`, its `kind` (`text` or `number`), whether it is `required`, and a line of `help`. They are flat, and go to `autark8s.yaml` in clear.
+- **Credentials:** each with its `name`, whether it is `required`, whether it can be `multiline`, and a line of `help`. They are always strings, and always secret.
+- **Ways of signing in:** ordered groups of credentials, beside the shared ones. With groups, exactly one is given; with none, there is nothing to choose. A name is in one place only.
 
-- **Exactly one way is given, whole.** A prompt asks for the first way the driver lists; another one is given with `--credentials`.
-- **It is an operation every driver of 1.2 has,** not a capability. The baseline callers ask for stays 1.0, so older drivers go on working in `cluster sync` and in clusters.
-- **A driver too old to answer is refused, with no fallback:** the message gives the driver and its version, says that it can't name its settings and credentials, and says to pin a version that speaks ADI 1.2 in `mise.toml`, then `mise lock` and `mise install`. The by-hand way in [DNS](../../../docs/project/dns.md#the-drivers-and-their-credentials) still works.
+| Driver  | Settings                             | Shared credentials                                         | Groups                                                                            |
+| ------- | ------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| route53 | `region`, optional                   |                                                            | `access_key_id` and `secret_access_key`; `role_arn` and `web_identity_token_file` |
+| azure   | `subscription_id`, `resource_group`  | `tenant_id`, `client_id`                                   | `client_secret`; `federated_token_file`                                           |
+| google  | `project_id`                         | `credentials_json`, multiline                              |                                                                                   |
+| rfc2136 | `server`; `port`, a number, optional | `tsig_key_name`, `tsig_secret`; `tsig_algorithm`, optional |                                                                                   |
+
+- **The input chooses the group.** When a file or stdin has a credential of one group, the prompt completes that group, or without a terminal the command names what it lacks. Credentials of two groups are refused. With none given, the prompt asks for the first group.
+- **An optional value that is not given is left out,** so the driver's default holds. What a value means stays the driver's to judge.
+- **A driver that needs more than this,** such as a nested setting or a yes-or-no one, declares a kind the command does not know. The command refuses it and points to the by-hand page. It never guesses a type.
+- **It is an operation every driver of 1.2 has,** not a capability. The baseline callers ask for stays 1.0, so older drivers go on working in `cluster sync` and in clusters. A driver advertises 1.0, 1.1 and 1.2; one built on the new SDK without a description leaves out 1.2.
+- **A driver too old to answer is refused, with no fallback.** The command reads `version` first, and calls neither `describe` on such a driver nor `capabilities` before the settings are whole. The message gives the driver and its version, says that it can't name its settings and credentials, and says to pin a version that speaks ADI 1.2 in `mise.toml`, then `mise lock` and `mise install`. The by-hand way in [DNS](../../../docs/project/dns.md#the-drivers-and-their-credentials) still works.
 
 ### `dns provider add`, in order
 
-1. **Refuse what can be refused without the driver:** the provider or its credentials file exists, a bad name, no `mise.lock`, a credentials file that can't be read.
+1. **Refuse what can be refused without the driver:** the provider or its credentials file exists, a bad name, no `mise.lock`, a credentials file that can't be opened.
 2. **Pin, lock and install the driver.**
-3. **Ask the driver, check the settings, then prompt.**
+3. **Ask the driver, check the settings, then read or prompt for the credentials.**
 4. **Write** the encrypted file, then `autark8s.yaml`, which makes the provider count.
 
-**An abort or a failure in steps 2 to 4 puts `mise.toml` and `mise.lock` back** as they were, and removes the encrypted file if this run made it. The driver stays installed in mise's own folder, where nothing uses it. Ctrl-C at a prompt is such an abort. After a kill or a power cut the pin stays, and running the command again finds it and goes on.
+**When it does not get to the end:**
+
+- **An abort or a failure before the credentials file is written** puts `mise.toml` and `mise.lock` back, each only if it is still as the command wrote it. One that changed since is left, and named. Ctrl-C at a prompt is such an abort. The driver stays installed in mise's own folder, where nothing uses it.
+- **After that nothing is undone.** When the last save fails or is interrupted, the command names each file it left, the pin and the lock included, and the way to go on: remove the credentials file and run the same command again, which uses the pin that is there.
+- **A credentials file whose provider is not in `autark8s.yaml`** is what a killed run leaves. The next run refuses it as a leftover, and gives the command that removes it.
+
+### What a credential never does
+
+- **It is in no message.** An unknown key in a file or on stdin is refused without the key, since a pasted value can parse as one, and without the parser's words. The message lists the names the driver takes.
+- **It is on disk only encrypted.** After sops has run, and before the file is written, the command requires each credential at its place in the file, at the top or under `stringData`, to be there, encrypted, and not the value that was given. A rule in `.sops.yaml` that would leave one readable is refused.
+- **It is in no tool's error.** What sops prints is not shown: the command says that it failed, for which file, and where the rules are. mise runs before any credential is read, so its own words can be shown.
 
 ### The pin
 
@@ -85,7 +110,7 @@ flowchart LR
   - `version_prefix` is `adi/drivers/<driver>/v`, and `matching_regex` is `^autark8s-dns-<driver>-`;
   - `version` is the newest release's `<major>.<minor>`, as `mise latest` gives it. `mise.lock` holds the exact one.
 - **A pin that is there already is used as it is,** never raised.
-- **A driver of one's own** is pinned by the adopter first, in whatever way mise can install it, and is given with `--image`, which the settings require for it. The command finds it on the project's `PATH`, leaves `mise.toml` alone, and goes on from step 3. Without either, it says which is missing.
+- **A driver of one's own** is pinned by the adopter first, in whatever way mise can install it, and is given with `--image`, which the settings require for it. The command finds it on the project's `PATH`, says which file that is, since a `PATH` does not prove a pin, leaves `mise.toml` alone, and goes on from step 3. Without the driver or the image, it says which is missing.
 - **Built-in** means the names whose images the platform publishes, the list the CLI has already.
 
 ## Iterations
@@ -95,32 +120,34 @@ flowchart LR
 | 1   | `dns infra set`           | small  |       | 2              |
 | 2   | A driver describes itself | medium |       | 1              |
 | 3   | `cluster dns-writer add`  | medium | 2     | 1              |
-| 4   | `dns provider add`        | medium | 3     | 1              |
+| 4   | `dns provider add`        | large  | 3     | 1              |
 
-**The whole is large,** not the medium that was estimated: four pull requests over the ADI schema, four drivers and the CLI, and four driver releases before v0.3.0. No iteration alone is above medium. 3 and 4 share the credentials input, so they are not built side by side. 3 can start on 2's branch, as a stack.
+**The whole is large,** not the medium that was estimated: four pull requests over the ADI schema, four drivers and the CLI, and four driver releases before v0.3.0. Iteration 4 is large because it joins the pin, the lock, the driver and two writes; it stays one, since a part of it is no use alone. 3 and 4 share the credentials input, so they are not built side by side. 3 can start on 2's branch, as a stack.
 
 ### 1. `dns infra set`
 
 - **Outcome:** the project's domain and its provider are set by a command, which `autark8s init` names in place of the hand edit.
 - **Holds:** the command and the facade's change to `dns.infra`. A flag left out keeps its value. It shows the change and asks, and names the clusters to sync.
 - **Shown by:** [its scenarios](iterations/1-dns-infra-set-scenarios.md).
-- **Watch:** it derives no cluster files; `cluster sync` does. A cluster with a `dns.tf` is still refused by sync, which says what to do.
+- **Watch:**
+  - It derives no cluster files; `cluster sync` does. A cluster with a `dns.tf` is still refused by sync, which says what to do.
+  - It checks every cluster of the project before it asks. A new provider must not leave a `dns.writers` entry for a provider the cluster then writes to nowhere, which sync refuses (`cli/internal/dns/want.go:104`). An app zone at the old provider keeps the entry valid.
 
 ### 2. A driver describes itself
 
-- **Outcome:** anyone can ask a driver what it takes: `autark8s-dns-azure describe`.
+- **Outcome:** anyone can ask a driver what it takes: `autark8s-dns-azure describe </dev/null`.
 - **Holds:** the operation in the schema, the SDK, the conformance test and the four drivers, with a release note for each driver.
 - **Shown by:** each driver's answer, beside [the reference](../../../docs/project/dns.md#built-in-driver-reference).
-- **Watch:** a key the driver reads and a key it describes must not drift apart. The conformance test fails a driver whose test account uses a name it does not describe, or lacks one it calls required.
+- **Watch:** a key the driver reads and a key it describes must not drift apart. The conformance test fails a driver whose test account uses a name it does not describe, or lacks one it calls required. It sees one account, so each driver's own tests cover its other group and its defaults.
 
 ### 3. `cluster dns-writer add`
 
 - **Outcome:** a cluster gets its writer's credentials without key names, a path or a Secret's name to type.
 - **Holds:** the command, the credentials input (hidden prompt, file, stdin), `--same-credentials`, and the refusal of a driver too old to answer.
-- **Shown by:** `cluster sync --files-only` lists the new file and writes the cluster's external-dns.
+- **Shown by:** `cluster sync --files-only` lists the new file and writes the cluster's external-dns, for a cluster that writes a zone at that provider.
 - **Watch:**
-  - No value in an error, also not in a parser's.
-  - A provider whose driver can grant rights also needs `dns.writers` in the cluster's file, which stays an edit by hand. The command says so.
+  - What [a credential never does](#what-a-credential-never-does) is built here, for both commands.
+  - `dns.writers` is needed only when sync is to grant the writer its zones. A writer that has its rights already goes without, and a Route 53 role must, since it can't take a grant. The command says this and leaves the entry to the adopter.
 
 ### 4. `dns provider add`
 
@@ -152,10 +179,18 @@ flowchart LR
 
 ## Proof
 
-- **Unit tests** of what is newly computed: the pin from a name, a setting's type from the description, which way was given and what it lacks, the mapping read from a file and from stdin, and what is put back after an abort at each step.
+- **Unit tests** of what is newly computed: the pin from a name, a setting's type from the description, and which group was given and what it lacks. The Google key gives the same string from a file, stdin and the prompt, line ends included.
+- **Credentials, with the real sops:** a rule that leaves a credential readable is refused, also when the value starts with `ENC[`. A value pasted as a key, broken YAML and a failing sops print none of the input.
+- **The versions:** the SDK's test asks for 1.0, 1.1 and 1.2 (`adi/sdk/transports_test.go:258`), and a driver of 1.1 is never sent `describe`.
 - **The conformance test** covers `describe` for every driver, on the fakes and in the live workflows.
 - **On a real server, locally:** `adi/drivers/rfc2136/live-bind` runs the rfc2136 driver against BIND in a container.
-- **In rootless podman, with the real mise and sops:** iteration 3 with a driver built from the checkout. Iteration 4 needs GitHub for the published driver, so its walk is run by hand and recorded, not in CI.
+- **In rootless podman, with the real mise and sops:** iteration 3 with a driver built from the checkout. Iteration 4 needs GitHub for the published driver, so its walk is run by hand and recorded.
+- **Iteration 4, offline in CI:** the real sops, the suite's fake driver (`cli/internal/dns/dnstest`), and a fake mise only for what needs the network: `latest`, `lock` and `install`. It covers:
+  - a `PATH` read before the install, a pin that was there, and no `mise.lock`;
+  - a cancel at the prompt, with the two mise files unchanged and with one edited meanwhile;
+  - a failed final save, which names what is left and the way to go on;
+  - a run after a leftover credentials file;
+  - a driver of one's own, without the driver and without `--image`.
 - **On the dev platform:** the end-to-end cluster stage makes its writer file with `cluster dns-writer add` in place of its own steps, and the cluster writes a name.
 - **Nothing runs against a real provider by hand.** Only the drivers' existing live workflows reach one, in their sandbox accounts.
 
