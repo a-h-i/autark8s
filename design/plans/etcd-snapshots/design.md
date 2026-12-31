@@ -69,6 +69,8 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
    - **Shown by:** scheduled snapshots arrive, one is downloaded and restored, and the alert fires when the job is broken.
    - **Brings** a step for a snapshot off the hosts before risky work: the scheduled job, run by hand.
    - **Watch:** the job [stays off the control planes](#how-the-job-reaches-the-talos-api).
+   - **Tests it brings:** cases for `promtool` on the alert (by the hour, by the week, never succeeded, overdue, no metrics); a live stage `schedule` with a run every few minutes, once with a post-quantum key; and the alert's expression asked in the stage `full`, the only one with a metrics store.
+   - **Watch:** a snapshot holds its own Job as still running, so a restore may bring that Job back.
    - **Closed by** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
@@ -92,12 +94,18 @@ etcd:
     recipients: [age1...] # optional; the project's admins when it is left out
 ```
 
-- **`cluster sync` derives the rest,** and takes it away when the section goes: the CronJob's settings and its entry in the generated folder, the egress to the endpoint's host, and the Talos document. The platform holds the CronJob, its namespace `etcd-backup`, the Talos ServiceAccount and the alert.
-- **The credential** is a SOPS file of the project, `etcd-backup-s3.sops.yaml`, made with `autark8s secret new`. Without it sync says which file to make and writes nothing.
+- **A Flux Kustomization of its own,** `etcd-backup`, after the controllers. It holds the namespace, the Talos ServiceAccount, the CronJob, its egress and the alert. Talos makes the ServiceAccount's CRD only once the Talos document is applied, and the alert's CRD comes from the controllers: with either missing in a shared layer, Flux would stop that layer and all that wait for it. Here only the backup waits. The checks that build a cluster's layers build this one too.
+- **OpenTofu reads `etcd.backups` from the topology file itself,** and renders the Talos document while it is there. A generated Talos patch would be one sync late, since sync plans before it writes.
+- **`cluster sync` derives** the Kustomization and the job's settings, and takes them away when the section goes. It refuses a schedule beside a patch of the project's own that opens the Talos API to Kubernetes, since Talos would merge both.
+- **The credential** is a SOPS file of the project, `kubernetes/<cluster>/etcd-backup/etcd-backup-s3.sops.yaml`, with the keys `access-key-id` and `secret-access-key` as OpenBao's has. Without it sync says which file to make and writes nothing.
 - **The object** is `etcd/<cluster>-<time>.snap.zst.age`, so clusters can share a bucket.
+- **The way to the store** follows from the endpoint: its host, also with the bucket in front, and its port. The job trusts the project's own roots, as OpenBao's does.
 - **The recipients** are read when sync runs. After `admin add` or `admin remove`, the job goes on with the old ones until the next sync, and `autark8s check` says so.
 - **One kind of age key.** `talos-backup` refuses a mix of classic and post-quantum recipients ([findings](findings.md#age-with-both-kinds-of-key)), so sync refuses it first, and names the admins of each kind and the two ways on: `recipients`, or new keys.
-- **The alert** fires when the last scheduled run has not succeeded for two hours, or when no run was started though one was due. It compares the CronJob with its own schedule, so it holds for any schedule. It reaches someone only where the cluster sends metrics to an ingest with alerts, which the page says.
+- **`schedule`** has the five fields of cron, in UTC.
+- **The job** runs on a worker without a taint, and sync refuses a cluster that has none. It has a deadline, since `talos-backup` has no time limit and a run that hangs would hold up every later one. The manifest states that it is not suspended, so Flux undoes a suspension.
+- **The alert** holds for any schedule. It fires when one of these has been true for two hours: the last scheduled run is newer than the last success, or there was never a success; the next run is overdue; or the metrics of the CronJob are gone. Counting two hours from the last scheduled run would never fire for a job that fails every hour. It reaches someone only where the cluster sends metrics to an ingest with alerts, which the page says.
+- **After it is turned off,** a credential that Talos already gave the job stays valid for up to six hours, and Talos leaves the CRD and the Service `talos` in place. The page says so.
 
 ## How the job reaches the Talos API
 
