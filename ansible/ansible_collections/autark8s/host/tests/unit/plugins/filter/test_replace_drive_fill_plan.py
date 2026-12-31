@@ -40,12 +40,17 @@ class Planned(ServerInUse):
         declared = {"host": "m", "storage": self.storage, "hardware_drives": [GOOD, OLD]}
         return replace_drive_plan(copy.deepcopy(reading), declared, None, proof, shown, new)
 
-    def filled(self):
+    def filled(self, new=NEW):
         """Runs the module to its end, and returns the plan after it."""
         host = replace_drive.Host(self.root, self.run)
-        replace_drive.fill_drive(host, self.plan()["fill"], 30)
+        replace_drive.fill_drive(host, self.plan(new)["fill"], 30)
         self.tick(1)
-        return self.plan()
+        return self.plan(new)
+
+    def also_named(self, link):
+        """Gives the new drive one more name under /dev/disk/by-id."""
+        os.symlink("../../vdc", os.path.join(self.root, "dev/disk/by-id", link))
+        return link
 
     def refused(self, new=NEW, **given):
         plan = self.plan(new, **given)
@@ -117,6 +122,21 @@ def test_scenario_5_and_9_with_all_copied_nothing_is_left_and_it_says_what_to_ed
 def test_with_the_good_drive_second_in_the_host_file_the_other_one_is_replaced(server):
     server.storage = STORAGE | {"arrays": {"system": {"drives": [OLD, GOOD]}}}
     assert f"  in topology/hosts/m.yaml, put {NEW} in the place of {OLD}" in server.filled()["end"]
+
+
+@pytest.mark.parametrize("name", ["virtio-VMNEW0001_1", "wwn-0x5000", "scsi-35000"])
+def test_a_fill_under_another_name_says_to_record_the_name_host_pull_writes(server, name):
+    server.also_named(name)
+    end = server.filled(name)["end"]
+    assert [line for line in end if "in the place of" in line] == [
+        f"  in topology/hosts/m.yaml, put {NEW} in the place of {OLD}"
+    ]
+
+
+def test_a_new_drive_that_the_host_file_has_under_another_name_keeps_that_name(server):
+    server.storage = STORAGE | {"arrays": {"system": {"drives": [GOOD, server.also_named("wwn-0x5000")]}}}
+    end = server.filled()["end"]
+    assert MAY_REBOOT in end and not any("in the place of" in line for line in end)
 
 
 def test_a_host_whose_system_is_on_one_drive_is_refused(server):
