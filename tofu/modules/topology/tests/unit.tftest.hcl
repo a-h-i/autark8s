@@ -819,7 +819,7 @@ run "subnet_mask_outside_range" {
 
   assert {
     condition     = output.address_problems == tolist(["subnet 198.51.100.0/31: the mask must be 24 to 30 (A7)", "subnet 198.51.100.0/31: the gateway 198.51.100.1 is the subnet's network or broadcast address (A7)"])
-    error_message = "subnet_mask_outside_range must report only: subnet 198.51.100.0/31: the mask must be 24 to 30 (A7)"
+    error_message = "subnet_mask_outside_range must report only: subnet 198.51.100.0/31: the mask must be 24 to 30 (A7), and the gateway 198.51.100.1 is the subnet's network or broadcast address (A7)"
   }
 
   expect_failures = [output.cluster]

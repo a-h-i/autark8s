@@ -128,7 +128,9 @@ func TestVSwitchAddressAddRefusesABlockThatIsNotInASubnet(t *testing.T) {
 	for block, want := range map[string]string{
 		"203.0.113.3/32": "203.0.113.3/32 is outside the vSwitch's subnets",
 		"192.0.2.9/30":   "192.0.2.9/30 is not aligned: the /30 there is 192.0.2.8/30",
-		"192.0.2.0/27":   "192.0.2.0/27 is outside the vSwitch's subnets",
+		"192.0.2.0/27": "192.0.2.0/27 is outside the vSwitch's subnets\n" +
+			"192.0.2.0/27 overlaps 192.0.2.2/32, which cluster small holds\n" +
+			"33 public addresses for cluster small: at most 31",
 	} {
 		root, file := addressProject(t, publicFile)
 

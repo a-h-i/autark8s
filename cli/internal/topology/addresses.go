@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -95,12 +96,12 @@ func subnetFaults(subnets []Subnet) []error {
 	routed := 0
 	for _, s := range subnets {
 		if s.Mask == nil {
-			report("subnet %s has no mask", s.IP)
+			report("subnet %s has no mask", printable.Text(s.IP))
 			continue
 		}
 		p, err := netip.ParsePrefix(s.CIDR())
 		if err != nil {
-			report("subnet %s is not an IP address with a mask", s.CIDR())
+			report("subnet %s is not an IP address with a mask", printable.Text(s.CIDR()))
 			continue
 		}
 		if seen[p] {
@@ -121,7 +122,7 @@ func subnetFaults(subnets []Subnet) []error {
 		gateway, err := netip.ParseAddr(s.Gateway)
 		switch {
 		case err != nil || gateway.Zone() != "":
-			report("gateway %s is not an IP address", s.Gateway)
+			report("gateway %s is not an IP address", printable.Text(s.Gateway))
 		case !p.Addr().Is4():
 			// The provider may route an IPv6 subnet through a link-local gateway.
 			if !gateway.Is6() {
@@ -217,7 +218,6 @@ func blockFaults(vswitch string, subnets []Subnet, held, added map[string][]Addr
 			faults = append(faults, reserved...)
 			if !inside {
 				report("%s is outside the vSwitch's subnets", block.cidr)
-				continue
 			}
 			for _, other := range taken {
 				if other.prefix.Overlaps(block.prefix) {

@@ -108,14 +108,19 @@ func TestAnEmptiedListOfSubnetsBesideACommentReadsBack(t *testing.T) {
 }
 
 func TestANetworkIsNotSetWhileAnAddressRuleBreaks(t *testing.T) {
-	const raw = "name: blue\nvlan: 4000\nsubnets:\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters:\n  ci: { addresses: [{ ip: 192.0.2.3, prefix: 32 }] }\n"
-	for want, routed := range map[string][]topology.Subnet{
-		"192.0.2.3/32 is outside the vSwitch's subnets":        {subnet("198.51.100.0", "198.51.100.1")},
-		"gateway 192.0.9.1 is outside its subnet 192.0.2.0/29": {subnet("192.0.2.0", "192.0.9.1")},
+	const head = "name: blue\nvlan: 4000\nsubnets:\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters:\n  ci: { addresses: [{ ip: "
+	for want, c := range map[string]struct {
+		block  string
+		routed topology.Subnet
+	}{
+		"192.0.2.3/32 is outside the vSwitch's subnets":                    {"192.0.2.3", subnet("198.51.100.0", "198.51.100.1")},
+		"gateway 192.0.9.1 is outside its subnet 192.0.2.0/29":             {"192.0.2.3", subnet("192.0.2.0", "192.0.9.1")},
+		"192.0.2.1 is the gateway of 192.0.2.0/29: choose another address": {"192.0.2.1", subnet("192.0.2.0", "192.0.2.1")},
 	} {
+		raw := head + c.block + ", prefix: 32 }] }\n"
 		root := switchProject(t, map[string]string{"blue": raw})
 
-		_, err := taken(t, root, "blue").SetNetwork(4001, routed)
+		_, err := taken(t, root, "blue").SetNetwork(4001, []topology.Subnet{c.routed})
 
 		if err == nil || err.Error() != want {
 			t.Errorf("%v, want %q", err, want)

@@ -235,6 +235,7 @@ func TestCheckJudgesTheModulesAddressFixturesAlike(t *testing.T) {
 	const file = "topology/vswitches/v.yaml: "
 	const reserved = ": choose another address"
 	const subnet = "198.51.100.0/29"
+	const badIP = "at '/clusters/t/addresses/0/ip': must be an IPv4 address, for example ip: 192.0.2.2"
 	cases := map[string]string{ // the fault check lists, or "" for a fixture the module accepts
 		"address_beside_ipv6_subnet":  "",
 		"addresses_31":                "",
@@ -244,8 +245,8 @@ func TestCheckJudgesTheModulesAddressFixturesAlike(t *testing.T) {
 		"valid":                       "",
 		"public_routes_two":           "",
 		"public_routes_second_subnet": "",
-		"address_not_ipv4":            "failed pattern validation",
-		"address_leading_zero":        "failed pattern validation",
+		"address_not_ipv4":            badIP,
+		"address_leading_zero":        badIP,
 		"address_unaligned":           "198.51.100.3/31 is not aligned: the /31 there is 198.51.100.2/31",
 		"address_outside_subnet":      "203.0.113.2/32 is outside the vSwitch's subnets",
 		"address_network":             "198.51.100.0 is the network address of " + subnet + reserved,
@@ -286,7 +287,7 @@ func TestCheckJudgesTheModulesAddressFixturesAlike(t *testing.T) {
 			switch {
 			case want == "":
 				wantFaults(t, root)
-			case want == "failed pattern validation":
+			case want == badIP:
 				out, err := run(t, "--project", root, "check", "--only", "topology-schema")
 				if err == nil || !strings.Contains(out, want) {
 					t.Errorf("%v, printed:\n%s", err, out)

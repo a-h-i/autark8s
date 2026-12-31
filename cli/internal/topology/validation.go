@@ -231,12 +231,20 @@ func field(s string) string {
 
 // patternHints are what to write for a value whose pattern says little, by its path.
 var patternHints = map[string]string{
-	"/kubernetes_version":       "must be a version that starts with v, for example kubernetes_version: v1.37.4",
-	"/talos_version":            "must be a version that starts with v, for example talos_version: v1.15.0",
-	"/etcd/backups/schedule":    "must be five cron fields, in UTC, for example schedule: \"17 2 * * *\" for each night at 02:17",
-	"/etcd/backups/s3/endpoint": "must be an https URL, for example endpoint: https://s3.example.com",
-	"/etcd/backups/s3/bucket":   "must be 3 to 63 lower-case letters, digits, dots and hyphens, starting and ending with a letter or digit",
-	"/etcd/backups/s3/region":   "must be lower-case letters, digits, dashes and dots, starting with a letter",
+	"/kubernetes_version":        "must be a version that starts with v, for example kubernetes_version: v1.37.4",
+	"/talos_version":             "must be a version that starts with v, for example talos_version: v1.15.0",
+	"/etcd/backups/schedule":     "must be five cron fields, in UTC, for example schedule: \"17 2 * * *\" for each night at 02:17",
+	"/etcd/backups/s3/endpoint":  "must be an https URL, for example endpoint: https://s3.example.com",
+	"/etcd/backups/s3/bucket":    "must be 3 to 63 lower-case letters, digits, dots and hyphens, starting and ending with a letter or digit",
+	"/etcd/backups/s3/region":    "must be lower-case letters, digits, dashes and dots, starting with a letter",
+	"/clusters/*/addresses/*/ip": "must be an IPv4 address, for example ip: 192.0.2.2",
+}
+
+var blockPath = regexp.MustCompile(`^/clusters/[^/]+/addresses/[0-9]+/`)
+
+// nameless is path with the cluster and the block of a vSwitch's address left out.
+func nameless(path string) string {
+	return blockPath.ReplaceAllString(path, "/clusters/*/addresses/*/")
 }
 
 func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
@@ -261,7 +269,7 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 	case *kind.InvalidJsonValue:
 		add("invalid JSON value")
 	case *kind.Pattern:
-		if hint, ok := patternHints[path]; ok {
+		if hint, ok := patternHints[nameless(path)]; ok {
 			add(hint)
 		} else {
 			add("failed pattern validation")
