@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bash
-#MISE description="Python unit tests of the host collection's plugins, with line coverage"
+#MISE description="Python unit tests of the host collection's plugins and of its roles' programs, with line coverage"
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/check-coverage",
@@ -29,7 +29,7 @@ rm -f .cache/coverage/host-plugins.lcov
 host=ansible/ansible_collections/autark8s/host
 (
   cd "$host"
-  uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
+  uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov=roles --cov-config=tests/unit/pyproject.toml --cov-branch --cov-report=term-missing tests/unit
   uv run --quiet --locked --project tests/unit coverage lcov -q -o "$work/lcov"
 )
 mkdir -p .cache/coverage

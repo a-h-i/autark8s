@@ -4,9 +4,8 @@
 
 // Package azure is the ADI driver for Azure DNS's public zones.
 //
-// Settings: subscription_id and resource_group, which holds the zones. Credentials: tenant_id and client_id of a service
-// principal, and either its client_secret or federated_token_file. It needs the role DNS Zone Contributor on the resource group, and for the
-// writer grants a role that can assign roles there, such as Role Based Access Control Administrator.
+// Its service principal needs the role DNS Zone Contributor on the resource group, and for the writer grants a role that
+// can assign roles there, such as Role Based Access Control Administrator.
 package azure
 
 import (
@@ -25,8 +24,8 @@ import (
 )
 
 type settings struct {
-	SubscriptionID string `json:"subscription_id"`
-	ResourceGroup  string `json:"resource_group"`
+	SubscriptionID string `json:"subscription_id" help:"Azure subscription that holds the zones"`
+	ResourceGroup  string `json:"resource_group" help:"Resource group that holds the zones"`
 }
 
 // Driver is the Azure DNS driver at a version.
@@ -67,8 +66,9 @@ func retryAfter(response *http.Response) time.Duration {
 func driver(version string, transport policy.Transporter) sdk.Driver {
 	options := policy.ClientOptions{Retry: retries, Transport: transport, PerCallPolicies: []policy.Policy{patience{}}}
 	return sdk.Driver{
-		Name:    "azure",
-		Version: version,
+		Name:        "azure",
+		Version:     version,
+		Description: sdk.Describe(settings{}, credentials{}),
 		Capabilities: func(map[string]any) ([]string, error) {
 			return []string{sdk.Zones, sdk.WriterGrants}, nil
 		},

@@ -9,7 +9,7 @@
 # runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands in the order the page gives them.
 # With --one-left broken the second control plane by name is left with a broken etcd, and the commands are those of
 # docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md: that one is wiped and recovered, and then sync makes the other two again.
-# The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
+# The snapshot holds the cluster's Secrets: it stays in the run's copy of the project, which goes with the run unless --keep.
 
 # shellcheck disable=SC2034,SC2153 # B_* are of rebuild.sh.
 e2e_lost_names() {
@@ -19,7 +19,7 @@ e2e_lost_names() {
   if [[ -n ${E2E_ONE_LEFT:-} ]]; then
     e2e_rebuild_names
     L_CP_IP=$B_CP_IP L_LOST=("${B_LOST[@]}") L_LOST_HOSTS=("${B_LOST_HOSTS[@]}")
-    S_RUNNING=small-cp-2 S_IP=$B_CP_IP Q_SNAPSHOT=etcd.snapshot
+    S_RUNNING=small-cp-2 S_IP=$B_CP_IP
   fi
   L_TOPOLOGY=topology/clusters/small.yaml
   L_BEFORE=e2e-lost-before L_AFTER=e2e-lost-after L_SECRET=e2e-lost-secret L_SECRET_VALUE=e2e-lost-value
@@ -96,9 +96,7 @@ kubectl -n flux-system get kustomizations'
   e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
   e2e_lost_claim
   e2e_lost_make before
-  e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" &&
-  talosctl -n $L_CP_IP etcd snapshot \"\$folder/etcd.snapshot\""
-  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail snapshot "the snapshot is empty or missing"
+  e2e_take_snapshot snapshot
   e2e_lost_make after
   e2e_lost_churn
 }
@@ -128,16 +126,9 @@ e2e_lost_credentials() {
   e2e_runbook 'export TALOSCONFIG="$('"$mint"')"'
   [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
   if e2e_broken "$E2E_STAGE:nosnapshot"; then
-    e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && rm -f \"\$folder/etcd.snapshot\""
+    rm -f "$(<"$E2E_WORK/snapshot")"
   fi
-  e2e_runbook 'snapshot=
-if folder="$(autark8s cluster runtime-folder '"$L_CLUSTER"')"; then
-  snapshot="$folder/etcd.snapshot"
-  test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"
-else
-  echo "STOP: no runtime folder"
-fi'
-  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && test -f \"\$folder/etcd.snapshot\" && test -r \"\$folder/etcd.snapshot\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail down "the snapshot is missing or unreadable: the stage stops before sync"
+  e2e_check_snapshot down
 }
 
 e2e_lost_sync_dry() {

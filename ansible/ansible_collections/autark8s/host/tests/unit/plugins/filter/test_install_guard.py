@@ -509,11 +509,10 @@ def test_a_system_drive_that_is_a_partition_is_refused():
     assert f"G4 target: the system drive {A} is {DEV_A}p1, not a whole disk" in result
 
 
-@pytest.mark.parametrize(
-    "firmware, need",
-    [("uefi", 1 + 256 + 31 * 1024 + 1), ("bios", 1 + 1 + 31 * 1024 + 1)],
-)
-def test_a_system_drive_must_hold_its_partitions(firmware, need):
+@pytest.mark.parametrize("firmware", ["uefi", "bios"])
+def test_a_system_drive_must_hold_its_partitions(firmware):
+    need = 1 + 256 + 31 * 1024 + 1
+
     def with_size(mib):
         lsblk = outputs()["lsblk"]
         lsblk["blockdevices"][0]["size"] = mib * 2**20

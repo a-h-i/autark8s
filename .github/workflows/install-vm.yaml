@@ -4,10 +4,10 @@ name: install-vm
 #   jump                     Do we get into AlmaLinux's installer, from Debian and from AlmaLinux?
 #   uefi-mirror-reinstalled  Does a UEFI mirror install, and does `autark8s host configure` set it up? Does
 #                            an install over it, while it runs with a VM on it, put a new system in its place?
-#   bios-one-drive           Does Anaconda take our BIOS boot partition, and does the host boot?
+#   bios-one-drive           Does Anaconda take our BIOS boot partition, and does the host boot with BIOS and with UEFI?
 #   bios-mirror              Does a BIOS mirror install, also when /boot's array loses a member, get set up and reboot, and boot from either
-#                            drive alone?
-#   wipe                     Does a UEFI mirror boot from either drive alone, and is it then still what
+#                            drive alone, with BIOS and with UEFI?
+#   wipe                     Does a UEFI mirror boot from either drive alone, with UEFI and with BIOS, and is it then still what
 #                            `autark8s host configure` accepts? Does `autark8s host wipe` leave nothing
 #                            readable on any drive?
 # host-vm's image job installs a UEFI host with one drive.
@@ -31,6 +31,7 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
       - ansible/ansible_collections/autark8s/host/playbooks/replace_drive.yml
       - ansible/ansible_collections/autark8s/host/playbooks/wipe.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/update.yml
       - ansible/requirements.yml
       - cli/go.mod
       - cli/go.sum
@@ -80,7 +81,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(github.event_name == 'schedule' && '[{"scenario": "jump", "does": "Jump into the installer, from Debian and AlmaLinux"}]' || '[{"scenario": "jump", "does": "Jump into the installer, from Debian and AlmaLinux"}, {"scenario": "uefi-mirror-reinstalled", "does": "UEFI, mirror: install, set up, install over it while it runs"}, {"scenario": "bios-one-drive", "does": "BIOS, one drive: install"}, {"scenario": "bios-mirror", "does": "BIOS, mirror: install, set up, boot from each drive"}, {"scenario": "wipe", "does": "UEFI, mirror: install, set up, boot from each drive, wipe"}]') }}
+          ${{ fromJSON(github.event_name == 'schedule' && '[{"scenario": "jump", "does": "Jump into the installer, from Debian and AlmaLinux"}]' || '[{"scenario": "jump", "does": "Jump into the installer, from Debian and AlmaLinux"}, {"scenario": "uefi-mirror-reinstalled", "does": "UEFI, mirror: install, set up, install over it while it runs"}, {"scenario": "bios-one-drive", "does": "BIOS, one drive: install, boot with UEFI"}, {"scenario": "bios-mirror", "does": "BIOS, mirror: install, set up, boot from each drive in both modes"}, {"scenario": "wipe", "does": "UEFI, mirror: install, set up, boot from each drive in both modes, wipe"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

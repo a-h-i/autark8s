@@ -220,6 +220,7 @@ Run on Alloy v1.23.0 in rootless podman on 2026-12-30, against a real Loki behin
 - **A 503 is retried.** With the default limits `loki.write` drops a batch after 10 attempts, 340 to 424 seconds, and counts it in `loki_write_dropped_entries_total{reason="ingester_error"}`. The reader waits meanwhile.
 - **With `max_backoff_retries = 0`** nothing was lost in 14 minutes of 503, memory rose by about 100 MB, and sending went on 24 to 170 seconds after the end.
 - **Without a limit lines are still lost** when Alloy restarts during the refusal, and when the tailed file is rotated twice.
+- **A 429 for too many streams is retried like a 503.** Run on 2026-12-31 with Loki 3.7.11, a tenant limited to 3 active streams and a writer with 6. With the default limits the refused batch was dropped after 10 tries (`reason="rate_limited"`) and the accepted streams went on, in bursts. With `max_backoff_retries = 0` the writer counted no line as sent in 13 minutes: everything waits behind the refused batch.
 - **The write-ahead log (experimental) changed none of this** in the runs.
 - **A refused TLS handshake is retried** like a connection error. Alloy does not start when a client certificate it names is missing or not readable.
 - **Alloy reads a bearer token file and a renewed client certificate again with no restart;** the trace exporter needs `reload_interval` for a certificate.

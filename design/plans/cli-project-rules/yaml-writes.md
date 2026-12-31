@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-30 (the maintainer decided the shape; two design reviews)
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Every pull request of [the order](#3-the-order) is built. `observability set` and `unset` are left.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Every pull request of [the order](#3-the-order) is built.
 
 ```mermaid
 flowchart TB
@@ -70,7 +70,7 @@ The facade has no rule of its own. It calls `topology`, and `project` for what a
 - **A change refuses a fault in the part as it was read,** before the change. A removal does not judge what it removes: `RemoveClusters` judges the clusters it leaves. `SetIngest` and `UnsetIngest` don't judge the old cluster name, and `SetRepo` the old URL, which they replace. A bad name under `clusters` stops no change ([the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster)).
 - **`Cluster.RemoveHost` judges the hosts and VMs of the whole cluster,** before the change and after it, not only the host's: a VM with a misspelt field could be one on it. A fault in another field warns.
 - **`Save` runs every rule that involves a changed part** on the text it is about to write, not only the schema of that part. New subnets are checked against the addresses of the unchanged clusters.
-- **An unknown field at the top of a file refuses every `Save` of that file,** since it could be any part, misspelt. In a cluster or vSwitch file the command only reads for another cluster's sake, it gives the warning line. At the top of `autark8s.yaml` it also refuses every read of a setting. Only [the repairs the decision names](decisions.md#a-command-is-refused-for-what-it-uses-and-warned-about-the-rest) go past it. In `autark8s.yaml` they are `admin remove`, `repo set` and `observability unset`; under `topology/`, `host pull`, `host remove` and the refresh in `hetzner vswitch sync`. In `admin remove`, `SaveWithSecrets` saves the removal, and then refuses the secrets step before it writes `.sops.yaml`, naming the field. That is the one refusal after a first write.
+- **An unknown field at the top of a file refuses every `Save` of that file,** since it could be any part, misspelt. In a cluster or vSwitch file the command only reads for another cluster's sake, it gives the warning line. At the top of `autark8s.yaml` it also refuses every read of a setting. Only [the repairs the decision names](decisions.md#a-command-is-refused-for-what-it-uses-and-warned-about-the-rest) go past it. In `autark8s.yaml` they are `admin remove` and `repo set`; under `topology/`, `host pull`, `host remove` and the refresh in `hetzner vswitch sync`. In `admin remove`, `SaveWithSecrets` saves the removal, and then refuses the secrets step before it writes `.sops.yaml`, naming the field. That is the one refusal after a first write.
 - **A fault inside another known part warns and does not stop.** `p.Elsewhere()` gives the warning line, for what the command already opened and no more, and a command prints it on stderr after its reads and before its first write.
 - **Nothing new is refused after the first write.** `Check` is what `Save` checks, without writing. `hetzner vswitch sync` calls it before it creates anything at Robot. `cluster add` resolves the files it will use before its first secret.
 - **`VSwitch.Check` and `Save` also refuse when a file read for the change has changed since.** For the cluster and host files, which say what servers belong on the vSwitch, only `Check` does. Nothing in the vSwitch's file comes from them, and a vSwitch that Robot has just made must get its ID saved whatever happened to them. `hetzner vswitch sync` calls `Check` again before it adds and removes servers, and stops there.
@@ -150,13 +150,15 @@ Pull request 7 was a stack of three:
 
 Known limit: `cluster add` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and stays that way ([decisions.md](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes)). `update` saves topology and tenant files as it goes, and pull request 9 left that as it is.
 
+`observability set` and `unset` read each settings and topology file once for planning, for all clusters: the clusters taken from one `Project` share what was read. Before a write, the files are read again and compared, and one that changed is refused. They resolve every cluster before they ask a DNS driver, in the order of `cluster sync`.
+
 Pull request 8 is a stack of three:
 
 - **The host plays, built:** the inventory comes from `Project.Topology` and `Settings.ForHosts`, and `topology.CheckAcross` holds the rules between files. `mirror.sh` takes the host's drives from the CLI. The files `trust.roots` and an issuer's `ca_roots` name are read once with the cluster's other files, and guarded with them.
 - **The writes, built:** `repo set`, `repo host-keys`, `host add`, `host configure` and `host install` check every text before the first write. A host's passphrase is one of the secrets of an `entail` plan, so every passphrase and the hosts' password are encrypted before the first is written.
 - **`check` and Tab, built:** `topology-schema` takes its files from `Project.Faults`, which adds the faults between the files that `topology.CheckAcross` finds. The lines about retention and every name Tab offers come from the facade. Tab still reads no file that is a link, and still offers the VMs of a cluster file that is half written.
 
-Known limit: each play of a host command reads the project again, so the real run can use other files than the dry run showed.
+Known limit: a host play does not catch an edit of `group_vars` or `host_vars` made after its comparison, while it runs. It does not see an edit of `ansible.cfg` or of the collections between its dry run and its real run, nor of an inventory of the person's own. `host replace-drive` compares before its first write, and not between the rounds that fill a drive ([the project model](../../the-project-model.md)).
 
 Known limit: the secrets of a plan are written together, just before its other files. When `component add` of LGTM can't write them, it writes the rest and names the command that makes them.
 

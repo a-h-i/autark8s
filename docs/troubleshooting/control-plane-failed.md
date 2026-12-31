@@ -110,14 +110,22 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 
 ## 3. Do you have a snapshot?
 
-A file with etcd's whole state. Nothing takes one on a schedule: there is one only if someone took it.
+A file with etcd's whole state. Nothing takes one on a schedule: there is one only if someone took it. Its name is `<cluster>-<time>.snap.zst.age`, or what its owner called it.
+
+Look where you or another admin keep them, in the project's root, and in the folder that `autark8s cluster runtime-folder <cluster>` prints. Then check it, from the project's root. This works while the cluster is down:
 
 ```sh
-folder="$(autark8s cluster runtime-folder <cluster>)" &&
-  ls -l "$folder"
+autark8s cluster snapshot verify <cluster> <file>
 ```
 
-Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, keep it, and [there are no steps for it yet](#no-steps-for-your-case-yet).
+- Expected: it is whole, and a Secret in it opens with the cluster's key. You have a snapshot.
+- **On an error,** keep the file as it is. What the error says decides:
+  - **The snapshot is `not whole`, or the cluster's key `opens none of its Secrets`:** it is no use here. Look for another one. Only when every file you found ended like this, go on as if there were none anywhere.
+  - **`none of your age keys opens` it:** it may be a good one. Ask another admin to run this.
+  - **Nothing shows whose it is, it is a copy of etcd's own database file, or the command crashes (`panic`):** [there are no steps yet](#no-steps-for-your-case-yet).
+  - **Anything else** says nothing about the snapshot, such as a full disk. Fix what it names, and run this again.
+
+A move's `etcd-before-move.snapshot` isn't tested, also when it passes: if it is all you have, keep it, and [there are no steps for it yet](#no-steps-for-your-case-yet).
 
 | Control planes   | A snapshot: you lose what changed after it                                                                                                                             | None anywhere                                                                                                                                                                                                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

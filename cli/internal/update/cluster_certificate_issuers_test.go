@@ -188,6 +188,27 @@ func TestClusterCertificateIssuersRefusesModifiedClusterIssuersWithWorkingAdvice
 	}
 }
 
+func TestClusterCertificateIssuersKeepsAnIssuerFileItCannotReadWhole(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", "dns: { infra: { zone: infra.example.com } }\n")
+	writeClusterEntry(t, root, "combo")
+	write(t, root, "topology/clusters/combo.yaml", "name: combo\n")
+	write(t, root, "kubernetes/combo/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/selfsigned-issuer\n")
+	issuers := "kubernetes/combo/configs/generated/clusterissuers.yaml"
+	header, _, _ := strings.Cut(legacyPatch, "\n")
+	text := header + "\nkind: ClusterIssuer\nspec:\n  acme:\n    solvers:\n      - selector: {dnsZones: [combo.infra.example.com]}\n---\nx: [\n"
+	write(t, root, issuers, text)
+
+	_, err := (update.ClusterCertificateIssuers{}).Apply(update.Env{Root: root})
+	if err == nil || !strings.Contains(err.Error(), issuers+": yaml: cannot read line") {
+		t.Errorf("got %v, want the file and the line it cannot read", err)
+	}
+	if got := read(t, root, issuers); got != text {
+		t.Errorf("the file was written anew:\n%s", got)
+	}
+}
+
 func TestClusterCertificateIssuersFinishesWhenRunAgainAfterAFailedWrite(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ADI, the Autark8s DNS Interface, protocol version 1.1.
+// ADI, the Autark8s DNS Interface, protocol version 1.2.
 //
 // A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
 // driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
@@ -17,8 +17,8 @@
 //
 // - Running it twice leaves the same result as running it once.
 // - It succeeds only when the provider holds what was asked for. What a provider accepts and ignores is a failure.
-// - It ends within 60 seconds; version, capabilities and records-apply within 10. One that can't fails with unavailable;
-//   sending it again carries on.
+// - It ends within 60 seconds; version, describe, capabilities and records-apply within 10. One that can't fails with
+//   unavailable; sending it again carries on.
 // - Names are fully qualified, in lower case, with no trailing dot. A star is a whole label, the first one: a request
 //   with one elsewhere in a name fails with invalid-argument.
 // - A receiver ignores fields it does not know.
@@ -36,6 +36,8 @@ service Driver {
 
   // What the driver speaks. Needs no provider.
   rpc Version(VersionRequest) returns (VersionResponse);
+  // The settings and credentials the driver takes in a Provider. Needs no provider and reaches none. New in ADI 1.2.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
   // The optional operations the driver supports with these settings. Reaches no provider.
   rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
   // A zone's record sets, without the SOA and NS sets at its apex: those are the provider's.
@@ -160,10 +162,59 @@ message VersionResponse {
   // The driver's name: `azure` for autark8s-dns-azure.
   string driver = 1;
   string driver_version = 2;
-  // The protocol versions it speaks, such as "1.0".
+  // The protocol versions it speaks, such as "1.0". Each version only adds to the one before, so a driver lists every
+  // one up to its newest.
   repeated string protocols = 3;
   // `exec`, and `grpc` when the driver has it.
   repeated string transports = 4;
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  // In the order to ask for them, as a credential type's fields are. No two have the same name, and none has the name of
+  // a credential's field.
+  repeated Setting settings = 1;
+  // The types of credential the driver takes, at least one, in the order to offer them. An account has one credential,
+  // of one type.
+  //
+  // A given credential is of the type whose required fields are all there. No type's fields, required or optional,
+  // contain all the required fields of another type, since a credential of the one would then also fit the other. A
+  // caller refuses a credential that fits no type or several, and one with a field its type does not have.
+  repeated CredentialType credential_types = 2;
+}
+
+// A key of Provider.settings.
+message Setting {
+  string name = 1;
+  // What its value is, one of three: `string`, `number` or `multiline-text`, which is a string that can have several
+  // lines.
+  string data_type = 2;
+  // Whether an account must have it. The help of one that is not required says what holds without it.
+  bool required = 3;
+  // One line for a person: what it is.
+  string help = 4;
+}
+
+// One type of credential, such as an access key or a role.
+message CredentialType {
+  // A few words for a person to choose by, such as `access key`: one line, not blank. No two types of a driver have the
+  // same.
+  string name = 1;
+  // All that a credential of this type holds, at least one of them required. No two have the same name. A field
+  // that several types have is in each.
+  repeated CredentialField fields = 2;
+}
+
+// A key of Provider.credentials. Its value is always a string, so it has no data type, and always secret.
+message CredentialField {
+  string name = 1;
+  // Whether a credential of this type must have it. The help of one that is not required says what holds without it.
+  bool required = 2;
+  // Whether the value can have several lines, such as a key file's text.
+  bool multiline = 3;
+  // One line for a person: what it is.
+  string help = 4;
 }
 
 message CapabilitiesRequest {

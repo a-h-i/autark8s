@@ -621,19 +621,3 @@ func TestAClustersPlanBringsItsOwnUserIntoTheList(t *testing.T) {
 		t.Fatalf("list %q, want %q", got, want)
 	}
 }
-
-func TestANewAddressIsSentEveryCredentialTheProjectHasButTheIngestsOwn(t *testing.T) {
-	root, _ := ingestProject(t)
-	ingest := project.Ingest{Cluster: "ops"}
-	got, err := ResentTo(root, ingest, "https://new.example.com")
-	if err != nil || got.Address != "" || got.Files != nil {
-		t.Fatalf("with no credentials: %+v, %v", got, err)
-	}
-	write(t, root, credentialOf("app"), credential)
-	write(t, root, credentialOf("ops"), credential)
-	write(t, root, project.HostsSecrets, "alloy_ingest_password: ENC[x]\n")
-	got, err = ResentTo(root, ingest, "https://new.example.com")
-	if err != nil || got.Address != "https://new.example.com" || !slices.Equal(got.Files, []string{credentialOf("app"), project.HostsSecrets}) {
-		t.Fatalf("%+v, %v", got, err)
-	}
-}

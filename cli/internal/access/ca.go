@@ -29,7 +29,7 @@ func KubernetesCA(ctx context.Context, env tool.Env, cluster string) ([]byte, er
 	if _, err := os.Stat(filepath.Join(env.Root(), bundle)); err != nil {
 		return nil, fmt.Errorf("read the Kubernetes CA from %s: %w", bundle, err)
 	}
-	return bundlePEM(ctx, env, bundle, "certs", "k8s", "crt")
+	return bundleValue(ctx, env, bundle, "certs", "k8s", "crt")
 }
 
 // bundleFile is the cluster's encrypted Talos secrets bundle, relative to the project's root.
@@ -37,15 +37,42 @@ func bundleFile(cluster string) string {
 	return filepath.ToSlash(filepath.Join(topology.TalosDir("", cluster), "secrets.sops.yaml"))
 }
 
-// bundlePEM decrypts the certificate or key at the path of keys in the bundle, and returns it in PEM.
-func bundlePEM(ctx context.Context, env tool.Env, bundle string, key ...string) ([]byte, error) {
+// bundleValue decrypts the value at the path of keys in the bundle, which holds it in base64: a certificate or a key in PEM, or a raw key.
+func bundleValue(ctx context.Context, env tool.Env, bundle string, key ...string) ([]byte, error) {
 	encoded, err := secrets.Value(ctx, env, bundle, key...)
 	if err != nil {
 		return nil, err
 	}
-	pem, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(encoded)))
+	value, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(encoded)))
 	if err != nil {
 		return nil, fmt.Errorf("%s in %s is not base64", strings.Join(key, "."), bundle)
 	}
-	return pem, nil
+	return value, nil
+}
+
+// EncryptionKey is the key the cluster's API server encrypts Secrets with in etcd, from its Talos secrets bundle.
+func EncryptionKey(ctx context.Context, env tool.Env, cluster string) (*[32]byte, error) {
+	const group, name = "secrets", "secretboxencryptionsecret"
+	bundle := bundleFile(cluster)
+	raw, err := os.ReadFile(filepath.Join(env.Root(), bundle))
+	if err != nil {
+		return nil, fmt.Errorf("read the encryption key of %s: %w", cluster, err)
+	}
+	var names struct {
+		Secrets map[string]any `yaml:"secrets"`
+	}
+	if err := secrets.OneDocument(bundle, raw, &names); err != nil {
+		return nil, err
+	}
+	if names.Secrets[name] == nil {
+		return nil, fmt.Errorf("%s has no %s.%s, so no snapshot can be checked against it", bundle, group, name)
+	}
+	key, err := bundleValue(ctx, env, bundle, group, name)
+	if err != nil {
+		return nil, err
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("%s.%s in %s is not a key of 32 bytes", group, name, bundle)
+	}
+	return (*[32]byte)(key), nil
 }

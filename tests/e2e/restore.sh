@@ -6,7 +6,7 @@
 # Sourced by tests/e2e/run after the cluster stage passes. It destroys the etcd data of the small cluster's only control plane and
 # restores it from a snapshot with the commands of docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md, in the run's copy. Each runbook
 # command runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands in the order the page gives them.
-# The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
+# The snapshot holds the cluster's Secrets: it stays in the run's copy of the project, which goes with the run unless --keep.
 
 e2e_restore_names() {
   R_CLUSTER=small R_CP=small-cp-1 R_CP_IP=10.32.1.10 R_WORKER=small-worker-1 R_WORKER_IP=10.32.1.11
@@ -37,9 +37,7 @@ kubectl -n flux-system get kustomizations'
   [[ $(e2e_adopter talosctl -n "$R_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$R_CP false" ]] || e2e_fail snapshot "the cluster must start with one etcd member, $R_CP"
   e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
   e2e_restore_make before
-  e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $R_CLUSTER)\" &&
-  talosctl -n $R_CP_IP etcd snapshot \"\$folder/etcd.snapshot\""
-  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $R_CLUSTER)\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail snapshot "the snapshot is empty or missing"
+  e2e_take_snapshot snapshot
   e2e_restore_make after
 }
 
@@ -51,22 +49,15 @@ e2e_restore_credentials() {
   e2e_runbook 'export TALOSCONFIG="$('"$mint"')"'
   [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
   if e2e_broken restore:nosnapshot; then
-    e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $R_CLUSTER)\" && rm -f \"\$folder/etcd.snapshot\""
+    rm -f "$(<"$E2E_WORK/snapshot")"
   fi
-  e2e_runbook 'snapshot=
-if folder="$(autark8s cluster runtime-folder '"$R_CLUSTER"')"; then
-  snapshot="$folder/etcd.snapshot"
-  test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"
-else
-  echo "STOP: no runtime folder"
-fi'
-  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $R_CLUSTER)\" && test -f \"\$folder/etcd.snapshot\" && test -r \"\$folder/etcd.snapshot\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail down "the snapshot is missing or unreadable: the stage stops before the reset"
+  e2e_check_snapshot down
 }
 
 e2e_restore_wipe() {
   e2e_restore_credentials
   if ! e2e_broken restore:down; then
-    e2e_runbook "talosctl -n $R_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
+    e2e_wipe_etcd "$R_CP_IP"
   fi
   e2e_wait 300 e2e_etcd_waits "$R_CP_IP" || e2e_fail down "etcd must wait without data after the wipe, not $(e2e_etcd_shown "$R_CP_IP")"
   e2e_runbook "talosctl -n $R_CP_IP service etcd" || true

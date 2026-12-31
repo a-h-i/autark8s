@@ -20,6 +20,7 @@ from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host imp
     OLD,
     ServerInUse,
     write,
+    RAID,
 )
 
 DRIVES = [GOOD, OLD]
@@ -457,6 +458,18 @@ SAME = {"code": True, "points_to": 2048, "start": 2048, "whole": True, "sectors"
 )
 def test_the_new_drives_grub_is_the_good_drives(other, same):
     assert boot_loader.same_grub({"good": SAME, "new": SAME | other}) is same
+
+
+@pytest.mark.parametrize(
+    "firmware, types, found",
+    [
+        ("uefi", [RAID, boot_loader.BIOS_BOOT], ["grub", "entry"]),
+        ("bios", [RAID, boot_loader.BIOS_BOOT], ["grub"]),
+        ("uefi", [RAID], ["entry"]),
+    ],
+)
+def test_the_new_drive_gets_each_boot_loader_that_the_good_one_has_a_place_for(firmware, types, found):
+    assert boot_loader.loaders(firmware, {"partitions": [{"type": kind} for kind in types]}) == found
 
 
 def test_two_drives_without_a_core_image_are_not_the_same_grub():

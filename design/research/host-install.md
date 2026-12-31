@@ -45,6 +45,7 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
 - **A mirror can be made in `%pre` and handed over whole.** `mdadm --create /dev/md/<name> --run --level=1 --raid-devices=2 --metadata=<version>` on the partitions, then `raid <mount point> --device=<name> --useexisting --fstype=<type>` in the kickstart, with both drives in `ignoredisk --only-use=`. An EFI system partition on a RAID 1 array with metadata 1.0 installs and boots; `/boot` and an LVM volume group on arrays with metadata 1.2 do too. L (UEFI with two NVMe drives, and BIOS with two virtio drives).
   - `--encrypted --luks-version=luks2 --passphrase=<passphrase>` on that `raid` line puts the LUKS volume on the array and the volume group's physical volume on LUKS. L.
   - `mdadm --create --homehost=<name>` names the arrays `<name>:boot` and so on, whatever the installer's own hostname is. L.
+  - Anaconda knows `efi` only when it was started with UEFI, and `biosboot` only with BIOS. Started with BIOS, it takes the EFI partition as `--fstype=vfat --fsoptions=umask=0077,shortname=winnt`. L.
   - On BIOS, `part biosboot --fstype=biosboot --onpart=<partition>`, once for each drive's BIOS boot partition, and Anaconda installs GRUB's boot code on every drive of the mirror. L: the first sector of each drive; `autark8s-prove-mirror`.
   - Anaconda then writes `/etc/mdadm.conf` with the arrays, puts `rd.md.uuid=` for them on the kernel's command line, and writes one UEFI boot entry for each member of the EFI array. L.
   - Anaconda stops and starts those arrays again, and can lose a member there: [a-member-lost-at-install.md](../mirrored-drives/a-member-lost-at-install.md).
@@ -76,6 +77,7 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
 - **Ubuntu 26.04's SeaBIOS does not boot from an NVMe drive.** With QEMU 10.2.1 and SeaBIOS 1.17.0-1ubuntu1 on a `q35` machine, the firmware's log says "Can not map memory bar over 4Gig", it never sets up the NVMe controller, and it ends in "No bootable device". The same happens with 2816 MiB of memory.
   - Fedora's SeaBIOS (`seabios-bin` 1.17.0-17.fc45, `bios-256k.bin`), given to that same QEMU with `-bios`, boots the same image.
   - The same image on a `virtio-blk-pci` drive boots with Ubuntu's SeaBIOS.
+  - An NVMe drive behind a `pcie-root-port` boots with it too: `-device pcie-root-port,id=<port>,chassis=<n>` and `-device nvme,bus=<port>,...`. Other physical address bits of the CPU, and `pci-hole64-size=0`, change nothing.
   - L: `podman run --device /dev/kvm ubuntu:26.04`, with `-device isa-debugcon,iobase=0x402` for the firmware's log. Also V: observed on a GitHub-hosted `ubuntu-26.04` runner.
 - **A GitHub-hosted `ubuntu-26.04` runner has a usable `/dev/kvm`** once a udev rule opens it to the runner's user. On an AMD EPYC 9V74 it ran a kickstart install in 275 seconds. V: observed on a workflow run.
 - **SeaBIOS starts a system installed on `virtio-blk-pci` drives with no `bootindex`,** and a direct kernel boot (`-kernel`, `-initrd`) works under it as under OVMF. L (Fedora's SeaBIOS; one drive and a mirror of two).

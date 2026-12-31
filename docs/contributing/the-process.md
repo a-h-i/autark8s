@@ -19,16 +19,16 @@ Each question has one home:
 
 ## The line here
 
-| Station  | `Status` on the roadmap     | In this repo                                                                                   |
-| -------- | --------------------------- | ---------------------------------------------------------------------------------------------- |
-| Discover | Shaping                     | Ends in the plan's `outline.md`, or in a line in `design/not-doing.md`                         |
-| Plan     | Ready                       | The plan is one folder, `design/plans/<name>/`. Its `README.md` links the issue that tracks it |
-| Specify  |                             | The maintainer approves the scenarios                                                          |
-| Build    | In progress, then In review | Each iteration is one pull request, opened as a draft, with its [live proof](live-proofs.md)   |
-| Review   |                             | Findings are posted on the pull request. A missing live proof is a finding                     |
-| Accept   | Done                        | The maintainer approves and merges. A minor change merges as [merging.md](merging.md) says     |
-| Validate |                             | After the release that carries the change                                                      |
-| Improve  |                             | A lesson is built in as a check, then a hook, then a page                                      |
+| Station  | `Status` on the roadmap     | In this repo                                                                                                           |
+| -------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Discover | Shaping                     | Ends in the plan's `outline.md`, or in a line in `design/not-doing.md`                                                 |
+| Plan     | Ready                       | The plan is one folder, `design/plans/<name>/`. Its `README.md` links the issue that tracks it                         |
+| Specify  |                             | The maintainer approves the scenarios                                                                                  |
+| Build    | In progress, then In review | Each iteration is one pull request, opened as a draft, with its [live proof](live-proofs.md)                           |
+| Review   |                             | Findings are posted on the pull request. A missing live proof is a finding                                             |
+| Accept   | Done                        | The maintainer approves and merges. A minor change merges as [merging.md](merging.md) says                             |
+| Validate |                             | On a dev build from `main` once merged; only [what needs a published release](cut-a-release.md#1-while-you-work) waits |
+| Improve  |                             | A lesson is built in as a check, then a hook, then a page                                                              |
 
 Who merges a change, and what holds before it merges, is in [merging.md](merging.md).
 

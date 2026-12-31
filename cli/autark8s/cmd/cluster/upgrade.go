@@ -88,6 +88,8 @@ type upgrading struct {
 	kept string
 	// again begins the line on carrying on.
 	again string
+	// failedDry is said after a dry run that failed or took too long, when not empty.
+	failedDry string
 }
 
 // newUpgrading is a run to the version of the cluster's file, with a certificate that outlasts it written into dir.
@@ -132,6 +134,9 @@ func (u upgrading) preview(ctx context.Context) (upgrade.State, error) {
 		stopped := u.stopped("the dry run", shown, err, u.kept)
 		found := u.run.Check(ctx, u.cluster, u.dir)
 		u.sayStopped(found)
+		if u.failedDry != "" && ctx.Err() == nil {
+			fmt.Fprintln(u.cmd.ErrOrStderr(), u.failedDry)
+		}
 		return found, stopped
 	}
 	found := u.run.Check(ctx, u.cluster, u.dir)

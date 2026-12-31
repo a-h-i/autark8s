@@ -128,6 +128,25 @@ func TestAnInvalidAccountIsRefused(t *testing.T) {
 	}
 }
 
+func TestDescribeWithEveryKey(t *testing.T) {
+	// A host that no name server has: without the port, nothing on this machine's port 53 is asked.
+	a := account(t, "dns.invalid", "10053", keyName, secret)
+	a.Credentials["tsig_algorithm"] = "hmac-sha256"
+	d := client.InProcess(Driver("test"))
+	conformance.Describe(t, d, a)
+	conformance.Omissions(t, d, a)
+}
+
+func TestTheDefaultPort(t *testing.T) {
+	opened, err := Driver("test").Open(t.Context(), map[string]any{"server": "127.0.0.1"}, map[string]string{"tsig_key_name": keyName, "tsig_secret": secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := opened.(*provider).address; got != "127.0.0.1:53" {
+		t.Errorf("got the address %s, want the port 53", got)
+	}
+}
+
 func TestEachAlgorithmSigns(t *testing.T) {
 	s := serve(t, zone)
 	for _, algorithm := range append(algorithms, "") {

@@ -115,7 +115,7 @@ func TestAnAddressIsCheckedAgainstSubnetsThatChangeAndNoOthers(t *testing.T) {
 		t.Errorf("unchanged subnets: %v", err)
 	}
 	_, err := v.SetNetwork(4001, []topology.Subnet{subnet("198.51.100.0", "198.51.100.1")})
-	if err == nil || err.Error() != "ci assigned address 203.0.113.3 outside refreshed subnets" {
+	if err == nil || err.Error() != "ci address 203.0.113.3/32 is not an aligned IPv4 block inside a subnet of the vSwitch" {
 		t.Errorf("changed subnets: %v", err)
 	}
 	if got := switchText(t, root, "blue"); got != raw {

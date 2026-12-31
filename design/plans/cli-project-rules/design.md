@@ -139,7 +139,7 @@ Each pull request that makes a shared read stricter brings the narrower read for
 | 4: references          | `host remove` while another cluster lists a host with no file                               | `host remove` for a host with no file                                                                                               |
 | 4: conflicts           | The refresh in `hetzner vswitch sync` while two clusters share an ID                        | The same refresh when its own ID or VLAN is another vSwitch's                                                                       |
 
-An unknown section of `autark8s.yaml` still blocks `observability set`, and not `unset`.
+An unknown section of `autark8s.yaml` still blocks `observability set` and `unset` ([decided](decisions.md#observability-unset-is-no-repair)).
 
 ## A finding
 
