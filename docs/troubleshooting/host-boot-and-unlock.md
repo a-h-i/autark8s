@@ -21,7 +21,8 @@ A host whose system is on a mirror (`storage.system.on` names an array) boots th
 
 `autark8s host prove mirror <host>` looks at the boot loader of the mode the host runs in, and on a host with both at the other one too:
 
-- **It fails when one is missing,** and names the drive and the boot loader. [Write it again](../procedures/replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays).
+- **It fails when one is missing,** and names the drive and the boot loader. [Write the BIOS boot loader or the boot entry again](../procedures/replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays).
+- **It fails when a file is missing from the EFI partition,** and names the file. `dnf reinstall shim-x64 grub2-efi-x64` on the host puts them all back, `EFI/BOOT/BOOTX64.EFI` too.
 - **It fails when the drives have different BIOS boot loaders.** One that is older than GRUB's files in `/boot` may not start.
 - **It warns when the BIOS boot loader is the same on every drive and older than the installed package.** The host still starts with it, without the package's fixes. Writing it again on each drive brings it up to date.
 - **On a host that runs with BIOS it says nothing of boot entries,** which can't be read there. It checks that `EFI/BOOT/BOOTX64.EFI` is on the EFI partition, the file UEFI falls back to.
