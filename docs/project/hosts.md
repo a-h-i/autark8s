@@ -18,7 +18,7 @@ autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansi
 | `host replace-drive` | `replace_drive` |
 
 - Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing. `host wipe` never asks.
-- `host replace-drive` takes one host and no arguments for `ansible-playbook`: [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md).
+- `host replace-drive` takes one host and no arguments for `ansible-playbook`: [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md). Without `--old` or `--new` it only reads: it never asks and rejects `--apply`. Only `--old` and `--new` follow the dry-run, `--apply` and prompt behaviour above.
 - Every named host needs its host file, and the run is limited to those hosts.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
 
