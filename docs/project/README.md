@@ -40,3 +40,4 @@ my-infra/
 | [Kubernetes (`kubernetes/`)](kubernetes.md)           | Flux layers, switching on platform components, overriding defaults, and upgrading releases                                              |
 | [Dashboards (`dashboards/`)](dashboards.md)           | Dashboard ownership, release updates, and Grafana Git Sync                                                                              |
 | [Git hooks and GitHub Actions](git-hooks-and-ci.md)   | Optional pre-push checks, pre-commit formatting, and a sample GitHub Actions workflow                                                   |
+| [What autark8s reaches outside](outbound-access.md)   | The outgoing connections of clusters, hosts and your machine, for a firewall or a proxy                                                 |

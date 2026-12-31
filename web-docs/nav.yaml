@@ -25,6 +25,7 @@ sections:
       - page: docs/project/dashboards.md
         was: [runbooks/connect-grafana-to-the-dashboards]
       - docs/project/git-hooks-and-ci.md
+      - docs/project/outbound-access.md
       - glob: docs/project/*.md
   - label: Capabilities
     route: capabilities
@@ -177,6 +178,7 @@ sections:
         route: networking
         pages:
           - design/networking/cni.md
+          - design/networking/topologies.md
           - design/networking/direct-server-return.md
           - design/networking/api-proxy.md
           - design/networking/firewalls.md
