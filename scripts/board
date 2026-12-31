@@ -15,11 +15,12 @@ one run reads. The boards and their scopes are in .agents/review-boards/boards.j
 `work` prints the scope's work as JSON and changes nothing. A scope's kind,
 which is its name unless the file gives one, decides what it gets:
 
-- merged: the pull requests merged into main that the board has not read, oldest
-  first, up to the scope's limit, under `take`. One read is one that carries the
-  board's `seen` label. `skip` lists the ones before the last taken that the
-  board does not read: a skipped author's, or one whose files it all leaves out.
-  `changed_files` above the number of `files` means the list is cut short.
+- merged: the pull requests merged into main, also from a stack, that the board
+  has not read, oldest first, up to the scope's limit, under `take`. One read is
+  one that carries the board's `seen` label. `skip` lists the ones before the
+  last taken that the board does not read: a skipped author's, or one whose
+  files it all leaves out. `changed_files` above the number of `files` means the
+  list is cut short.
 - rotate: the next part after the one the last run read. A scope's `parts` is
   its list, or the name of the board whose list it shares. Its first run starts
   at the part its `first` names. A part's `except` lists what in its paths is
@@ -170,12 +171,25 @@ def branches(scope):
     return sorted(name for name in names if fnmatch.fnmatch(name, scope["pattern"]))
 
 
-def unread(board, scope):
-    """The merged pull requests the board has not read: the ones to take, to skip, how many are queued, and whether more exist."""
-    search = f"merged:>={scope['since']} -label:{board['seen']} -label:{board['label']} sort:created-asc"
+def merged_into_main(scope, search):
+    """The merged pull requests of the search that are on main, and whether there are more than one list holds."""
     fields = "number,title,mergedAt,mergeCommit,files,changedFiles,author"
     limit = ["--limit", str(MOST), "--json", fields]
     found = json.loads(gh("pr", "list", "--state", "merged", "--base", "main", "--search", search, *limit))
+    more = len(found) >= MOST
+    # One that reached main from a stack keeps the branch below it as its base.
+    others = json.loads(gh("pr", "list", "--state", "merged", "--search", f"-base:main {search}", *limit))
+    if others:
+        commits = f"repos/{{owner}}/{{repo}}/commits?sha=main&since={scope['since']}&per_page=100"
+        on_main = set(gh("api", commits, "--paginate", "--jq", ".[].sha").split())
+        found += [item for item in others if item["mergeCommit"]["oid"] in on_main]
+    return found, more or len(others) >= MOST
+
+
+def unread(board, scope):
+    """The merged pull requests the board has not read: the ones to take, to skip, how many are queued, and whether more exist."""
+    search = f"merged:>={scope['since']} -label:{board['seen']} -label:{board['label']} sort:created-asc"
+    found, more = merged_into_main(scope, search)
     take, skip, queued = [], [], 0
     for item in sorted(found, key=lambda item: item["mergedAt"]):
         paths = [file["path"] for file in item["files"]]
@@ -191,7 +205,7 @@ def unread(board, scope):
             title = title_by(item["author"]["login"], "pr", item["title"])
             kept = {"number": item["number"], "title": title, "commit": item["mergeCommit"]["oid"]}
             take.append({**kept, "changed_files": item["changedFiles"], "files": paths})
-    return take, skip, queued, len(found) >= MOST
+    return take, skip, queued, more
 
 
 def tracked(root, paths, left_out=()):
