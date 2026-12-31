@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-31
 
 # In CI · Snapshots and a restore on Talos in containers: scenarios
 
