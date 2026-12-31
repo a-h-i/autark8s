@@ -481,10 +481,12 @@ e2e_judge_full_alerts() {
   e2e_wait "$limit" e2e_full_alerted hosts "e2e hosts metric" || e2e_fail alerts "an alert of the hosts is not delivered"
 }
 
-# e2e_full_snapshot_alert <yes|no>: whether the expression of EtcdSnapshotMissing holds in the cluster's metrics: yes when it did at each of
-# the last four minutes, longer than from one run to the next, since it holds for a moment while a good run is under way.
+# e2e_full_snapshot_alert no | yes <since>: whether the expression of EtcdSnapshotMissing holds in the cluster's metrics. Yes is through the
+# last four minutes, longer than from one run to the next, since it holds for a moment while a good run is under way; and all of them after
+# <since>, in seconds, since it holds too while there is no job.
 e2e_full_snapshot_alert() {
   local expr answer
+  [[ $1 == no ]] || (($(date +%s) - $2 > 240)) || return 1
   expr=$(kubectl --request-timeout=30s -n etcd-backup get prometheusrules -o json | jq -er '[.items[].spec.groups[].rules[] | select(.alert == "EtcdSnapshotMissing") | .expr] | select(length == 1) | .[0]') || return 1
   [[ $1 == no ]] || expr="count_over_time(($expr)[4m:30s]) >= 8"
   answer=$(e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode "query=$expr") || return 1
@@ -497,6 +499,7 @@ e2e_full_snapshot_succeeded() {
 
 # The alert's two hours are promtool's to show: here the metrics it reads are there, and say the same of a good job and of a broken one.
 e2e_judge_full_snapshots() {
+  local since
   e2e_schedule_on
   e2e_wait 900 e2e_full_snapshot_succeeded || e2e_fail snapshots "the metrics show no snapshot that succeeded"
   e2e_wait 300 e2e_full_snapshot_alert no || e2e_fail snapshots "the alert's expression is true for a job that succeeds"
@@ -505,7 +508,8 @@ e2e_judge_full_snapshots() {
     e2e_push "Break the snapshots' credential"
     flux --timeout=5m reconcile kustomization flux-system --with-source
   fi
-  e2e_wait 900 e2e_full_snapshot_alert yes || e2e_fail snapshots "the alert's expression is not true for a job with a wrong credential"
+  since=$(date +%s)
+  e2e_wait 900 e2e_full_snapshot_alert yes "$since" || e2e_fail snapshots "the alert's expression is not true for a job with a wrong credential"
   kubectl --request-timeout=30s -n etcd-backup get jobs,pods
   e2e_schedule_off
 }
