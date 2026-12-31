@@ -76,9 +76,10 @@ func TestSyncSaysWhoseKeysOpenTheSnapshotsAndWhatStaysWithoutThem(t *testing.T) 
 	p.makeCredential(t)
 	without := p.read(t, backupTopology)
 	p.state(t, backupSection)
-	names(t, p.syncs(t), `takes an etcd snapshot on the schedule "17 2 \* \* \*", in UTC, to the bucket small-etcd-snapshots`, "age keys of the admin test-admin")
+	names(t, p.syncs(t), `takes an etcd snapshot on the schedule "17 2 \* \* \*", in UTC, to the bucket small-etcd-snapshots`, "age keys of the admin test-admin",
+		"access to the Talos API is not changed: only `autark8s cluster sync small`, without --files-only, does that, and the job can't run before it")
 	p.must(t, "admin", "add", "ada", "--age", testAgeRecipient(t))
 	names(t, p.syncs(t), "new etcd snapshots of small open with the age keys of the admins ada, test-admin")
 	writeFile(t, p.path(backupTopology), without)
-	names(t, p.syncs(t), "removes the job that takes etcd snapshots of small", "the snapshots in the bucket and the credential file stay")
+	names(t, p.syncs(t), "removes the job that takes etcd snapshots of small\n", "the snapshots in the bucket and the credential file stay", "access to the Talos API is not changed")
 }

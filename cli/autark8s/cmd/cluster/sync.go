@@ -161,7 +161,7 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
-	nameSnapshots(cmd, cluster, files.Snapshots)
+	nameSnapshots(cmd, cluster, files.Snapshots, true)
 	nameTenants(cmd, files)
 }
 
@@ -237,8 +237,8 @@ func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
 }
 
 // nameSnapshots says that the files add the etcd snapshots' schedule to the cluster, take it out, or change who can open one.
-func nameSnapshots(cmd *cobra.Command, cluster string, snapshots entail.Snapshots) {
-	for _, line := range report.Snapshots(cluster, snapshots) {
+func nameSnapshots(cmd *cobra.Command, cluster string, snapshots entail.Snapshots, filesOnly bool) {
+	for _, line := range report.Snapshots(cluster, snapshots, filesOnly) {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 }
@@ -291,7 +291,7 @@ func (s sync) run() error {
 		nameRemoval(s.cmd, s.cluster)
 	}
 	nameTrustRoots(s.cmd, s.cluster, s.files.TrustRoots)
-	nameSnapshots(s.cmd, s.cluster, s.files.Snapshots)
+	nameSnapshots(s.cmd, s.cluster, s.files.Snapshots, false)
 
 	root, err := tofu.OpenCluster(ctx, s.env, s.cluster)
 	if err != nil {

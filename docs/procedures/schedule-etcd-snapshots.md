@@ -4,7 +4,7 @@ Gives a cluster a job that takes an etcd snapshot, encrypts it and uploads it to
 
 - **Needs:**
   - a running cluster with a worker that has no taint: the job runs only there;
-  - a bucket outside the cluster's own hosts, at an `https` endpoint, and a key that may write to it.
+  - a bucket outside the cluster's own hosts, at an `https` endpoint that takes path-style addresses (`<endpoint>/<bucket>`), and a key that may write to it and not delete. Whoever takes over the cluster has that key.
 - **Leaves:** snapshots named `etcd/<cluster>-<time>.snap.zst.age` in the bucket, with the time in UTC, and the alert `EtcdSnapshotMissing`.
 
 **The alert reaches someone only if** the cluster sends its metrics to an ingest that has alerts set up ([Observability](../capabilities/observability.md)). Without that, nobody is told when the snapshots stop: look in the bucket yourself.
@@ -28,7 +28,7 @@ Run every command from the project's root.
    ```
 
    - `schedule` has the five fields of cron, in UTC. This one is every night at 02:17.
-   - Clusters can share a bucket: each snapshot's name starts with its cluster's.
+   - Clusters can share a bucket: each snapshot's name starts with its cluster's. Give each cluster a bucket of its own where one must not reach another's snapshots.
 
 3. **Make the credential's file,** then put the bucket's key in it:
 
@@ -87,7 +87,7 @@ kubectl -n etcd-backup get cronjob,jobs,pods
 kubectl -n etcd-backup logs -l app.kubernetes.io/name=etcd-backup --tail=20
 ```
 
-After the fix, run the job by hand. The alert ends after the next scheduled run that succeeds, or at once when the run by hand did.
+After the fix, run the job by hand. If the last scheduled run had failed, one that succeeds by hand ends the alert. If none had been started, the alert ends once the schedule runs again.
 
 ## Turning it off
 
