@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -43,7 +44,7 @@ func readTSIG(root, controllers, configs string, providers []DNSProvider) (tsig,
 	if len(providers) == 0 {
 		return t, nil
 	}
-	for _, f := range []struct{ folder, namespace string }{{controllers, bridgeNamespace}, {configs, "cert-manager"}} {
+	for _, f := range []struct{ folder, namespace string }{{controllers, project.DNSNamespace}, {configs, "cert-manager"}} {
 		file := tsigFile{rel: path.Join(f.folder, TSIGFile), namespace: f.namespace}
 		raw, err := os.ReadFile(filepath.Join(root, file.rel))
 		switch {

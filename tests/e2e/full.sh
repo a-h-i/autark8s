@@ -50,7 +50,7 @@ e2e_full_driver() {
 }
 
 e2e_full_cluster() {
-  local p=$E2E_PROJECT gateway network key
+  local p=$E2E_PROJECT gateway network
   e2e_init_cluster
   e2e_full_driver
   yq -i '.node_pools.workers.nodes.small-worker-1 |= (.memory_mib = 16384 | .system_disk_gib = 40 | .data_disks.data = {"gib": 320, "storage_pool": "vms"})' \
@@ -62,9 +62,8 @@ e2e_full_cluster() {
   e2e_adopter autark8s vswitch address add public small "$network.$((${gateway##*.} + 1))/32"
   e2e_adopter autark8s cluster component add small infra:envoy-gateway
   e2e_adopter autark8s cluster signal add small traces --apply
-  key=$(e2e_service dns | jq -c .key)
-  e2e_full_secret external-dns/dns-main kubernetes/small/controllers/dns-main.sops.yaml \
-    tsig_key_name "$(jq -r .name <<<"$key")" tsig_secret "$(jq -r .secret <<<"$key")" tsig_algorithm "$(jq -r .algorithm <<<"$key")"
+  e2e_service dns | jq '.key | {tsig_key_name: .name, tsig_secret: .secret, tsig_algorithm: .algorithm}' \
+    | e2e_adopter autark8s cluster dns writer add small main --credentials - --apply
   e2e_adopter autark8s cluster sync small --files-only
   yq -i '.patches += [{"patch": "apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: any-disk, annotations: {storageclass.kubernetes.io/is-default-class: \"true\"}}\n"}]' \
     "$p/kubernetes/small/controllers/kustomization.yaml"
