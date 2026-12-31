@@ -45,14 +45,20 @@ type Operation struct {
 	Value any    `yaml:"value"`
 }
 
-// Read reads the person's patches of the stores in the kustomizations of the cluster's apps, but for that in the folder derived, which
-// is relative to the project's root. They are in the order Kustomize applies them. A store that a patch deletes has
+// Read reads the person's patches of the stores in the kustomizations of the folders and those they take in, but for that in the folder
+// derived; all are relative to the project's root. They are in the order Kustomize applies them. A store that a patch deletes has
 // none. What can't be read is no patch: the kustomize check reports it.
-func Read(root, cluster, derived string) ([]Patch, error) {
-	folders, err := kustomization.Folders(filepath.Join(root, "kubernetes", cluster, "apps"))
-	if err != nil {
-		return nil, err
+func Read(root, derived string, from ...string) ([]Patch, error) {
+	var folders []string
+	for _, folder := range from {
+		more, err := kustomization.Folders(filepath.Join(root, folder))
+		if err != nil {
+			return nil, err
+		}
+		folders = append(folders, more...)
 	}
+	slices.Sort(folders)
+	folders = slices.Compact(folders)
 	// A folder that takes another in patches what the other built.
 	slices.SortStableFunc(folders, func(a, b string) int { return strings.Count(b, "/") - strings.Count(a, "/") })
 	lgtm := filepath.Dir(filepath.Join(root, derived)) + string(filepath.Separator)

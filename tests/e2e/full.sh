@@ -149,14 +149,32 @@ e2e_full_alerting() {
   e2e_full_secret lgtm/alertmanager-dead-mans-switch "$F_LGTM/alertmanager-dead-mans-switch.sops.yaml" url "$F_ALERTS/watchdog"
 }
 
+# e2e_full_lists <kustomization>: whether it lists the stack.
+e2e_full_lists() {
+  yq -e '.resources // [] | any_c(. == "lgtm")' "$E2E_PROJECT/kubernetes/small/$1/kustomization.yaml" >/dev/null 2>&1
+}
+
+# e2e_full_waits <output>: the stack waits: nothing lists it, and the output names each thing it waits for.
+e2e_full_waits() {
+  local file layer
+  for layer in apps configs/platform-monitoring; do
+    ! e2e_full_lists "$layer" || e2e_fail observability "$layer lists a stack whose folder is not filled in"
+  done
+  for file in object-storage.yaml object-storage-egress.yaml observability-s3.sops.yaml grafana-oidc.sops.yaml alertmanager-dead-mans-switch.sops.yaml; do
+    grep -qE "^ *(lgtm: +)?$F_LGTM/$file " "$1" || e2e_fail observability "the output does not name $file, which the stack waits for"
+  done
+}
+
 # Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets. The commands make the hosts' password and the ingest's list.
 e2e_full_observability() {
-  local p=$E2E_PROJECT bucket endpoint
+  local p=$E2E_PROJECT bucket endpoint layer
   for bucket in "${F_BUCKETS[@]}"; do
     autark8s-dev bucket add "$bucket" --namespace "$E2E_NS" >/dev/null
   done
-  e2e_adopter autark8s observability set --cluster small --apply
-  e2e_adopter autark8s cluster component add small app:lgtm
+  e2e_adopter autark8s observability set --cluster small --apply | tee "$E2E_WORK/ingest-set.out"
+  e2e_full_waits "$E2E_WORK/ingest-set.out"
+  e2e_adopter autark8s cluster sync small --files-only | tee "$E2E_WORK/ingest-waits.out"
+  e2e_full_waits "$E2E_WORK/ingest-waits.out"
   endpoint=$(e2e_s3 .endpoint)
   endpoint=${endpoint#https://}
   ENDPOINT=$endpoint MIMIR=${F_BUCKETS[0]} LOKI=${F_BUCKETS[1]} TEMPO=${F_BUCKETS[2]} yq -i '.data = {
@@ -171,6 +189,9 @@ e2e_full_observability() {
   e2e_full_secret lgtm/grafana-oidc "$F_LGTM/grafana-oidc.sops.yaml" client-secret unused
   e2e_full_requests
   e2e_adopter autark8s cluster sync small --files-only
+  for layer in apps configs/platform-monitoring; do
+    e2e_full_lists "$layer" || e2e_fail observability "one sync does not list the stack in $layer once its folder is filled in"
+  done
   git -C "$p" add -A
   e2e_adopter autark8s check || e2e_fail observability "the project with observability fails its checks"
   if e2e_broken full:certificates; then

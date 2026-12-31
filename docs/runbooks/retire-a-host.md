@@ -11,6 +11,8 @@ Work in the project's root. Note the `<address>` in `topology/hosts/<host>.yaml`
 
 ## 1. Move or remove its VMs
 
+**Check the workers before the first move. Stop if removing those on this host would leave a cluster with no worker, or take away its last data disk:** there are no steps for that yet.
+
 [Move](move-a-control-plane.md) each control plane on it, and [remove](../procedures/remove-a-worker.md) each worker.
 
 ## 2. Take it out of each cluster

@@ -83,6 +83,7 @@ for cluster in "${clusters[@]}"; do
   for component in "${components[@]}"; do autark8s add component "$cluster" "$component"; done
 done | tee "$said"
 asked_secrets "$said" autark8s-secret-skeleton --secret
+use_store
 own_script 'autark8s-check --only cluster-vars --only storage-classes' 'autark8s-tofu "$1" plan'
 git remote add origin "git@github.com:$repository.git"
 lock_providers

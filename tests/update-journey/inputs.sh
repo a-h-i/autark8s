@@ -83,6 +83,16 @@ use_idp() {
   done
 }
 
+# use_store: the object store of the stack of obs.
+use_store() {
+  local file
+  for file in kubernetes/obs/apps/lgtm/object-storage.yaml kubernetes/obs/apps/lgtm/object-storage-egress.yaml; do
+    sed 's/s3\.region-1\.example\.com/objects.example.net/g; s/example-observability-/journey-/g' "$file" >"$file.new"
+    cat "$file.new" >"$file"
+    rm "$file.new"
+  done
+}
+
 # lock_providers: each root's provider lock, made once the plugin cache has the providers: OpenTofu records more hashes of one it
 # downloads than of one it finds there. One at a time: the cache is not safe to fill twice at once.
 lock_providers() {

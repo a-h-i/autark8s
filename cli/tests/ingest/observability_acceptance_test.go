@@ -525,7 +525,7 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 			unset, []string{`\bci\b`, `(?i)alloy`},
 		},
 		"the LGTM stack": {
-			func(t *testing.T, p ingestProject) { p.must(t, "cluster", "component", "add", "mon", "app:lgtm") },
+			func(t *testing.T, p ingestProject) { p.bringsUpLGTM(t, "mon") },
 			unset, []string{`\bmon\b`, `(?i)\blgtm\b`},
 		},
 		"an addition, and a sync after the cluster sends no signal": {
@@ -544,7 +544,7 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 		},
 		"an addition, and an ingest that leaves the cluster without a credential": {
 			func(t *testing.T, p ingestProject) {
-				p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+				p.bringsUpLGTM(t, "mon")
 				p.hasOwnFilter(t, "mon")
 			},
 			[]string{"observability", "set", "--url", ingestOutside, "--apply"}, []string{`\bmon\b`, ownFilter},

@@ -5,7 +5,8 @@ package component
 
 import "github.com/a-h-i/autark8s/cli/internal/kustomization"
 
-var lgtm = Component{
+// LGTM is the stack of the project's ingest: `autark8s cluster sync` adds it, and no person does.
+var LGTM = Component{
 	Name:    "app:lgtm",
 	Summary: "LGTM: Mimir, Loki, Tempo, Grafana and Alertmanager, for the cluster that holds every cluster's signals",
 	Starters: []Starter{
@@ -25,11 +26,6 @@ var lgtm = Component{
 		{File: "kubernetes/%s/apps/lgtm/grafana-oidc.sops.yaml", Name: "lgtm/grafana-oidc", Keys: "client-secret"},
 		{File: "kubernetes/%s/apps/lgtm/ingest-htpasswd.sops.yaml", Name: "lgtm/ingest-htpasswd", Keys: ".htpasswd"},
 		{File: "kubernetes/%s/apps/lgtm/alertmanager-dead-mans-switch.sops.yaml", Name: "lgtm/alertmanager-dead-mans-switch", Keys: "url"},
-	},
-	Changes: []Change{
-		{File: "kubernetes/%s/apps/lgtm/object-storage.yaml", What: "the object store's endpoint, region and three buckets; create the buckets first"},
-		{File: "kubernetes/%s/apps/lgtm/object-storage-egress.yaml", What: "the same endpoint"},
-		{File: "kubernetes/settings/operator-oidc-vars.yaml", What: "your OpenID Connect provider, and Grafana's client ID and endpoints at it"},
 	},
 }
 
@@ -93,7 +89,7 @@ var zot = Component{
 var radar = Component{
 	Name:     "app:radar",
 	Summary:  "Radar: a view of the cluster's resources and their health, behind single sign-on",
-	Needs:    []string{"app:lgtm"},
+	Needs:    []string{LGTM.Name},
 	Starters: []Starter{{From: "radar", To: "apps/radar"}},
 	Entries: map[string][]kustomization.Entry{"apps": {
 		{List: "resources", Value: "radar"},

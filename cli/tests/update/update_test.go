@@ -29,6 +29,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const (
@@ -156,11 +157,24 @@ func git(t *testing.T, root string, args ...string) string {
 // testRepo is the repository newProject's project syncs from.
 const testRepo = "ssh://git@github.com/example-org/example-project"
 
-// addLGTM makes the cluster the project's ingest, and adds LGTM to it.
+// addLGTM makes the cluster the project's ingest, and lists LGTM in it by hand.
 func addLGTM(t *testing.T, root, cluster string) {
 	t.Helper()
 	autark8s(t, "--project", root, "observability", "set", "--cluster", cluster, "--apply")
-	autark8s(t, "--project", root, "cluster", "component", "add", cluster, "app:lgtm")
+	for _, layer := range []string{"apps", "configs/platform-monitoring"} {
+		file := "kubernetes/" + cluster + "/" + layer + "/kustomization.yaml"
+		list, err := yamledit.Parse([]byte(read(t, root, file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		list.Docs()[0].Append("lgtm", "resources")
+		listed, err := list.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, file, string(listed))
+	}
+	autark8s(t, "--project", root, "cluster", "sync", cluster, "--files-only")
 }
 
 // buildProject renders into root a project pinned to tools with a cluster for each name and commits it. The first cluster's OCIRepository pins a digest; its modules are by tag.

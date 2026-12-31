@@ -194,6 +194,14 @@ prometheus.remote_write "default" {
       username = "{{ alloy_ingest_username }}"
       password = sys.env("ALLOY_INGEST_PASSWORD")
     }
+    queue_config {
+      min_backoff       = "30ms"
+      max_backoff       = "5s"
+      retry_on_http_429 = true
+    }
+  }
+  wal {
+    max_keepalive_time = "8h"
   }
   external_labels = { host = constants.hostname }
 }

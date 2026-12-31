@@ -284,7 +284,7 @@ func TestTheLastVMOfAClusterIsNotDropped(t *testing.T) {
 		seen := Seen{Host: "atlas", Hosts: c.hosts, Clusters: []Cluster{{Name: "ci", held: files.Clusters[0].held,
 			Topology: topology.Cluster{Hosts: c.hosts, Nodes: []topology.Node{{Name: "cp-1", Host: "atlas", ControlPlane: true}}}}}}
 		_, err := seen.Decide([]Choice{dropOf("ci", "cp-1")})
-		if err == nil || !strings.HasPrefix(err.Error(), c.want) || !strings.HasSuffix(err.Error(), "as with --move ci/cp-1=<host>") {
+		if err == nil || !strings.HasPrefix(err.Error(), c.want) || !strings.HasSuffix(err.Error(), "as with --move ci/cp-1=<host>; to add a server first: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/#if-the-other-hosts-have-no-room") {
 			t.Errorf("%s: got %v, want %s", name, err, c.want)
 		}
 	}
