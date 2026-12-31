@@ -115,6 +115,26 @@ func TestTheUpdateKeepsARepositoryItHasNoPlaceFor(t *testing.T) {
 	}
 }
 
+func TestTheUpdateRefusesARepositoryFileItCannotReadWhole(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ more, says string }{
+		"a broken second document": {"---\nx: [\n", "yaml: cannot read line 12: did not find expected node content"},
+		"a key twice":              {"  extra: 1\n  extra: 2\n", "yaml: cannot read line 11: a key is already defined in this map"},
+	} {
+		root := v010Repo(t, "REPO_URL: https://github.com/o/p", "REPO_SYNC_URL: ssh://git@github.com/o/p")
+		text := read(t, root, repoVarsPath) + tc.more
+		write(t, root, repoVarsPath, text)
+		settings := read(t, root, "autark8s.yaml")
+		changed, err := (update.RepoBlock{}).Apply(update.Env{Root: root, Out: io.Discard})
+		if err == nil || !strings.HasSuffix(err.Error(), repoVarsPath+": "+tc.says) || len(changed) > 0 {
+			t.Errorf("%s: changed %v, %v", name, changed, err)
+		}
+		if read(t, root, repoVarsPath) != text || read(t, root, "autark8s.yaml") != settings {
+			t.Errorf("%s: wrote a file", name)
+		}
+	}
+}
+
 func TestTheUpdateTakesAnImageAutomationFileOnlyWhenItHoldsTheSettings(t *testing.T) {
 	t.Parallel()
 	const data = "IMAGE_AUTOMATION_BRANCH: deploy"

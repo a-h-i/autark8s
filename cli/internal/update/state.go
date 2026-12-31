@@ -13,15 +13,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // Kind is why a step could not settle a file.
@@ -260,13 +258,6 @@ func hasMarkers(raw []byte) bool {
 
 // checkYAML reads every document of raw, and refuses a key a map holds twice.
 func checkYAML(raw []byte) error {
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	for {
-		var doc any
-		if err := dec.Decode(&doc); err == io.EOF {
-			return nil
-		} else if err != nil {
-			return err
-		}
-	}
+	_, err := yamledit.Parse(raw)
+	return err
 }

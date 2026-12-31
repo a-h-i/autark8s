@@ -246,6 +246,23 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 	}
 }
 
+func TestAComponentThatCannotBeReadWholeStopsTheMove(t *testing.T) {
+	t.Parallel()
+	for text, says := range map[string]string{
+		"kind: Component\npatches: []\npatches: []\n": "yaml: cannot read line 3: a key is already defined in this map",
+		"kind: Component\n---\nx: [\n":                "yaml: cannot read line 4: did not find expected node content",
+	} {
+		root := v023Project(t, v023Settings, map[string]alloyCluster{"observability": local, "ci": {remote.resources, "  - ours\n" + threeSignals + remoteWriter, true}})
+		if err := os.MkdirAll(filepath.Join(root, "kubernetes/ci/controllers/ours"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, "kubernetes/ci/controllers/ours/kustomization.yaml", text)
+		if _, _, err := stateIngest(t, root); err == nil || !strings.HasSuffix(err.Error(), "ours/kustomization.yaml: "+says) {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
 func TestAPartOfAlloyInAFolderOfTheClustersKeepsItAsItIs(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
