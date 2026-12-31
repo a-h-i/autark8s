@@ -20,6 +20,10 @@ Read on 2026-12-30 in the source of the versions named, unless a line says it wa
 
 - **It exits 0 for a file that etcd refuses.** Run on 2026-12-30 with one changed byte: it printed the hash, and only `talosctl get etcdmembershipstatus` said `expected sha256 …, got …`. etcd went back to waiting, and a good file was recovered right after.
 
+- **After a refusal, the old error stays in `etcdmembershipstatus`** until etcd is started again ([`membership.go`](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/etcd/membership.go), from the source). A second try that looks at once reads the first one's error.
+- **It guards only the node it is sent to.** It refuses one that is not a control plane, is not in time or has data, and asks nothing about the others.
+- **Talos 1.14 has no `etcdmembershipstatus`,** and leaves the data of a refused file in place ([`etcd.go`](https://github.com/siderolabs/talos/blob/v1.14.9/internal/app/machined/pkg/system/services/etcd.go), from the source).
+
 The pages avoid the first two today, by building the path from the cluster's name.
 
 ## Raising the revision
@@ -48,7 +52,8 @@ Not run: that value on a Kubernetes cluster, and several control planes.
 Read from the snapshots of the cluster above with [auger](https://github.com/etcd-io/auger) 1.0.3, in 24 ms:
 
 - **The ConfigMap `kube-system/cilium-config`** holds `cluster-name`, `cluster-id` and `ipv4-native-routing-cidr`. The name and the ID are those in `topology/clusters/<cluster>.yaml`.
-- **The ConfigMap `kube-root-ca.crt`** holds the Kubernetes CA, the same as the cluster's own. Not looked at: a cluster whose CA was rotated.
+- **The ConfigMap `kube-root-ca.crt`** holds the Kubernetes CA, the same as the cluster's own. After a rotation the two differ, and on Talos 1.15 it can hold several CAs.
+- **Secrets are encrypted with secretbox,** which fails with the wrong key ([Kubernetes 1.37.4](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/apiserver/pkg/storage/value/encrypt/secretbox/secretbox.go)). The key is `secretboxencryptionsecret` in the cluster's Talos secrets, or `aescbcencryptionsecret` in an old bundle. Not run: opening a Secret of a snapshot with it.
 
 ## `talos-backup`
 
