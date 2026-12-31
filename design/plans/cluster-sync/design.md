@@ -160,7 +160,7 @@ What a machine needs next depends on where it stands: on the old version, with t
 - **A pure function reads the phase from the newest snapshot.** It is not stored, so a new sync carries on from what is there.
 - **A strategy asks each machine's phase for its steps,** and orders them.
 - **It comes with the Talos strategy.** A Kubernetes upgrade needs none, since `talosctl upgrade-k8s` visits the nodes itself and skips what is done.
-- **It leaves room for hosts:** probing a server is a gatherer, a host has phases of its own, and a playbook is a step whose `Preview` is its dry run. This plan builds none of that.
+- **It leaves room for hosts:** probing a server is a gatherer, a host has phases of its own, and a playbook is a step whose `Preview` is its dry run. The first of it is [what a cluster needs of a host](#hosts).
 
 ## Rules
 
@@ -210,34 +210,41 @@ sequenceDiagram
 
 ## What waits for what
 
-| Sub-plan   | Waits for                                       | Why                                                                                                                                                                                                               |
-| ---------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kubernetes | nothing                                         |                                                                                                                                                                                                                   |
-| DNS        | each action for itself, [below](#dns)           | Its actions differ in what needs them                                                                                                                                                                             |
-| Files      | nothing                                         | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                                       |
-| Machines   | Kubernetes, and the API's name where it is used | A node made on the newer version can't join an older API server. OpenTofu bootstraps a new cluster through the API's name ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), and waits 20 minutes for it |
+| Sub-plan      | Waits for                                                     | Why                                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kubernetes    | nothing                                                       |                                                                                                                                                                                              |
+| Hosts, before | nothing                                                       | The cluster's bridge and firewall on a host new to it, and its [API proxy](../../networking/api-proxy.md): the new control plane on its own host, and that host as a backup on the others    |
+| DNS           | each action for itself, [below](#dns)                         | Its actions differ in what needs them                                                                                                                                                        |
+| Files         | nothing                                                       | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                  |
+| Machines      | Kubernetes, Hosts before, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies |
+| Hosts, after  | Machines, and five minutes since the API's record changed     | The proxy leaves a host that runs no control plane any more, and the others drop it as a backup. Until the record's time to live has passed, clients still come to it                        |
+
+### Hosts
+
+The API's record names hosts, and the HAProxy on each host answers. A record without its proxy leads nowhere, so both are in the plan.
+
+- **A host whose proxy is set up serves the API before its own control plane runs:** it passes connections to the other hosts. So the record can change as soon as the proxies are ready.
+- **First a guard:** a dry run of the host's setup says whether something is missing. The steps that need the host are then held, and the way on is `autark8s host configure <host>`.
+- **Then a step,** which runs a play of its own with only what a cluster needs of a host: the bridge, the firewall and the proxy. `host configure` also sets up storage, the boot loader and SSH, which a sync of a cluster has no reason to change.
+- **A reload keeps open connections,** so the other clusters of a host are not disturbed.
 
 ### DNS
 
 The DNS strategy makes a sub-plan for each action, and gives each its own order:
 
-| Action                                                       | Waits for                                                         |
-| ------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Make a zone                                                  | nothing                                                           |
-| Write a record and its marker                                | its zone                                                          |
-| Delegate a zone from its parent                              | its records, and the parent's zone: a name resolves from then on  |
-| Grant the cluster's writer a zone                            | the zone                                                          |
-| Put an address in the API's record, on a new cluster         | its zone. Machines wait for it, and for the zone's delegation     |
-| Take an address out, where a control plane leaves a host     | Kubernetes. Machines wait for it                                  |
-| Add an address, where a control plane comes to a host        | Machines: no name points at a control plane that is not there yet |
-| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                            |
+| Action                                                       | Waits for                                                        |
+| ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Make a zone                                                  | nothing                                                          |
+| Write a record and its marker                                | its zone                                                         |
+| Delegate a zone from its parent                              | its records, and the parent's zone: a name resolves from then on |
+| Grant the cluster's writer a zone                            | the zone                                                         |
+| Change the addresses in the API's record                     | its zone, and Hosts before                                       |
+| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                           |
 
-- **The strategy picks the order from the facts.** The same record is written before the machines on a new cluster, and changed around them on one that runs.
-- **An upgrade that fails holds the machines, and with them each change of the API's record.** App zones and files go on.
 - **An app zone that fails holds only what is below it.** Today it stops the machines too.
 - **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
 - **external-dns makes the apps' records,** not sync.
-- **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3. Moving a control plane on that order is proven live there.
+- **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3.
 
 - **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. Talos gets its place in the sketch that comes first.
 - **While the machines are held, sync says not to push the files yet.** Flux would apply them before the nodes they need exist.
@@ -296,6 +303,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 0. **A sketch that is thrown away:** the Talos upgrade written against these types, before they are built. It shows whether middleware, branches and phases are needed as described, and gives Talos its row of edges.
 1. **The core,** with today's behaviour and output, in two pull requests: `cluster upgrade` alone, which is the smallest, and then `cluster sync` with every step waiting for the one before it, as today.
 2. **The new dry run:** the graph and `--verbose`.
-3. **Independent steps go on** after one fails: the edges become those of the table above.
+3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version.
-5. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.
+5. **The hosts as steps:** sync sets up what the cluster needs of them, before and after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live.
+6. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.

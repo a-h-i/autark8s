@@ -27,15 +27,21 @@
 
 ### Steps that do not depend on a failed one go on
 
-- **Decided (the maintainer, 2026-12-31).** App zones and the files go ahead when an upgrade fails. The machines and the API's record are held.
+- **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
 - **Rejected:** stopping the whole sync, as it does today.
 
 ### Each DNS action is a sub-plan with its own order
 
 - **Decided (the maintainer, 2026-12-31).** Making a zone, delegating it, granting it, and adding, changing and deleting a record are different sub-plans.
-- **Why:** the API's record names the hosts with a control plane. In one DNS step that goes on after a failed upgrade, it would name a control plane that was never made.
-- **Proposed (the line lead, 2026-12-31):** where others keep running, a control plane's address leaves the record before the machines change and a new one comes after them. Deletes come after the machines. Today all DNS comes before them.
+- **Why:** they need different things, and different things need them. The API's record needs the hosts' proxies, and an app zone needs only its parent.
+- **Proposed (the line lead, 2026-12-31):** deletes come after the machines. Today all DNS comes before them.
 - **Rejected:** one DNS step, and one for each zone.
+
+### The hosts are part of the plan
+
+- **Decided (the maintainer, 2026-12-31):** the API's record is worth nothing without the hosts' HAProxy, so a sync has to take the hosts into account.
+- **Proposed (the line lead, 2026-12-31):** first as a guard that names `host configure`, then as a step with a play of its own for the bridge, the firewall and the proxy.
+- **Rejected:** running the whole of `host configure` from a sync. It also sets up storage, the boot loader and SSH.
 
 ### `cluster upgrade` stays, on the same parts
 
