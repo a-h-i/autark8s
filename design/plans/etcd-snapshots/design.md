@@ -4,14 +4,13 @@ Status: approved 2026-12-31
 
 What is wanted and why is in [outline.md](outline.md), and what was decided in [decisions.md](decisions.md).
 
-**Iterations 1 to 3 are built, and 4 can start.** The facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) that they rest on is merged.
+**Iterations 1 to 3 are built, and 4 can start.**
 
 ## Goals
 
 - A cluster with a bucket gets snapshots on a schedule, and someone is told when they stop.
 - A snapshot opens and restores the same way however it was taken.
 - A damaged snapshot, or another cluster's, is refused before etcd sees it.
-- After a restore, what kept running (kubelets, Cilium, controllers) follows the cluster again without a restart by hand.
 - A person takes one with one command, before risky work.
 
 ## Architecture
@@ -37,4 +36,4 @@ Each is one pull request.
 Beside them:
 
 - **In CI,** [a restore on Talos in containers](iterations/ci-snapshot-containers-scenarios.md) keeps `talos-backup` and our commands together. It lands in parts.
-- **On the dev platform,** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
+- **On the dev platform,** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They can run now, and stay as a live test.
