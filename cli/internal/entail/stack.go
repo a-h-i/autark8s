@@ -47,13 +47,16 @@ type Stack struct {
 	// Listed says the plan lists the stack, which waits for nothing.
 	Listed bool
 	// Others are the clusters that still list a stack.
-	Others []string
+	Others []OtherStack
 	// Missing are the things the stack waits for.
 	Missing []Missing
 	// SignIn and Switch are the files that still have the starter's sign-in provider, and its host of the dead man's switch. The stack
 	// does not wait for them.
 	SignIn, Switch string
 }
+
+// OtherStack is a cluster that lists a stack in its apps' kustomization, File, relative to the project's root.
+type OtherStack struct{ Cluster, File string }
 
 // Lack is what is wrong with a thing the stack waits for.
 type Lack int
@@ -166,8 +169,12 @@ func (p *Plan) examineStack() error {
 	if !named.platform {
 		p.lacks(Missing{Lack: NoPlatform, File: p.kustomizationIn(LGTMFolder(cluster))})
 	}
+	starters, err := startersStore()
+	if err != nil {
+		return err
+	}
 	for _, file := range named.files {
-		if err := p.examineFile(file); err != nil {
+		if err := p.examineFile(file, starters); err != nil {
 			return err
 		}
 	}
@@ -184,7 +191,11 @@ func (p *Plan) lacks(m Missing) { p.Stack.Missing = append(p.Stack.Missing, m) }
 // noteOtherStacks notes the project's other clusters whose apps list a stack.
 func (p *Plan) noteOtherStacks() error {
 	all, _, err := LGTMStacks(p.root)
-	p.Stack.Others = slices.DeleteFunc(all, func(c string) bool { return c == p.ingest.Cluster })
+	for _, cluster := range all {
+		if cluster != p.ingest.Cluster {
+			p.Stack.Others = append(p.Stack.Others, OtherStack{cluster, p.kustomizationIn(path.Join("kubernetes", cluster, "apps"))})
+		}
+	}
 	return err
 }
 
@@ -245,6 +256,7 @@ type stackFiles struct {
 // fileNames is what a kustomization names files in.
 type fileNames struct {
 	Resources       []string    `yaml:"resources"`
+	Bases           []string    `yaml:"bases"`
 	Components      []string    `yaml:"components"`
 	Strategic       []string    `yaml:"patchesStrategicMerge"`
 	CRDs            []string    `yaml:"crds"`
@@ -257,6 +269,7 @@ type fileNames struct {
 	Replacements    []pathOf    `yaml:"replacements"`
 	ConfigMaps      []filesFrom `yaml:"configMapGenerator"`
 	SecretGenerator []filesFrom `yaml:"secretGenerator"`
+	OpenAPI         pathOf      `yaml:"openapi"`
 }
 
 type pathOf struct {
@@ -271,8 +284,9 @@ type filesFrom struct {
 
 // all are the entries, without what is written in place and what is fetched.
 func (k fileNames) all() []string {
-	out := slices.Concat(k.Resources, k.Components, k.Strategic, k.CRDs, k.Configurations, k.Generators, k.Transformers, k.Validators)
-	for _, p := range slices.Concat(k.Patches, k.JSON, k.Replacements) {
+	out := slices.DeleteFunc(slices.Concat(k.Resources, k.Bases, k.Components), isRepository)
+	out = slices.Concat(out, k.Strategic, k.CRDs, k.Configurations, k.Generators, k.Transformers, k.Validators)
+	for _, p := range slices.Concat(k.Patches, k.JSON, k.Replacements, []pathOf{k.OpenAPI}) {
 		out = append(out, p.Path)
 	}
 	for _, g := range slices.Concat(k.ConfigMaps, k.SecretGenerator) {
@@ -285,8 +299,14 @@ func (k fileNames) all() []string {
 		out = append(append(out, g.Envs...), g.Env)
 	}
 	return slices.DeleteFunc(out, func(entry string) bool {
-		return entry == "" || strings.ContainsAny(entry, "\n?@") || strings.Contains(entry, "//")
+		return entry == "" || strings.HasPrefix(entry, "{") || strings.ContainsRune(entry, '\n') || strings.Contains(entry, "://")
 	})
+}
+
+// isRepository says whether kustomize fetches the resource with git, in the forms that name no scheme.
+func isRepository(entry string) bool {
+	return strings.HasPrefix(entry, "git@") || strings.HasPrefix(entry, "git::") || strings.HasPrefix(entry, "github.com/") ||
+		strings.Contains(entry, "?ref=") || strings.Contains(entry, "?version=")
 }
 
 // read takes in what the kustomization in folder names, and those of the folders it lists. A sync itself settles the entries of the
@@ -340,7 +360,7 @@ func (s *stackFiles) isFolder(rel string) bool {
 }
 
 // examineFile notes what the stack waits for in a file its kustomizations name.
-func (p *Plan) examineFile(named namedFile) error {
+func (p *Plan) examineFile(named namedFile, starters map[string]string) error {
 	folder := LGTMFolder(p.ingest.Cluster)
 	secret := stackSecret(p.ingest.Cluster, named.file)
 	keys := strings.Fields(secret.Keys)
@@ -349,10 +369,6 @@ func (p *Plan) examineFile(named namedFile) error {
 	} else if !there {
 		p.lacks(Missing{Lack: NoFile, File: named.file, NamedBy: named.by, Secret: secret.Name, Keys: keys})
 		return nil
-	}
-	starters, err := startersStore()
-	if err != nil {
-		return err
 	}
 	switch named.file {
 	case secret.File:

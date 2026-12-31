@@ -288,7 +288,9 @@ func describe(i project.Ingest, address string) string {
 
 // holdsBack says whether the ingest's stack waits for the cluster's to go, which its own lines say.
 func holdsBack(clusters []clusterPlan, cluster string) bool {
-	return slices.ContainsFunc(clusters, func(c clusterPlan) bool { return slices.Contains(c.files.Stack.Others, cluster) })
+	return slices.ContainsFunc(clusters, func(c clusterPlan) bool {
+		return slices.ContainsFunc(c.files.Stack.Others, func(o entail.OtherStack) bool { return o.Cluster == cluster })
+	})
 }
 
 // left says what the ingest leaves for a person.

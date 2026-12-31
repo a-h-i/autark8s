@@ -72,9 +72,11 @@ func TestAStackWaitsForEveryFileItsKustomizationsName(t *testing.T) {
 		t.Fatalf("a folder that names no file waits for %+v", got)
 	}
 	write(t, root, stackOwn, `kind: Kustomization
-resources: [../../../autark8s/apps/lgtm, mine, https://example.com/x.yaml]
+resources: [../../../autark8s/apps/lgtm, https://example.com/x.yaml, github.com/o/p?ref=v1]
+bases: [mine]
+openapi: { path: schema.json }
 patches:
-  - path: a-patch.yaml
+  - path: a@patch.yaml
   - patch: "in: place"
 configMapGenerator:
   - name: x
@@ -84,7 +86,8 @@ configMapGenerator:
 	write(t, root, stackFolder+"mine/kustomization.yaml", "kind: Kustomization\nresources: [nested.yaml]\n")
 	want := map[string]string{
 		stackFolder + "mine/nested.yaml": stackFolder + "mine/kustomization.yaml",
-		stackFolder + "a-patch.yaml":     stackOwn,
+		stackFolder + "a@patch.yaml":     stackOwn,
+		stackFolder + "schema.json":      stackOwn,
 		stackFolder + "a-file.txt":       stackOwn,
 		stackFolder + "an.env":           stackOwn,
 	}
@@ -174,5 +177,14 @@ func TestAStackWithAPatchThatDropsThePeriodsIsNotListed(t *testing.T) {
 	write(t, root, stackFolder+"mine.yaml", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: null }\n")
 	if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), "mine.yaml") {
 		t.Errorf("got %v, want a refusal that names the patch", err)
+	}
+}
+
+func TestAStackReachedThroughBasesRuns(t *testing.T) {
+	root := waiting(t)
+	write(t, root, appsFile, "kind: Kustomization\nbases: [lgtm]\n")
+	before := read(t, root, appsFile)
+	if p := sync(t, root); p.Stack.Cluster != "" || read(t, root, appsFile) != before {
+		t.Errorf("a stack that runs is taken for one that does not: %+v", p.Stack)
 	}
 }

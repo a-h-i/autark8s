@@ -74,7 +74,7 @@ Commit and push, and Flux brings it up.
 - the list of the ingest's users, which sync makes (step 5);
 - another cluster of the project to stop listing an LGTM. A project runs one at a time, and nothing takes the old one out for you.
 
-While it waits, the cluster's other apps are untouched, and `autark8s check` passes and prints the same lines. A file you wrote is never written over. A line `lgtm` you take out comes back at the next sync: to run no stack there, state another ingest or none.
+While it waits, the cluster's other apps are untouched, and `autark8s check` prints the same lines and does not fail for it. It fails on an empty value in a Secret, as always. A file you wrote is never written over. A line `lgtm` you take out comes back at the next sync: to run no stack there, state another ingest or none.
 
 **What the project's files can't show is not waited for,** and the stack's pods then wait or fail in the cluster: that the buckets exist, that the cluster has a default StorageClass and room on its data disk, and that sign-in works.
 

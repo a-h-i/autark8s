@@ -21,7 +21,7 @@ func Stack(s entail.Stack, t entail.Tenants) []string {
 	}
 	lines := []string{fmt.Sprintf("%s does not run LGTM yet. Once nothing below is missing, `autark8s cluster sync %s` adds it:", s.Cluster, s.Cluster)}
 	for _, other := range s.Others {
-		lines = append(lines, fmt.Sprintf("  %s still lists an LGTM, and a project runs one at a time: take `lgtm`, or your folder that takes it in, out of kubernetes/%s/apps/kustomization.yaml", other, other))
+		lines = append(lines, fmt.Sprintf("  %s still lists an LGTM, and a project runs one at a time: take `lgtm`, or your folder that takes it in, out of %s", other.Cluster, other.File))
 	}
 	for _, m := range s.Missing {
 		lines = append(lines, "  "+missing(s.Cluster, m))
