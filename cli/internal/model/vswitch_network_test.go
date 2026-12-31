@@ -131,6 +131,19 @@ func TestANetworkIsNotSetWhileAnAddressRuleBreaks(t *testing.T) {
 	}
 }
 
+func TestARepeatedSubnetStillMovesTheTablesAfterIt(t *testing.T) {
+	const a = "  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\n"
+	const b = "  - { ip: 192.0.2.8, mask: 29, gateway: 192.0.2.9 }\n"
+	root := switchProject(t, map[string]string{"blue": "name: blue\nvlan: 4000\nsubnets:\n" + a + a + b + "clusters: {}\n"})
+
+	change, err := taken(t, root, "blue").SetNetwork(4000, []topology.Subnet{subnet("192.0.2.0", "192.0.2.1"), subnet("192.0.2.8", "192.0.2.9")})
+
+	want := []MovedTable{{"192.0.2.0/29", 211, 210}, {"192.0.2.8/29", 212, 211}}
+	if err != nil || !reflect.DeepEqual(change.Moved, want) {
+		t.Errorf("%+v, %v, want %+v", change.Moved, err, want)
+	}
+}
+
 func TestAnIDIsNeverReplaced(t *testing.T) {
 	v := taken(t, switchProject(t, map[string]string{"ingress": ingressFile}), "ingress")
 	if err := v.SetID(43); err == nil || err.Error() != "invalid binding 43 for ingress" {

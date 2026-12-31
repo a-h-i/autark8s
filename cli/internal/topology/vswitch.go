@@ -82,9 +82,11 @@ func KeepOrder(had, routed []Subnet) []Subnet {
 // RoutingTables is the routing table of each IPv4 subnet.
 func RoutingTables(subnets []Subnet) map[string]int {
 	tables := map[string]int{}
+	table := 210
 	for _, s := range subnets {
 		if ip, _ := netip.ParseAddr(s.IP); ip.Is4() {
-			tables[s.CIDR()] = 210 + len(tables)
+			tables[s.CIDR()] = table
+			table++
 		}
 	}
 	return tables
