@@ -31,14 +31,13 @@ You restore the state it still holds, saved first.
 1. **Save the state first:**
 
    ```sh
-   folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     talosctl -n <ip> etcd snapshot "$folder/etcd-<running>.snapshot"
+   autark8s cluster snapshot take <cluster> --node <running>
    ```
 
-   - Expected: `etcd snapshot saved`, with a hash, a revision and a key count.
-   - **An error, or nothing after a minute:** you have no snapshot. End the command with Ctrl-C and stop.
+   - Expected: a warning that its etcd has no leader, then the file's path.
+   - **An error:** you have no snapshot. Stop.
 
-2. **Copy the file to a private place of your own.** A logout or a reboot can delete it from that folder.
+2. **Copy the file to a private place of your own,** off this machine, and keep its name.
 
 **etcd has no data or can't start**
 
@@ -54,21 +53,9 @@ You restore your snapshot. A move's `etcd-before-move.snapshot` isn't one to use
    - Expected: [etcd has no data](../../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data.
    - **If it says `Running`,** this isn't your case, whatever `HEALTH` says: it may hold newer state than your snapshot. Go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md).
 
-2. **Find the snapshot:**
+2. **Find the snapshot,** one you or another admin took, and put it in a private folder of your own. You check it below.
 
-   ```sh
-   snapshot=
-   if folder="$(autark8s cluster runtime-folder <cluster>)"; then
-     snapshot="$folder/etcd.snapshot"
-     test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot, don't wipe"
-   else
-     echo "STOP: no runtime folder, don't wipe"
-   fi
-   ```
-
-   - Expected: the file listed. You can say which cluster it is from and when it was taken: the date shown can be a copy's. Copy it to a private place of your own: a logout or a reboot can delete it from that folder.
-   - **On `STOP: no runtime folder`,** don't wipe and copy nothing: fix the error printed above it, then run the block again.
-   - **On `STOP: no snapshot`,** copy one kept elsewhere to `"$snapshot"` with `cp`, and check again. If there is none, don't wipe here, since the disk may hold the only copy: [recreate the cluster](recreate-a-cluster.md), which saves it first.
+   - **If there is none,** don't wipe here, since the disk may hold the only copy: [recreate the cluster](recreate-a-cluster.md), which saves it first.
 
 3. **If etcd can't start, save its file** with only [step 2 of recreating a cluster](recreate-a-cluster.md#2-save-etcds-file): the wipe deletes it. Then come back.
 
@@ -96,6 +83,28 @@ ssh root@<host> 'pools=$(virsh pool-list --all --name) || exit 1; for p in $pool
 - **A VM is `shut off`:** don't wipe. [That page](../../troubleshooting/control-plane-vm-stopped.md) says whether to start it.
 - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state. Only a host that is gone for good is [taken out of the project first](../remove-a-host-that-is-gone-for-good.md), and only while `<running>` says `no leader`: with an etcd that has no data or can't start, there are no steps for it yet.
 
+### Check the snapshot
+
+`<file>` is the path of the snapshot you just took or found, encrypted or plain:
+
+```sh
+snapshot=<file>
+autark8s cluster snapshot verify <cluster> "$snapshot"
+```
+
+- Expected: it is whole, its Secrets open with the cluster's key, and it was taken when you think.
+- **If it says `taken: unknown`,** ask who took it. If nobody can say when that was, don't wipe.
+- **If it prints an error, don't wipe.** Keep the file as it is. If you took it just now, stop. Otherwise look for another snapshot or another copy of this one.
+
+If its name ends in `.age`, decrypt it. A plain one is ready:
+
+```sh
+autark8s cluster snapshot decrypt "$snapshot"
+```
+
+- Expected: the path of the plain snapshot, beside it, which ends in `.snap`. If that file is there already, you have decrypted it before: go on.
+- **On any other error, don't wipe.**
+
 ## 2. Wipe etcd's data
 
 **If etcd has no data,** there is nothing to wipe: go to step 3.
@@ -103,16 +112,18 @@ ssh root@<host> 'pools=$(virsh pool-list --all --name) || exit 1; for p in $pool
 **This can't be undone.** Go on only if all of this is true:
 
 - Every check in step 1 passed.
-- The snapshot and your copy of it are complete, and if etcd can't start, you have a complete copy of its file. Nothing here checks that: a file cut short is listed too.
+- You have a copy of the snapshot elsewhere, and if etcd can't start, a complete copy of its file. Nothing here checks that file: one cut short is listed too.
 - You accept what is lost: the changes made after the snapshot, and with `no leader` also writes that `<running>` never received. If you can't, or don't know, stop.
 
 `EPHEMERAL` is Talos's writable state partition, which holds etcd's data.
 
 ```sh
-talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL
+autark8s cluster snapshot verify <cluster> "${snapshot%.zst.age}" &&
+  talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL
 ```
 
-- Expected: the command ends after about a minute. The node reboots, and keeps its config.
+- Expected: the snapshot is whole, and the wipe ends after about a minute. The node reboots, and keeps its config.
+- **If `verify` prints an error,** nothing was wiped: go back to [checking the snapshot](#check-the-snapshot).
 
 ## 3. Check that etcd waits
 
@@ -135,16 +146,16 @@ talosctl -n <ip> get machinestatus
 
 Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapshot: both start an empty cluster.
 
-1. **Recover** from the file of step 1. `<file>` is `etcd-<running>.snapshot` if etcd said `no leader`, otherwise `etcd.snapshot`:
+1. **Recover** from the snapshot of step 1:
 
    ```sh
-   folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     talosctl -n <ip> bootstrap --recover-from="$folder/<file>"
+   autark8s cluster snapshot verify <cluster> "${snapshot%.zst.age}" &&
+     talosctl -n <ip> bootstrap --recover-from="${snapshot%.zst.age}"
    ```
 
-   - Expected: that file, with its hash, revision and key count, and no error.
-   - **`no such file or directory`:** nothing ran. Correct the name, and run it again.
-   - **Another error,** even after the hash: stop here, and don't wipe again. etcd has not taken the snapshot, which is still untried. Keep the node and every copy of the snapshot.
+   - Expected: the snapshot is whole, then `talosctl` prints its hash, revision and key count, and no error.
+   - **An error of `verify`:** etcd was asked nothing. In a new shell, set `snapshot` to the file of step 1 again, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
+   - **An error of `talosctl`,** even after the hash: stop here, and don't wipe again. etcd has not taken the snapshot, which is still untried. Keep the node and every copy of the snapshot.
 
 2. **Check etcd,** and again for a minute or two:
 
@@ -153,7 +164,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: `STATE` `Running` and `HEALTH` `OK`.
-   - **`Failed`, or not `Running` after a few minutes:** stop here, and don't wipe again. Keep the node and every copy of the snapshot. A damaged snapshot shows only here. If no other is left to try, go to [recreating a cluster](recreate-a-cluster.md).
+   - **`Failed`, or not `Running` after a few minutes:** stop here, and don't wipe again. Keep the node and every copy of the snapshot. If no other snapshot is left to try, go to [recreating a cluster](recreate-a-cluster.md).
 
    ```sh
    talosctl -n <ip> etcd members
@@ -235,4 +246,4 @@ kubectl delete node <dropped>
    - Expected: `<cluster> matches its topology: nothing changed`, or only changes that have nothing to do with the loss. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
    - **A line that creates or replaces `talos_cluster`:** never answer yes, it would start an empty etcd. There are no steps for this yet.
 
-**The restore is done.** Inspect your apps, and make again what was lost. Then [take a new snapshot](../../procedures/take-an-etcd-snapshot.md), and only after that delete the old one and its copies.
+**The restore is done.** Inspect your apps, and make again what was lost. Then [take a new snapshot](../../procedures/take-an-etcd-snapshot.md), and only after that delete the old one, its plain file and its copies.

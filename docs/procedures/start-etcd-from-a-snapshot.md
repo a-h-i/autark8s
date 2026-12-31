@@ -4,7 +4,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 - **Needs:**
   - a control plane that answers on its address and whose [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data): a new VM, or one whose etcd data was wiped;
-  - the snapshot file, `etcd.snapshot` in the cluster's runtime folder (`autark8s cluster runtime-folder <cluster>` prints it);
+  - the snapshot's path in the variable `snapshot`, and the plain file beside it, as the caller's page left them;
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
 - **Leaves:** every control plane an etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
@@ -19,19 +19,20 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
 1. **Recover, on one control plane only.** Others join it by themselves; a second recovery could start a second cluster:
 
    ```sh
-   folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     talosctl -n <ip> bootstrap --recover-from="$folder/etcd.snapshot"
+   autark8s cluster snapshot verify <cluster> "${snapshot%.zst.age}" &&
+     talosctl -n <ip> bootstrap --recover-from="${snapshot%.zst.age}"
    ```
 
-   - Expected: it prints the snapshot's hash, revision and key count, and no error.
-   - **Stop if it prints an error,** even after the hash: etcd has not taken the snapshot, which is still untried. Don't recover again or wipe. Keep the node and every copy of the snapshot: there are no steps for this yet.
+   - Expected: the snapshot is whole, then `talosctl` prints its hash, revision and key count, and no error.
+   - **If `verify` prints the error,** etcd was asked nothing. In a new shell, set `snapshot` again as the caller's page says, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
+   - **Stop if `talosctl` prints an error,** even after the hash: etcd has not taken the snapshot, which is still untried. Don't recover again or wipe. Keep the node and every copy of the snapshot: there are no steps for this yet.
 
    ```sh
    talosctl -n <ip> service etcd
    ```
 
    - Expected: `STATE` is `Running`; repeat the command for a minute or two.
-   - **Stop if `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot. If this is the cluster's only control plane and no other snapshot is left to try, go to [recreating a cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). With several, there are no steps for this yet. Damage can surface late: a damaged snapshot passes the first command and fails here. On Talos 1.15 `etcd` then stays not registered, and `talosctl -n <ip> get etcdmembershipstatus` says `failed to recover etcd from the snapshot` under `ERROR`.
+   - **Stop if `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot. If this is the cluster's only control plane and no other snapshot is left to try, go to [recreating a cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). With several, there are no steps for this yet. On Talos 1.15 `etcd` then stays not registered, and `talosctl -n <ip> get etcdmembershipstatus` says `failed to recover etcd from the snapshot` under `ERROR`.
    - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
