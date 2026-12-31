@@ -21,14 +21,15 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func snapshotCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "snapshot",
-		Short: "Take a snapshot of a cluster's etcd, open one, and check one before a restore",
+		Short: "Take a snapshot of a cluster's etcd, check one, open one, and restore one",
 	}
-	cmd.AddCommand(snapshotTakeCommand(), snapshotDecryptCommand(), snapshotVerifyCommand())
+	cmd.AddCommand(snapshotTakeCommand(), snapshotDecryptCommand(), snapshotVerifyCommand(), snapshotRestoreCommand())
 	return cmd
 }
 
@@ -102,6 +103,36 @@ func ownKeys(ctx context.Context, env tool.Env) etcdsnapshot.Identities {
 	return func() ([]age.Identity, error) { return secrets.Identities(ctx, env) }
 }
 
+// checkOwn refuses a snapshot that the cluster's key doesn't show to be its own.
+func checkOwn(ctx context.Context, env tool.Env, found etcdsnapshot.Snapshot, cluster, file string) error {
+	key, err := access.EncryptionKey(ctx, env, cluster)
+	if err != nil {
+		return err
+	}
+	if err := found.CheckKey(key); err != nil {
+		return fmt.Errorf("%s can't be taken for a snapshot of %s: %w", file, cluster, err)
+	}
+	return nil
+}
+
+// taken is when the snapshot was taken, for a person.
+func taken(file string) string {
+	at, ok := etcdsnapshot.TakenAt(file)
+	if !ok {
+		return "unknown, since the file's name doesn't say"
+	}
+	return at.UTC().Format(time.RFC3339) + ", by the file's name"
+}
+
+// elsewhere says that Cilium's settings in the snapshot name another cluster than the topology file; otherwise it is empty.
+func elsewhere(found etcdsnapshot.Snapshot, stated topology.Cluster) string {
+	whose := found.Elsewhere(stated.Name, stated.ID)
+	if whose == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s. The topology file says %q and %d", whose, stated.Name, stated.ID)
+}
+
 func snapshotDecryptCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "decrypt <file>",
@@ -143,20 +174,12 @@ func snapshotVerifyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			key, err := access.EncryptionKey(cmd.Context(), env, cluster)
-			if err != nil {
+			if err := checkOwn(cmd.Context(), env, found, cluster, file); err != nil {
 				return err
 			}
-			if err := found.CheckKey(key); err != nil {
-				return fmt.Errorf("%s can't be taken for a snapshot of %s: %w", file, cluster, err)
-			}
-			when := "unknown, since the file's name doesn't say"
-			if at, ok := etcdsnapshot.TakenAt(file); ok {
-				when = at.UTC().Format(time.RFC3339) + ", by the file's name"
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "the snapshot is whole, and a Secret in it opens with the cluster's key\ncluster: %s\nrevision: %d\ntaken: %s\n", cluster, found.Revision, when)
-			if whose := found.Elsewhere(stated.Name, stated.ID); whose != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s. The topology file says %q and %d\n", whose, stated.Name, stated.ID)
+			fmt.Fprintf(cmd.OutOrStdout(), "the snapshot is whole, and a Secret in it opens with the cluster's key\ncluster: %s\nrevision: %d\ntaken: %s\n", cluster, found.Revision, taken(file))
+			if whose := elsewhere(found, stated); whose != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), whose)
 			}
 			return nil
 		},
