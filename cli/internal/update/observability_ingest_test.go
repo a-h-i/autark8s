@@ -515,6 +515,7 @@ func TestAnIngestThatCannotBeOneStopsTheUpdateBeforeItIsWritten(t *testing.T) {
 		"a name":                  {"", map[string]alloyCluster{"mon-": local}, named + "https://observability.infra.example.com}}`"},
 		"a name and a bad url":    {badURL, map[string]alloyCluster{"mon-": local}, named + "https://<host>}}`"},
 		"a bad url, local writer": {badURL, map[string]alloyCluster{"mon": local}, wrong + "cluster: mon, url: https://<host>}}`"},
+		"two local writers":       {"", map[string]alloyCluster{"mon": local, "obs": local}, "the clusters mon and obs have Alloy's local writer, and one of them can be the project's ingest: state which, as `observability: {ingest: {cluster: mon}}`, with `url: https://observability.infra.example.com` beside it to keep the address everything sends to today"},
 		"a bad url, no writer":    {badURL, map[string]alloyCluster{"ci": remote}, wrong + "url: https://<host>}}`"},
 	} {
 		t.Run(name, func(t *testing.T) {

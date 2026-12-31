@@ -28,6 +28,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
+	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
 )
 
 const (
@@ -262,25 +263,7 @@ func TestUpdateFromV011AddsTheCompleteV020DashboardTree(t *testing.T) {
 	}
 }
 
-func read(t *testing.T, root, file string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(root, file))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
-
-func write(t *testing.T, root, file, content string) {
-	t.Helper()
-	path := filepath.Join(root, file)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
+var read, write = updatetest.Read, updatetest.Write
 
 type outcome struct {
 	out   string
