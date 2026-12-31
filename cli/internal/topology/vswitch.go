@@ -5,9 +5,7 @@
 package topology
 
 import (
-	"errors"
 	"fmt"
-	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -52,7 +50,7 @@ func ParseBlock(text string) (AddressBlock, error) {
 	}
 	p, err := netip.ParsePrefix(text)
 	if err != nil {
-		return AddressBlock{}, fmt.Errorf("address %q: write it as <address>/<prefix>", text)
+		return AddressBlock{}, fmt.Errorf("address %q is not an IPv4 address or block", text)
 	}
 	return AddressBlock{IP: p.Addr().String(), Prefix: p.Bits()}, nil
 }
@@ -62,30 +60,6 @@ func (b AddressBlock) CIDR() string { return fmt.Sprintf("%s/%d", b.IP, b.Prefix
 
 // CIDR is the subnet's address and mask.
 func (s Subnet) CIDR() string { return fmt.Sprintf("%s/%d", s.IP, *s.Mask) }
-
-// CheckSubnets refuses subnets that are not distinct networks with a gateway each, or more than the routing tables hold.
-func CheckSubnets(subnets []Subnet) error {
-	seen := map[netip.Prefix]bool{}
-	count := 0
-	for _, s := range subnets {
-		if s.Mask == nil {
-			return errors.New("missing subnet mask")
-		}
-		p, err := netip.ParsePrefix(s.CIDR())
-		gateway, gerr := netip.ParseAddr(s.Gateway)
-		if err != nil || gerr != nil || gateway.Zone() != "" || p.Masked() != p || gateway.Is4() != p.Addr().Is4() || seen[p] {
-			return errors.New("invalid or duplicate subnet or gateway")
-		}
-		seen[p] = true
-		if p.Addr().Is4() {
-			count++
-		}
-	}
-	if count > 43 {
-		return errors.New("more than 43 IPv4 routing tables")
-	}
-	return nil
-}
 
 // KeepOrder is the routed subnets, those the file has first and in its order, as their positions set the routing tables.
 func KeepOrder(had, routed []Subnet) []Subnet {
@@ -108,38 +82,14 @@ func KeepOrder(had, routed []Subnet) []Subnet {
 // RoutingTables is the routing table of each IPv4 subnet.
 func RoutingTables(subnets []Subnet) map[string]int {
 	tables := map[string]int{}
+	table := 210
 	for _, s := range subnets {
 		if ip, _ := netip.ParseAddr(s.IP); ip.Is4() {
-			tables[s.CIDR()] = 210 + len(tables)
+			tables[s.CIDR()] = table
+			table++
 		}
 	}
 	return tables
-}
-
-// AddressError is a cluster's address block that no subnet of the vSwitch takes.
-type AddressError struct {
-	Cluster string
-	Block   AddressBlock
-}
-
-func (e *AddressError) Error() string {
-	return fmt.Sprintf("%s address %s is not an aligned IPv4 block inside a subnet of the vSwitch", e.Cluster, e.Block.CIDR())
-}
-
-// CheckAddresses refuses a cluster's address block that is not an aligned IPv4 block inside one of the subnets.
-func CheckAddresses(blocks map[string][]AddressBlock, subnets []Subnet) error {
-	for _, c := range slices.Sorted(maps.Keys(blocks)) {
-		for _, b := range blocks[c] {
-			block, err := netip.ParsePrefix(b.CIDR())
-			if err != nil || !block.Addr().Is4() || block.Masked() != block || !slices.ContainsFunc(subnets, func(s Subnet) bool {
-				p, _ := netip.ParsePrefix(s.CIDR())
-				return p.Bits() <= block.Bits() && p.Contains(block.Addr())
-			}) {
-				return &AddressError{c, b}
-			}
-		}
-	}
-	return nil
 }
 
 // CheckConflicts refuses a provider_id, VLAN or cluster that one of the other vSwitches has; 0 is no ID and no VLAN.
@@ -238,14 +188,8 @@ func CheckNodes(nodes ...*yamledit.Node) error {
 
 // CheckParts judges the named top-level fields of a vSwitch file's text, and no other field.
 func CheckParts(path string, raw []byte, parts ...string) error {
-	if err := CheckNoIndirection(raw, parts...); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if _, err := validate(path, raw, schema("vswitch", parts...)); err != nil {
+	if err := CheckShape(path, raw, parts...); err != nil {
 		return err
-	}
-	if err := checkIntegers(raw, parts); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
 	}
 	if !slices.Contains(parts, "subnets") {
 		return nil
@@ -261,7 +205,21 @@ func CheckParts(path string, raw []byte, parts ...string) error {
 		err = CheckSubnets(file.Subnets)
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, &RuleError{err.Error()})
+		return InFile(path, err)
+	}
+	return nil
+}
+
+// CheckShape is CheckParts without the address rules.
+func CheckShape(path string, raw []byte, parts ...string) error {
+	if err := CheckNoIndirection(raw, parts...); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if _, err := validate(path, raw, schema("vswitch", parts...)); err != nil {
+		return err
+	}
+	if err := checkIntegers(raw, parts); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }

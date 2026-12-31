@@ -18,6 +18,7 @@
 #MISE   "fixture-projects/**",
 #MISE   "kubernetes/**",
 #MISE   "tests/scripts/fixtures/**",
+#MISE   "tofu/modules/topology/tests/fixtures/**",
 #MISE   "web-docs/components.yaml",
 #MISE   "web-docs/flows/**",
 #MISE   ".sops.yaml",
