@@ -2,6 +2,10 @@
 
 ## The order
 
+### v0.3 waits for the snapshots
+
+- **Decided (maintainer, 2026-12-31):** v0.3 is tagged with automated backups in it, and once the new day-2 commands ran live on a dev build and on a candidate ([v0.3 checklist](https://github.com/a-h-i/autark8s/issues/1707)).
+
 ### The schedule is built beside iteration 1
 
 - **Decided (maintainer, 2026-12-31):** iteration 3 no longer waits, since the facade is merged.
