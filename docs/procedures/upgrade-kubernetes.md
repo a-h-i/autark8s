@@ -99,7 +99,7 @@ Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feat
   2. Take the setting out of the patch, commit it, and run `autark8s cluster sync <cluster>`.
      - Expected: no `would upgrade` line, and the plan's changes are applied.
   3. Set `kubernetes_version` forward again, commit it, and sync.
-     - Expected: the upgrade, as after step 2 of this page.
+     - Expected: the upgrade, as under **Sync** at the top of this page.
 
 ### What is checked
 
