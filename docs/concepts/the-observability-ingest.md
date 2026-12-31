@@ -27,7 +27,7 @@ What each host runs follows from it too, at the host's next `autark8s host confi
 
 ## Tenants and passwords
 
-- **A tenant is one writer's share of the stack,** with its own alerts. Each cluster is a tenant named after it; all hosts share the tenant `hosts`. The files that give a tenant its alerts and its place in Grafana are derived from the project's clusters.
+- **A tenant is one writer's share of the stack,** with its own alerts. Each cluster is a tenant named after it; all hosts share the tenant `hosts`. The files that give a tenant its alerts and its place in Grafana are derived from the ingest's cluster, each cluster that states non-empty `telemetry.signals`, `hosts`, and each name with a config of its own in `apps/lgtm/alertmanager/`.
 - **A writer has a user and a password.** The user is its tenant. A cluster's pair is a Secret in its own folder, `alloy-ingest`. The hosts' password is `alloy_ingest_password`.
 - **The ingest keeps only hashes,** in the Secret `ingest-htpasswd` of the observability cluster. It checks a request's password, then takes the tenant from the user, so a writer can write only to its own.
 - **Where the ingest is a cluster of the project, nobody makes a password.** The commands that set a writer up make it when it is missing, and bring its hash into the ingest's list. A password that is there is kept, and the list follows it.
