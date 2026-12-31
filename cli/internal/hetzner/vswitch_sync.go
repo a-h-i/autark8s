@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -163,7 +164,7 @@ func declared(v *model.VSwitch) (d declaration, err error) {
 	if d.vlan, err = v.VLAN(); err != nil {
 		return d, err
 	}
-	if _, err = v.Subnets(); err != nil {
+	if _, err = v.SubnetsAsWritten(); err != nil {
 		return d, err
 	}
 	d.clusters, err = v.Clusters()
@@ -209,7 +210,7 @@ func reportNetwork(out io.Writer, path string, change model.NetworkChange) {
 	fmt.Fprintf(out, "Update %s VLAN %d -> %d\n", path, change.VLANWas, change.VLAN)
 	if change.SubnetsReplaced {
 		for _, s := range change.SubnetsWere {
-			fmt.Fprintf(out, "old subnet %s gateway %s\n", s.CIDR(), s.Gateway)
+			fmt.Fprintf(out, "old subnet %s gateway %s\n", printable.Text(s.CIDR()), printable.Text(s.Gateway))
 		}
 		for _, s := range change.Subnets {
 			fmt.Fprintf(out, "new subnet %s gateway %s\n", s.CIDR(), s.Gateway)
@@ -226,7 +227,7 @@ func warn(out io.Writer, p *model.Project) {
 
 func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer, apply bool) error {
 	p := model.Open(root)
-	v, err := p.VSwitch(name)
+	v, err := p.VSwitchToSync(name)
 	if err != nil {
 		return err
 	}

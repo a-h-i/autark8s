@@ -30,43 +30,59 @@ func Command() *cobra.Command {
 		Short: "Say which domain the clusters' names are under, and what serves it",
 	}
 	infra.AddCommand(setCommand())
-	cmd.AddCommand(infra)
+	zone := &cobra.Command{
+		Use:   "zone",
+		Short: "Say which zones the project's apps get names in, and what serves them",
+	}
+	zone.AddCommand(zoneAddCommand())
+	cmd.AddCommand(infra, zone)
 	return cmd
 }
 
 func setCommand() *cobra.Command {
-	var zone, provider string
+	var zone, provider, parent string
 	cmd := &cobra.Command{
 		Use:   "set",
-		Short: "Set the project's domain and the provider that serves it",
-		Long: "Sets `dns.infra` in `" + project.File + "`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. A flag you leave out keeps its value.\n\n" +
-			"It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. " +
+		Short: "Set the project's domain, the provider that serves it and the zone it is delegated from",
+		Long: "Sets `dns.infra` in `" + project.File + "`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. `--parent` is the zone above the domain that `cluster sync` delegates the domain's zone from, when it makes that zone: a parent that `dns.zones` lacks is added at the domain's provider. A flag you leave out keeps its value. A new provider is also written to the domain's entry in `dns.zones`, if it has one: a zone is at one provider.\n\n" +
+			"It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. `--parent` is also refused when the provider's driver can't make zones. " +
 			"It writes no cluster's files: it ends with the clusters to sync. " +
 			"When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example: "  autark8s dns infra set --zone infra.example.com\n" +
 			"  autark8s dns infra set --provider main\n" +
+			"  autark8s dns infra set --parent example.com\n" +
 			"  autark8s dns infra set --zone infra.example.com --provider main --apply",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			for _, flag := range []string{"zone", "provider"} {
-				if f := cmd.Flags().Lookup(flag); f.Changed && f.Value.String() == "" {
-					return fmt.Errorf("--%s is empty: give a value, or leave the flag out to keep what is set", flag)
-				}
+			if err := refuseEmpty(cmd, "leave the flag out to keep what is set", "zone", "provider", "parent"); err != nil {
+				return err
 			}
-			return set(cmd, zone, provider)
+			return set(cmd, zone, provider, parent)
 		},
 	}
 	cmd.Flags().StringVar(&zone, "zone", "", "the domain the clusters' names are under, such as infra.example.com")
 	cmd.Flags().StringVar(&provider, "provider", "", "the entry of dns.providers that serves the domain")
-	cmd.MarkFlagsOneRequired("zone", "provider")
+	cmd.Flags().StringVar(&parent, "parent", "", "the zone above the domain that it is delegated from, such as example.com")
+	cmd.MarkFlagsOneRequired("zone", "provider", "parent")
 	_ = cmd.RegisterFlagCompletionFunc("provider", completion.Value(completion.DNSProvider))
+	_ = cmd.RegisterFlagCompletionFunc("parent", cobra.NoFileCompletions)
 	interact.AddApply(cmd)
 	return cmd
 }
 
+// refuseEmpty refuses a flag given with an empty value, saying what to do in its place.
+func refuseEmpty(cmd *cobra.Command, instead string, flags ...string) error {
+	for _, flag := range flags {
+		if f := cmd.Flags().Lookup(flag); f.Changed && f.Value.String() == "" {
+			return fmt.Errorf("--%s is empty: give a value, or %s", flag, instead)
+		}
+	}
+	return nil
+}
+
 // set states dns.infra once the person agrees.
-func set(cmd *cobra.Command, zone, provider string) error {
+func set(cmd *cobra.Command, zone, provider, parent string) error {
 	root, err := flags.ProjectRoot(cmd)
 	if err != nil {
 		return err
@@ -76,9 +92,14 @@ func set(cmd *cobra.Command, zone, provider string) error {
 	if err != nil {
 		return err
 	}
-	change, err := settings.SetInfra(zone, provider)
+	change, err := settings.SetInfra(zone, provider, parent)
 	if err != nil {
 		return fmt.Errorf("%w\nnothing changed", err)
+	}
+	if change.Parent != change.WasParent || (parent != "" && change.Provider != change.WasProvider) {
+		if err := checkMakesZones(cmd, settings, change.Zone, change.Provider); err != nil {
+			return fmt.Errorf("%w\nnothing changed", err)
+		}
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
 	out := cmd.OutOrStdout()
@@ -86,8 +107,15 @@ func set(cmd *cobra.Command, zone, provider string) error {
 		fmt.Fprintf(out, "%s states that already\n", project.File)
 		return nil
 	}
+	if change.ParentAdded {
+		showParent(cmd, change.Parent, change.Provider)
+	}
 	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
 	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)
+	show(cmd, "dns.infra.parent", change.WasParent, change.Parent)
+	if change.ZoneWasProvider != "" {
+		show(cmd, "dns.zones."+change.Zone+".provider", change.ZoneWasProvider, change.Provider)
+	}
 	if line := report.Resent(change.Resent); line != "" {
 		fmt.Fprintln(out, line)
 	}

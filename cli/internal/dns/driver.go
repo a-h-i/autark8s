@@ -30,9 +30,10 @@ type Driver struct {
 	// Name is the <driver> of autark8s-dns-<driver>, and Version the driver version it answers with.
 	Name, Version string
 
-	capabilities []string
-	client       adiv1.DriverClient
-	account      *adiv1.Provider
+	protocols, capabilities []string
+
+	client  adiv1.DriverClient
+	account *adiv1.Provider
 }
 
 // Executable is the name of a driver's executable.
@@ -58,9 +59,9 @@ func Open(ctx context.Context, env tool.Env, provider string, p project.DNSProvi
 	if version.GetDriver() != p.Driver {
 		return nil, fmt.Errorf("%s says it is the driver %q", name, version.GetDriver())
 	}
-	d.Version = version.GetDriverVersion()
-	if !slices.Contains(version.GetProtocols(), sdk.Protocol) {
-		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, version.GetProtocols(), sdk.Protocol, sdk.Protocol)
+	d.Version, d.protocols = version.GetDriverVersion(), version.GetProtocols()
+	if !slices.Contains(d.protocols, sdk.Protocol) {
+		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, d.protocols, sdk.Protocol, sdk.Protocol)
 	}
 	caps, err := d.client.Capabilities(ctx, &adiv1.CapabilitiesRequest{Provider: d.account})
 	if err != nil {
@@ -68,6 +69,21 @@ func Open(ctx context.Context, env tool.Env, provider string, p project.DNSProvi
 	}
 	d.capabilities = caps.GetCapabilities()
 	return d, nil
+}
+
+// ErrNoZones is a driver that can't make zones.
+var ErrNoZones = errors.New("can't make zones")
+
+// CheckMakesZones refuses a provider whose driver can't make zones, which a zone with a parent needs.
+func CheckMakesZones(ctx context.Context, env tool.Env, provider string, p project.DNSProvider) error {
+	d, err := Open(ctx, env, provider, p)
+	if err != nil {
+		return err
+	}
+	if !d.Has(sdk.Zones) {
+		return fmt.Errorf("the driver of %s %w", provider, ErrNoZones)
+	}
+	return nil
 }
 
 // Has says the driver declares the capability with the provider's settings.

@@ -107,19 +107,40 @@ func TestAnEmptiedListOfSubnetsBesideACommentReadsBack(t *testing.T) {
 	}
 }
 
-func TestAnAddressIsCheckedAgainstSubnetsThatChangeAndNoOthers(t *testing.T) {
-	const raw = "name: blue\nvlan: 4000\nsubnets:\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters:\n  ci: { addresses: [{ ip: 203.0.113.3, prefix: 32 }] }\n"
-	root := switchProject(t, map[string]string{"blue": raw})
-	v := taken(t, root, "blue")
-	if _, err := v.SetNetwork(4001, []topology.Subnet{subnet("192.0.2.0", "192.0.2.1")}); err != nil {
-		t.Errorf("unchanged subnets: %v", err)
+func TestANetworkIsNotSetWhileAnAddressRuleBreaks(t *testing.T) {
+	const head = "name: blue\nvlan: 4000\nsubnets:\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters:\n  ci: { addresses: [{ ip: "
+	for want, c := range map[string]struct {
+		block  string
+		routed topology.Subnet
+	}{
+		"192.0.2.3/32 is outside the vSwitch's subnets":                    {"192.0.2.3", subnet("198.51.100.0", "198.51.100.1")},
+		"gateway 192.0.9.1 is outside its subnet 192.0.2.0/29":             {"192.0.2.3", subnet("192.0.2.0", "192.0.9.1")},
+		"192.0.2.1 is the gateway of 192.0.2.0/29: choose another address": {"192.0.2.1", subnet("192.0.2.0", "192.0.2.1")},
+	} {
+		raw := head + c.block + ", prefix: 32 }] }\n"
+		root := switchProject(t, map[string]string{"blue": raw})
+
+		_, err := taken(t, root, "blue").SetNetwork(4001, []topology.Subnet{c.routed})
+
+		if err == nil || err.Error() != want {
+			t.Errorf("%v, want %q", err, want)
+		}
+		if got := switchText(t, root, "blue"); got != raw {
+			t.Errorf("a refusal wrote the file:\n%s", got)
+		}
 	}
-	_, err := v.SetNetwork(4001, []topology.Subnet{subnet("198.51.100.0", "198.51.100.1")})
-	if err == nil || err.Error() != "ci address 203.0.113.3/32 is not an aligned IPv4 block inside a subnet of the vSwitch" {
-		t.Errorf("changed subnets: %v", err)
-	}
-	if got := switchText(t, root, "blue"); got != raw {
-		t.Errorf("a refusal wrote the file:\n%s", got)
+}
+
+func TestARepeatedSubnetStillMovesTheTablesAfterIt(t *testing.T) {
+	const a = "  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\n"
+	const b = "  - { ip: 192.0.2.8, mask: 29, gateway: 192.0.2.9 }\n"
+	root := switchProject(t, map[string]string{"blue": "name: blue\nvlan: 4000\nsubnets:\n" + a + a + b + "clusters: {}\n"})
+
+	change, err := taken(t, root, "blue").SetNetwork(4000, []topology.Subnet{subnet("192.0.2.0", "192.0.2.1"), subnet("192.0.2.8", "192.0.2.9")})
+
+	want := []MovedTable{{"192.0.2.0/29", 211, 210}, {"192.0.2.8/29", 212, 211}}
+	if err != nil || !reflect.DeepEqual(change.Moved, want) {
+		t.Errorf("%+v, %v, want %+v", change.Moved, err, want)
 	}
 }
 

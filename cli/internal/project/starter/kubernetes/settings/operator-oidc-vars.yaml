@@ -9,7 +9,8 @@ metadata:
   namespace: flux-system
 data:
   OIDC_ISSUER_URL: https://idp.example.com
-  # The issuer's host name: the Cilium policies of Grafana, Radar and OpenBao allow it.
+  # The issuer's host name and port: the Cilium policies of Grafana, Radar and OpenBao allow that port on that host.
+  OIDC_HOST_PORT: "443"
   OIDC_HOST: idp.example.com
   OIDC_USERNAME_CLAIM: preferred_username
   OIDC_GROUPS_CLAIM: roles

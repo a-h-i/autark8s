@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s cluster add` no longer needs `--api-hostname`: left out, the API's name is `k8s.<name>.<dns.infra.zone>`, which a terminal offers for an empty answer. The next steps it prints now name the command that gives the new cluster DNS.
+custom:
+  Title: |-
+    `cluster add` fills in the API's name and names the DNS command to run next.

@@ -2571,6 +2571,46 @@ oidc_vars_tree() {
   [[ "$output" == *"OIDC_ISSUER_URL differs from issuer_url"* ]]
 }
 
+# oidc_vars <yq expression>: the tree's shipped OIDC settings with the expression applied, checked.
+oidc_vars() {
+  oidc_vars_tree
+  yq -i "$1" "$fx/kubernetes/settings/operator-oidc-vars.yaml"
+  run autark8s_check --root "$fx" --only operator-oidc-vars
+}
+
+@test "operator-oidc-vars passes for an issuer's port beside the bare host, and for 443 without the port key" {
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:8444/default" | .data.OIDC_HOST_PORT = "8444"'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  oidc_vars 'del(.data.OIDC_HOST_PORT)'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:443/default" | del(.data.OIDC_HOST_PORT)'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "operator-oidc-vars names the port alone when it isn't the issuer's" {
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:8444/default" | del(.data.OIDC_HOST_PORT)'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST_PORT isn't the port of OIDC_ISSUER_URL (8444)"* ]]
+  [[ "$output" != *"OIDC_HOST isn't"* ]]
+  oidc_vars '.data.OIDC_HOST_PORT = "8444"'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST_PORT isn't the port of OIDC_ISSUER_URL (443)"* ]]
+  [[ "$output" != *"OIDC_HOST isn't"* ]]
+}
+
+@test "operator-oidc-vars names the host alone when it carries the issuer's port" {
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:8444/default" | .data.OIDC_HOST = "idp.example.com:8444" | .data.OIDC_HOST_PORT = "8444"'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]
+  [[ "$output" != *"OIDC_HOST_PORT isn't"* ]]
+}
+
 # web_docs_tree: a layout that passes the web-docs check, in the fixture.
 web_docs_tree() {
   mkdir -p "$fx/web-docs" "$fx/docs/runbooks" "$fx/design/assets" "$fx/design/networking"

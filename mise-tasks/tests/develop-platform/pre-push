@@ -202,11 +202,11 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   [ -d "$co/.cache/tofu-providers" ]
 }
 
-@test "leaves the tests of package publishing and upgrade-containers to CI and unit:cli-race to its night, and what the caller skips" {
+@test "leaves the tests of package publishing, snapshot-containers and upgrade-containers to CI and unit:cli-race to its night, and what the caller skips" {
   MISE_TASK_SKIP=other run push "$head" "$zero"
   [ "$status" -eq 0 ]
-  grep -qx "skips other,tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo,tests:manage-clusters:upgrade-containers,unit:cli-race" "$SEEN"
-  [[ $output == *"pre-push: leaving the tests of package publishing and upgrade-containers to CI, and unit:cli-race to its night"* ]]
+  grep -qx "skips other,tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo,tests:manage-clusters:snapshot-containers,tests:manage-clusters:upgrade-containers,unit:cli-race" "$SEEN"
+  [[ $output == *"pre-push: leaving the tests of package publishing, snapshot-containers and upgrade-containers to CI, and unit:cli-race to its night"* ]]
 }
 
 @test "--install writes the hook, keeps it on a second run, and moves a different hook aside" {

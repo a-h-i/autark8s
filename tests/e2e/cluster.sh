@@ -12,7 +12,7 @@ e2e_cluster_project() {
   autark8s-dev user add e2e --role reader --namespace "$E2E_NS" >/dev/null
   go build -C "$E2E_ROOT/dev-platform" -o "$E2E_WORK/bin/oidchelper" ./tests/oidc-live/oidchelper
   ISSUER=$issuer yq -i '.issuer_url = strenv(ISSUER) | .client_id = "oidc-live"' "$E2E_PROJECT/talos/oidc.yaml"
-  ISSUER=$issuer yq -i '.data.OIDC_ISSUER_URL = strenv(ISSUER) | .data.OIDC_HOST = (strenv(ISSUER) | split("/") | .[2])' "$E2E_PROJECT/kubernetes/settings/operator-oidc-vars.yaml"
+  ISSUER=$issuer yq -i '.data.OIDC_ISSUER_URL = strenv(ISSUER) | .data.OIDC_HOST = (strenv(ISSUER) | split("/") | .[2] | split(":") | .[0]) | .data.OIDC_HOST_PORT = (strenv(ISSUER) | split("/") | .[2] | split(":") | .[1] // "443")' "$E2E_PROJECT/kubernetes/settings/operator-oidc-vars.yaml"
   yq -er .flux_deploy_key_pub_unencrypted "$E2E_PROJECT/talos/small/bootstrap.sops.yaml" >"$E2E_WORK/flux.pub"
   autark8s-dev git-key add flux-small --namespace "$E2E_NS" --key "$E2E_WORK/flux.pub" --access read >/dev/null
 }

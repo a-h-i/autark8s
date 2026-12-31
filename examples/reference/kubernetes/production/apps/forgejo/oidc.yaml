@@ -37,5 +37,5 @@ spec:
         - matchName: ${OIDC_HOST}
       toPorts:
         - ports:
-            - port: "443"
+            - port: ${quote:="}${OIDC_HOST_PORT:=443}${quote:="}
               protocol: TCP
