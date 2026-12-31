@@ -114,45 +114,6 @@ func TestACredentialTheSnapshotJobCannotReadIsRefused(t *testing.T) {
 	}
 }
 
-func TestAPatchThatOpensTheTalosAPIIsFoundWhereverItIs(t *testing.T) {
-	for file, patch := range map[string]string{
-		"all/second.yaml":             "machine: {}\n---\napiVersion: v1alpha1\nkind: KubeTalosAPIAccessConfig\n",
-		"pools/workers/features.yaml": "- op: add\n  path: /machine/features/kubernetesTalosAPIAccess\n  value: { enabled: true }\n",
-		"nodes/t-1.yaml":              "- op: add\n  path: /machine/features\n  value: { kubernetesTalosAPIAccess: { enabled: true } }\n",
-	} {
-		t.Run(file, func(t *testing.T) {
-			root := newBackups(t)
-			write(t, root, "talos/t/patches/all/other.yaml", "machine: { sysctls: { a: b } }\n")
-			planned(t, root, backupFluxFile)
-			write(t, root, "talos/t/patches/"+file, patch)
-			refused(t, root, "talos/t/patches/"+file)
-			setCluster(t, root, "", worker)
-			if _, err := forCluster(root, "t", nil); err != nil {
-				t.Errorf("refused without etcd.backups too: %v", err)
-			}
-		})
-	}
-}
-
-func TestAPatchThatOpensTheTalosAPIIsFoundBehindALink(t *testing.T) {
-	for link, patch := range map[string]string{
-		"talos/t/patches":              "controlplane/access.yaml",
-		"talos/t/patches/controlplane": "access.yaml",
-	} {
-		t.Run(link, func(t *testing.T) {
-			root := newBackups(t)
-			write(t, root, "shared/"+patch, "apiVersion: v1alpha1\nkind: KubeTalosAPIAccessConfig\n")
-			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(link)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Join(root, "shared"), filepath.Join(root, link)); err != nil {
-				t.Fatal(err)
-			}
-			refused(t, root, link+"/"+patch)
-		})
-	}
-}
-
 func TestTheSnapshotJobNeedsAWorkerItMayRunOn(t *testing.T) {
 	const pool = "role: worker\n"
 	for effect, runs := range map[string]bool{"NoSchedule": false, "NoExecute": false, "PreferNoSchedule": true} {

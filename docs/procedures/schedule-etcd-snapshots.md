@@ -31,6 +31,7 @@ Run every command from the project's root.
 
    - `schedule` has the five fields of cron, in UTC. This one is every night at 02:17.
    - Clusters can share a bucket: each snapshot's name starts with its cluster's. Give each cluster a bucket of its own where one must not reach another's snapshots.
+   - If a patch of yours opens the Talos API to pods too, with a `KubeTalosAPIAccessConfig`, Talos merges the two, and every namespace listed gets every role listed: another namespace could take etcd snapshots, and the job gets your roles. With the older field `machine.features.kubernetesTalosAPIAccess`, Talos refuses the config: change your patch to the document first.
 
 3. **Make the credential's file,** then put the bucket's key in it:
 

@@ -682,19 +682,3 @@ func TestEtcdBackupAcceptanceTheJobHasNoOtherWayIn(t *testing.T) {
 		}
 	}
 }
-
-// Scenario 10: Talos would merge a patch of the project's own into the job's access.
-func TestEtcdBackupAcceptanceSyncRefusesAPatchThatOpensTheTalosAPIToo(t *testing.T) {
-	for name, patch := range map[string]string{
-		"the document":          "apiVersion: v1alpha1\nkind: KubeTalosAPIAccessConfig\nallowedRoles: [os:reader]\nallowedKubernetesNamespaces: [tools]\n",
-		"the deprecated fields": "machine:\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: true\n      allowedRoles: [os:reader]\n      allowedKubernetesNamespaces: [tools]\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := newBackupProject(t)
-			p.makeCredential(t)
-			writeFile(t, p.path("talos/small/patches/controlplane/tools.yaml"), patch)
-			p.state(t, backupSection)
-			p.syncRefuses(t, `talos/small/patches/controlplane/tools\.yaml`)
-		})
-	}
-}

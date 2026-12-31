@@ -18,7 +18,7 @@ A cluster has a schedule while `etcd.backups` is in its topology file, and nothi
 | Rule                                                                         | Enforced by                                                                                 |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | The job takes a snapshot of etcd and does nothing else on the Talos API      | Talos: the role `os:etcd:backup`                                                            |
-| No other namespace gets a credential for the Talos API                       | Talos: `allowedKubernetesNamespaces`; sync refuses a patch of the project's own beside it   |
+| No other namespace gets a credential for the Talos API                       | Talos: `allowedKubernetesNamespaces`, while no patch of the project lists another           |
 | The job reaches the Talos API and the object store, and nothing else outside | Its Cilium policies, under default deny                                                     |
 | A schedule without its credential is not written                             | `cluster sync`, which names the file to make                                                |
 | The recipients are all classic or all post-quantum keys                      | `autark8s check` and `cluster sync`: `talos-backup` can't encrypt to both                   |
@@ -30,6 +30,7 @@ A cluster has a schedule while `etcd.backups` is in its topology file, and nothi
 - **OpenTofu reads the topology file itself.** Sync plans before it writes files, so a generated Talos patch would be one sync late.
 - **The setting is in the cluster's topology file, with its store.** The store once in `autark8s.yaml` would split one setting over two files. A component like OpenBao's would leave the Talos document to be kept in step by hand.
 - **The job runs on a worker.** The nodes' firewall drops a connection to the Talos API from a pod on a control plane, so sync refuses a cluster without a worker that is free of taints.
+- **A patch of the project that opens the Talos API too is merged, not refused.** Every namespace then gets every role, and the procedure says so; a refusal would keep a project from having both the schedule and a tool of its own on that API.
 - **The recipients are fixed when sync runs.** The job can't read `autark8s.yaml`, so a change of admins needs a sync, and `autark8s check` fails until then.
 - **The job has a deadline of an hour.** `talos-backup` has no time limit, and a run that hangs would hold up every later one.
 - **The manifest states that the job is not suspended,** so Flux undoes a suspension.

@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/netip"
 	"os"
 	"path"
@@ -76,9 +75,6 @@ func (p *Plan) planBackups(folder string, used *model.Resolved) error {
 		return err
 	}
 	if err := checkBackupWorker(source, used.Cluster); err != nil {
-		return err
-	}
-	if err := p.refuseOwnTalosAccess(); err != nil {
 		return err
 	}
 	for _, f := range files {
@@ -199,78 +195,6 @@ func checkBackupWorker(source string, c topology.Cluster) error {
 		return nil
 	}
 	return fmt.Errorf("%s: etcd.backups needs a worker without a taint to run its job on, and no node pool has one: control planes can't run it", source)
-}
-
-// refuseOwnTalosAccess refuses a Talos patch of the cluster's own that gives pods access to the Talos API: Talos merges the lists of
-// both, which would widen the job's access and the other's.
-func (p *Plan) refuseOwnTalosAccess() error {
-	dir := filepath.Join(topology.TalosDir(p.root, p.cluster), "patches")
-	folder := os.DirFS(dir)
-	// The folders that tofu/modules/talos-config reads; like it, Glob follows a link to one.
-	for _, pattern := range []string{"*/*.yaml", "pools/*/*.yaml"} {
-		names, err := fs.Glob(folder, pattern)
-		if err != nil {
-			return err
-		}
-		for _, name := range names {
-			if info, err := fs.Stat(folder, name); err != nil {
-				return err
-			} else if info.IsDir() {
-				continue
-			}
-			raw, err := p.files.Text(filepath.Join(dir, name))
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(p.root, filepath.Join(dir, name))
-			if err != nil {
-				return err
-			}
-			opens, err := opensTalosAPI(raw)
-			if err != nil {
-				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
-			}
-			if opens {
-				return fmt.Errorf("%s gives pods access to the Talos API, and etcd.backups does too: Talos would merge the two, so that each gets the other's roles and namespaces. Take it out of the patch, or do without etcd.backups", filepath.ToSlash(rel))
-			}
-		}
-	}
-	return nil
-}
-
-func opensTalosAPI(patch []byte) (bool, error) {
-	file, err := yamledit.Parse(patch)
-	if err != nil {
-		return false, err
-	}
-	for _, document := range file.Docs() {
-		var value any
-		if err := document.Decode(&value); err != nil {
-			return false, err
-		}
-		if namesTalosAccess(value) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// namesTalosAccess says whether the setting is anywhere in the value: as the document, as the older field, or in a JSON patch's path.
-func namesTalosAccess(value any) bool {
-	const field = "kubernetesTalosAPIAccess"
-	switch v := value.(type) {
-	case map[string]any:
-		for key, inner := range v {
-			if key == field || namesTalosAccess(inner) {
-				return true
-			}
-		}
-	case []any:
-		return slices.ContainsFunc(v, namesTalosAccess)
-	case string:
-		return v == "KubeTalosAPIAccessConfig" || strings.Contains(v, "/"+field)
-	}
-	return false
 }
 
 const recipientsKey = "AGE_RECIPIENT_PUBLIC_KEY"

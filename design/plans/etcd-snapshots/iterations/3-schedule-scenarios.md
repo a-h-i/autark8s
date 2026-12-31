@@ -24,7 +24,7 @@ Outer interface: `etcd.backups` in `topology/clusters/<cluster>.yaml` ([design](
 
 8. **A cluster without `etcd.backups`** gets no job, no namespace and no access to the Talos API, and its files stay as they are.
 9. **Turning it off.** Given a schedule, when I take the section out, sync and push, then the job and its access to the Talos API are gone. The snapshots in the bucket and the credential file stay.
-10. **The job can do nothing else.** Given a schedule, then the job's access takes a snapshot and nothing more, and no other namespace gets access.
+10. **The job can do nothing else.** Given a schedule, then the job's access takes a snapshot and nothing more, and no other namespace gets access. A patch of the project that opens the Talos API too is merged with it, and the page says so.
 
 ## Shown live, not by a test
 
