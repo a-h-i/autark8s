@@ -51,11 +51,17 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Decided (maintainer, 2026-12-29):** the stated ingest brings the LGTM stack to its cluster, once what it needs is there. Nothing removes it by itself. v0.3 may wait for it.
 - **Why:** it changes how a project gets its stack, which after v0.3 would wait for v0.4.
 
-### The stack is listed once the files show it can run (draft, for the maintainer)
+### The stack is listed once its folder can be built (draft, for the maintainer)
 
-- **Proposed (lead, 2026-12-31):** sync writes the stack's folder at once, and lists the stack only when the gateway, a data disk, the buckets' names, their key and Grafana's sign-in are in the project's files. Until then it names what is missing.
-- **Why:** sync adds the stack unasked, and the folder's values are the person's to fill in. A stack listed before its secret files exist breaks the build of every app of the cluster.
-- **Rejected:** listing it at once, as `component add` does today: right for a command a person runs on purpose, wrong for a sync after an update. Bringing the stack with `observability set` only and never with sync: a stated ingest with no stack would stay a state every command has to explain. Checking that the buckets exist: needs the provider's key and the network at every sync.
+- **Proposed (lead, 2026-12-31):** sync writes the stack's folder at once, and lists the stack only when the cluster has the gateway, every file the folder lists is there and filled, and the object store is no longer the starter's example. Until then it names what is missing, and `check` passes.
+- **Why:** sync adds the stack unasked, and the folder's values are the person's to fill in. A stack listed before its files exist breaks the build of every app of the cluster.
+- **Rejected:** listing it at once, as `component add` does today: right for a command a person runs on purpose, wrong for a sync after an update. Waiting also for a data disk and a working sign-in: files can't show them, and the pods say it. A check that fails while the stack waits: [waiting issuers](../../dns.md) do not fail it either, and a sync has nothing to change. Bringing the stack with `observability set` only: a stated ingest with no stack would stay a state every command has to explain. Checking that the buckets exist: needs the provider's key and the network at every sync.
+
+### One stack at a time (draft, for the maintainer)
+
+- **Proposed (lead, 2026-12-31):** while another cluster of the project still lists a stack, sync lists none on the new ingest's cluster.
+- **Why:** both would ask a certificate, and a DNS record, for the one ingest name. Today a person adds the second stack on purpose; a sync would do it unasked.
+- **Rejected:** listing both and saying so: the clash is then ours. Taking the old one out: nothing removes a stack, and what its volumes and buckets hold is the person's to move or leave.
 
 ### The stack's parts stay plain HelmReleases (draft, for the maintainer)
 
