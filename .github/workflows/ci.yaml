@@ -67,7 +67,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            mise-tasks/integration
       - name: The coverage files of this run
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

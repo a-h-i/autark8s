@@ -5,8 +5,9 @@
 
 # Usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder> | --only <package folder>]
 # --race runs the tests under Go's race detector, which needs a C compiler, with no coverage and no minimum, and writes
-# each racing package and the detector's reports to .cache/coverage/<area>.races.md. --without leaves out one package's tests, a suite with a task of its own. --only runs that package's tests alone, with
-# no coverage and no minimum.
+# each racing package and the detector's reports to .cache/coverage/<area>.races.md. --without leaves out one package's tests, a suite with a task of its own. --only runs that package's tests alone:
+# its coverage is of every package of the module that its test binary holds, so never of a program's own, and has no
+# minimum.
 #
 # Runs the Go module's tests, writes its line coverage to .cache/coverage/<area>.lcov and holds it to the area's
 # minimum (scripts/check-coverage). A line counts as covered when any test of the module runs a block that holds it
@@ -102,16 +103,15 @@ races_file=.cache/coverage/$area.races.md
 rm -f -- "$lcov" "$times_file" "$races_file"
 mkdir -p .cache/coverage
 module=$(cd "$dir" && go list -m)
-# A suite's run lists no packages: go list reads every package's test files.
+packages=$(cd "$dir" && go list ./...)
 if [[ $mode == --only ]]; then
   run=("./$suite")
 else
-  packages=$(cd "$dir" && go list ./...)
   mapfile -t run < <(grep -Fxv -- "$module/$suite" <<<"$packages")
-  if ((${#race[@]} == 0)); then
-    measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
-    cover=(-coverpkg="$measured" -coverprofile="$work/profile")
-  fi
+fi
+if ((${#race[@]} == 0)); then
+  measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
+  cover=(-coverpkg="$measured" -coverprofile="$work/profile")
 fi
 # -count=1: mise decides when the tests run, and a pass of go's own cache would hide from the trace what they read.
 status=0
@@ -132,7 +132,7 @@ if ((status)); then
   fi
   exit 1
 fi
-[[ $mode != --only ]] && ((${#race[@]} == 0)) || exit 0
+((${#race[@]} == 0)) || exit 0
 
 # A profile line is `<file>:<line>.<column>,<line>.<column> <statements> <count>`, once for each test binary.
 awk -v module="$module" -v dir="$dir" '
@@ -154,4 +154,14 @@ awk -F '\t' '
   { print "DA:" $2 "," $3; found++; if ($3 > 0) hit++ }
   END { close_record() }
 ' "$work/lines" >"$lcov"
-"$scripts/check-coverage" "$area" "$lcov"
+if [[ $mode == --only ]]; then
+  awk -F '\t' -v area="$area" -v dir="$dir" '
+    { found++; if ($3 > 0) hit++ }
+    END {
+      if (!found) { print "go-coverage: " area " runs no package of " dir >"/dev/stderr"; exit 1 }
+      printf "coverage: %s covers %.1f%% of the lines of %s (%d of %d)\n", area, int(hit * 1000 / found) / 10, dir, hit, found
+    }
+  ' "$work/lines"
+else
+  "$scripts/check-coverage" "$area" "$lcov"
+fi

@@ -91,7 +91,7 @@ suite() {
   diff <(expected) "$lcov"
 }
 
-@test "--only runs the suite's tests alone, with their times and failures and no coverage" {
+@test "--only runs the suite's tests alone, with their times and failures, and a failure leaves no coverage" {
   module
   suite
   printf 'package a\n\nimport "testing"\n\nfunc TestFails(t *testing.T) { t.Fatal("not the suite") }\n' >m/a/fail_test.go
@@ -102,13 +102,23 @@ suite() {
   [ ! -e .cache/coverage/s.lcov ]
 }
 
-@test "--only passes without a minimum for its area" {
+@test "--only measures the suite alone, on the module's packages, without a minimum for its area" {
+  module
+  suite
+  printf 'package s\n\nimport (\n\t"testing"\n\n\t"example.com/m/a"\n)\n\nfunc TestSuite(t *testing.T) { a.Unused() }\n' >m/tests/s/s_test.go
+  run scripts/go-coverage s m --only tests/s
+  [ "$status" -eq 0 ]
+  [[ $output == *"ok   example.com/m/tests/s"* && $output == *"coverage: s covers 33.3% of the lines of m (1 of 3)"* ]]
+  diff <(printf 'SF:m/a/a.go\nDA:5,0\nDA:7,1\nLF:2\nLH:1\nend_of_record\nSF:m/b/b.go\nDA:3,0\nLF:1\nLH:0\nend_of_record\n') .cache/coverage/s.lcov
+}
+
+@test "--only fails for a suite that runs no package of the module" {
   module
   suite
   sed -i.bak 's/t.Fatal("the suite ran")/t.Log()/' m/tests/s/s_test.go
   run scripts/go-coverage s m --only tests/s
-  [ "$status" -eq 0 ]
-  [[ $output == *"ok   example.com/m/tests/s"* ]]
+  [ "$status" -eq 1 ]
+  [[ $output == *"go-coverage: s runs no package of m"* ]]
 }
 
 # race: a package whose one test passes, and has two goroutines that write one variable.
