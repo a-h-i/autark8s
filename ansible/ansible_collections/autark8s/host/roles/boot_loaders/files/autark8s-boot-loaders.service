@@ -1,0 +1,11 @@
+# Brings the BIOS boot loader of each system drive to the installed GRUB package, and fails when a boot loader is not healthy. Managed by Ansible.
+[Unit]
+Description=The boot loaders of BIOS and UEFI
+RequiresMountsFor=/boot /boot/efi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/autark8s-boot-loaders-repair
+
+[Install]
+WantedBy=multi-user.target

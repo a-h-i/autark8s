@@ -86,6 +86,9 @@ What a host installed before our own installer has, on BIOS. UEFI was not looked
 
 - **`grub2-install --target=i386-pc` works on a host started with UEFI,** and on a drive with sectors of 4096 bytes. The BIOS boot partition at sector 34 takes the core image. V (VM, 2026-12-31: grub2-pc 2.12-56.el10_3.1, a loop device of each sector size).
 - **What `grub2-install` puts in `/boot/grub2/i386-pc` is the package's:** its modules, lists and `boot.img` equal those in `/usr/lib/grub/i386-pc` byte for byte. It doesn't copy `kernel.img`, `diskboot.img` and `lzma_decompress.img`, of which it makes `core.img`. A second run writes the same `core.img`. V (the same VM).
+- **`grub2-mkimage` makes the same `core.img`, byte for byte, in any folder.** Its prefix is what `grub2-probe --target=drive /boot/grub2` prints, without the drive's name on a host with one drive, and then the folder's path. That name is `hostdisk//dev/<drive>`, or `hd0` where Anaconda ran in BIOS mode, as it leaves a `/boot/grub2/device.map`. Its modules are what `grub2-probe` prints for `fs`, `partmap` and `abstraction`, then `biosdisk`, in that order: another order gives another image. V (VM, 2026-12-31: one drive, a mirror, a mirror with a drive gone, and grub2 2.12-56.el10 and 2.12-56.el10_3.1)
+- **On the drive, the core image differs from `core.img` in bytes 500, 508, 528 and 529 only:** where the rest starts and how long it and its error-correction codes are. The boot code differs from `boot.img` in bytes 92, 102 and 103, and from 446 on, where the partition table is. V (the same VM)
+- **`grub2-install` puts that folder back as it was when it fails,** as on a drive that refuses writes or has no BIOS boot partition. V (VM, 2026-12-31: grub2-pc 2.12-56.el10_3.1, loop devices)
 
 ## How long it takes
 

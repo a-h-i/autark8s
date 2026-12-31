@@ -1,0 +1,78 @@
+---
+# Keeps the boot loaders of BIOS and UEFI at the installed packages, whichever the host runs with.
+# Only on a host that the install gave both: its system drives have a BIOS boot partition before the first megabyte.
+- name: Compare the boot loaders with the installed packages
+  ansible.builtin.script:
+    cmd: boot-loaders-check.py
+    executable: /usr/bin/python3
+  register: boot_loaders_check
+  changed_when: false
+  check_mode: false
+
+- name: Check that the system drives could be found
+  ansible.builtin.assert:
+    that: boot_loaders_found.both_loaders is not none
+    fail_msg: "Can't tell which boot loaders the host has: {{ boot_loaders_not_current | to_json }}"
+    quiet: true
+
+- name: Keep the boot loaders of a host with both
+  when: boot_loaders_found.both_loaders
+  block:
+    - name: Install the programs that check the boot loaders and repair the one of BIOS
+      ansible.builtin.copy:
+        src: "boot-loaders-{{ item }}.py"
+        dest: "/usr/local/libexec/autark8s-boot-loaders-{{ item }}"
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [check, repair]
+
+    - name: Install the unit that runs them at each boot
+      ansible.builtin.copy:
+        src: autark8s-boot-loaders.service
+        dest: /etc/systemd/system/autark8s-boot-loaders.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: boot_loaders_unit
+
+    # A dry run has not installed the unit.
+    - name: Run it at each boot
+      when: not (ansible_check_mode and boot_loaders_unit is changed)
+      ansible.builtin.systemd_service:
+        name: autark8s-boot-loaders.service
+        enabled: true
+        daemon_reload: true
+
+    - name: Say which boot loaders are not current, and that --apply repairs them
+      when:
+        - ansible_check_mode
+        - not boot_loaders_found.healthy
+      ansible.builtin.debug:
+        msg: "{{ boot_loaders_not_current }}"
+      changed_when: true
+
+    - name: Put the files of UEFI's boot loader back from their packages
+      when:
+        - not ansible_check_mode
+        - boot_loaders_not_current | selectattr('part', 'eq', 'uefi') | length > 0
+      ansible.builtin.command: dnf -y reinstall shim-x64 grub2-efi-x64
+      changed_when: true
+
+    - name: Repair the boot loader of BIOS where it is not current, and check them all again
+      when: not ansible_check_mode
+      block:
+        - name: Run the unit
+          ansible.builtin.systemd_service:
+            name: autark8s-boot-loaders.service
+            state: started
+          changed_when: not boot_loaders_found.healthy
+      rescue:
+        - name: Read what the unit said
+          ansible.builtin.command: journalctl --unit autark8s-boot-loaders.service --lines 20 --output cat --no-pager
+          register: boot_loaders_said
+          changed_when: false
+
+        - name: Fail with what the unit said
+          ansible.builtin.fail:
+            msg: "autark8s-boot-loaders.service failed: {{ boot_loaders_said.stdout }}"

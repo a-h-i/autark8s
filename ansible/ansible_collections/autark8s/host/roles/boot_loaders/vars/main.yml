@@ -1,0 +1,3 @@
+---
+boot_loaders_found: "{{ boot_loaders_check.stdout | from_json }}"
+boot_loaders_not_current: "{{ boot_loaders_found.parts | rejectattr('state', 'eq', 'current') | list }}"
