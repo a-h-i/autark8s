@@ -416,3 +416,11 @@ func TestSwitchStatusPassesOverAnotherThatIsCancelled(t *testing.T) {
 	f.catalog = "[" + robotSwitch(43, 4013, "green", true) + "," + robotSwitch(42, 4012, "blue", false) + "]"
 	keyReport(t, f.invoke(true, false, nil, statusBlue), "blue ID 42 VLAN 4012 active")
 }
+
+func TestHetznerVSwitchStatusShowsASubnetThatBreaksARule(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	f.network(42, 4012, "", `{"ip":"192.0.2.0","mask":29,"gateway":"192.0.9.1"}`)
+
+	keyReport(t, f.invoke(true, false, nil, statusBlue), `192\.0\.2\.0/29 gateway 192\.0\.9\.1`)
+}

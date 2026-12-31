@@ -21,6 +21,8 @@ import (
 
 var missingSwitch = errors.New("Robot vSwitch not found")
 
+var incomplete = errors.New("incomplete Robot vSwitch identity, server or subnet list")
+
 type summary struct {
 	ID, VLAN  int
 	Name      string
@@ -63,7 +65,7 @@ func (n network) print(out io.Writer) {
 
 func (n network) validate() error {
 	if !n.valid() || n.Server == nil || n.Subnet == nil {
-		return errors.New("incomplete Robot vSwitch identity, server or subnet list")
+		return incomplete
 	}
 	numbers := map[int]bool{}
 	ips := map[string]bool{}
@@ -79,7 +81,12 @@ func (n network) validate() error {
 			return fmt.Errorf("unknown status for server %d", m.Number)
 		}
 	}
-	return topology.CheckSubnets(n.Subnet)
+	for _, s := range n.Subnet {
+		if s.IP == "" || s.Mask == nil || s.Gateway == "" {
+			return incomplete
+		}
+	}
+	return nil
 }
 
 func (r robot) switches(ctx context.Context, confirm bool) ([]summary, error) {

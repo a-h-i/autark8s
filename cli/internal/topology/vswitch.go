@@ -5,9 +5,7 @@
 package topology
 
 import (
-	"errors"
 	"fmt"
-	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -63,30 +61,6 @@ func (b AddressBlock) CIDR() string { return fmt.Sprintf("%s/%d", b.IP, b.Prefix
 // CIDR is the subnet's address and mask.
 func (s Subnet) CIDR() string { return fmt.Sprintf("%s/%d", s.IP, *s.Mask) }
 
-// CheckSubnets refuses subnets that are not distinct networks with a gateway each, or more than the routing tables hold.
-func CheckSubnets(subnets []Subnet) error {
-	seen := map[netip.Prefix]bool{}
-	count := 0
-	for _, s := range subnets {
-		if s.Mask == nil {
-			return errors.New("missing subnet mask")
-		}
-		p, err := netip.ParsePrefix(s.CIDR())
-		gateway, gerr := netip.ParseAddr(s.Gateway)
-		if err != nil || gerr != nil || gateway.Zone() != "" || p.Masked() != p || gateway.Is4() != p.Addr().Is4() || seen[p] {
-			return errors.New("invalid or duplicate subnet or gateway")
-		}
-		seen[p] = true
-		if p.Addr().Is4() {
-			count++
-		}
-	}
-	if count > 43 {
-		return errors.New("more than 43 IPv4 routing tables")
-	}
-	return nil
-}
-
 // KeepOrder is the routed subnets, those the file has first and in its order, as their positions set the routing tables.
 func KeepOrder(had, routed []Subnet) []Subnet {
 	remaining := map[string]Subnet{}
@@ -114,32 +88,6 @@ func RoutingTables(subnets []Subnet) map[string]int {
 		}
 	}
 	return tables
-}
-
-// AddressError is a cluster's address block that no subnet of the vSwitch takes.
-type AddressError struct {
-	Cluster string
-	Block   AddressBlock
-}
-
-func (e *AddressError) Error() string {
-	return fmt.Sprintf("%s address %s is not an aligned IPv4 block inside a subnet of the vSwitch", e.Cluster, e.Block.CIDR())
-}
-
-// CheckAddresses refuses a cluster's address block that is not an aligned IPv4 block inside one of the subnets.
-func CheckAddresses(blocks map[string][]AddressBlock, subnets []Subnet) error {
-	for _, c := range slices.Sorted(maps.Keys(blocks)) {
-		for _, b := range blocks[c] {
-			block, err := netip.ParsePrefix(b.CIDR())
-			if err != nil || !block.Addr().Is4() || block.Masked() != block || !slices.ContainsFunc(subnets, func(s Subnet) bool {
-				p, _ := netip.ParsePrefix(s.CIDR())
-				return p.Bits() <= block.Bits() && p.Contains(block.Addr())
-			}) {
-				return &AddressError{c, b}
-			}
-		}
-	}
-	return nil
 }
 
 // CheckConflicts refuses a provider_id, VLAN or cluster that one of the other vSwitches has; 0 is no ID and no VLAN.
@@ -261,7 +209,7 @@ func CheckParts(path string, raw []byte, parts ...string) error {
 		err = CheckSubnets(file.Subnets)
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, &RuleError{err.Error()})
+		return InFile(path, err)
 	}
 	return nil
 }

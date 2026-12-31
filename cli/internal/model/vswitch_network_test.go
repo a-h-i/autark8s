@@ -107,19 +107,22 @@ func TestAnEmptiedListOfSubnetsBesideACommentReadsBack(t *testing.T) {
 	}
 }
 
-func TestAnAddressIsCheckedAgainstSubnetsThatChangeAndNoOthers(t *testing.T) {
-	const raw = "name: blue\nvlan: 4000\nsubnets:\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters:\n  ci: { addresses: [{ ip: 203.0.113.3, prefix: 32 }] }\n"
-	root := switchProject(t, map[string]string{"blue": raw})
-	v := taken(t, root, "blue")
-	if _, err := v.SetNetwork(4001, []topology.Subnet{subnet("192.0.2.0", "192.0.2.1")}); err != nil {
-		t.Errorf("unchanged subnets: %v", err)
-	}
-	_, err := v.SetNetwork(4001, []topology.Subnet{subnet("198.51.100.0", "198.51.100.1")})
-	if err == nil || err.Error() != "ci address 203.0.113.3/32 is not an aligned IPv4 block inside a subnet of the vSwitch" {
-		t.Errorf("changed subnets: %v", err)
-	}
-	if got := switchText(t, root, "blue"); got != raw {
-		t.Errorf("a refusal wrote the file:\n%s", got)
+func TestANetworkIsNotSetWhileAnAddressRuleBreaks(t *testing.T) {
+	const raw = "name: blue\nvlan: 4000\nsubnets:\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters:\n  ci: { addresses: [{ ip: 192.0.2.3, prefix: 32 }] }\n"
+	for want, routed := range map[string][]topology.Subnet{
+		"192.0.2.3/32 is outside the vSwitch's subnets":        {subnet("198.51.100.0", "198.51.100.1")},
+		"gateway 192.0.9.1 is outside its subnet 192.0.2.0/29": {subnet("192.0.2.0", "192.0.9.1")},
+	} {
+		root := switchProject(t, map[string]string{"blue": raw})
+
+		_, err := taken(t, root, "blue").SetNetwork(4001, routed)
+
+		if err == nil || err.Error() != want {
+			t.Errorf("%v, want %q", err, want)
+		}
+		if got := switchText(t, root, "blue"); got != raw {
+			t.Errorf("a refusal wrote the file:\n%s", got)
+		}
 	}
 }
 
