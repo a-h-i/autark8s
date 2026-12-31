@@ -17,7 +17,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The acceptance tests of scenario 7 of design/plans/etcd-snapshots/iterations/3-schedule-scenarios.md: `promtool test rules`
+# The acceptance tests of scenario 7 of the schedule of etcd snapshots: `promtool test rules`
 # on the alert EtcdSnapshotMissing as a cluster with a schedule gets it. The series are those of kube-state-metrics 2.21.0
 # (internal/store/cronjob.go). The other scenarios are in cli/autark8s/cmd/cluster_sync_etcd_backup_acceptance_test.go.
 # Whoever builds the iteration does not change this file.

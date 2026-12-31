@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The acceptance tests of the Talos API's side of scenarios 8 and 10 of
-# design/plans/etcd-snapshots/iterations/3-schedule-scenarios.md: from a cluster's topology file, through the topology
+# the schedule of etcd snapshots: from a cluster's topology file, through the topology
 # module's outputs as the cluster module passes them on, to the machine configs.
 # Whoever builds the iteration does not change this file.
 

@@ -20,7 +20,7 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// The acceptance tests of scenarios 2 to 6 and 8 to 10 of design/plans/etcd-snapshots/iterations/3-schedule-scenarios.md,
+// The acceptance tests of scenarios 2 to 6 and 8 to 10 of the schedule of etcd snapshots,
 // as far as they show without a cluster. The alert of scenario 7 is in mise-tasks/tests/manage-clusters/etcd-snapshot-alert,
 // and the Talos API's side of 8 and 10 in tofu/modules/talos-config/tests/etcd_backups.tftest.hcl.
 // Whoever builds the iteration does not change this file.

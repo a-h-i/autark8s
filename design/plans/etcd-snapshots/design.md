@@ -51,16 +51,18 @@ Each is one pull request. Iteration 2 updates its own runbooks and release notes
    - **Also shown:** Talos refuses a file, and the good one restored after it is not reported with the old error; and the live tests `survivor`, `lost --three` and `lost --three --one-left broken` pass on the new command.
    - **Replaces** the recovery command in the three pages that restore, and, once the maintainer approves it on what this iteration's runs show, their restarts of the kubelet and Cilium. The check that a new pod starts stays.
    - **Watch:** a revision this high has not run on a cluster yet: the live runs stayed at 2,000,000,000, which still fits in 32 bits ([findings](findings.md#raising-the-revision)). Several control planes have not run either: the others join the raised one. `EtcdHealth` can't tell an etcd without a leader from none, so step 3 needs its own reading; the live tests' `e2e_etcd_waits` has it.
-3. **The schedule and its alert** are [built](../../etcd-snapshots.md). What is left:
-   - **Watch:** a snapshot holds its own Job as still running, so a restore may bring that Job back.
-   - **In CI,** [a restore on Talos in containers](iterations/ci-snapshot-containers-scenarios.md) keeps `talos-backup` and our commands together. It lands in parts, from iteration 1 on.
-   - **Closed by** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
+3. **The schedule and its alert** are [built](../../etcd-snapshots.md).
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
    - **The walk** checks that the pages agree with each other, and notes every step that is copied by hand, looked up elsewhere or easy to get wrong.
    - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, and `decrypt` or `restore` fetching the latest one.
    - **What no run has shown yet** about a restore, to be covered on the way where it is cheap: more than one worker; a TopoLVM volume that is bound again; a recovery on another host while the old one lives.
    - **Before v0.3 is tagged,** while names and flags can still change without breaking an adopter. A large rework is a pull request of its own.
+
+Beside them:
+
+- **In CI,** [a restore on Talos in containers](iterations/ci-snapshot-containers-scenarios.md) keeps `talos-backup` and our commands together. It lands in parts.
+- **On the dev platform,** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
 
 ## Calls made without the maintainer
 
