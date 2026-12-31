@@ -149,7 +149,7 @@ flowchart LR
 
 - **Outcome:** a cluster gets its writer's credentials without key names, a path or a Secret's name to type.
 - **Holds:** the command, the credentials input (hidden prompt, file, stdin), `--same-credentials`, and the refusal of a driver too old to answer.
-- **Shown by:** `cluster sync --files-only` lists the new file and writes the cluster's external-dns, for a cluster that writes a zone at that provider.
+- **Shown by:** [its scenarios](iterations/3-cluster-dns-writer-add-scenarios.md). `cluster sync --files-only` lists the new file and writes the cluster's external-dns, for a cluster that writes a zone at that provider.
 - **Watch:**
   - The writer file is generated too: it is replaced when it exists, whoever made it, and the preview says `replaces <path>`.
   - What [a credential never does](#what-a-credential-never-does) is built here, for both commands.
