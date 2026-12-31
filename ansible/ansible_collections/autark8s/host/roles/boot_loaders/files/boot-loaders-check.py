@@ -27,8 +27,8 @@ BIOS_BOOT = "21686148-6449-6e6f-744e-656564454649"
 # The bytes that grub2-install fills in. Boot code: the disk's parameters, where the core image starts, the drive, and the partition table.
 BOOT_CODE_FILLED = [(3, 90), (92, 101), (102, 104), (440, 512)]
 FAILURES = (OSError, ValueError, IndexError, subprocess.CalledProcessError)
-# Core image: where the rest of it is, and how long its redundancy is.
-CORE_FILLED = [(500, 512), (528, 532)]
+# Core image: where the rest of it starts and its number of sectors, which are checked by themselves, and how long its redundancy is.
+CORE_FILLED = [(500, 510), (528, 532)]
 
 
 def call(*argv):
@@ -39,6 +39,10 @@ def call(*argv):
 def reason(error):
     """Why a part is unreadable, in the words of the command that failed."""
     return (getattr(error, "stderr", None) or str(error)).strip()
+
+
+def unreadable(part, error, **where):
+    return {"part": part, **where, "state": "unreadable", "reason": reason(error)}
 
 
 def read(path, size=-1, start=0):
@@ -55,11 +59,11 @@ def system_drives():
 
 def bios_partition_start(device):
     """The sector, of 512 bytes, at which the drive's BIOS boot partition starts, or None when it has none before the first megabyte."""
-    for line in call("lsblk", "-nrpo", "NAME,PARTTYPE,START", device).splitlines():
-        _name, kind, start = line.split(" ")
-        if kind.lower() == BIOS_BOOT and int(start) < 2048:
-            return int(start)
-    return None
+    rows = [line.split(" ") for line in call("lsblk", "-nrpo", "NAME,PARTTYPE,START", device).splitlines()]
+    kinds = {int(start): kind.lower() for _name, kind, start in rows if start}
+    if not any(kinds.values()):
+        raise OSError("lsblk gives a type for none of its partitions")
+    return next((start for start, kind in kinds.items() if kind == BIOS_BOOT and start < 2048), None)
 
 
 def drive_id(device):
@@ -117,7 +121,7 @@ def uefi():
             "rpm", "-q", "--qf", "[%{FILENAMES}|%{FILEDIGESTS}|%{FILEFLAGS:fflags}\\n]", "shim-x64", "grub2-efi-x64"
         )
     except FAILURES as error:
-        return {"part": "uefi", "state": "unreadable", "files": [], "reason": reason(error)}
+        return unreadable("uefi", error)
     rows = [line.split("|") for line in listed.splitlines()]
     digests = {path: digest for path, digest, flags in rows if path.startswith(EFI) and digest and not flags}
     state, files = files_state(
@@ -151,37 +155,57 @@ def core_state(device, start, core):
     actual = read(device, len(core), start * 512)
     if not any(actual):
         return "missing"
+    rest, sectors = int.from_bytes(actual[500:508], "little"), int.from_bytes(actual[508:510], "little")
+    if rest != start + 1 or (sectors + 1) * 512 < len(core):
+        return "old"
     return "current" if without(actual, CORE_FILLED) == without(core, CORE_FILLED) else "old"
 
 
-def drive_part(part, device, state_of):
-    found = {"part": part, "drive": drive_id(device), "device": device}
-    try:
-        return {**found, "state": state_of()}
-    except FAILURES as error:
-        return {**found, "state": "unreadable", "reason": reason(error)}
+def bios_drives(devices):
+    """The parts of the BIOS boot loader on each drive, and whether one has the partition for it, or None when that can't be told."""
+    parts, starts, unknown = [], {}, not devices
+    for device in devices:
+        where = {"drive": drive_id(device), "device": device}
+        try:
+            start = bios_partition_start(device)
+        except FAILURES as error:
+            unknown = True
+            parts.append(unreadable("bios-boot-partition", error, **where))
+            continue
+        if start is None:
+            parts.append({"part": "bios-boot-partition", **where, "state": "missing"})
+        else:
+            starts[device] = (start, where)
+    core = None
+    if starts:
+        try:
+            core = expected_core()
+        except FAILURES as error:
+            parts.append(unreadable("bios-expected-core-image", error))
+    for device, (start, where) in starts.items():
+        try:
+            states = {"bios-boot-code": boot_code_state(device, start)}
+            if core is not None:
+                states["bios-core-image"] = core_state(device, start, core)
+            parts += [{"part": part, **where, "state": state} for part, state in states.items()]
+        except FAILURES as error:
+            parts.append(unreadable("bios-boot-loader", error, **where))
+    if not starts and unknown:
+        return parts, None
+    return parts, bool(starts)
 
 
 def report():
-    parts = [uefi(), bios_files()]
-    starts = {}
+    parts, devices = [uefi(), bios_files()], []
     try:
-        starts = {device: bios_partition_start(device) for device in system_drives()}
-        if not starts:
+        devices = system_drives()
+        if not devices:
             raise OSError(f"no drive is under {BOOT}")
     except FAILURES as error:
-        parts.append({"part": "drives", "state": "unreadable", "reason": reason(error)})
-    for device, start in starts.items():
-        if start is None:
-            parts.append(drive_part("bios-boot-partition", device, lambda: "missing"))
-            continue
-        parts.append(drive_part("bios-boot-code", device, lambda d=device, s=start: boot_code_state(d, s)))
-        parts.append(drive_part("bios-core-image", device, lambda d=device, s=start: core_state(d, s, expected_core())))
-    return {
-        "healthy": all(part["state"] == "current" for part in parts),
-        "both_loaders": any(start is not None for start in starts.values()) if starts else None,
-        "parts": parts,
-    }
+        parts.append(unreadable("drives", error))
+    found, both_loaders = bios_drives(devices)
+    parts += found
+    return {"healthy": all(part["state"] == "current" for part in parts), "both_loaders": both_loaders, "parts": parts}
 
 
 if __name__ == "__main__":

@@ -35,6 +35,8 @@ class Host:
         self.starts = {}
         self.not_under_boot = set()
         self.fails = set()
+        self.unlisted, self.untyped = set(), set()
+        self.images_made = 0
         self.read_only = set()
         self.cut_off_after = None
         self.wrote = []
@@ -74,7 +76,7 @@ class Host:
     def core(self, prefix, modules):
         return b"".join(
             [(self.package / "kernel.img").read_bytes(), prefix.encode(), *(m.encode() for m in modules)]
-        ).ljust(600, b"c")
+        ).ljust(1500, b"c")
 
     def call(self, *argv):
         if argv[0] in self.fails:
@@ -86,6 +88,10 @@ class Host:
                 return "/dev/md127 raid1\n" + "".join(
                     f"{device}2 part\n{device} disk\n" for device in self.starts if device not in self.not_under_boot
                 )
+            case ["lsblk", "-nrpo", _, device] if device in self.unlisted:
+                raise subprocess.CalledProcessError(32, argv, stderr=f"lsblk: {device}: not a block device\n")
+            case ["lsblk", "-nrpo", _, device] if device in self.untyped:
+                return f"{device}  \n{device}1  2048\n{device}4  34\n"
             case ["lsblk", "-nrpo", _, device]:
                 start = self.starts[device]
                 return f"{device}  \n{device}1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b 2048\n" + (
@@ -102,6 +108,7 @@ class Host:
             case ["grub2-mkrelpath", _]:
                 return "/grub2\n"
             case ["grub2-mkimage", "-d", _, "-p", prefix, "-o", image, "-O", "i386-pc", "-C", "auto", *modules]:
+                self.images_made += 1
                 pathlib.Path(image).write_bytes(self.core(prefix, modules))
                 return ""
             case ["rpm", *_]:
@@ -128,7 +135,7 @@ class Host:
     def write_drive(self, device):
         start = self.starts[device]
         core = bytearray(self.core("(mduuid/1)/grub2", ["ext2", "part_gpt", "diskfilter", "mdraid1x", "biosdisk"]))
-        core[500:508], core[528:530] = (start + 1).to_bytes(8, "little"), b"\x07\x01"
+        core[500:508], core[508:510], core[528:530] = (start + 1).to_bytes(8, "little"), b"\x05\x00", b"\x07\x01"
         code = bytearray((self.package / "boot.img").read_bytes())
         code[92:100], code[440:512] = start.to_bytes(8, "little"), b"partition table".ljust(72, b"\1")
         with open(device, "r+b") as disk:
@@ -210,6 +217,42 @@ def test_the_drive_left_in_a_degraded_mirror_is_written(host):
     assert host.run() == ([("b",)], 0)
 
 
+@pytest.mark.parametrize(
+    "damage", [bytes(12), (99).to_bytes(8, "little"), (START + 1).to_bytes(8, "little") + b"\1\0", None]
+)
+def test_a_core_image_whose_block_list_is_wrong_is_old(host, damage):
+    with open(host.device("b"), "r+b") as disk:
+        disk.seek(START * 512 + (500 if damage else 510))
+        disk.write(damage or b"\0\0")
+    assert host.states() == [("bios-core-image", "ata-b", "old")]
+    assert host.run() == ([("b",)], 0)
+
+
+@pytest.mark.parametrize(
+    ("fault", "why"),
+    [("unlisted", "not a block device"), ("untyped", "lsblk gives a type for none of its partitions")],
+)
+def test_a_drive_whose_partitions_cannot_be_told_is_named_and_the_other_is_written(host, fault, why, capsys):
+    getattr(host, fault).add(host.device("a"))
+    host.update(kernel=b"kernel 2")
+    assert host.check.report()["both_loaders"] is True
+    assert host.run() == ([("b",)], 1)
+    err = capsys.readouterr().err
+    assert err.startswith("still not healthy: bios-boot-partition is unreadable: ata-a: ") and why in err
+
+
+def test_a_host_none_of_whose_drives_shows_the_partition_and_one_cannot_be_told(host):
+    host.unlisted = {host.device("a")}
+    host.starts[host.device("b")] = None
+    assert host.check.report()["both_loaders"] is None
+
+
+def test_the_expected_core_image_is_made_once_for_all_drives(host):
+    host.images_made = 0
+    host.check.report()
+    assert host.images_made == 1
+
+
 @pytest.mark.parametrize("command", ["findmnt", "lsblk"])
 def test_drives_that_cannot_be_found_are_unhealthy(host, command, capsys):
     host.fails = {command}
@@ -234,7 +277,7 @@ def test_a_drive_without_the_partition_is_named_and_not_written(host, capsys):
 def test_a_drive_that_cannot_be_read_is_named_and_not_written(host, capsys):
     pathlib.Path(host.device("b")).unlink()
     assert host.run() == ([], 1)
-    assert "bios-boot-code is unreadable: ata-b: " in capsys.readouterr().err
+    assert "bios-boot-loader is unreadable: ata-b: " in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("start", [None, 2048])
@@ -258,7 +301,10 @@ def test_a_file_of_uefi_is_reported_and_left_to_the_playbook(host, change, state
 def test_an_expected_core_image_that_cannot_be_made_writes_nothing(host, capsys):
     host.fails = {"grub2-mkimage"}
     assert host.run() == ([], 1)
-    assert "bios-core-image is unreadable: ata-a: grub2-mkimage: it broke" in capsys.readouterr().err
+    assert (
+        capsys.readouterr().err
+        == "still not healthy: bios-expected-core-image is unreadable: grub2-mkimage: it broke\n"
+    )
 
 
 def test_the_core_image_of_a_host_with_one_drive_names_no_drive(host):

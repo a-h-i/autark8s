@@ -41,6 +41,7 @@ ssh root@<ip> 'systemctl start autark8s-boot-loaders.service'       # tries agai
 - **`uefi` is `old` or `missing`:** `autark8s host configure <host> --apply` puts the files back from their packages. The service only reports them, as that needs the network.
 - **`bios-boot-code` or `bios-core-image` is `old` or `missing`:** with BIOS, the server may not start from the drive that is named. It starts from the other one when that one's parts are `current`. UEFI is not affected.
 - **`bios-boot-partition` is `missing`:** the drive has no room for the BIOS boot loader. [Partition it again](../procedures/replace-a-mirrored-drive-by-hand.md) as the other drive is.
+- **A part is `unreadable`:** its `reason` holds the error. For a drive, the other one is still checked and written.
 - **When it fails again,** look at the drive's health ([a drive that fails](host-storage.md)). Replace a drive that can't be written with [`host replace-drive`](../procedures/replace-a-mirrored-drive.md), which writes both boot loaders on the new one.
 
 ## Which stage is it in
