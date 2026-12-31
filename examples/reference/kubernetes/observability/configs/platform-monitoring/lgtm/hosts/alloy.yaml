@@ -14,7 +14,7 @@ spec:
             sum by (host, component_id) (rate(loki_write_sent_entries_total[10m])) == 0
             and
             sum by (host, component_id) (rate(loki_write_batch_retries_total[10m])) > 0
-            or on (host)
+            or
             sum by (host) (rate(loki_write_sent_entries_total[10m])) == 0
           for: 15m
           labels:

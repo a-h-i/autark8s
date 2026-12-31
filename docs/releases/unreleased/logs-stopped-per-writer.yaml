@@ -1,9 +1,9 @@
 component: Changed
 kind: cluster
 body: |-
-  Alloy sends the audit log through a queue of its own, so one of its two log writers can be stuck while the other goes on. The alert now fires for one that sends nothing for 15 minutes and keeps retrying, and names it: `loki.write.audit` for the audit log, `loki.write.default` for every other log. It still fires when a node or a host sends no log at all.
+  Alloy sends the audit log through a queue of its own, so one of its two log writers can be stuck while the other goes on. The alert now also fires for one that sends nothing and keeps retrying, about 25 minutes after its last line, and names it: `loki.write.audit` for the audit log, `loki.write.default` for every other log. It still fires when a node or a host sends no log at all.
 
-  `autark8s update` brings this into your copies of the alert: the hosts' in `configs/platform-monitoring/lgtm/hosts/alloy.yaml`, and the CI runners' in `configs/platform-monitoring/arc-runners/alloy-logs-stopped-patch.yaml`. It stops at a copy whose alert you changed, and shows both versions.
+  `autark8s update` brings this into your copies of the alert: the hosts' in `configs/platform-monitoring/lgtm/hosts/alloy.yaml`, and the CI runners' in `configs/platform-monitoring/arc-runners/alloy-logs-stopped-patch.yaml`. It stops where a change of yours conflicts with it, and shows both versions.
 custom:
   Title: |-
     `AlloyLogsStopped` tells which of a node's or a host's log writers is stuck.

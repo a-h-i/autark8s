@@ -24,15 +24,16 @@ func TestAProjectUpdatedToV030HasANewProjectsAlloyLogsStoppedAndKeepsItsOwnAlert
 	}
 	want, old, steps := map[string]string{}, map[string]string{}, []update.Step{}
 	for _, step := range update.Registered()["v0.3.0"].Steps {
-		if m, ok := step.(update.Merge); ok {
-			file := strings.ReplaceAll(m.Path, "<cluster>", "a")
+		m, _ := step.(update.Merge)
+		file := strings.ReplaceAll(m.Path, "<cluster>", "a")
+		if _, ours := own[file]; ours {
 			want[file] = read(t, root, file) + own[file]
 			old[file] = m.Bases["v0.0.1"] + own[file]
 			steps = append(steps, step)
 		}
 	}
 	if len(steps) != len(own) {
-		t.Fatalf("v0.3.0 merges %d files, want the %d with AlloyLogsStopped", len(steps), len(own))
+		t.Fatalf("v0.3.0 merges %d of the %d files with AlloyLogsStopped", len(steps), len(own))
 	}
 	commitFiles(t, root, old)
 
