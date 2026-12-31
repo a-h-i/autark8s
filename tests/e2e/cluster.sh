@@ -438,34 +438,31 @@ e2e_take_snapshot() {
   echo "$path" >"$E2E_WORK/snapshot"
 }
 
-# e2e_check_snapshot <step>: the pages' check of the snapshot, and the plain file they restore from. Any refusal stops the stage here.
+# e2e_check_snapshot <step>: the pages' check of the snapshot. A refusal stops the stage here.
 e2e_check_snapshot() {
-  local snapshot
-  snapshot=$(<"$E2E_WORK/snapshot")
-  e2e_runbook "snapshot='$snapshot'
-autark8s cluster snapshot verify small \"\$snapshot\"" || e2e_fail "$1" "the snapshot is missing or refused: the page stops before it changes anything"
-  e2e_runbook "snapshot='$snapshot'
-autark8s cluster snapshot decrypt \"\$snapshot\"" || e2e_fail "$1" "the snapshot could not be decrypted: the page stops before it changes anything"
-}
-
-# e2e_from_snapshot <command>: the pages' wipe or recovery, which runs only once the plain snapshot has passed its check again.
-e2e_from_snapshot() {
   e2e_runbook "snapshot='$(<"$E2E_WORK/snapshot")'
-autark8s cluster snapshot verify small \"\${snapshot%.zst.age}\" &&
-  $1"
+autark8s cluster snapshot verify small \"\$snapshot\"" || e2e_fail "$1" "the snapshot is missing or refused: the page stops before it changes anything"
 }
 
-# e2e_wipe_etcd <address>: the pages' wipe of a control plane whose snapshot was checked.
+# e2e_wipe_etcd <address>: the pages' wipe of a control plane, which runs only once the snapshot has passed its check again.
 e2e_wipe_etcd() {
-  e2e_from_snapshot "talosctl -n $1 reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
+  e2e_runbook "snapshot='$(<"$E2E_WORK/snapshot")'
+autark8s cluster snapshot verify small \"\$snapshot\" &&
+  talosctl -n $1 reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
 }
 
-# e2e_bootstrap_snapshot <address>: the pages' recovery of a control plane whose etcd waits.
-e2e_bootstrap_snapshot() {
-  e2e_from_snapshot "talosctl -n $1 bootstrap --recover-from=\"\${snapshot%.zst.age}\""
+# e2e_restore_snapshot_beside [lost control plane]...: the pages' recovery on the control plane whose etcd waits, with the others gone.
+# shellcheck disable=SC2120 # other files pass the lost ones
+e2e_restore_snapshot_beside() {
+  local lost gone=''
+  for lost in "$@"; do
+    gone+=" --gone $lost"
+  done
+  e2e_runbook "snapshot='$(<"$E2E_WORK/snapshot")'
+autark8s cluster snapshot restore small \"\$snapshot\"$gone --apply"
 }
 
-# e2e_recover_etcd <stage> <cluster> <control plane's address> <control planes> <worker's address>: steps 1 to 5 of
+# e2e_recover_etcd <stage> <cluster> <control plane's address> <control planes>: steps 1 to 3 of
 # docs/procedures/start-etcd-from-a-snapshot.md as the adopter, with the credentials taken again from the recovered cluster.
 # The address is that of the first of the control planes, given as one word with spaces between them; the others join it.
 # A worker that left with its host (E2E_DROPPED_WORKER) has its node deleted once the API answers.
@@ -473,7 +470,8 @@ e2e_recover_etcd() {
   local stage=$1 cluster=$2 cp_ip=$3
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$stage:recover"; then
-    e2e_bootstrap_snapshot "$cp_ip"
+    # shellcheck disable=SC2119 # no control plane is gone
+    e2e_restore_snapshot_beside
   fi
   e2e_wait 300 eval '[[ $(e2e_etcd_state "$cp_ip") == Running ]]' || e2e_fail recover "etcd is not Running within 5 minutes of the recovery ($(e2e_etcd_shown "$cp_ip"))"
   e2e_runbook "talosctl -n $cp_ip service etcd"
@@ -484,9 +482,10 @@ e2e_recover_etcd() {
   e2e_recover_rest "$@"
 }
 
-# Steps 3 to 5 of the procedure, with the arguments of e2e_recover_etcd.
+# Step 3 of the procedure, with the arguments of e2e_recover_etcd. The page's restarts of the kubelet and Cilium are left out, to show that
+# what kept running follows the restored etcd by itself.
 e2e_recover_rest() {
-  local stage=$1 cp_ip=$3 worker_ip=$5 cps
+  local stage=$1 cp_ip=$3 cps
   read -ra cps <<<"$4"
   if [[ -n ${E2E_DROPPED_WORKER:-} ]]; then
     e2e_runbook "kubectl delete node $E2E_DROPPED_WORKER"
@@ -495,12 +494,8 @@ e2e_recover_rest() {
   e2e_runbook_repeats 60 "talosctl -n $cp_ip etcd members
 kubectl get nodes"
   e2e_wait 300 e2e_nodes_ready || e2e_fail recover "a node is not Ready within 5 minutes of the recovery"
-  if ! e2e_broken "$stage:kubelet"; then
-    e2e_runbook "talosctl -n $worker_ip service kubelet restart"
-  fi
-  if ! e2e_broken "$stage:pods"; then
-    e2e_runbook "kubectl -n kube-system rollout restart daemonset/cilium
-kubectl -n kube-system rollout status daemonset/cilium --timeout=10m"
+  if e2e_broken "$stage:pods"; then
+    kubectl --request-timeout=30s -n default create -f - <<<'{"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "e2e-on-no-node"}, "spec": {"nodeSelector": {"e2e": "none"}, "containers": [{"name": "a", "image": "curlimages/curl:8.12.1"}]}}'
   fi
 }
 

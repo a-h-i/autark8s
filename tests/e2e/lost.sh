@@ -19,11 +19,11 @@ e2e_lost_names() {
   if [[ -n ${E2E_ONE_LEFT:-} ]]; then
     e2e_rebuild_names
     L_CP_IP=$B_CP_IP L_LOST=("${B_LOST[@]}") L_LOST_HOSTS=("${B_LOST_HOSTS[@]}")
-    S_RUNNING=small-cp-2 S_IP=$B_CP_IP
+    S_RUNNING=small-cp-2 S_IP=$B_CP_IP S_LOST=("${B_LOST[@]}")
   fi
   L_TOPOLOGY=topology/clusters/small.yaml
   L_BEFORE=e2e-lost-before L_AFTER=e2e-lost-after L_SECRET=e2e-lost-secret L_SECRET_VALUE=e2e-lost-value
-  L_CLAIM=e2e-lost-claim L_FILE_VALUE="e2e-lost-file-$(date +%s%N)" L_WORKER=small-worker-1 L_WORKER_IP=10.32.1.11
+  L_CLAIM=e2e-lost-claim L_FILE_VALUE="e2e-lost-file-$(date +%s%N)" L_WORKER=small-worker-1
 }
 
 # A volume claim on the worker, bound to a hostPath volume of the worker's disk, with a file written once from outside the pod.
@@ -144,9 +144,9 @@ e2e_lost_sync_apply() {
   e2e_runbook "talosctl -n $L_CP_IP get etcdmembershipstatus" || true
 }
 
-# e2e_lost_recover <part>: the whole procedure (e2e_recover_etcd), or its steps after the API answers (e2e_recover_rest).
+# e2e_lost_recover [part]: the whole procedure (e2e_recover_etcd), or its steps after the API answers (e2e_recover_rest).
 e2e_lost_recover() {
-  "$1" "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "${E2E_CPS[*]}" "$L_WORKER_IP"
+  "${1:-e2e_recover_etcd}" "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "${E2E_CPS[*]}"
 }
 
 e2e_judge_lost_nodes() {
@@ -160,7 +160,7 @@ e2e_judge_lost_nodes() {
 
 e2e_judge_lost_pods() {
   e2e_list_failed_pods
-  # Hubble Relay connects again 30 s after the Cilium restart ended its connection, and counts as Ready for some seconds of them.
+  # Hubble Relay connects again 30 s after it lost the lost node's Cilium, and counts as Ready for some seconds of them.
   sleep 45
   e2e_judge_pods_stay 600 e2e_workloads_not_ready gone
   e2e_runbook "kubectl get pods -A"

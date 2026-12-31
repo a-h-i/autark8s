@@ -13,8 +13,8 @@
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
 #        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
 #        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
-#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-#        tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+#        tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
 #        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
@@ -126,7 +126,7 @@
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member
 #     nodes      both nodes are Ready
-#     pods       every pod is Running or Completed, after Cilium is restarted
+#     pods       every pod is Running or Completed, with neither the kubelet nor Cilium restarted
 #     flux       Flux reconciles apps again and every layer is Ready
 #     object     a ConfigMap made before the snapshot is back
 #     marker     a ConfigMap made after the snapshot is gone
@@ -139,7 +139,7 @@
 #     bootstrap  sync's dry run makes the VM and its volumes again and neither creates nor replaces talos_cluster; after its apply etcd waits
 #     recover    the API answers after the recovery, and every control plane is a voting etcd member
 #     nodes      both nodes are Ready
-#     pods       every pod is Running or Completed after Cilium is restarted, and stays so for a minute
+#     pods       every pod is Running or Completed with neither the kubelet nor Cilium restarted, and stays so for a minute
 #     flux       Flux reconciles apps again and every layer is Ready
 #     object     a ConfigMap made before the snapshot is back
 #     marker     a ConfigMap made after the snapshot is gone
@@ -264,8 +264,8 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
-       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-       tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+       tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
@@ -304,8 +304,8 @@ case $E2E_STAGE in
     breaks='snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
-  restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
-  lost) breaks='down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
+  restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
+  lost) breaks='down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
   rebuild) breaks='down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync' range=documentation ;;
   deadhost)
     breaks='off|remove|plan|etcd|nodes|dns|flux|pods|settled|object' range=documentation
