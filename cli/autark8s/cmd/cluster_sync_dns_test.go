@@ -428,6 +428,21 @@ func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *test
 	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuers.yaml"), "dnsZones:\n            - ci.infra.example.com\n")
 }
 
+func TestSyncDoesNotServeAZoneOfTheDomainItOnlyMakes(t *testing.T) {
+	p, _ := newDomainZoneProject(t, "infra.example.com: { provider: main, parent: example.com }, ")
+	dnstest.Capabilities(t, "fake", "zones")
+	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
+	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	bridge := p.read(t, "kubernetes/ci/controllers/generated/bridge.yaml")
+	contains(t, bridge, "- ci.infra.example.com\n", "- dev.example.com\n")
+	if strings.Contains(bridge, "- infra.example.com\n") {
+		t.Errorf("the cluster's bridge serves the zone of the domain:\n%s", bridge)
+	}
+}
+
 func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testing.T) {
 	p, _ := newDNSProject(t)
 	p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "zones: { example.com:", "zones: { infra.example.com: { provider: main }, example.com:", 1))

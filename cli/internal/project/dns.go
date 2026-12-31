@@ -22,7 +22,7 @@ type DNS struct {
 		Provider string `yaml:"provider"`
 	} `yaml:"infra"`
 	Providers map[string]DNSProvider `yaml:"providers"`
-	// Zones are the app zones, by name.
+	// Zones are the app zones, by name, and the zone of the domain when it is stated here.
 	Zones map[string]DNSZone `yaml:"zones"`
 
 	hasACMEEmail bool // a leftover acme_email key, also one with no value
@@ -40,7 +40,7 @@ type DNSProvider struct {
 	Image string `yaml:"image"`
 }
 
-// DNSZone is an app zone. A zone with a parent is made by sync and delegated from it; one without exists already.
+// DNSZone is a zone of dns.zones. A zone with a parent is made by sync and delegated from it; one without exists already.
 type DNSZone struct {
 	Provider string `yaml:"provider"`
 	Parent   string `yaml:"parent"`
@@ -94,6 +94,15 @@ func (d DNS) WrittenProviders(appZones []string) []string {
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
+}
+
+// InfraParent is the parent that dns.zones gives the zone of the domain at dns.infra.provider, or "" without one.
+func (d DNS) InfraParent() string {
+	z := d.Zones[d.Infra.Zone]
+	if z.Provider != d.Infra.Provider {
+		return ""
+	}
+	return z.Parent
 }
 
 // Held is a zone at a provider, with the name that the records written to it stay under.

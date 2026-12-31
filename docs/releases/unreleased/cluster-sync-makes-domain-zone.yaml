@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  State the zone of `dns.infra.zone` in `dns.zones`, with the provider of `dns.infra.provider` and a `parent`, and `autark8s cluster sync` makes the zone and delegates it from that parent before it makes the cluster's own zone. The dry run shows both. The provider's driver must be able to make zones, as `azure`, `google` and `route53` can. Without a `parent`, or with `rfc2136`, the zone stays yours to make. Sync never deletes it, and grants a cluster's writer no right to it unless the cluster names it in `dns.app_zones`.
+
+  A project that already states its domain there with a `parent` sees it too: sync marks an unmarked delegation that matches as the project's, and stops before anything changes at an unmarked one that names other name servers. A delegation that already has the project's marker, which sync wrote for an app zone, is changed to the zone's name servers when it names others ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#what-sync-makes-and-leaves-behind)).
+custom:
+  Title: |-
+    `autark8s cluster sync` can make and delegate the zone of your domain.

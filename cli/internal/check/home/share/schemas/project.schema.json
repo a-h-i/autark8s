@@ -145,7 +145,7 @@
           }
         },
         "zones": {
-          "description": "The app zones clusters name in their dns.app_zones. A zone with a parent is made by autark8s cluster sync and delegated from it; one without exists already and gets only autark8s's marked records",
+          "description": "The app zones clusters name in their dns.app_zones, and the zone of dns.infra.zone when autark8s makes it. A zone with a parent is made by autark8s cluster sync and delegated from it; one without exists already and gets only autark8s's marked records",
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/zoneName" },
           "additionalProperties": {

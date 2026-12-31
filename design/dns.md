@@ -12,6 +12,9 @@ Each statement is a rule, a choice or a sample ([the kinds](README.md#three-kind
 - **Choice: zones belong to the project, not to a cluster.** Clusters share an app zone or its parent, and a cluster autark8s doesn't run may serve it. Sync never deletes a zone or an app zone's delegation, and never revokes a grant; a cluster that goes leaves its zones and rights behind, as [DNS](../docs/project/dns.md#what-sync-makes-and-leaves-behind) says. Each cluster gets its own writer on a shared zone, and external-dns's owner ID `<cluster>-<provider>` keeps their records apart.
 - **Choice: a driver is a thin layer over a provider's API.** It knows nothing of markers, owners or clusters; the CLI decides what is autark8s's and passes credentials on stdin, never in arguments. A driver that is not in the cluster is run by exec; one in the cluster serves gRPC, so the bridge reuses its cloud login across calls ([the bridge](../adi/README.md#the-bridge)).
 
+- **Choice: the zone of the domain is made only where the project states it with a parent.** `dns.zones` gives `dns.infra.zone` a `parent` at `dns.infra.provider`, as for an app zone, and no other setting does. It is the project's, not the cluster's: `Wanted.Domain` keeps it out of the zones the cluster's writer is granted and its bridge serves, unless the cluster names it as an app zone.
+- **Rule: a zone is made after its parent** when sync makes both (`Wanted.inOrder` in `cli/internal/dns/want.go`), so each delegation has a zone to go in.
+
 ## 2. Markers
 
 A marker says which owner a record is for. Sync changes or deletes only records that a marker of the same owner names. Source: `cli/internal/dns/markers.go`.

@@ -89,8 +89,8 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 	p := Plan{cluster: w.Cluster, manual: w.Manual}
 	lists := &listings{}
 	wanted := map[place][]owned{} // the sets the cluster wants in each zone
-	for _, z := range w.Zones {
-		s, err := p.newStep(ctx, z, drivers, lists, w.Writers[z.Provider])
+	for _, z := range w.inOrder() {
+		s, err := p.newStep(ctx, z, drivers, lists, w.writer(z))
 		if err != nil {
 			return p, err
 		}
@@ -203,6 +203,10 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 		}
 		t.delegate = &delegation{parent: z.Parent, driver: drivers[z.ParentProvider], owner: z.DelegationOwner, nameServers: zone.GetNameServers()}
 		t.delegate.listed, err = lists.list(ctx, t.delegate.driver, z.Parent)
+		if notFound(err) && z.DelegationOwner == clusterOwner(p.cluster) && canStateParent(z.Parent) {
+			// The parent of the cluster's own zone is the zone of the domain, which sync makes when dns.zones gives it a parent.
+			return t, fmt.Errorf("there is no zone %s at %s: make it there and delegate it from its parent, or state it in dns.zones with the provider %s and a parent for sync to make it, then run sync again", z.Parent, z.ParentProvider, z.ParentProvider)
+		}
 		if notFound(err) {
 			return t, missingZone(z.Parent, z.ParentProvider)
 		}
