@@ -1,0 +1,41 @@
+# DNS providers by command: decisions
+
+## The maintainer's
+
+### Three commands, and the writer is one of its own
+
+- **Decided (the maintainer, 2026-12-31):** `dns provider add`, a command that sets `dns.infra`, and `cluster dns-writer add`. `--same-credentials` gives a cluster the project's credentials.
+- **Why:** a project adds a provider once and a writer per cluster. A writer has credentials of its own unless the adopter asks otherwise.
+- **Rejected:** one command for both files, and only better prompts in `secret new`.
+
+### The driver names its settings and credentials
+
+- **Decided (the maintainer, 2026-12-31):** the driver tells the CLI. The CLI has no table of driver keys.
+- **Why:** it also covers a driver of one's own.
+- **Rejected:** a table in the CLI, and key names typed by the adopter. The cost accepted is a new ADI operation and a release of all four drivers before v0.3.0.
+
+### Credentials come from a hidden prompt, a file or stdin
+
+- **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. The command warns to delete a file it was given. autark8s itself writes no plain file.
+
+  > We can't only prompt for credentials in terminals, we must also be able to accept a file with the credentials as well
+
+- **It replaces** "no credential is in a plain file" of #2082, for a file the adopter makes.
+- **Rejected:** environment variables.
+
+### No command for ACME issuers
+
+- **Decided (the maintainer, 2026-12-31):** [#1676](https://github.com/a-h-i/autark8s/issues/1676) keeps it.
+
+### Comments are kept as the shared YAML layer keeps them
+
+- **Decided (the maintainer, 2026-12-30):** formatting and comments are not promised ([the decision](../cli-project-rules/decisions.md#formatting-and-comments-are-not-promised)). Entries that are not the command's are always kept.
+
+## Calls made without the maintainer
+
+1. **The command is `autark8s dns infra set`,** after the setting it writes.
+2. **A credential can belong to a `way`** of signing in. Route 53 takes a key or a role, and Azure a secret or a token file, so "required or optional" alone can't say what to ask for.
+3. **mise edits `mise.toml`,** by `mise config set`. The facade and the YAML layer hold YAML only, and mise keeps the comments.
+4. **The pin is the driver's newest release,** written as `<major>.<minor>`. So the CLI holds no driver version either.
+5. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool, and `doctor` would take it for a whole one.
+6. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
