@@ -10,8 +10,11 @@ Brings a database back to a moment before its data went wrong, in a new cluster 
   - the app's folder of your project, and the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`).
 - **Leaves:** the app on the restored database, and the old one until step 7.
 - **You lose:** what was written to the database after that time. The repositories on Forgejo's volume are not rolled back.
+- **Access you took away after that time comes back:** in Forgejo, revoked tokens, removed SSH and deploy keys, blocked accounts and withdrawn permissions. Note what you took away since then: you do it again in step 6.
 
-**If a step shows something else, stop there** and change nothing more. The app can stay stopped, and until step 7 the old cluster, its volume and its backups are all still there. No page covers other cases yet.
+**If a step shows something else, stop there** and change nothing more. The app can stay stopped, and until step 7 the old cluster, its volume and its backups are all still there.
+
+**The old database is gone?** This page isn't for that: create a new cluster from the backups with [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/) and [the Barman Cloud plugin's](https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/#restoring-a-cluster). Give it another `serverName` or another bucket for its own backups than the one it restores from.
 
 Change the cluster by commit: Flux puts back what you change by hand. After each push:
 
@@ -178,7 +181,7 @@ Then commit and push.
 kubectl -n forgejo get deployment forgejo
 ```
 
-Expected, within a few minutes (up to 10 minutes with `examples/reference` unless the `ExternalSecret` is force-synced): `1/1`. The new patch leaves out `suspend`, so the release runs again. Sign in and look for what was lost. A pod stuck in `Init`: `kubectl -n forgejo logs deployment/forgejo -c configure-gitea` names the database error.
+Expected, within a few minutes (up to 10 minutes with `examples/reference` unless the `ExternalSecret` is force-synced): `1/1`. The new patch leaves out `suspend`, so the release runs again. Sign in, and first take away again the access on your list. Then look for what was lost. A pod stuck in `Init`: `kubectl -n forgejo logs deployment/forgejo -c configure-gitea` names the database error.
 
 **Keep this patch:** the platform's Forgejo names `db-postgres`. A later restore copies the `-r1` files as `-r2` and sets the source's `serverName` to `db-postgres-r1`; `barmanObjectName` stays `db-postgres`. Their network policies already hold the app's egress: append nothing.
 
