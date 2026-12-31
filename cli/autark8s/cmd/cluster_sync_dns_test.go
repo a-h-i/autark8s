@@ -70,6 +70,111 @@ func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 	}
 }
 
+// newDomainZoneProject is the DNS project without the zone of its domain, with these keys in dns.infra and these zones.
+func newDomainZoneProject(t *testing.T, infra, stated string) (syncProject, dnstest.Fake) {
+	t.Helper()
+	p, fake := newDNSProject(t)
+	fake.RemoveZone(t, "infra.example.com")
+	settings := strings.Replace(dnsProject, "zone: infra.example.com, provider: main", "zone: infra.example.com, provider: main"+infra, 1)
+	p.write(t, "autark8s.yaml", strings.Replace(settings, "zones: { example.com:", "zones: { "+stated+"example.com:", 1))
+	return p, fake
+}
+
+// dnsLines are the lines of sync's output that start with prefix, without it.
+func dnsLines(out, prefix string) []string {
+	var lines []string
+	for l := range strings.Lines(out) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(l), prefix); ok {
+			lines = append(lines, rest)
+		}
+	}
+	return lines
+}
+
+func TestSyncMakesTheZoneOfTheDomainBeforeTheClustersZone(t *testing.T) {
+	clusterZoneOnly := []string{
+		"make the zone infra.example.com at main",
+		"delegate infra.example.com from example.com at main, to the name servers it is made with",
+		"make the zone ci.infra.example.com at main",
+		"write k8s.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com",
+		"delegate ci.infra.example.com from infra.example.com at main, to the name servers it is made with",
+	}
+	for name, c := range map[string]struct {
+		stated, appZone string
+		want            []string
+	}{
+		"the domain is no app zone": {"", "dev.example.com", append(slices.Clone(clusterZoneOnly),
+			"make the zone dev.example.com at main",
+			"delegate dev.example.com from example.com at main, to the name servers it is made with",
+		)},
+		"the domain is an app zone too":                        {"infra.example.com: { provider: main }, ", "infra.example.com", clusterZoneOnly},
+		"the domain is an app zone that states its parent too": {"infra.example.com: { provider: main, parent: example.com }, ", "infra.example.com", clusterZoneOnly},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, fake := newDomainZoneProject(t, ", parent: example.com", c.stated)
+			dnstest.Capabilities(t, "fake", "zones")
+			p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "app_zones: [dev.example.com]", "app_zones: ["+c.appZone+"]", 1))
+			before := zones(t, fake)
+			out, err := p.sync(t, noTerminal())
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := dnsLines(out, "dns: would "); !slices.Equal(got, c.want) {
+				t.Errorf("the dry run shows\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(c.want, "\n  "))
+			}
+			if !reflect.DeepEqual(zones(t, fake), before) {
+				t.Error("the dry run changed DNS")
+			}
+
+			if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			after := zones(t, fake)
+			if got := after["example.com"]; !slices.Contains(got, "infra.example.com NS ns1.fake.test,ns2.fake.test") {
+				t.Errorf("example.com holds %v", got)
+			}
+			if got, want := after["infra.example.com"], []string{
+				"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+				"_autark8s-zone.infra.example.com TXT heritage=autark8s",
+				"ci.infra.example.com NS ns1.fake.test,ns2.fake.test",
+			}; !slices.Equal(got, want) {
+				t.Errorf("infra.example.com holds %v, want %v", got, want)
+			}
+
+			out, err = p.sync(t, noTerminal())
+			if err != nil || len(dnsLines(out, "dns: would ")) > 0 {
+				t.Errorf("a second run would change DNS: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func TestSyncLeavesTheZoneOfTheDomainToTheAdopterWhenItCantMakeIt(t *testing.T) {
+	const makeIt = "there is no zone infra.example.com at main: make it there and delegate it from its parent, "
+	const orState = makeIt + "or set dns.infra.parent to a zone of dns.zones above it for sync to make it, then run sync again"
+	for name, c := range map[string]struct{ infra, stated, appZones, capabilities, want string }{
+		"no parent":                                 {"", "", "", "zones", orState},
+		"a parent as an app zone only":              {"", "infra.example.com: { provider: main, parent: example.com }, ", "infra.example.com", "zones", orState},
+		"a parent and a driver that can't make one": {", parent: example.com", "", "", "", makeIt + "then run sync again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, fake := newDomainZoneProject(t, c.infra, c.stated)
+			dnstest.Capabilities(t, "fake", c.capabilities)
+			p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "app_zones: [dev.example.com]", "app_zones: ["+c.appZones+"]", 1))
+			before := zones(t, fake)
+			for _, args := range [][]string{nil, {"--apply"}} {
+				out, err := p.sync(t, noTerminal(), args...)
+				if err == nil || err.Error() != c.want {
+					t.Errorf("%v: got  %v\nwant %s\n%s", args, err, c.want, out)
+				}
+			}
+			if !reflect.DeepEqual(zones(t, fake), before) {
+				t.Error("the refused sync changed DNS")
+			}
+		})
+	}
+}
+
 // ownDNSTF is a dns.tf in a cluster root that manages the cluster's DNS zone and API record.
 const ownDNSTF = `resource "azurerm_dns_zone" "ci" {
 	name = "ci.infra.example.com"
@@ -322,6 +427,21 @@ func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *test
 	}
 	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml"), "path: /spec/values/domainFilters\n  value:\n    - ci.infra.example.com\n")
 	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuers.yaml"), "dnsZones:\n            - ci.infra.example.com\n")
+}
+
+func TestSyncDoesNotServeAZoneOfTheDomainItOnlyMakes(t *testing.T) {
+	p, _ := newDomainZoneProject(t, ", parent: example.com", "")
+	dnstest.Capabilities(t, "fake", "zones")
+	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
+	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	bridge := p.read(t, "kubernetes/ci/controllers/generated/bridge.yaml")
+	contains(t, bridge, "- ci.infra.example.com\n", "- dev.example.com\n")
+	if strings.Contains(bridge, "- infra.example.com\n") {
+		t.Errorf("the cluster's bridge serves the zone of the domain:\n%s", bridge)
+	}
 }
 
 func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testing.T) {
