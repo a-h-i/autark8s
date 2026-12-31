@@ -176,7 +176,8 @@ func documents(path, text string) ([][]string, error) {
 	out := make([][]string, len(docs))
 	for i, doc := range docs {
 		for _, line := range flatten("", doc) {
-			out[i] = append(out[i], listItem.ReplaceAllString(line, "[]"))
+			at, value, _ := strings.Cut(line, " = ")
+			out[i] = append(out[i], listItem.ReplaceAllString(at, "[]")+" = "+value)
 		}
 		slices.Sort(out[i])
 	}

@@ -583,6 +583,32 @@ func TestAnArrivalThatLosesVariedContentFailsEvenWhenALaterLegPutsItBack(t *test
 	}
 }
 
+func TestAValueWithBracketsIsKeptUntilItChanges(t *testing.T) {
+	t.Parallel()
+	const before, line = "data:\n  - a: x\n", "    b: \"^v[0-9]\"\n"
+	requotedLine, prefix, value, ok := requoted("a.yaml", line)
+	if !ok {
+		t.Fatalf("%q has no value to quote another way", line)
+	}
+	data, ok := valueLine("a.yaml", splitLines(before+line), 2, prefix, value)
+	if !ok {
+		t.Fatalf("%q has no data line", line)
+	}
+	e := edit{File: "a.yaml", Place: instead, Value: data}
+	for name, c := range map[string]struct {
+		text string
+		kept bool
+	}{
+		"quoted another way":          {before + requotedLine, true},
+		"its list item moved":         {"data:\n  - a: new\n  - a: x\n" + requotedLine, true},
+		"changed inside the brackets": {before + strings.Replace(requotedLine, "0-9", "a-z", 1), false},
+	} {
+		if got := e.holds(c.text); got != c.kept {
+			t.Errorf("%s: kept is %v, want %v, looking for %s", name, got, c.kept, data)
+		}
+	}
+}
+
 func TestWhatWasSaidBeforeAConflictIsKept(t *testing.T) {
 	t.Parallel()
 	root := repository(t, "v1.0.0", map[string]string{"x.txt": "<<<<<<< ours\na\n||||||| base\n=======\nb\n>>>>>>> theirs\n"}).Root

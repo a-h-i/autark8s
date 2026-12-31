@@ -329,11 +329,11 @@ var doors = []string{"/admin/provisioners", "/admin/admins", "/admin/policy", "/
 func closed(ctx context.Context, address string, lasting time.Duration) error {
 	base := "https://" + address
 	// A probe from before the service's CA is trusted must reach it too: what is judged here is what it answers.
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	unverified := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	start := time.Now()
 	rounds, refused, first := 0, 0, time.Duration(0)
 	for {
-		ok, err := round(ctx, client, base)
+		ok, err := round(ctx, unverified, base)
 		if err != nil {
 			return err
 		}
