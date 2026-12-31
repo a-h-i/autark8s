@@ -95,7 +95,7 @@ For a cluster with `infra:envoy-gateway`, also:
 For the cluster with `app:lgtm`, also:
 
 - `kubectl get certificate -A`: every certificate ready, and each name resolves to the Gateway's address.
-- `curl -sI https://grafana.<cluster>.<dns.infra.zone>/`: the response redirects to your provider's sign-in or serves its page, over a certificate from `letsencrypt-dns01`.
+- `curl -sI https://grafana.<cluster>.<dns.infra.zone>/`: the response redirects to your provider's sign-in or serves its page, over a certificate from the cluster's issuer (`CLUSTER_ISSUER`, such as `letsencrypt-dns01`).
 - Grafana: sign in through your OpenID Connect provider; the Mimir, Loki and Tempo data sources test green.
 - Radar, with `app:radar`: `https://radar.<cluster>.<dns.infra.zone>/` signs you in through the same provider.
 - The dead man's switch URL in `alertmanager-dead-mans-switch` receives a ping about every minute.
