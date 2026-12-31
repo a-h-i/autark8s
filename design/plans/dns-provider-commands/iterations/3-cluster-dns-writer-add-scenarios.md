@@ -1,6 +1,6 @@
 # `cluster dns writer add`: scenarios
 
-Status: draft
+Status: approved 2026-12-31
 
 Iteration 3 of [the plan](../design.md#3-cluster-dns-writer-add). In all of them the project has the provider "main", and the cluster "demo" writes names there.
 
@@ -71,6 +71,15 @@ Scenario: the project's own credentials for a cluster
 **For the adopter:** a trial needs one credential, and it is used twice only when they ask for that.
 
 ```text
+Scenario: a provider the cluster writes no zone at
+  Given the project also has the provider "other", which does not serve its domain, and "demo" writes no zone there
+  When the adopter adds a writer for "other" to "demo"
+  Then the command refuses before it asks for a credential, names `cluster dns add demo <zone>`, and the project is as it was
+```
+
+**For the adopter:** they learn that the zone comes first, and no unused credential is left in the project.
+
+```text
 Scenario: a driver too old to say what it takes
   Given the project pins a driver released before drivers could describe themselves
   When the adopter adds the writer
@@ -81,7 +90,6 @@ Scenario: a driver too old to say what it takes
 
 ## Not covered here
 
-- **A cluster that writes no zone at the provider:** an open question for the owner. A yes to refusing adds one scenario.
 - **What exists and has tests:** an unknown cluster or provider, a driver that is not installed, the question before a write, the dry run, an identity for a driver that can't grant.
 - **What the builder's tests cover:** [the proof on credentials](../design.md#proof), a file with part of a credential or of two types.
 - **Whether the provider accepts the credentials:** the command reaches no provider. A wrong value shows in the cluster, as today.

@@ -69,6 +69,14 @@ Taken on 2026-12-31 from rules that exist.
 3. **`--parent` adds a parent zone that is missing** to `autark8s.yaml`, at the same provider, and the preview shows it.
 4. **The verb for a writer is `add`, also when it replaces,** as for `admin add` and `dns provider add`.
 5. **Every value has a named flag, and a driver's settings a repeatable `--setting key=value`.** There is no `--params`: it would hide the options from `--help` and from Tab.
+6. **`cluster dns writer add` refuses a cluster that writes no zone at the provider,** and names `cluster dns add <cluster> <zone>`. The facade already refuses a `dns.writers` entry for such a provider. A cluster always writes its own zone at `dns.infra.provider`, so that provider is never refused for this.
+
+## Still the maintainer's to decide
+
+He approved the journeys on 2026-12-31 and delegated the rest: "yes we agreed on the journey, merge it yourself unless you feel like there is something in the scenarios I need to decide on". Two choices stay with him:
+
+1. **What v0.3.0 waits for.** [The plan](design.md#iterations) recommends iterations 3 to 6.
+2. **What `cluster dns writer remove` does while the cluster still writes a zone there,** for iteration 7. Recommended: do it, after a preview that says the cluster's names stop being updated.
 
 ## Calls made in planning
 

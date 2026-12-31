@@ -1,6 +1,6 @@
 # DNS by command
 
-Status: draft
+Status: approved 2026-12-31
 
 What is wanted and why is in [#2082](https://github.com/a-h-i/autark8s/issues/2082). The command tree and what a person sees are in [journeys](journeys.md), the reasons in [decisions](decisions.md), and what the plan rests on in [findings](findings.md).
 
