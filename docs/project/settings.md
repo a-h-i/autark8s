@@ -164,4 +164,4 @@ Optional. Default OpenTofu remote state backend used by `autark8s cluster add` w
 
 ## `admins` and `clusters`
 
-Managed by `autark8s admin add` and `autark8s cluster add`. They record each admin's SSH and age public keys and each cluster's age public key; `autark8s secret sync` regenerates `.sops.yaml` from them ([Secrets](../concepts/secrets.md)). Each key under `clusters` is a cluster's name: lower-case letters, digits and dashes, starting with a letter.
+Managed by `autark8s admin add` and `autark8s cluster add`. They record each admin's SSH and age public keys and each cluster's age public key; `autark8s secret sync` regenerates `.sops.yaml` from them ([Secrets](../concepts/secrets.md)). Each key under `clusters` is a cluster's name: lower-case letters, digits and dashes, starting with a letter. Unlike `observability.ingest.cluster`, a bad key under `clusters` stops only `autark8s check`, not other commands.
