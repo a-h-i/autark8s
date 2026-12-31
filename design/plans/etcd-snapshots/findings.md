@@ -43,7 +43,9 @@ A restore puts etcd's revision back. A client that kept running watches from the
 
 **Raised to the time in milliseconds,** 2026-12-31, with a local etcd 3.7.5 alone: a snapshot at revision 21, then a newer one, then the first again. Each restore ended above every revision before it, with the snapshot's data, and a watch from an earlier revision got `required revision has been compacted`. The value is about 1.8 × 10¹², below 2⁵³, which JSON numbers hold exactly.
 
-Not run: that value on a Kubernetes cluster, and several control planes.
+**The same with a Kubernetes API server,** 2026-12-31, 1.37.4 on that etcd, as plain processes: after the raise it served, changed and watched objects at that revision, and a watch from a revision before the raise got `410`, `too old resource version`, which makes a client read everything again.
+
+Not run: that value on a whole cluster, and several control planes.
 
 **What the library costs,** measured 2026-12-31 on the CLI at `794259fc`: with `etcdutl/v3` 3.7.5 and zstd, 22.7 MB becomes 27.0 MB, and 27 modules become 64. zstd alone makes it 23.0 MB. Talos 1.15.0 uses the same version of the library.
 
@@ -53,7 +55,7 @@ Read from the snapshots of the cluster above with [auger](https://github.com/etc
 
 - **The ConfigMap `kube-system/cilium-config`** holds `cluster-name`, `cluster-id` and `ipv4-native-routing-cidr`. The name and the ID are those in `topology/clusters/<cluster>.yaml`.
 - **The ConfigMap `kube-root-ca.crt`** holds the Kubernetes CA, the same as the cluster's own. After a rotation the two differ, and on Talos 1.15 it can hold several CAs.
-- **Secrets are encrypted with secretbox,** which fails with the wrong key ([Kubernetes 1.37.4](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/apiserver/pkg/storage/value/encrypt/secretbox/secretbox.go)). The key is `secretboxencryptionsecret` in the cluster's Talos secrets, or `aescbcencryptionsecret` in an old bundle. Not run: opening a Secret of a snapshot with it.
+- **Secrets are encrypted with secretbox,** which fails with the wrong key ([Kubernetes 1.37.4](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/apiserver/pkg/storage/value/encrypt/secretbox/secretbox.go)). The key is `secretboxencryptionsecret` in the cluster's Talos secrets, or `aescbcencryptionsecret` in an old bundle. Run on 2026-12-31 on a snapshot of the API server above, set up with secretbox as Talos does it: the right key opened its Secret, and another key did not. Not run: a snapshot of a Talos cluster.
 
 ## `talos-backup`
 
