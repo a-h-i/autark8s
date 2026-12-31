@@ -8,10 +8,7 @@ package credentials
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
-
-	"golang.org/x/term"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
@@ -24,7 +21,7 @@ import (
 const Usage = "the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them"
 
 // Read takes one whole credential of a type the driver accepts, from the file from, from stdin for "-", or from the person for "". In a
-// terminal it asks for what is missing. files are the paths of the regular files it read.
+// terminal it asks for what is missing. files are the paths of the readable files it took a value from. Check comes first.
 func Read(s *interact.Session, accepted dns.Accepted, from string) (given map[string]string, files []string, err error) {
 	source := "the credentials"
 	switch from {
@@ -34,10 +31,8 @@ func Read(s *interact.Session, accepted dns.Accepted, from string) (given map[st
 		given, err = fromStdin(s)
 	default:
 		source = "the file of --credentials"
-		var raw []byte
-		if raw, files, err = read(from); err == nil {
-			given, err = dns.ParseCredentials(raw)
-		}
+		files = readable(from)
+		given, err = fromFile(from)
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", source, err)
@@ -63,21 +58,15 @@ func Read(s *interact.Session, accepted dns.Accepted, from string) (given map[st
 	return whole, files, nil
 }
 
-// errShown refuses a terminal that is read as a file.
-var errShown = errors.New("a terminal would show them: pipe them in, or leave the flag out to be asked")
-
 // Check refuses stdin as the source when it is a terminal. A command calls it before its first question.
 func Check(s *interact.Session, from string) error {
 	if from == "-" && s.Terminal() {
-		return fmt.Errorf("the credentials on stdin: %w", errShown)
+		return errors.New("the credentials on stdin: a terminal would show them: pipe them in, or leave the flag out to be asked")
 	}
 	return nil
 }
 
 func fromStdin(s *interact.Session) (map[string]string, error) {
-	if s.Terminal() {
-		return nil, errShown
-	}
 	raw, err := s.Rest()
 	if err != nil {
 		return nil, err
@@ -85,38 +74,33 @@ func fromStdin(s *interact.Session) (map[string]string, error) {
 	return dns.ParseCredentials(raw)
 }
 
-// read is the content of the file at path, and the path in regular when the file is a regular one, which stays readable. It refuses
-// a terminal. Its error leaves out the path, where a person can have put the credential itself.
-func read(path string) (raw []byte, regular []string, err error) {
-	raw, regular, err = readOpened(path)
+func fromFile(path string) (map[string]string, error) {
+	raw, err := read(path)
+	if err != nil {
+		return nil, err
+	}
+	return dns.ParseCredentials(raw)
+}
+
+// read is the file's content. Its error leaves out the path, where a person can have put the credential itself.
+func read(path string) ([]byte, error) {
+	raw, err := os.ReadFile(homepath.Expand(path))
 	var failed *os.PathError
 	if errors.As(err, &failed) {
-		err = fmt.Errorf("it can't be read: %w", failed.Err)
+		return nil, fmt.Errorf("it can't be read: %w", failed.Err)
 	}
-	return raw, regular, err
+	return raw, err
 }
 
-func readOpened(path string) (raw []byte, regular []string, err error) {
-	file, err := os.Open(homepath.Expand(path))
-	if err != nil {
-		return nil, nil, err
+// readable is the path of a file that stays on the disk, and nothing for a pipe.
+func readable(path string) []string {
+	if info, err := os.Stat(homepath.Expand(path)); err != nil || !info.Mode().IsRegular() {
+		return nil
 	}
-	defer file.Close()
-	if term.IsTerminal(int(file.Fd())) {
-		return nil, nil, errShown
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return nil, nil, err
-	}
-	if info.Mode().IsRegular() {
-		regular = []string{path}
-	}
-	raw, err = io.ReadAll(file)
-	return raw, regular, err
+	return []string{path}
 }
 
-// ask adds to given the fields it lacks of one of the types, and returns the regular files it read. What is optional is asked for only
+// ask adds to given the fields it lacks of one of the types, and returns the files it read one from. What is optional is asked for only
 // when nothing was given.
 func ask(s *interact.Session, types []*adiv1.CredentialType, given map[string]string) (files []string, err error) {
 	chosen, offer := 0, len(given) == 0
@@ -133,27 +117,26 @@ func ask(s *interact.Session, types []*adiv1.CredentialType, given map[string]st
 		if given[f.GetName()] != "" || !f.GetRequired() && !offer {
 			continue
 		}
-		value, read, err := askField(s, f)
+		value, file, err := askField(s, f)
 		if err != nil {
 			return nil, err
 		}
 		given[f.GetName()] = value
-		files = append(files, read...)
+		files = append(files, readable(file)...)
 	}
 	return files, nil
 }
 
 // askField asks for a field's value, or for the path of a file that holds it when it can have several lines.
-func askField(s *interact.Session, f *adiv1.CredentialField) (value string, files []string, err error) {
+func askField(s *interact.Session, f *adiv1.CredentialField) (value, file string, err error) {
 	name := printable.Text(f.GetName())
 	prompt := name + ", " + printable.Text(f.GetHelp())
 	v := interact.Hidden(name, prompt, &value)
 	if f.GetMultiline() {
-		var file string
 		v = interact.Arg(name, prompt+" (path of a file that holds it)", &file)
 		v.Check = func(path string) error {
-			raw, from, err := read(path)
-			value, files = string(raw), from
+			raw, err := read(path)
+			value = string(raw)
 			return err
 		}
 	}
@@ -162,5 +145,5 @@ func askField(s *interact.Session, f *adiv1.CredentialField) (value string, file
 	} else {
 		err = s.Offer(v)
 	}
-	return value, files, err
+	return value, file, err
 }

@@ -212,7 +212,7 @@ It asks for the identity that sync grants the zones to, and for the credentials 
 - **A credential that is a file,** such as Google's `credentials_json`, is asked for as the file's path. In a mapping it is the file's text as one string.
 - **When it fails while it writes,** it names the files it wrote. Check those before you run a sync, and run the command again with both the identity (`--writer`) and the credentials: one of the two can be new and the other old.
 - **It doesn't try the credentials at the provider.** A wrong one shows in the logs of the cluster's `external-dns-<provider>`.
-- **It is refused** for a provider the cluster writes no zone at, `--writer` for a driver that [can't grant](#when-a-driver-lacks-a-capability), and a writer file that is a symbolic link.
+- **It is refused** for a provider the cluster writes no zone at, and `--writer` for a driver that [can't grant](#when-a-driver-lacks-a-capability).
 
 For `rfc2136`, which takes no `--writer`, the writer is a TSIG key of the cluster's own that the server lets transfer and update the zone. In a zone clusters share, limit it to the cluster's names in the server's update policy, such as BIND's `update-policy { grant <key> subdomain <cluster>.<dns.infra.zone> ANY; };`, so one cluster can't write another's names.
 

@@ -221,20 +221,11 @@ func (s *Session) answer(prompt string, hidden bool) (string, error) {
 		}()
 	}
 	fmt.Fprint(out, prompt)
-	if hidden {
-		return s.exactLine()
-	}
 	return s.line()
 }
 
-// line reads one answer, without the space around it.
+// line reads one answer, without its newline.
 func (s *Session) line() (string, error) {
-	line, err := s.exactLine()
-	return strings.TrimSpace(line), err
-}
-
-// exactLine reads one answer, without its line ending.
-func (s *Session) exactLine() (string, error) {
 	type read struct {
 		line string
 		err  error
@@ -255,7 +246,7 @@ func (s *Session) exactLine() (string, error) {
 		if r.err != nil && !(errors.Is(r.err, io.EOF) && r.line != "") {
 			return "", r.err
 		}
-		return strings.TrimSuffix(strings.TrimSuffix(r.line, "\n"), "\r"), nil
+		return strings.TrimSpace(r.line), nil
 	}
 }
 

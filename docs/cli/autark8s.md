@@ -497,7 +497,7 @@ The provider's driver says which credentials it takes. In a terminal the command
 
 `--writer` states the identity that sync grants the cluster's zones to, in `dns.writers` of the topology file, whose comments and layout may change. Leave it out for a writer that has its rights already, and for a Route 53 role. With only `--writer`, a cluster that has its credentials keeps them, and the driver can be one too old to say what it takes.
 
-It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, new credentials with a driver too old to say what it takes, and a file `dns-<provider>.sops.yaml` that is a symbolic link. It does not ask the provider whether the credentials work.
+It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and new credentials with a driver too old to say what it takes. It does not ask the provider whether the credentials work.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
 

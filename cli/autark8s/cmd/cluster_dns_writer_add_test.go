@@ -6,14 +6,11 @@ package cmd
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/creack/pty"
 
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
@@ -179,89 +176,9 @@ func (r neverRead) Read([]byte) (int, error) {
 	return 0, errors.New("no answer")
 }
 
-func TestAWriterFileThatIsALinkIsRefusedBeforeAnyQuestion(t *testing.T) {
-	good := "{key_id: " + firstID + ", token: " + firstToken + "}"
-	for name, target := range map[string]string{"to a file": "dns/main.sops.yaml", "to nothing": "gone.sops.yaml"} {
-		t.Run(name, func(t *testing.T) {
-			p := newWriterProject(t)
-			if err := os.Symlink(filepath.Join(p.root, target), filepath.Join(p.root, writerFile)); err != nil {
-				t.Fatal(err)
-			}
-			before := p.read(t, "dns/main.sops.yaml")
-			for _, run := range []struct {
-				in   io.Reader
-				args []string
-			}{{neverRead{t}, []string{"main"}}, {strings.NewReader(good), []string{"main", "--credentials", "-", "--apply"}}} {
-				out, err := runIn(t, run.in, append([]string{"--project", p.root, "cluster", "dns", "writer", "add", "ci"}, run.args...)...)
-				if err == nil {
-					t.Fatalf("accepted:\n%s", out)
-				}
-				contains(t, err.Error(), writerFile, "symbolic link", "replace the link with a file")
-				if strings.Contains(out, "would ") {
-					t.Errorf("it is refused after the preview:\n%s", out)
-				}
-			}
-			if p.read(t, "dns/main.sops.yaml") != before {
-				t.Error("the file that the link names changed")
-			}
-		})
-	}
-}
-
 func TestStdinThatIsATerminalIsRefusedBeforeAnyQuestion(t *testing.T) {
 	p := newWriterProject(t)
 	p.refused(t, neverRead{t}, []string{"main", "--credentials", "-"}, "a terminal would show them")
-}
-
-func TestATerminalGivenAsTheCredentialsFileIsRefusedUnread(t *testing.T) {
-	keys, tty, err := pty.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { keys.Close(); tty.Close() })
-	if _, err := keys.WriteString("key_id: " + firstID + "\ntoken: " + firstToken + "\n\x04"); err != nil {
-		t.Fatal(err)
-	}
-	keyFile := filepath.Join(t.TempDir(), "key.json")
-	writeFile(t, keyFile, googleKey)
-	p := newWriterProject(t)
-	p.refused(t, noTerminal(), []string{"main", "--credentials", tty.Name(), "--apply"}, "the file of --credentials", "a terminal would show them")
-	out := p.must(t, typed("", "3", tty.Name(), keyFile, "n"), "main")
-	contains(t, out, "a terminal would show them")
-}
-
-func TestSpacesAroundATypedCredentialAreKept(t *testing.T) {
-	p := newWriterProject(t)
-	p.must(t, typed(" "+writerIdentity+" ", " 1 ", firstID, "  "+firstToken+"\t ", "", " y "), "main")
-	p.holds(t, map[string]string{"key_id": firstID, "token": "  " + firstToken + "\t "})
-	if got := p.identity(t); got != writerIdentity {
-		t.Errorf("the identity is %q", got)
-	}
-}
-
-func TestAFileThatIsStillNeededIsNotWarnedOf(t *testing.T) {
-	for name, tc := range map[string]struct {
-		in   io.Reader
-		args []string
-		sops string
-	}{
-		"a dry run":         {in: noTerminal()},
-		"a no":              {in: typed("", "n")},
-		"a sops that fails": {in: noTerminal(), args: []string{"--apply"}, sops: "exit 3"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := newWriterProject(t)
-			if tc.sops != "" {
-				tooltest.Stub(t, "sops", tc.sops)
-			}
-			file := filepath.Join(t.TempDir(), "writer.yaml")
-			writeFile(t, file, "key_id: "+firstID+"\ntoken: "+firstToken+"\n")
-			out, _ := p.add(t, tc.in, append([]string{"main", "--credentials", file}, tc.args...)...)
-			if strings.Contains(out, "delete ") {
-				t.Errorf("it says to delete a file that the next run needs:\n%s", out)
-			}
-		})
-	}
 }
 
 func TestAnIdentityAloneNeedsNoDriverThatDescribesItself(t *testing.T) {
@@ -271,23 +188,5 @@ func TestAnIdentityAloneNeedsNoDriverThatDescribesItself(t *testing.T) {
 	p.must(t, noTerminal(), "main", "--writer", writerIdentity, "--apply")
 	if got := p.identity(t); got != writerIdentity {
 		t.Errorf("the identity is %q", got)
-	}
-}
-
-func TestCredentialsFromAPipeGivenByPath(t *testing.T) {
-	out, in, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
-	if _, err := in.WriteString("{key_id: " + firstID + ", token: " + firstToken + "}"); err != nil {
-		t.Fatal(err)
-	}
-	in.Close()
-	p := newWriterProject(t)
-	said := p.must(t, noTerminal(), "main", "--credentials", fmt.Sprintf("/dev/fd/%d", out.Fd()), "--apply")
-	p.holds(t, map[string]string{"key_id": firstID, "token": firstToken})
-	if strings.Contains(said, "warning: delete") {
-		t.Errorf("it warns of a pipe:\n%s", said)
 	}
 }
