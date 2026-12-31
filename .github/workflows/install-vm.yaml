@@ -31,6 +31,7 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
       - ansible/ansible_collections/autark8s/host/playbooks/replace_drive.yml
       - ansible/ansible_collections/autark8s/host/playbooks/wipe.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/update.yml
       - ansible/requirements.yml
       - cli/go.mod
       - cli/go.sum

@@ -93,6 +93,17 @@ prove_mirror() {
     || vm_die "autark8s host prove mirror did not pass"
 }
 
+# prove_grub <old|current>: what the proof says of the BIOS boot loader's age.
+prove_grub() {
+  local said
+  said=$(prove_mirror 2>&1) || vm_die "autark8s host prove mirror did not pass: $said"
+  if [[ $1 == old ]]; then
+    [[ $said == *"is older than the installed package grub2-pc-modules"* ]] || vm_die "host prove mirror did not warn of an older BIOS boot loader: $said"
+  else
+    [[ $said != *"is older than"* ]] || vm_die "host prove mirror warns of a BIOS boot loader that is current: $said"
+  fi
+}
+
 # installed: installs the host, and checks what the install left.
 installed() {
   install_host alma
@@ -153,12 +164,13 @@ grub_updates() {
   vm_ssh systemctl start autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service failed on the host as installed"
   grub_written ""
   grub_ages
+  prove_grub old
   vm_say "a restart brings the installed GRUB to the BIOS boot loader of both drives"
   vm_reboot "$HOST_VM_STATE/tree-head"
   grub_written "$both"
   vm_ssh systemctl start autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service failed where every drive is current"
   grub_written "$both"
-  prove_mirror
+  prove_grub current
 
   grub_ages
   vm_say "host update, with a drive whose BIOS boot loader can't be written"
@@ -174,7 +186,7 @@ grub_updates() {
     vm_die "host update failed ($log)"
   }
   grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"$'\n'"wrote the BIOS boot loader on $one"
-  prove_mirror
+  prove_grub current
 }
 
 # host_state: what tells one boot of the host from another, and whether its VM runs.
