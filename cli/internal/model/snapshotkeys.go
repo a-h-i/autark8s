@@ -72,7 +72,7 @@ func (s *Settings) adminKeys(rel string) (SnapshotKeys, error) {
 		return SnapshotKeys{}, fmt.Errorf("%s: etcd.backups: no admin in %s has an age key, so nobody could open a snapshot: give one with `autark8s admin add <name> --age <recipient>`, or state recipients under etcd.backups", rel, project.File)
 	}
 	if kinds.mixed() {
-		return SnapshotKeys{}, fmt.Errorf("%s: etcd.backups: one snapshot can't be encrypted to both kinds of age key, and the admins have both (%s). Either state recipients of one kind under etcd.backups, or give the admins of one kind a new age key of the other: `age-keygen` makes a classic one and `age-keygen -pq` a post-quantum one, and `autark8s admin remove` and `autark8s admin add` replace it", rel, kinds)
+		return SnapshotKeys{}, fmt.Errorf("%s: etcd.backups: one snapshot can't be encrypted to both kinds of age key, and the admins have both (%s). Either state recipients of one kind under etcd.backups, or give the admins of one kind a new age key of the other: `age-keygen` makes a post-quantum one and `age-keygen -pq=false` a classic one, and `autark8s admin remove` and `autark8s admin add` replace it", rel, kinds)
 	}
 	return used, nil
 }

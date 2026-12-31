@@ -68,7 +68,7 @@ func planned(t *testing.T, root, file string) string {
 
 func TestTheSnapshotJobReachesItsStoreAlone(t *testing.T) {
 	for endpoint, want := range map[string][]string{
-		"https://s3.example.com":           {"matchName: s3.example.com", `port: "443"`},
+		"https://s3.example.com":           {"matchName: s3.example.com", "matchName: snapshots.s3.example.com", `port: "443"`},
 		"https://S3.example.com:9000/path": {"matchName: s3.example.com", `port: "9000"`},
 		"https://192.0.2.7:9000":           {"192.0.2.7/32", `port: "9000"`},
 	} {

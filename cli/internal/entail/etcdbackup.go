@@ -361,7 +361,7 @@ func backupSchedule(schedule string) any {
 	}{"batch/v1", "CronJob", metadata{Name: backup, Namespace: backup}, spec{schedule}}
 }
 
-// toObjectStore lets the job reach the object store's host. A name is matched as the pod resolved it, an address as it is.
+// toObjectStore lets the job reach the object store's host, by its name also with the bucket in front.
 func toObjectStore(b topology.EtcdBackups) (any, error) {
 	host, port, err := b.Store()
 	if err != nil {
@@ -392,9 +392,10 @@ func toObjectStore(b topology.EtcdBackups) (any, error) {
 	}
 	to := rule{ToPorts: []ports{{[]portRule{{yamledit.Quoted(fmt.Sprint(port)), "TCP"}}}}}
 	if address, err := netip.ParseAddr(host); err == nil {
-		to.ToCIDR = []string{address.String() + "/32"}
+		to.ToCIDR = []string{netip.PrefixFrom(address, address.BitLen()).String()}
 	} else {
-		to.ToFQDNs = []name{{strings.ToLower(host)}}
+		host = strings.ToLower(host)
+		to.ToFQDNs = []name{{host}, {b.S3.Bucket + "." + host}}
 	}
 	return struct {
 		APIVersion string   `yaml:"apiVersion"`

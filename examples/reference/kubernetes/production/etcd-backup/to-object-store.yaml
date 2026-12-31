@@ -12,6 +12,7 @@ spec:
   egress:
     - toFQDNs:
         - matchName: s3.region-1.example.com
+        - matchName: production-etcd-snapshots.s3.region-1.example.com
       toPorts:
         - ports:
             - port: "443"
