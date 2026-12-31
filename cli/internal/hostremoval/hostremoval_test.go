@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -37,9 +38,7 @@ func stubbedTofu(t *testing.T, p *removalProject) tool.Env {
 	script := "#!/bin/sh\ncd \"${1#-chdir=}\" || exit 1\nshift\ncase \"$1 $2\" in\n\"init \"*) echo new >>.terraform.lock.hcl ;;\n\"state pull\") cat '" + filepath.Join(bin, "state") + "' ;;\n" +
 		"\"state rm\") shift 2; echo \"$*\" >>'" + filepath.Join(p.root, "forgotten") + "' ;;\nesac\n"
 	for name, text := range map[string]string{"tofu": script, "state": state} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		tooltest.WriteProgram(t, filepath.Join(bin, name), text)
 	}
 	return tool.Plain(p.root).With("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
@@ -80,9 +79,7 @@ func TestLinkedFilesStopTheRemovalBeforeTofuRuns(t *testing.T) {
 			t.Parallel()
 			p := newRemovalProject(t)
 			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "tofu"), []byte("#!/bin/sh\ntouch '"+filepath.Join(p.root, "ran")+"'\nexit 1\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			tooltest.WriteProgram(t, filepath.Join(bin, "tofu"), "#!/bin/sh\ntouch '"+filepath.Join(p.root, "ran")+"'\nexit 1\n")
 			env := tool.Plain(p.root).With("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			if c.link == clusterRel {
 				if err := os.Remove(filepath.Join(p.root, clusterRel)); err != nil {

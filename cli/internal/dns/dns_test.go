@@ -9,15 +9,18 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -333,6 +336,16 @@ func TestWantRefusesWhatNoCapabilityOrFallbackCovers(t *testing.T) {
 			"dns.app_zones: nope.example.com is not in autark8s.yaml's dns.zones"},
 		{"an API name outside the infra zone", func(w *world) { w.cluster.APIHostname = "k8s.example.com" },
 			"api_hostname k8s.example.com is not below the cluster's infra zone ci.infra.example.com: give the cluster an api_hostname below it, or change dns.infra.zone in autark8s.yaml"},
+		{"an app zone in a project that states no DNS", func(w *world) {
+			w.dns = project.DNS{}
+			w.cluster.DNS.AppZones = []string{"example.com"}
+		}, "the cluster states dns.app_zones or dns.writers, and autark8s.yaml states no dns.providers"},
+		{"a writer in a project that states no DNS", func(w *world) {
+			w.dns = project.DNS{}
+			w.cluster.DNS.Writers = map[string]string{"main": "x"}
+		}, "the cluster states dns.app_zones or dns.writers, and autark8s.yaml states no dns.providers"},
+		{"a cluster without a control plane", func(w *world) { w.cluster.Nodes = w.cluster.Nodes[2:] },
+			"the cluster ci has no control plane, so its API name k8s.ci.infra.example.com has no address"},
 		{"an API name too long to mark", func(w *world) { w.cluster.APIHostname = strings.Repeat("a", 49) + ".ci.infra.example.com" },
 			"autark8s marks a name whose first label is at most 48 characters"},
 	} {
@@ -364,6 +377,51 @@ func TestSyncGrantsTheWriterEachZoneOnce(t *testing.T) {
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
+func TestAPlanWithOneThingLeftToMakeIsNotEmpty(t *testing.T) {
+	const parent = "infra.example.com"
+	for _, tc := range []struct {
+		name string
+		drop func(w *world, s dnstest.State)
+		want string
+	}{
+		{"a grant", func(w *world, _ dnstest.State) { w.cluster.DNS.Writers = map[string]string{"main": "writer-ci"} },
+			"dns: would grant writer-ci the right to write ci.infra.example.com\n"},
+		{"a delegation", func(_ *world, s dnstest.State) { s.Zones[parent].Records = nil },
+			"dns: would write ci.infra.example.com NS ns1.fake.test, ns2.fake.test in infra.example.com\n"},
+		{"a record", func(w *world, _ dnstest.State) { w.cluster.Nodes = w.cluster.Nodes[1:] },
+			"dns: would change k8s.ci.infra.example.com A 203.0.113.2 in ci.infra.example.com, from 203.0.113.1, 203.0.113.2\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			dnstest.Capabilities(t, "fake", "zones", "writer-grants")
+			w.mustSync(t, true)
+			s := w.fake.Read(t)
+			tc.drop(w, s)
+			w.fake.Write(t, s)
+			if out := w.mustSync(t, false); out != tc.want {
+				t.Errorf("got %q, want %q", out, tc.want)
+			}
+		})
+	}
+}
+
+func TestSyncDelegatesAnAppZoneFromAParentAtAnotherProvider(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "other", "zones")
+	w.dns.Infra.Zone, w.dns.Infra.Provider = "", ""
+	w.dns.Zones["dev.example.com"] = project.DNSZone{Provider: "aws", Parent: "example.com"}
+	w.cluster.DNS.AppZones = []string{"dev.example.com"}
+	wantIn(t, w.mustSync(t, true), "dns: made the zone dev.example.com at aws\n")
+	wantLines(t, w.fake.Sets(t, "example.com"),
+		"_autark8s-ns-dev.example.com TXT heritage=autark8s,project",
+		"dev.example.com NS ns1.fake.test,ns2.fake.test")
+	for _, l := range w.fake.Read(t).Log {
+		if strings.HasPrefix(l, "records-apply example.com ") && !strings.HasSuffix(l, "/autark8s-dns-fake records-apply") {
+			t.Errorf("the parent is not written by its own provider's driver: %s", l)
+		}
+	}
+}
+
 func TestSyncWithoutAnInfraProviderNamesTheRecordsToMake(t *testing.T) {
 	w := newWorld(t)
 	w.dns.Infra.Provider = ""
@@ -377,6 +435,31 @@ func TestOpenRefusesADriverThatIsNotInstalled(t *testing.T) {
 	_, err := w.sync(t, false)
 	if err == nil || !strings.Contains(err.Error(), "dns.providers.main: autark8s-dns-azure is not installed: pin it in mise.toml") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// stub puts a driver on PATH that answers version and capabilities with the texts.
+func stub(t *testing.T, driver, version, capabilities string) {
+	t.Helper()
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase $1 in version) echo '" + version + "' ;; *) echo '" + capabilities + "' ;; esac\n"
+	tooltest.WriteProgram(t, filepath.Join(bin, dns.Executable(driver)), script)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestOpenRefusesADriverThatIsAnotherOneOrSpeaksAnotherProtocol(t *testing.T) {
+	for version, want := range map[string]string{
+		`{"driver": "azure", "driverVersion": "1.2.3", "protocols": ["` + sdk.Protocol + `"]}`: `autark8s-dns-acme says it is the driver "azure"`,
+		`{"driver": "acme", "driverVersion": "1.2.3", "protocols": ["v9"]}`:                    "autark8s-dns-acme speaks ADI [v9], and autark8s speaks " + sdk.Protocol + ": pin a version of it that speaks " + sdk.Protocol,
+	} {
+		stub(t, "acme", version, "{}")
+		env, err := tool.For(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dns.Open(t.Context(), env, "main", project.DNSProvider{Driver: "acme"}); err == nil || err.Error() != want {
+			t.Errorf("error %v, want %s", err, want)
+		}
 	}
 }
 
@@ -445,6 +528,16 @@ func TestARecordWhoseDeleteFailedKeepsItsMarker(t *testing.T) {
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"api.ci.infra.example.com A 203.0.113.1,203.0.113.2",
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+}
+
+func TestSyncNamesTheMarkerItDeletesWhenItsRecordIsGone(t *testing.T) {
+	w := newWorld(t)
+	w.mustSync(t, true)
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "_autark8s-a-old.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}})
+	const says = "delete the marker of old.ci.infra.example.com A, which is gone, from infra.example.com\n"
+	wantIn(t, w.mustSync(t, false), "dns: would "+says)
+	wantIn(t, w.mustSync(t, true), "dns: done: "+says)
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
 func TestSyncRefusesACNAMEAtTheAPIName(t *testing.T) {

@@ -71,9 +71,9 @@ func newFixture(t *testing.T, artifact, tag string, subjects []string, compare m
 	}
 	f.entry(t, "kind: ConfigMap\n---\n"+entry)
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "flux"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/pulls\n[ -z \"$STUB_RACE\" ] || { mkdir "+f.pulled()+"; echo other >"+f.pulled()+"/cluster; }\n"+
-		"while [ $# -gt 0 ]; do [ \"$1\" = --output ] && echo pulled >\"$2/cluster\"; shift; done\n", 0o755)
-	write(t, filepath.Join(bin, "cosign"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/verifies\ncase \"$*\" in *'^good$'*) ;; *) echo no matching signature >&2; exit 1 ;; esac\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(bin, "flux"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/pulls\n[ -z \"$STUB_RACE\" ] || { mkdir "+f.pulled()+"; echo other >"+f.pulled()+"/cluster; }\n"+
+		"while [ $# -gt 0 ]; do [ \"$1\" = --output ] && echo pulled >\"$2/cluster\"; shift; done\n")
+	tooltest.WriteProgram(t, filepath.Join(bin, "cosign"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/verifies\ncase \"$*\" in *'^good$'*) ;; *) echo no matching signature >&2; exit 1 ;; esac\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.asked = append(f.asked, r.URL.Path)
@@ -217,5 +217,19 @@ func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(tree, "kubernetes", rel)); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestDirRefusesAnEntryFileItCannotReadWhole(t *testing.T) {
+	f := newFixture(t, mirror, "v1.2.3", []string{"^good$"}, nil)
+	pinned := fmt.Sprintf("kind: OCIRepository\nspec:\n  url: %s\n  ref: {digest: sha256:%s}\n", mirror, sum)
+	for name, text := range map[string]string{
+		"a key twice":              "metadata:\n  labels: {a: x,\n    a: y}\n" + pinned,
+		"a broken second document": pinned + "---\n[\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.entry(t, text)
+			f.refused(t, "p.autark8s.yaml: yaml: cannot read line")
+		})
 	}
 }

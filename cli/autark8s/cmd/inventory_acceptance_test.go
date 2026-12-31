@@ -15,7 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const (
@@ -73,10 +75,7 @@ fi
 exit "${INVENTORY_EXIT:-0}"
 `} {
 		path := filepath.Join(f.bin, tool)
-		writeFile(t, path, script)
-		if err := os.Chmod(path, 0700); err != nil {
-			t.Fatal(err)
-		}
+		tooltest.WriteProgram(t, path, script)
 	}
 	t.Cleanup(func() {
 		entries, err := os.ReadDir(f.temp)

@@ -25,13 +25,11 @@ Built: every entry takes the rule from `topology` ([the project model](../../the
 
 Production code that takes a setting past the facade. Iteration 6 is finished when this table is empty.
 
-| Reader                                                   | Read by                                                    |
-| -------------------------------------------------------- | ---------------------------------------------------------- |
-| `project.ReadRepo`                                       | `bootstrap/build.go`, for `cluster bootstrap`              |
-| `project.ReadSettings`, `ReadIngest`, `ReadCertificates` | `update`'s steps, and `ReadSettings` in `project/admin.go` |
-| `project.ReadRetention`, through `entail.ReadPeriods`    | `update`'s steps                                           |
+| Reader             | Read by                                       |
+| ------------------ | --------------------------------------------- |
+| `project.ReadRepo` | `bootstrap/build.go`, for `cluster bootstrap` |
 
-These stay: `update`'s readers of old layouts, `check.d/trust-roots.sh`, and the module.
+These stay: `update`'s steps, which read old projects with `project.ReadSettings`, `ReadIngest`, `ReadCertificates` and `entail.ReadPeriods`, `check.d/trust-roots.sh`, and the module.
 
 ## Faults found and not fixed
 

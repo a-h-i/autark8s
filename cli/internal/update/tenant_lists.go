@@ -19,7 +19,7 @@ import (
 	"strings"
 	"text/template"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
@@ -566,9 +566,13 @@ func isDerived(source *yaml.Node, derived []entail.DataSource) bool {
 		return false
 	}
 	return slices.ContainsFunc(derived, func(d entail.DataSource) bool {
-		raw, err := yaml.Marshal(d)
+		raw, err := yamledit.Marshal(d)
+		if err != nil {
+			return false
+		}
+		text, err := yamledit.Parse(raw)
 		var want any
-		return err == nil && yaml.Unmarshal(raw, &want) == nil && reflect.DeepEqual(have, want)
+		return err == nil && text.Docs()[0].Decode(&want) == nil && reflect.DeepEqual(have, want)
 	})
 }
 

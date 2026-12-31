@@ -92,7 +92,10 @@ func fetchToken(challenge string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	var body struct{ Token, AccessToken string }
+	var body struct {
+		Token       string `json:"token"`
+		AccessToken string `json:"access_token"`
+	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&body) != nil {
 		return "", fmt.Errorf("the registry's token service answered %s", resp.Status)
 	}

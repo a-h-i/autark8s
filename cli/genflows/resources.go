@@ -5,9 +5,7 @@
 package main
 
 import (
-	"bytes"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -15,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 type componentCatalog struct {
@@ -52,13 +50,22 @@ type kubeObject struct {
 	} `yaml:"metadata"`
 }
 
+// decode reads the one document of raw into v.
+func decode(raw []byte, v any) error {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return err
+	}
+	return file.Docs()[0].Decode(v)
+}
+
 func loadComponentCatalog(catalogPath string) (componentCatalog, error) {
 	raw, err := os.ReadFile(catalogPath)
 	if err != nil {
 		return componentCatalog{}, err
 	}
 	var cf componentsFile
-	if err := yaml.Unmarshal(raw, &cf); err != nil {
+	if err := decode(raw, &cf); err != nil {
 		return componentCatalog{}, err
 	}
 	cat := componentCatalog{
@@ -196,7 +203,7 @@ func addedKustomizationDiff(repoDir, relPath string, isNew bool) (dirs, files, k
 		if err != nil {
 			return nil, nil, nil, nil, "", err
 		}
-		if err := yaml.Unmarshal(beforeRaw, &before); err != nil {
+		if err := decode(beforeRaw, &before); err != nil {
 			return nil, nil, nil, nil, "", err
 		}
 	}
@@ -205,7 +212,7 @@ func addedKustomizationDiff(repoDir, relPath string, isNew bool) (dirs, files, k
 		return nil, nil, nil, nil, "", err
 	}
 	var after kustomizationFile
-	if err := yaml.Unmarshal(afterRaw, &after); err != nil {
+	if err := decode(afterRaw, &after); err != nil {
 		return nil, nil, nil, nil, "", err
 	}
 	seenRes := map[string]bool{}
@@ -284,7 +291,7 @@ func collectKustomizationResources(dir, nameSuffix string, out map[ResourceInfo]
 		return nil
 	}
 	var kf kustomizationFile
-	if err := yaml.Unmarshal(raw, &kf); err != nil {
+	if err := decode(raw, &kf); err != nil {
 		return err
 	}
 	effectiveSuffix := kf.NameSuffix + nameSuffix
@@ -358,22 +365,17 @@ func readYAMLResources(filePath, nameSuffix string, out map[ResourceInfo]bool) e
 }
 
 func readYAMLResourcesBytes(raw []byte, nameSuffix string, out map[ResourceInfo]bool) error {
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	for {
-		var node yaml.Node
-		err := dec.Decode(&node)
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return err
+	}
+	for _, doc := range file.Docs() {
 		// Skip empty documents or JSON-patch sequences that are not Kubernetes objects.
-		if node.Kind != yaml.DocumentNode || len(node.Content) == 0 || node.Content[0].Kind != yaml.MappingNode {
+		if len(doc.Keys()) == 0 {
 			continue
 		}
 		var obj kubeObject
-		if err := node.Decode(&obj); err != nil {
+		if err := doc.Decode(&obj); err != nil {
 			return err
 		}
 		if obj.Kind == "" || obj.Metadata.Name == "" {
@@ -384,4 +386,5 @@ func readYAMLResourcesBytes(raw []byte, nameSuffix string, out map[ResourceInfo]
 		}
 		out[ResourceInfo{Kind: obj.Kind, Name: applyNameSuffix(obj.Kind, obj.Metadata.Name, nameSuffix), Namespace: obj.Metadata.Namespace}] = true
 	}
+	return nil
 }

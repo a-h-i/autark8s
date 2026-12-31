@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s check` and `autark8s cluster bootstrap` now refuse a cluster's Flux entry file, `kubernetes/<cluster>/<cluster>.autark8s.yaml`, that has a key twice in one map, or a document that is not valid YAML, wherever in the file it is. Before, they read only the part that pins the release. The message names the line.
+custom:
+  Title: |-
+    A cluster's Flux entry file with a key twice or a broken document is now refused.
+  Action: |-
+    Correct the line the command names.

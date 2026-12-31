@@ -6,6 +6,7 @@
 package update
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -13,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -88,39 +89,42 @@ type GitHubHostKeys struct{}
 // Apply adds the keys and returns the project file when it did.
 func (GitHubHostKeys) Apply(env Env) ([]string, error) {
 	file := filepath.Join(env.Root, projectFile)
-	docs, err := yamledit.Read(file)
+	raw, err := textfile.Read(file)
 	if os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
+	docs, err := yamledit.Decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", projectFile, err)
+	}
 	if !wantsGitHubKeys(docs) {
 		return nil, nil
 	}
 	lines := slices.Sorted(slices.Values(gitrepo.GitHubLines()))
-	raw, err := textfile.Read(file)
-	if err != nil {
-		return nil, err
-	}
-	if at, indent, err := yamledit.EndOfMapping(raw, yamledit.Get(docs[0].Content[0], "repo")); err == nil {
+	repo := yamledit.Get(docs[0].Content[0], "repo")
+	if at, indent, err := yamledit.EndOfMapping(raw, repo); err == nil {
 		pad := "\n" + strings.Repeat(" ", indent)
 		block := pad + "known_hosts:" + pad + "  - " + strings.Join(lines, pad+"  - ")
 		return []string{projectFile}, os.WriteFile(file, slices.Concat(raw[:at], []byte(block), raw[at:]), 0o644)
 	}
-	return []string{projectFile}, yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
-		keys, err := yamledit.EnsureSeq(yamledit.Get(docs[0].Content[0], "repo"), "known_hosts")
-		if err != nil {
-			return false, err
-		}
-		for _, line := range lines {
-			keys.Content = append(keys.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: line})
-		}
-		return true, nil
-	})
+	keys, err := yamledit.EnsureSeq(repo, "known_hosts")
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range lines {
+		keys.Content = append(keys.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: line})
+	}
+	out, err := yamledit.Encode(docs)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", projectFile, err)
+	}
+	return []string{projectFile}, os.WriteFile(file, out, 0o644)
 }
 
 func wantsGitHubKeys(docs []*yaml.Node) bool {
-	if len(docs[0].Content) == 0 {
+	if len(docs) == 0 || len(docs[0].Content) == 0 {
 		return false
 	}
 	repo := yamledit.Get(docs[0].Content[0], "repo")

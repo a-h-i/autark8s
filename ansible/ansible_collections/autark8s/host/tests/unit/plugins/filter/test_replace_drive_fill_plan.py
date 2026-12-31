@@ -83,6 +83,23 @@ def test_scenario_1_it_shows_both_drives_what_is_erased_and_each_step(server):
     assert plan["fill"]["drives"] == [GOOD, OLD]
 
 
+def test_scenario_6_an_array_of_the_used_drive_that_never_started_is_shown_and_refuses_nothing(server):
+    server.fake.not_started("md9")
+    plan = server.plan()
+    assert plan["refusals"] == [] and "  array md9" in plan["lines"]
+
+
+def test_scenario_9_that_array_refuses_nothing_with_the_new_drive_in_the_host_file_already(server):
+    server.storage = STORAGE | {"arrays": {"system": {"drives": [GOOD, NEW]}}}
+    server.fake.not_started("md9")
+    assert server.plan()["refusals"] == []
+
+
+def test_an_array_of_the_system_that_is_not_started_is_refused_by_its_name(server):
+    server.fake.not_started("md125")
+    assert server.refused() == "md125 is not running: it is inactive"
+
+
 def test_scenario_5_and_9_with_all_copied_nothing_is_left_and_it_says_what_to_edit(server):
     server.storage = STORAGE | {"volume_groups": {"vms": {"on": "system"}}}
     plan = server.filled()

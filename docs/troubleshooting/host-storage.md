@@ -54,7 +54,7 @@ ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-par
 - **Don't reboot before `boot` and `esp` show `[UU]`.** GRUB and the firmware may read the member that isn't copied yet, and the host then stops at `grub rescue>`.
 - **`mdadm` can't add it, or the array loses it again:** treat the drive as failed.
 
-**Places that can't be read.** An array shows `[UU]` also when a drive has places it couldn't read or copy: it only lists them. On a mirrored system, `autark8s host prove mirror <host>` warns: `the array <array> lists places it can't read in <partition> on <drive>: <n>`. Each line of `/sys/block/<array>/md/dev-<partition>/bad_blocks` is a first sector and a length.
+**Places that can't be read.** An array shows `[UU]` also when a drive has places it couldn't read or copy: it only lists them. On a mirrored system, `autark8s host prove mirror <host>` prints `WARNING: the array <array> lists places it can't read in <partition> on <drive>: <n>`, then still prints `PASS` and exits 0. Each line of `/sys/block/<array>/md/dev-<partition>/bad_blocks` is a first sector and a length; `<n>` is the number of such lines.
 
 - **The other drive doesn't list the place:** nothing is lost, and the array reads it from there. Replace the drive that lists it.
 - **Both drives list the same place:** what was there is gone, and no repair of the array brings it back. The app on it restores from its replicas or its backup. When it is the host's own system, [install the host again](../procedures/install-a-host.md).

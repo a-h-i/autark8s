@@ -4,7 +4,7 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
 
 - **Needs:** the host running and reachable over SSH, and its host file in `topology/hosts/`.
 - **Leaves:** every array whole on both drives, a boot loader on both, and the host file naming the new drive.
-- **Covers a system on two drives,** on BIOS and on UEFI. It ran in VMs only. For any other host the command refuses and names the [steps by hand](replace-a-mirrored-drive-by-hand.md).
+- **Covers a system on two drives,** on BIOS and on UEFI, when neither drive is shared with another array and the host was not installed by Hetzner `installimage` on UEFI. It ran in VMs only. For any other host the command refuses and names the [steps by hand](replace-a-mirrored-drive-by-hand.md).
 
 Run every command from the repo root. The apps run on meanwhile, except while the provider swaps the drive.
 
@@ -34,7 +34,7 @@ autark8s host replace-drive <host> --old <id of the failed drive>
 - It shows which drive goes and which one stays, and asks. Outside a terminal, give `--apply` too.
 - It ends with the serial to have swapped, and the one that has to stay.
 - **"Would not come up again after the swap":** the drive that stays has no boot loader. [Put it back](replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays), and give the command again.
-- **"Does not answer":** switch the host off, have the failed drive taken out and kept, and give the command again.
+- **"Does not answer":** check the failed drive's serial again, switch the host off, have that drive taken out and kept, and give the command again.
 
 ## 3. Have it swapped
 
@@ -74,5 +74,5 @@ When every copy has ended, which `autark8s host replace-drive <host>` shows:
 autark8s host prove mirror <host>
 ```
 
-- It prints `PASS`, and the alert `ArrayDegraded` stops firing.
+- It prints `PASS`, and the alert `ArrayDegraded` stops firing. If an array member lists unreadable places in `bad_blocks`, it prints `WARNING: the array <array> lists places it can't read in <partition> on <drive>: <n>` before `PASS` and still exits 0 ([An array is degraded](../troubleshooting/host-storage.md#an-array-is-degraded)).
 - **It names the boot loader or a boot entry:** [write it by hand](replace-a-mirrored-drive-by-hand.md#8-put-the-boot-loader-on-the-new-drive).

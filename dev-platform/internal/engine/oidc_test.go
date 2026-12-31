@@ -193,6 +193,28 @@ func TestAUserRemovedWhileTheServiceCannotStartDoesNotSignIn(t *testing.T) {
 	}
 }
 
+func TestAUserRemovedWhileSystemdRestartsTheServiceNoLongerSignsIn(t *testing.T) {
+	for _, state := range []protocol.ServiceState{protocol.ServiceStopping, protocol.ServiceStarting} {
+		w := oidcWorld(t)
+		w.mustUser("alice", protocol.UserSpec{})
+		w.containers.units[devOIDCUnit].state = state
+		if _, err := w.client.RemoveUser(ctxTests, "dev", "alice"); err != nil {
+			t.Fatalf("%s: %v", state, err)
+		}
+		if w.issuer(devOIDCUnit).signIn("alice") != nil {
+			t.Errorf("a user removed while the service is %s still signs in", state)
+		}
+	}
+}
+
+func TestAServiceStartedWhileItsUnitStopsRuns(t *testing.T) {
+	w := oidcWorld(t)
+	w.containers.units[devOIDCUnit].state = protocol.ServiceStopping
+	if s, err := w.client.StartService(ctxTests, "dev", protocol.ServiceOIDC); err != nil || s.State != protocol.ServiceRunning {
+		t.Errorf("it is %s, %v", s.State, err)
+	}
+}
+
 func TestAUserRemovedWhoseRunningServiceIsNotTouchedIsNotToldItStopped(t *testing.T) {
 	w := oidcWorld(t)
 	w.mustUser("alice", protocol.UserSpec{})

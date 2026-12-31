@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -357,4 +358,61 @@ func (r afterCancel) RoundTrip(req *http.Request) (*http.Response, error) {
 		r.fault = r.next
 	}
 	return resp, err
+}
+
+// robotSwitch is a row of Robot's list of vSwitches.
+func robotSwitch(id, vlan int, name string, cancelled bool) string {
+	return fmt.Sprintf(`{"id":%d,"vlan":%d,"name":%q,"cancelled":%t}`, id, vlan, name, cancelled)
+}
+
+func TestSwitchIsCreatedBesideOthersUnlessOneHasItsNameOrVLAN(t *testing.T) {
+	const taken = "blue: Robot ID 43 already exists with this name or VLAN"
+	for name, tc := range map[string]struct{ other, want string }{
+		"another name and VLAN": {robotSwitch(43, 4013, "green", false), ""},
+		"its name":              {robotSwitch(43, 4013, "blue", false), taken},
+		"its VLAN":              {robotSwitch(43, 4012, "green", false), taken},
+		"its own, cancelled":    {robotSwitch(43, 4012, "blue", true), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSwitchRobot(t)
+			writeFile(t, switchFile, "name: blue\nvlan: 4012\nclusters: {}\n")
+			f.catalog = "[" + tc.other + "]"
+			var writes []string
+			if tc.want == "" {
+				writes = []string{"create name=blue&vlan=4012"}
+			}
+			if out := f.invoke(tc.want == "", tc.want == "", writes, applyBlue); !strings.Contains(out, tc.want) {
+				t.Errorf("no %q in: %s", tc.want, out)
+			}
+		})
+	}
+}
+
+func TestSwitchSyncWarnsOfDisconnectingAllOnlyWhenItWill(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file    string
+		members []int
+		warns   bool
+	}{
+		"no cluster, servers on it": {emptyBlue, []int{0, 1}, true},
+		"no cluster, no server":     {emptyBlue, nil, false},
+		"a cluster, a server more":  {ciBlue, []int{0, 1, 2}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSwitchRobot(t)
+			writeFile(t, switchFile, tc.file)
+			f.network(42, 4012, f.members(tc.members...), "")
+			out := f.invoke(true, false, nil, syncBlue)
+			if strings.Contains(out, "Warning: explicit empty clusters will disconnect all servers") != tc.warns {
+				t.Errorf("warns should be %t: %s", tc.warns, out)
+			}
+		})
+	}
+}
+
+func TestSwitchStatusPassesOverAnotherThatIsCancelled(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	f.catalog = "[" + robotSwitch(43, 4013, "green", true) + "," + robotSwitch(42, 4012, "blue", false) + "]"
+	keyReport(t, f.invoke(true, false, nil, statusBlue), "blue ID 42 VLAN 4012 active")
 }

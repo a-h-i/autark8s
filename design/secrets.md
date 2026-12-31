@@ -92,14 +92,14 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
   - Any other file: `autark8s secret new <path> <key>...`, with the keys at the top level.
   - Until every key has a value, the `sops-encrypted` check fails on the file, so an unfilled secret can't be pushed.
 - **A generated value** is 64 characters of `0-9a-f` from the system's random source, which is 256 bits, and stays until someone changes it.
-  - **It reaches `sops` on its standard input** and is nowhere else: `secret new` prints neither it nor its key's name, and writes no plain text to disk.
+  - **It reaches `sops` on its standard input** and is nowhere else: on success, `secret new` prints neither it nor its key's name, and writes no plain text to disk. On error (a bad, repeated or unencrypted key name), it prints the offending key's name, never its value.
   - **A failed encryption shows what `sops` says,** as for a typed value: `sops` does not repeat its input, and withholding its words would leave the reason for the failure unknown.
   - **Hex needs no escaping** in a connection string, a URL or a shell word, and is what `openssl rand -hex 32` prints. Not used: 32 letters and digits (190 bits, and code of its own to pick characters evenly), Go's `rand.Text()` (26 characters, refused by a program that wants 32) and base64 (`+` and `/` break a URL). An app that refuses 64 characters, or asks for a capital letter or a symbol, would change this.
   - **A flag names each generated key,** so the other keys are written as before. Not used: a mark on the key, `password=random`, which reads as "type the value here" and ends with a real password in a shell history; one flag for the whole file, as an app often wants a `username` and a `password` in one Secret.
   - **A key SOPS would leave readable is refused** before anything is written: the CLI looks at what `sops` wrote, so it follows the file's rule, such as the `_unencrypted` suffix outside `kubernetes/`.
   - **It is encrypted to the file's recipients,** so every admin can read it. In return a cluster comes back from the repo and one admin's key.
   - **A file that exists is refused,** so the command replaces no value and adds no key.
-- **`sops edit` puts plain text outside the CLI's hands.** It decrypts the whole file, generated values included, into a temporary file for the editor, which may be on disk. A file with no empty key never goes there.
+- **`sops edit` puts plain text outside the CLI's hands.** It decrypts the whole file, generated values included, into a temporary file for the editor, which may be on disk. A file with no empty key does not need to go there at creation (nothing prevents editing it later).
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
 - **A value changed by a script:** `sops set`, never `yq -i`, which would write it in plain text.
 - **Code that needs one value** takes that one key, with `sops decrypt --extract '["<key>"]' <file>`, from its output, as `autark8s cluster sync` takes the Kubernetes CA certificate.

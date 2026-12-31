@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestAddHostNamesWhatIsMissingOrDoesNotFit(t *testing.T) {
@@ -72,9 +74,7 @@ func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\ntouch " + filepath.Join(bin, "called") + "\ncat >/dev/null\ncat " + filepath.Join(bin, "server.txt") + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "ssh"), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {

@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const tagCommit = "8e15c9257a233ac455883114ff6787857a4b5873"
@@ -389,9 +390,7 @@ func fakeMise(t *testing.T) {
 	t.Helper()
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho \"$PWD: $*\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "mise"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "mise"), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

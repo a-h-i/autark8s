@@ -14,11 +14,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // ClusterIssuers migrates each cluster's configs/generated/clusterissuer-patch.yaml into clusterissuers.yaml and
@@ -101,7 +100,11 @@ func parseLegacySolvers(raw []byte, patchRel, cluster string) ([]entail.DNS01Sol
 		Path  string             `yaml:"path"`
 		Value entail.DNS01Solver `yaml:"value"`
 	}
-	if err := yaml.Unmarshal(raw, &ops); err != nil {
+	file, err := yamledit.Parse(raw)
+	if err == nil {
+		err = file.Docs()[0].Decode(&ops)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", patchRel, err)
 	}
 	if len(ops) == 0 {

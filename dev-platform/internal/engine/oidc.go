@@ -221,12 +221,12 @@ func (s oidcService) view(ctx context.Context, of instance, _ bool, into *protoc
 	return err
 }
 
-// applyOIDC has a running OIDC service take the users of the record, with the certificate it has. One that does not
+// applyOIDC has an OIDC service that runs, or that systemd is stopping or starting, take the users of the record, with the certificate it has. One that does not
 // come up with them stays stopped, and is recorded as failed.
 func (e *Engine) applyOIDC(ctx context.Context, ns namespaceRecord, rec serviceRecord) error {
 	unit := serviceUnit(ns.Name, protocol.ServiceOIDC)
 	state, err := e.serviceState(ctx, unit)
-	if err != nil || state != protocol.ServiceRunning && state != protocol.ServiceStarting {
+	if err != nil || state != protocol.ServiceRunning && state != protocol.ServiceStarting && state != protocol.ServiceStopping {
 		return err
 	}
 	certificate, _, err := e.store.certificate(ctx, ns.Name, protocol.ServiceOIDC)

@@ -7,21 +7,18 @@
 package platform
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // FolderVar is the variable that names a folder to take the platform's files from, instead of the pinned release.
@@ -112,18 +109,20 @@ func readSource(file string) (source, error) {
 	if err != nil {
 		return source{}, err
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	for {
+	parsed, err := yamledit.Parse(raw)
+	if err != nil {
+		return source{}, err
+	}
+	for _, doc := range parsed.Docs() {
 		var s source
-		if err := dec.Decode(&s); errors.Is(err, io.EOF) {
-			return source{}, errors.New("it has no OCIRepository")
-		} else if err != nil {
+		if err := doc.Decode(&s); err != nil {
 			return source{}, err
 		}
 		if s.Kind == "OCIRepository" {
 			return s, nil
 		}
 	}
+	return source{}, errors.New("it has no OCIRepository")
 }
 
 // cacheDir is where the pulled releases are, each in a folder named after its digest.

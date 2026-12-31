@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -206,6 +206,46 @@ func TestClusterMembershipAndDuplicateNodes(t *testing.T) {
 	}
 	if _, err := inventory(model.Open(root), []string{"a"}); err == nil || !strings.Contains(err.Error(), "more than one vSwitch") {
 		t.Fatal(err)
+	}
+}
+
+func TestInventoryGivesEachHostTheIDsOfItsDrives(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
+	const drives = "hardware: {memory_mib: 1, drives: [{id: nvme-2, model: m, type: nvme, capacity_gib: 20}, {id: ata-1, model: n, type: hdd, capacity_gib: 30}]}"
+	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+strings.Replace(hostFields, "hardware: {memory_mib: 1}", drives, 1), 0600)
+	write(t, filepath.Join(root, "topology/hosts/b.yaml"), "name: b\n"+hostFields, 0600)
+	raw, err := inventory(model.Open(root), []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Hosts struct {
+			Hosts map[string]struct {
+				Drives []string `yaml:"hardware_drives"`
+			}
+		}
+	}
+	if err := yaml.Unmarshal(raw, &result); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]string{"a": {"nvme-2", "ata-1"}, "b": {}} {
+		if got := result.Hosts.Hosts[name].Drives; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s has the drives %#v, want %#v", name, got, want)
+		}
+	}
+}
+
+func TestAVSwitchWithoutAVLANStopsTheInventoryOfTheClusterOnIt(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
+	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+strings.Replace(hostFields, "memory_mib: 1", "memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}", 1), 0600)
+	write(t, filepath.Join(root, "topology/clusters/blue.yaml"), "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a]\nnode_pools:\n"+
+		"  cp: {role: controlplane, nodes: {n: {host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10}}}\n", 0600)
+	write(t, filepath.Join(root, "topology/vswitches/sw.yaml"), "name: sw\nclusters: {blue: {addresses: []}}\n", 0600)
+	raw, err := inventory(model.Open(root), []string{"a"})
+	if want := "topology/clusters/blue.yaml: vswitches/sw.yaml has no vlan"; err == nil || err.Error() != want || raw != nil {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }
 

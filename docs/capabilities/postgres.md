@@ -46,7 +46,7 @@ autark8s labels every node with its host's name, in `topology.kubernetes.io/zone
 autark8s cluster component add <cluster> infra:cloudnative-pg
 ```
 
-It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, is on every cluster that `autark8s cluster add` made. The volumes need nodes with `data_disks`.
+It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, is on every cluster that `autark8s cluster add` made. The volumes need nodes with `data_disks`, each disk more than 10 GiB larger than the volumes on it: [that much stays free](../project/topology.md#node_poolspoolnodesname). With less, the database's pod stays `Pending`.
 
 ## 2. Declare an app's database
 

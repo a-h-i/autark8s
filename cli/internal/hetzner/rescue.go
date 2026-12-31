@@ -166,7 +166,7 @@ func CancelRescue(ctx context.Context, root string, out, warnings io.Writer, tar
 	var result struct {
 		Rescue rescueState `json:"rescue"`
 	}
-	err = r.writeRescue(ctx, http.MethodDelete, rescuePath(s), nil, &result)
+	err = r.writeRescue(ctx, http.MethodDelete, rescuePath(s.Number), nil, &result)
 	if err != nil || !result.Rescue.matches(s, false) {
 		return writeFailure("Rescue cancellation", err)
 	}
@@ -181,7 +181,7 @@ func previewRescue(out io.Writer, s server, name, action string) {
 	fmt.Fprintf(out, "Server %d %s%s\n%s\n", s.Number, s.IP, name, action)
 }
 
-func rescuePath(s server) string { return fmt.Sprintf("/boot/%d/rescue", s.Number) }
+func rescuePath(server int) string { return fmt.Sprintf("/boot/%d/rescue", server) }
 
 type rescueState struct {
 	Number int    `json:"server_number"`
@@ -228,7 +228,7 @@ func (r robot) activate(ctx context.Context, out io.Writer, s server, keys []str
 		} `json:"rescue"`
 	}
 	form := url.Values{"os": {"linux"}, "authorized_key[]": keys}
-	err := r.writeRescue(ctx, http.MethodPost, rescuePath(s), strings.NewReader(form.Encode()), &result)
+	err := r.writeRescue(ctx, http.MethodPost, rescuePath(s.Number), strings.NewReader(form.Encode()), &result)
 	v := result.Rescue
 	if err != nil || !v.matches(s, true) || v.OS != "linux" || !confirmedKeys(v.Keys, keys) {
 		return fmt.Errorf("%w. No reset requested", writeFailure("Rescue activation", err))

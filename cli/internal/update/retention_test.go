@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -261,6 +261,22 @@ func TestTheUpdateStopsAtAPatchThePeriodsCantStandBeside(t *testing.T) {
 			write(t, root, mine, c.settled)
 			if _, stops := keepsRetention(t, root, update.KeepRetention.Continue); stops != nil {
 				t.Errorf("still stops on %v", stops)
+			}
+		})
+	}
+}
+
+func TestTheUpdateGoesOnBesideAStoreThatThePersonDeletes(t *testing.T) {
+	t.Parallel()
+	for _, store := range []string{"mimir", "loki", "tempo"} {
+		t.Run(store, func(t *testing.T) {
+			t.Parallel()
+			root := retentionProject(t, "kind: HelmRelease\nmetadata: { name: "+store+", namespace: lgtm }\n$patch: delete\n")
+			if _, stops := keepsRetention(t, root, update.KeepRetention.Apply); stops != nil {
+				t.Fatalf("stops on %+v", stops)
+			}
+			if got := read(t, root, ciFile); !sameData(t, got, ciStates) {
+				t.Errorf("ci is\n%s", got)
 			}
 		})
 	}

@@ -10,11 +10,11 @@ Choose the tenant name once: the cluster's name (`ci`), also for the observabili
 ## 1. The password
 
 - **The ingest is a cluster of this project:** nothing to make. The command of step 3 makes the password, and adds the tenant to the users the ingest accepts.
-- **The ingest is outside the project:** whoever runs it makes one long random password for the tenant (`openssl rand -hex 32`), adds the tenant to its users (step 2.1), and gives you the password for step 3.
+- **The ingest is outside the project:** whoever runs it makes one long random password for the tenant (`openssl rand -hex 32`), adds the tenant to their own ingest's users (step 2.1, in their project, when they run autark8s), and gives you the password for step 3.
 
 ## 2. In the observability cluster
 
-For a cluster of this project and for the hosts, nothing has to be edited here. The command of step 3 also writes, in `kubernetes/<observability-cluster>/apps/lgtm/generated/`, the tenant's Alertmanager config and its place in Grafana. Until its alerts have somewhere to go, they show in Grafana and are sent nowhere.
+For a cluster of this project and for the hosts, nothing has to be edited here. For a cluster, `autark8s cluster sync` (step 3) writes the tenant's Alertmanager config and its place in Grafana in `kubernetes/<observability-cluster>/apps/lgtm/generated/`. The `hosts` tenant is derived there by any command that writes a cluster's derived files, such as `cluster sync`, not by `autark8s host configure`. Until a tenant's alerts have somewhere to go, they show in Grafana and are sent nowhere.
 
 1. **Only for a writer from another project:**
    - **Its line in the ingest's password file:** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml` opens it (`observability` in `examples/reference/`); add the line that `htpasswd -s -n <tenant>` prints under `.htpasswd` (entering the password when prompted keeps it out of process arguments). The whole file is encrypted, usernames included.

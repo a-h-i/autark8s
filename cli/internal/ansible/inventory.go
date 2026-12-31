@@ -12,12 +12,13 @@ import (
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 type object = map[string]any
@@ -75,7 +76,7 @@ func inventory(p *model.Project, selected []string) ([]byte, error) {
 	}
 	// Ansible templates none of the strings below !unsafe; on a string itself the tag would drop its quotes.
 	node.Tag = "!unsafe"
-	return yaml.Marshal(node)
+	return yamledit.Marshal(node)
 }
 
 // checkNames refuses a host whose name means something else to Ansible, and a selected host without a file.

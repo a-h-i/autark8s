@@ -116,7 +116,7 @@ efibootmgr
 
 - The new entry is the first in `BootOrder`. A warning that others have the same label is fine.
 
-Then give `autark8s host replace-drive <host> --old <bad id>` again. If it still refuses for the same reason, the host runs until its next reboot and no longer: move its apps away and install it again.
+Then give the same `autark8s host replace-drive` command again (`--old <bad id>` or `--new <new id>`). If it still refuses for the same reason, the host runs until its next reboot and no longer: move its apps away and install it again.
 
 ## 3. The provider replaces the drive
 
@@ -125,7 +125,7 @@ Skip this step if the provider has already done it. Ask the provider to replace 
 - When the host is back, and its root is encrypted, unlock it from the repo root: `autark8s host unlock <host>`. When members were not removed first, as after a drive that died between a shutdown and the boot, it asks for the passphrase after about two minutes.
 - **It doesn't come back at all:** the firmware may try the new, blank drive first and stop there. Pick the good drive in its boot menu.
 - Open a new root SSH shell on the host, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
-- **The new drive is a used one, and volumes of the host are missing:** an old volume group on it with the name of one of the host's can have started in its place. This concerns a host without `/etc/lvm/devices/system.devices`. Our own install writes that file. A host that Hetzner's `installimage` installed has none, also when autark8s ran it, before its first release. `pvs --devicesfile "" -o pv_name,vg_name,vg_uuid` then warns `VG name <group> is used by VGs`, and `lsblk -o NAME,SERIAL` shows which `pv_name` is on the new drive. Unmount what is mounted from that one, stop it, and start the host's own (run in a VM):
+- **The new drive is a used one, and volumes of the host are missing:** an old volume group on it with the name of one of the host's can have started in its place. This concerns a host without `/etc/lvm/devices/system.devices`. Our own install writes that file. A host that Hetzner's `installimage` installed has none. `pvs --devicesfile "" -o pv_name,vg_name,vg_uuid` then warns `VG name <group> is used by VGs`, and `lsblk -o NAME,SERIAL` shows which `pv_name` is on the new drive. Unmount what is mounted from that one, stop it, and start the host's own (run in a VM):
 
   ```sh
   vgchange -an --devices <old pv> --select vg_uuid=<old uuid>
@@ -412,9 +412,17 @@ done
 
 ```sh
 entries() { # prints "<number> <partition>" of each boot entry that loads AlmaLinux, or "<number> dead" when its partition is gone
-  efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)[* ] .*HD([0-9]*,GPT,\([0-9a-f-]*\),.*\\almalinux\\.*/\1 \2/p' | while read -r n id; do
+  local line n path id
+  while IFS= read -r line; do
+    [[ $line =~ ^Boot([0-9A-Fa-f]{4})[*[:space:]] ]] || continue
+    n=${BASH_REMATCH[1]}
+    [[ $line == *$'\t'* ]] || continue
+    path=${line##*$'\t'}
+    [[ $path =~ (^|/)HD\([0-9]+,GPT,([0-9A-Fa-f-]+),[^\)]*\)(.*) ]] || continue
+    [[ ${BASH_REMATCH[3],,} == *\\almalinux\\* ]] || continue
+    id=${BASH_REMATCH[2],,}
     if [ -b "/dev/disk/by-partuuid/$id" ]; then echo "$n $(readlink -f "/dev/disk/by-partuuid/$id")"; else echo "$n dead"; fi
-  done
+  done < <(efibootmgr)
 }
 echo "good: $(readlink -f "$GOOD-part1"), new: $(readlink -f "$NEW-part1")"; efibootmgr | grep BootOrder; entries
 ```

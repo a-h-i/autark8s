@@ -28,7 +28,7 @@ After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, then [Talos
 4. **Verification after** is built ([how and why](../../kubernetes-upgrades.md#after-a-successful-upgrade)).
 5. **A view of the version each node runs.** The reminder of an upgrade still to be run, on a sync with nothing to do, belongs here.
 6. **An etcd snapshot before the upgrade,** from [the snapshot procedure](../../../docs/procedures/take-an-etcd-snapshot.md), once taking and restoring one are commands.
-7. **Minor upgrades,** proven live from v1.36 to v1.37. A spike ran it on containers and VMs with nothing changed ([findings](findings.md#a-minor-upgrade-from-v136-to-v137)).
+7. **Minor upgrades,** proven live from v1.36 to v1.37. A spike ran it on containers and VMs with nothing changed ([findings](findings.md#a-minor-upgrade-from-v136-to-v137)). Its [scenarios](iterations/07-minor-upgrades-scenarios.md) are approved.
 8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind. The platform's own components declare theirs as semver ranges ([decision](decisions.md#the-platforms-own-components-declare-the-kubernetes-versions-they-support)).
 9. **The guard of the gap leaves `cluster sync`** is built.
 10. **A guard from upstream's version skew policy** in `cluster sync` is built ([how and why](../../kubernetes-upgrades.md#what-sync-does-with-a-version)).

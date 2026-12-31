@@ -378,16 +378,21 @@ class Host:
         for entry in self.names(*md):
             if entry.startswith("dev-"):
                 members[entry[len("dev-") :]] = self._member(name, entry)
-        return {
-            "level": self.text(*md, "level"),
-            "slots": self.number(*md, "raid_disks"),
+        array = {
             "state": self.text(*md, "array_state"),
             "uuid": _plain(udev.get(name, {}).get("MD_UUID")),
+            "holders": self.names("sys/block", name, "holders"),
+            "members": members,
+        }
+        if array["state"] == "inactive":
+            # The kernel has no level, size or copy for an array that it has not started.
+            return array | dict.fromkeys(("level", "slots", "action", "resync_start", "completed"))
+        return array | {
+            "level": self.text(*md, "level"),
+            "slots": self.number(*md, "raid_disks"),
             "action": self.word(ACTIONS, *md, "sync_action"),
             "resync_start": self.word(("none", None), *md, "resync_start"),
             "completed": self.text(*md, "sync_completed"),
-            "holders": self.names("sys/block", name, "holders"),
-            "members": members,
         }
 
     def _member(self, array, entry):
@@ -448,6 +453,10 @@ def check(reading, take_out, step):
     for shown in (take_out["good"], take_out["old"]):
         link = reading["links"].get(shown["id"])
         same_drive(shown, link, reading["disks"].get(link))
+    disks = [reading["disks"].get(reading["links"].get(shown["id"])) for shown in (take_out["good"], take_out["old"])]
+    inactive = new_drive.not_started(reading, [disk for disk in disks if disk])
+    if inactive:
+        raise Stop("; ".join(inactive))
     array = reading["arrays"].get(step["array"], {})
     if array.get("action") == "resync" or array.get("resync_start", "none") != "none":
         raise Stop(f"{step['array']} compares its two drives after a crash")
@@ -635,7 +644,8 @@ def watch(host, name, deadline):
         array = host.read()["arrays"].get(name)
         if host.problems or array is None:
             raise Stop(f"can't read {'; '.join(host.problems) or name}")
-        if all(member["state"] == "in_sync" for member in array["members"].values()) and array["action"] != "resync":
+        whole = all("in_sync" in member["state"].split(",") for member in array["members"].values())
+        if whole and array["action"] != "resync":
             return True
         if any("faulty" in member["state"] or member["gone"] for member in array["members"].values()):
             return True

@@ -97,6 +97,20 @@ def test_scenario_6_a_used_drive_is_erased_from_the_top_and_gets_the_good_drives
     assert new_drive.has_table(disks["vda"], disks["vdc"], NEW)
 
 
+def test_scenario_6_a_used_drive_whose_array_never_started_is_erased_too(server):
+    shutil.rmtree(server.path("sys/block/dm-9"))
+    server.fake.not_started("md9")
+    assert "array md9" in server.contents()
+    server.fill(server.shown())
+    assert server.writes == ALL[1:]
+
+
+def test_an_array_of_the_system_that_went_inactive_since_it_was_shown_stops_before_any_write(server):
+    server.before[2] = lambda: server.fake.not_started("md125")
+    assert "md125 is not running: it is inactive" in server.stopped(server.shown())
+    assert server.writes == []
+
+
 def test_the_new_table_may_start_as_early_as_the_good_drives(server):
     given, write_one = [], server.write
 
@@ -356,6 +370,21 @@ def test_a_copy_that_the_server_gave_up_ends_the_wait(server):
 
     server.tick = gave_up
     assert "the server gave up copying md126" in server.stopped(shown)
+
+
+@pytest.mark.parametrize("state", ["in_sync,write_error,want_replacement", "in_sync,want_replacement"])
+def test_a_copy_that_ended_on_a_drive_with_a_write_error_is_whole(server, state):
+    shown = server.shown()
+
+    def ended(_seconds):
+        for array, part in (("md126", "vdc2"), ("md127", "vdc3")):
+            if os.path.isdir(server.path(f"sys/block/{array}/md/dev-{part}")):
+                write(server.root, f"sys/block/{array}/md/dev-{part}/state", state)
+                write(server.root, f"sys/block/{array}/md/sync_action", "idle")
+
+    server.tick = ended
+    server.fill(shown)
+    assert (server.writes, server.waiting) == (ALL, None)
 
 
 def test_when_both_drives_failed_the_good_one_is_named(server):

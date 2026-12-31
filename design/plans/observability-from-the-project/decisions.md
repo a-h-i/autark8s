@@ -25,40 +25,18 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Why:** a webhook is a secret from outside that no command can make, and not every tenant wants one.
 - **Rejected:** a setting in `autark8s.yaml` for Slack: a second place to keep in step with the secret.
 
-### The token sign-in before Slack by command
+### LGTM with the ingest before Slack by command
 
-- **Decided (maintainer, 2026-12-29):** iterations 7, 8 and 9 come before 6.
-- **Why:** iteration 6 only saves typing a key name.
+- **Decided (maintainer, 2026-12-29, order kept on 2026-12-31):** iteration 11 comes before 6 and 12.
+- **Why:** iteration 6 only saves typing a key name, and iteration 11 would break a project after v0.3.
 
 ## How writers sign in
 
-### Tokens for the project's own ingest
+### Writers keep their passwords
 
-- **Decided (maintainer, 2026-12-29):** a cluster and a host of the project sign in with a token they renew themselves. The ingest keeps their public keys. Passwords stay only for an ingest outside the project.
-- **Why:** the gateway reads no password hash but unsalted SHA-1, and a stronger one is not coming soon upstream. A token ends by itself, and nothing secret about a writer is in the project or at the ingest.
-- **Rejected:** client certificates: they work at the gateway, but need a private CA that the platform runs, backs up and keeps reachable at every renewal, and it runs none today. Reopen if the platform gets one anyway. Waiting for bcrypt: no date. Rotating passwords by command: the hash stays.
-
-### Each host has a key of its own
-
-- **Decided (maintainer, 2026-12-29):** every host signs with its own key, and its public half goes through the project to the ingest. That each new host changes the ingest's cluster is accepted.
-- **Why:** no secret in git, and a lost host is shut out alone.
-- **Rejected:** one key for all hosts, encrypted in the project like today's password: a new host would change nothing at the ingest, but one lost host means a new key for all. A certificate from step-ca: needs the CA running at each renewal.
-
-### A command says when the ingest lacks a writer's key
-
-- **Decided (maintainer, 2026-12-29, [on the plan's issue](https://github.com/a-h-i/autark8s/issues/1466#issuecomment-8196395449)):** every case in which the ingest does not know a writer's current key tells the person to sync the ingest's cluster, and why. This is the least it does; whether a new host's first logs may be lost is still open.
-- **Why:** with a key of its own a writer is refused until the ingest's cluster has it, and nothing else would say so.
-
-### `autark8s-host` depends on `openssl`
-
-- **Decided (maintainer, 2026-12-29):** the host package pulls in `openssl` to sign the token.
-- **Why:** hosts have neither it nor another signer, and it is 1.2 MB from the distribution's own repository.
-- **Rejected:** a small signing program of our own in the package.
-
-### Iteration 9 removes most of iteration 4
-
-- **Decided (maintainer, 2026-12-29):** the commands that make passwords are removed once the writers sign in with tokens.
-- **Why:** making them by command was right for the scheme of the time, and it carries the project until the update replaces it.
+- **Decided (maintainer, 2026-12-31):** every writer signs in to the ingest with its password, made by the commands and followed by the ingest's list, as [built](../../observability/observability.md#who-makes-a-password). Iterations 7 to 9 are not built.
+- **Why:** three spikes ([#1748](https://github.com/a-h-i/autark8s/issues/1748), [#2044](https://github.com/a-h-i/autark8s/issues/2044)) showed that each other scheme moves the list of writers or adds a service and a stronger key to guard, while a password already ties a writer to its tenant, has no limit on tenants and is what an ingest outside the project takes.
+- **Rejected:** tokens, client certificates and OAuth2, each with its reason and what would reopen it in [what we are not doing](../../not-doing.md). What the spikes showed of the gateway and of Alloy is in the research pages for [Envoy Gateway](../../research/envoy-gateway.md#signing-writers-in-at-a-listener) and [Alloy](../../research/alloy.md#a-writer-that-is-refused).
 
 ## Retention
 

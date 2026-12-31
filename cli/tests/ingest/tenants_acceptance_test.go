@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"filippo.io/age"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // The acceptance tests of scenarios 1 to 9 and 12 of the ingest's tenants. Scenarios 10 and 11, the update, are in
@@ -167,7 +167,7 @@ func (p ingestProject) stackOf(t *testing.T, cluster string) stack {
 			break
 		} else if err != nil {
 			// Other releases' values have another shape under the same keys.
-			if _, partial := err.(*yaml.TypeError); !partial {
+			if _, partial := err.(*yaml.LoadErrors); !partial {
 				t.Fatal(err)
 			}
 		}

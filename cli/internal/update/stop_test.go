@@ -163,7 +163,7 @@ func TestContinueRefusesWhatTheOperatorHasNotFixedThenCommitsAndGoesOn(t *testin
 		t.Errorf("YAML that does not parse: error %v", err)
 	}
 	write(t, root, stopFile, "a: 2\na: 3\n")
-	if _, err = runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), stopFile+`: is not valid YAML: yaml: unmarshal errors:`) || !strings.Contains(err.Error(), `mapping key "a" already defined`) {
+	if _, err = runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), stopFile+`: is not valid YAML: yaml: cannot read line 2: a key is already defined in this map`) {
 		t.Errorf("a duplicate key: error %v", err)
 	}
 	write(t, root, stopFile, "l:\n  - name: x\n  - name: x\n")

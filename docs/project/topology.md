@@ -3,8 +3,11 @@
 A project's `topology/` folder declares what each physical host offers (`hosts/`), which clusters and VMs run on those hosts (`clusters/`), and which clusters share a private layer-2 network (`vswitches/`). Project-wide settings live in [`autark8s.yaml`](settings.md).
 
 - **How changes take effect:** edit the files under `topology/`, then run `autark8s check` to validate schema and capacity rules, `autark8s host configure <host>` for host-side bridges and storage, and `autark8s cluster sync <cluster>` to regenerate derived Kubernetes files (cluster settings, load-balancer pools, TopoLVM storage classes) and apply OpenTofu VM changes.
-- **Every field is required** unless its table says optional, and a file's `name` must match its filename.
-- **The name of a host, a cluster or a vSwitch** is lower-case letters, digits and dashes, starting with a letter. A command refuses a file with another name, or with a `name` that is not its filename.
+- **Every field is required** unless its table says optional.
+- **The name of a host, a cluster or a vSwitch** is lower-case letters, digits and dashes, starting with a letter. A file's `name` must match its filename; a command refuses a file with another name, or with a `name` that is not its filename.
+- **Folder-wide impact:** one file with an invalid or mismatched name stops commands that scan the folder even when they do not name it—for example `autark8s host configure` (building the inventory from every topology file), `autark8s cluster add` (scanning clusters and vSwitches), `autark8s host remove` (scanning clusters), and `autark8s cluster sync` (scanning other clusters and vSwitches).
+- **Commands that do not refuse a bad name:** `autark8s host capacity` reads the files directly; `autark8s cluster signal list` (with no arguments) and `autark8s hetzner host list` print a `broken` row and exit `0`; `autark8s tofu clusters/<name>` does not check the topology name rule.
+- **No in-place rename:** a cluster running under a refused name cannot be renamed in place (the name is in its folders, secrets, VMs and state), and `autark8s update` renames nothing.
 - **Some names can't be given to a new one.** `autark8s host add` refuses `all`, `hosts` and `localhost`, which Ansible takes for something else. `autark8s cluster add` refuses `hosts`, the user all hosts send their telemetry with; `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
 - **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, one vSwitch, and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
@@ -207,6 +210,8 @@ node_pools:
 | `data_disks.<name>` | Optional. `gib` and an optional `storage_pool`. A node may have several, on different types of storage. The name is the disk's virtio serial, and the name of its LVM volume group and TopoLVM device class, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`.       |
 | `ip_last_octet`     | The last number of the VM's address, 10 to 254, unique in the cluster: its address is `10.32.<id>.<ip_last_octet>`. Its MAC is `52:54:00` plus the address's last three numbers in hex, such as `52:54:00:20:02:0a` for `10.32.2.10`. Never change it on a running node. |
 
+**`data_disks`:** 10 GiB of each disk stay free, so a disk of `gib: 16` holds volumes of 6 GiB in all, a little less after LVM's own bookkeeping. `autark8s check` doesn't compare a disk with the volumes your apps ask for. When a disk is too small, the pod and its claim stay `Pending`, and the pod's events say `did not have enough free storage`. Flux can report the `apps` layer as Ready all the same.
+
 ## `vswitches/<name>.yaml`: one per vSwitch
 
 A vSwitch is a provider's private layer-2 network between servers, reached on a VLAN of each server's uplink. Hetzner calls it a vSwitch. See the [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) for binding, membership and routing table changes.
@@ -251,7 +256,8 @@ The rules count one cluster at a time: the module doesn't check that clusters sh
 
 Three checks in `autark8s check` read these files without OpenTofu, and name the file at fault:
 
-- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, and rejects repeated VM names across pools in one cluster. Between the files it rejects an `id` that two clusters have, a host in `hosts` with no host file, a VM on a host its cluster does not list, a cluster on two vSwitches, and a `vlan` that two vSwitches have. A file with a fault of its own is not compared with the others. `autark8s cluster signal`, `component add`, `patch add`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig` refuse the same faults in the settings they use.
+- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, and rejects repeated VM names across pools in one cluster. Between the files it rejects an `id` that two clusters have, a host in `hosts` with no host file, a VM on a host its cluster does not list, a cluster on two vSwitches, and a `vlan` that two vSwitches have. A file with a fault of its own is not compared with the others.
+  - Commands that use one of these files refuse a fault in what they use, and a wrong name always; the exceptions are at the top of this page. When a file's name is wrong, `autark8s check` reports that first and then the file's other faults; other commands report the name alone.
 - **`host-capacity`:**
   - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;
   - the `storage` block describes a layout that can be built: every drive and array it names is in `hardware.drives`, none is used twice, every array carries a volume group (the system array needs none), and `/boot`, the root and the slices fit on their drive, or on the smallest drive of the system array.

@@ -130,9 +130,7 @@ const hostsPasswordFile = "ansible/inventory/group_vars/hosts.sops.yaml"
 func stubTool(t *testing.T, name, script string) {
 	t.Helper()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, name), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

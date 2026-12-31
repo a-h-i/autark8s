@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -36,7 +37,7 @@ func pullProject(t *testing.T, oldnew ...string) (root, file string) {
 	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
 	write(t, file, kept, 0o644)
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "ssh"), "#!/bin/sh\ntouch "+filepath.Join(root, "asked")+"\ncase \"$*\" in *root@198.51.100.10*) ;; *) exit 255 ;; esac\ncat >/dev/null\ncat '"+server+"'\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(bin, "ssh"), "#!/bin/sh\ntouch "+filepath.Join(root, "asked")+"\ncase \"$*\" in *root@198.51.100.10*) ;; *) exit 255 ;; esac\ncat >/dev/null\ncat '"+server+"'\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return root, file
 }

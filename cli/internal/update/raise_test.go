@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -337,9 +338,7 @@ func TestAbortAfterTheRaisedCommitFailsPutsTheVersionsBack(t *testing.T) {
 	root := versionsProject(t, files)
 	start := git(t, root, "rev-parse", "HEAD")
 	hook := filepath.Join(root, ".git", "hooks", "pre-commit")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, hook, "#!/bin/sh\nexit 1\n")
 	o := update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}
 	if res, err := runUpdate(t, root, o); err == nil {
 		t.Fatalf("the commit did not fail:\n%s", res.out)
