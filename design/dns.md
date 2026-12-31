@@ -57,7 +57,7 @@ Rule, enforced by `diff` in `cli/internal/dns/plan.go`. For each wanted record, 
 
 ## 5. What the cluster runs
 
-Rule: a provider gets the following only once the cluster has its writer's credentials in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`; the dry run names the file it lacks (`cli/internal/entail/dns.go`). `entail` looks for the file in the texts its plan holds, so a file a command has not written yet counts.
+Rule: a provider gets the following only once the cluster has its writer's credentials in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`; sync names the command that makes the file (`cli/internal/entail/dns.go`, `cli/autark8s/cmd/cluster/sync.go`). `entail` looks for the file in the texts its plan holds, so a file a command has not written yet counts.
 
 - **Choice: `cluster dns writer add` makes the file, and the driver names what goes in it.** The command asks the driver's `describe` ([ADI](../adi/README.md)), so the CLI has no table of key names and a driver of one's own gets the same command. _Rejected:_ a table in the CLI, and key names typed by the adopter. A driver without ADI 1.2 is refused with its version and the way on.
 - **Choice: `dns provider add` pins a driver in a copy of the project's mise files.** It has to run the driver to know what to ask for, and the driver needs a pin to be installed. In a temporary folder the pin, the lock and the install change nothing in the project, and the two files are written with the rest after the yes. _Rejected:_ to edit `mise.toml` in place and put it back, which a killed run leaves half done.
