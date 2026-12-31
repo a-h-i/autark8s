@@ -442,9 +442,7 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 - **The stack's memory requests are lowered in the run's project.** At the platform's they add up to about 21 GiB. The stage shows nothing about the stack's size.
 - **The cluster runs the released DNS driver,** as a cluster pulls it by its version. The commands run the tree's.
 - **The stop is judged with LGTM taken out of the project and nothing pushed,** as `observability unset` refuses while a cluster lists it. The stores stay, to be asked what arrives.
-- **What the run's project adds that the starter doesn't write,** so a pass doesn't show that a project without it works:
-  - the sign-in service's port in Grafana's network policy ([#1684](https://github.com/a-h-i/autark8s/issues/1684));
-  - the trusted roots for Grafana's sign-in.
+- **What the run's project adds that the starter doesn't write,** so a pass doesn't show that a project without it works: the trusted roots for Grafana's sign-in.
 - **It doesn't show:**
   - dashboards: Grafana syncs them from a Git host over HTTPS, and the namespace's Git service is SSH only;
   - a second cluster's own Alloy: the step `tenants` adds the cluster to the project and never builds it, and writes with its password itself;
