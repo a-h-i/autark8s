@@ -81,6 +81,41 @@ func (d DNS) Stated() bool {
 	return d.Infra.Zone != "" || len(d.Providers) > 0 || len(d.Zones) > 0
 }
 
+// WrittenProviders are the providers of the zones that a cluster naming appZones writes, sorted.
+func (d DNS) WrittenProviders(appZones []string) []string {
+	var names []string
+	if d.Infra.Zone != "" && d.Infra.Provider != "" {
+		names = append(names, d.Infra.Provider)
+	}
+	for _, zone := range appZones {
+		if z, ok := d.Zones[zone]; ok {
+			names = append(names, z.Provider)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// Held is a zone at a provider, with the name that the records written to it stay under.
+type Held struct{ Name, Writes, Provider string }
+
+// CheckSharedNames refuses two providers that hold one name: both external-dns would write every name under it.
+func CheckSharedNames(held []Held) error {
+	for i, a := range held {
+		for _, b := range held[i+1:] {
+			if a.Provider == b.Provider {
+				continue
+			}
+			for _, n := range []string{a.Name, a.Writes} {
+				if n == b.Name || n == b.Writes {
+					return fmt.Errorf("dns.zones: %s at %s and %s at %s hold the same name %s: each name needs one provider", a.Name, a.Provider, b.Name, b.Provider, n)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // CheckInfraName refuses a project that states no dns.infra.zone, and an api_hostname that is not below the cluster's
 // infra zone, `<cluster>.<dns.infra.zone>`.
 func (d DNS) CheckInfraName(cluster, apiHostname string) error {
