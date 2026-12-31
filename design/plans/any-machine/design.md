@@ -140,14 +140,14 @@ Talos makes the mesh, the VXLAN, a bridge and the node's link to it from its own
 - **Clusters with bare metal keep it** until something else is shown to refuse the same packets. That limits what the maintainer decided, so it is [question D](questions.md#for-the-maintainer).
 - **v0.4.0 runs both everywhere.** Between hosts that gave 0.67 to 0.71 Gbit/s in the trial, against 0.77 to 0.93 as it is today, on one busy processor.
 
-| A forged packet                                                                             | What refuses it                                                                                                                                                                                                          |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| From the internet, at a host                                                                | The host. In go only packets for that cluster's own IPs, and never from the platform's ranges: nodes, way out, pods, Services, mesh. Out go only packets from those same IPs                                             |
-| On the vSwitch                                                                              | The host's filter on the VLAN. It lets through the cluster's public IPs, ARP for them and the gateway, and the ICMP errors that belong to them. It refuses the platform's ranges and all else, unknown nodes too         |
-| At bare metal, from a pod's address, or Geneve from a node's                                | Cilium's strict ingress, only while its encryption is on                                                                                                                                                                 |
-| At bare metal, VXLAN from a mesh address, or a node's address to the machine or to its pods | **Nothing yet.** Candidates, both untried: `rp_filter=1` on the provider's card, and Talos's `NetworkLinkIngressConfig`, which drops what isn't addressed to the machine. Cilium may take a packet before either sees it |
+| A forged packet                                                         | What refuses it                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| From the internet, at a host                                            | The host. In go only packets for that cluster's own IPs, and never from the platform's ranges: nodes, way out, pods, Services, mesh. Out go only packets from those same IPs                                                                                                                                                       |
+| On the vSwitch                                                          | The host's filter on the VLAN. It lets through the cluster's public IPs, ARP for them and the gateway, and the ICMP errors that belong to them. It refuses the platform's ranges and all else, unknown nodes too                                                                                                                   |
+| At bare metal, from a pod's address straight to a pod                   | Cilium's strict ingress, only while its encryption is on                                                                                                                                                                                                                                                                           |
+| At bare metal, any other, whatever it claims to be and wherever it goes | **Unresolved** until iteration 4 shows it, and again in 5 with public IPs ([question 1](questions.md#before-iteration-3)). Candidates, both untried: `rp_filter=1` on the provider's card, and Talos's `NetworkLinkIngressConfig`, which drops what isn't addressed to the machine. Cilium may take a packet before either sees it |
 
-**None of this has been tried.** It is reasoning from the source, so each row is a required test of the iteration that builds it: 2, 12, 4 and 4. The first runs again in 11, with Cilium's encryption off. Each forged packet is sent to a pod, to the node and to a public IP. For every test of a refusal, the port scan included:
+**None of this has been tried.** It is reasoning from the source, so each row is a required test of the iteration that builds it: 2, 12, 4, and 4 with 5. The first runs again in 11, with Cilium's encryption off. Each forged packet is sent to a pod, to the node and to a public IP. For every test of a refusal, the port scan included:
 
 - **It first gets through with the protection off.** Otherwise the test proves nothing.
 - **For UDP, something answers.** A closed port and a silent one look the same.
@@ -242,11 +242,11 @@ Up to 6 they make new clusters. Changing a running one is 7.
 
 3. **A bare-metal worker joins.** _Holds:_ [what it needs to join](#to-join), with Talos installed by hand. _Shown by:_ a pod there reaches the others and answers on a host's IP; it joins and starts with its first peer off. _Watch:_ the drive isn't encrypted yet, so a cluster that holds `customer` data refuses such a machine.
 4. **Its provider's side is closed.** _Holds:_ [NodePorts and forged packets](#to-be-closed-on-the-providers-side). _Shown by:_ the proof there, and the last two rows of [§5](#5-encryption-and-forged-packets). _Watch:_ if neither candidate refuses the last row, the line stops: v0.4.0 then has no bare metal until something does.
-5. **An IP with bare metal.** _Holds:_ the way in on Talos, the Gateway's start with `Cluster` and direct server return, the warning about `Local`. _Shown by:_ the table of [§3](#3-public-ips), cell by cell, and the scan again. _Watch:_ an IP that the provider asks for on the wire, while another node announces it on the segment.
+5. **An IP with bare metal.** _Holds:_ the way in on Talos, the Gateway's start with `Cluster` and direct server return, the warning about `Local`. _Shown by:_ the table of [§3](#3-public-ips), cell by cell, and the scan and the forged packets again, now with public IPs. _Watch:_ an IP that the provider asks for on the wire, while another node announces it on the segment.
 6. **Bare metal only.** _Holds:_ control planes on bare metal, whose API answers with no host proxy ([#153](https://github.com/a-h-i/autark8s/issues/153)); a lost machine replaced under a new key, and the old key dropped. They run no apps, as everywhere. _Shown by:_ three control planes and a worker lose power at once and come back; one is lost and replaced. _Watch:_ which machine each one names as its first peer.
 7. **Machines and keys change.** _Holds:_ joining and leaving a running cluster; the step from one host to two, with the nodes' MTU from 1400 to 1390; a key replaced; a host's peer that is down shows in the dashboards and alerts. Bare metal's peers follow with its metrics, in 10. _Shown by:_ requests go on through each of these; a retired machine's key opens nothing once the command names no machine as missing. _Watch:_ a Service that lists an IP by name keeps asking for it when its machine leaves, so the command names such Services first.
 
-**Real servers come after 1, not at the end:** two of them, at a provider with no vSwitch, each with an extra public IP. 1 to 5 run there, with one of the two reinstalled as bare metal from 3 on. On VMs stay the loss of one host of three in 2, all of 6, which needs four machines, and 7 ([question C](questions.md#for-the-maintainer)).
+**Real servers come after 1, not at the end:** two of them, at a provider with no vSwitch, each with an extra public IP. 1 to 5 run there. For 3 to 5 one of the two is reinstalled as bare metal, and only after the proof of 4 has passed on VMs: no such machine is on a provider's network before that, so 3 and 4 run there together. On VMs stay the loss of one host of three in 2, all of 6, which needs four machines, and 7 ([question C](questions.md#for-the-maintainer)).
 
 ### Later in v0.4.x
 
@@ -287,12 +287,6 @@ The design rests on young features: Talos's VXLAN link is new in 1.15, and Ciliu
 - **When it runs:** before each release, and before a change merges that touches the mesh, the firewall, the Cilium values, or the version of Talos or Cilium.
 - **It grows with the iterations:** hosts in 1, forged packets from 2 on, bare metal in 3 ([#156](https://github.com/a-h-i/autark8s/issues/156)).
 
-## 11. Calls made without the maintainer
-
-1. **No `network: mesh` field.** It would be one more thing to set wrong; the topology already says whether a cluster needs one.
-2. **The keys live in the project,** not only on the machine that uses them. A machine can then be rebuilt from the repo, as everywhere else. The price: every admin can read them.
-3. **The vSwitch move is outside v0.4.0.**
-
-## 12. Left to the builder
+## 11. Left to the builder
 
 The names and numbers of links, ports and routing tables; how a machine's address on the mesh is numbered, as long as it doesn't change when another leaves; how each part is split between `host configure` and `cluster sync`.

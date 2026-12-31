@@ -42,6 +42,18 @@
 - **Decided (the lead, 2026-12-31):** this plan needs none, so it isn't a part of it.
 - **Why:** Talos took each change of the mesh and the MTU while running. A restart one node at a time belongs to the Talos upgrade ([#1401](https://github.com/a-h-i/autark8s/issues/1401)).
 
+### No field asks for the mesh
+
+- **Decided (the plan's author, 2026-12-31):** a cluster with several machines and no vSwitch file is on it.
+- **Why:** the topology already says so, and a field would be one more thing to set wrong.
+- **Rejected:** a `network: mesh` field.
+
+### The keys live in the project
+
+- **Decided (the plan's author, 2026-12-31):** encrypted to the admins, and not only on the machine that uses them.
+- **Why:** a machine can be rebuilt from the repo, as everywhere else.
+- **Accepted:** every admin can read them.
+
 ## Public IPs
 
 ### Each machine is the way in and out for its own IPs

@@ -12,9 +12,9 @@
 
 - **Which names and ranges does it add?** The field names, the mesh's address range and the number each machine has in it stay in adopters' projects. The lead brings options with the scenarios.
 
-## Before iteration 4
+## Before iteration 3
 
-1. **What refuses a forged mesh or node address at bare metal's own card?** Two candidates are in [the design](design.md#5-encryption-and-forged-packets), both untried. Without an answer, bare metal can't be released.
+1. **What refuses a forged packet at bare metal's own card?** By the source, strict ingress refuses one from a pod's address straight to a pod. Everything else is unresolved, whatever the packet claims to be and wherever it goes. Two candidates are in [the design](design.md#5-encryption-and-forged-packets), both untried. A spike on VMs tries them before iteration 3 is built, because the answer "nothing does" takes bare metal out of v0.4.0. A safety check stopped such a trial before, so the owner decides how it is run.
 2. **What does strict ingress do?** Cilium's source says it drops a forged packet to a pod. [Our note of 2026-11-17](../../research/cilium.md#wireguard-encryption) saw no effect in a lab. The test runs with it on and off, and the note is then corrected or explained.
 
 ## Before iteration 11
