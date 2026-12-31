@@ -86,7 +86,7 @@ func TestOnlyTheSecretsAtTheLastRevisionSayWhoseASnapshotIs(t *testing.T) {
 		"all were deleted":                      {func(s mvcc.WatchableKV) { s.Put(a, sealed(ours), 0); s.DeleteRange(a, nil) }, "holds no Secret,"},
 		"it was deleted and made again":         {func(s mvcc.WatchableKV) { s.Put(a, sealed(other), 0); s.DeleteRange(a, nil); s.Put(a, sealed(ours), 0) }, ""},
 		"another kind of encryption": {func(s mvcc.WatchableKV) {
-			s.Put(a, []byte("k8s:enc:aescbc:v1:key1:0123456789abcdef0123456789abcdef"), 0)
+			s.Put(a, append([]byte("k8s:enc:aescbc:v1:key1:"), make([]byte, 32)...), 0)
 		}, "no Secret that is encrypted with secretbox"},
 		"a value cut short":            {func(s mvcc.WatchableKV) { s.Put(a, []byte(secretboxPrefix+"key2:short"), 0) }, "no Secret that is encrypted with secretbox"},
 		"another object under our key": {func(s mvcc.WatchableKV) { s.Put([]byte("/registry/secretstores/ns/a"), sealed(ours), 0) }, "holds no Secret,"},

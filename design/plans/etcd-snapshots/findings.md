@@ -2,20 +2,12 @@
 
 Read on 2026-12-30 in the source of the versions named, unless a line says it was run.
 
-## `talosctl etcd snapshot`
-
-`talosctl` 1.15.0, [`etcd.go`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/talos/etcd.go):
-
-- **It can't write to stdout.** It writes `<path>.part` and renames it. Run with `/dev/stdout`, it fails with `open /dev/stdout.part: permission denied`. With `-` it makes a file named `-`, and only its status lines reach stdout (from the source, not run).
-- **It checks** that the size leaves room for a SHA-256, and that the database's pages are consistent. The second check runs after the rename, so a bad file can be left at the final path with a non-zero exit.
-- **It does not compare the SHA-256** that etcd appends. A restore does ([etcdutl 3.7.5, `v3_snapshot.go`](https://github.com/etcd-io/etcd/blob/v3.7.5/etcdutl/snapshot/v3_snapshot.go)).
-
 ## `talosctl bootstrap --recover-from`
 
 `talosctl` 1.15.0, [`bootstrap.go`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/talos/bootstrap.go), and what the recovery pages showed (#1955):
 
 - **With an empty path it starts an empty etcd,** with no error: it uploads a snapshot only if the path isn't empty, and otherwise sends a plain bootstrap. In a script, a variable that was never set is enough.
-- **Nothing ties a snapshot to its cluster.** It prints the file's hash, revision and key count, not whose it is. A draft of the restore page kept the path in a shell variable, and someone recovering two clusters in one shell could have restored one's snapshot on the other. A review found it. The page now builds the path from the cluster's name.
+- **Nothing ties a snapshot to its cluster.** It prints the file's hash, revision and key count, not whose it is.
 - **It prints the hash before the upload,** and the upload or the bootstrap can still be refused. The pages have to say that a printed hash is not yet a restore.
 
 - **It exits 0 for a file that etcd refuses.** Run on 2026-12-30 with one changed byte: it printed the hash, and only `talosctl get etcdmembershipstatus` said `expected sha256 …, got …`. etcd went back to waiting, and a good file was recovered right after.
@@ -24,7 +16,7 @@ Read on 2026-12-30 in the source of the versions named, unless a line says it wa
 - **It guards only the node it is sent to.** It refuses one that is not a control plane, is not in time or has data, and asks nothing about the others.
 - **Talos 1.14 has no `etcdmembershipstatus`,** and leaves the data of a refused file in place ([`etcd.go`](https://github.com/siderolabs/talos/blob/v1.14.9/internal/app/machined/pkg/system/services/etcd.go), from the source).
 
-The pages avoid the first two today, by building the path from the cluster's name.
+The pages avoid the first two by [verifying the file on the line that recovers](../../control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped).
 
 ## Raising the revision
 
@@ -47,16 +39,6 @@ A restore puts etcd's revision back. A client that kept running watches from the
 
 Not run: that value on a whole cluster, and several control planes.
 
-**What the library costs,** measured 2026-12-31 on the CLI at `794259fc`: with `etcdutl/v3` 3.7.5 and zstd, 22.7 MB becomes 27.0 MB, and 27 modules become 64. zstd alone makes it 23.0 MB. Talos 1.15.0 uses the same version of the library.
-
-## Whose a snapshot is
-
-Read from the snapshots of the cluster above with [auger](https://github.com/etcd-io/auger) 1.0.3, in 24 ms:
-
-- **The ConfigMap `kube-system/cilium-config`** holds `cluster-name`, `cluster-id` and `ipv4-native-routing-cidr`. The name and the ID are those in `topology/clusters/<cluster>.yaml`.
-- **The ConfigMap `kube-root-ca.crt`** holds the Kubernetes CA, the same as the cluster's own. After a rotation the two differ, and on Talos 1.15 it can hold several CAs.
-- **Secrets are encrypted with secretbox,** which fails with the wrong key ([Kubernetes 1.37.4](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/apiserver/pkg/storage/value/encrypt/secretbox/secretbox.go)). The key is `secretboxencryptionsecret` in the cluster's Talos secrets, or `aescbcencryptionsecret` in an old bundle. Run on 2026-12-31 on a snapshot of the API server above, set up with secretbox as Talos does it: the right key opened its Secret, and another key did not. Not run: a snapshot of a Talos cluster.
-
 ## `talos-backup`
 
 [v0.1.0](https://github.com/siderolabs/talos-backup/tree/v0.1.0), released 2026-11-04:
@@ -71,13 +53,6 @@ Read from the snapshots of the cluster above with [auger](https://github.com/etc
 - **Talos 1.14 knows the document too** ([its source](https://github.com/siderolabs/talos/blob/release-1.14/pkg/machinery/config/types/k8s/talos_api_access.go)).
 
 It is built with age 1.3.2. Not checked: that it takes post-quantum recipients, and a mix of both kinds, which age refuses.
-
-## age with both kinds of key
-
-Run on 2026-12-31 with `filippo.io/age` 1.4.0. A project's admins may have classic and post-quantum keys side by side.
-
-- **`age.Encrypt` refuses a mix:** `can't mix post-quantum and classic recipients`.
-- **It takes them when each recipient is wrapped in a type that has only `Wrap`,** and either key then opens the file. The file is as strong as the weakest key, as the project's other secrets are ([secrets](../../../docs/concepts/secrets.md)).
 
 ## The job on the platform
 

@@ -193,13 +193,14 @@ var errStalled = errors.New("the control plane did not answer: no more of the sn
 func (t talosctl) save(ctx context.Context, address, path string) error {
 	watched, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	limit := stallLimit
 	go func() {
 		size, grown := int64(-1), time.Now()
 		for {
 			select {
 			case <-watched.Done():
 				return
-			case <-time.After(stallLimit / 30):
+			case <-time.After(limit / 30):
 			}
 			if _, err := os.Stat(path); err == nil {
 				// All of it is here, and talosctl checks it.
@@ -209,7 +210,7 @@ func (t talosctl) save(ctx context.Context, address, path string) error {
 			if err == nil && info.Size() != size {
 				size, grown = info.Size(), time.Now()
 			}
-			if time.Since(grown) > stallLimit {
+			if time.Since(grown) > limit {
 				stop(errStalled)
 				return
 			}
@@ -217,7 +218,7 @@ func (t talosctl) save(ctx context.Context, address, path string) error {
 	}()
 	_, err := t.run(watched, address, "etcd", "snapshot", path)
 	if errors.Is(context.Cause(watched), errStalled) {
-		return fmt.Errorf("%w for %s", errStalled, stallLimit)
+		return fmt.Errorf("%w for %s", errStalled, limit)
 	}
 	return err
 }

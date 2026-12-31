@@ -24,6 +24,28 @@ What is left of etcd decides the recovery, however many control planes the clust
 - **A wipe of the only good copy.** Nobody has checked whether a survivor can lag behind, or how to tell which of several disks is newest. So a control plane that can't be started is never deleted on a page's word.
 - **A sync that brings more than the recovery.** `cluster sync` applies the whole project. The replace page therefore goes on only when the project is what was last applied, and treats a failed apply as a stop, since nobody has judged a retry's plan.
 
+## A snapshot is checked before anything is wiped
+
+`autark8s cluster snapshot take`, `decrypt` and `verify` make, open and check the file that a restore depends on. What they do is in [their reference](../docs/cli/autark8s.md); here is why.
+
+**The file** is `<cluster>-<time>.snap.zst.age`, the name and format of [talos-backup](https://github.com/siderolabs/talos-backup), so a snapshot opens the same way however it was taken.
+
+- **It is encrypted to every admin,** though [a cluster's Secrets are ciphertext in etcd](secrets.md): everything else in a snapshot can be read. Admins can have classic and post-quantum age keys side by side. `age` refuses to mix them, so each is wrapped to look alike, and the file is as strong as the weakest key.
+- **A plain copy exists only in a folder its owner alone can read,** while a command runs. It is an ordinary file and not kept in memory, for the same reason: it holds no readable Secret.
+- **`decrypt` keeps the cluster and the time in the name,** since nothing in a snapshot says when it was taken.
+
+**`take` asks for a leader.** An etcd without one can hold old state, so only `--node` takes that. It asks and saves at one control plane's own address: through the hosts' proxy, the answer and the snapshot could come from two different ones. It ends when the snapshot stops growing, not after a fixed time, so that a large one isn't cut off. `talosctl` doesn't compare the SHA-256 that etcd puts at a snapshot's end, and can leave a bad file at the final path, so `take` compares it, and the file gets its name last.
+
+**`verify` says yes only to what it has seen for itself:**
+
+- **The file is whole:** its SHA-256 matches, and etcd's own library finds the database consistent. That library ends its whole process on some damaged databases, so it runs in a child process, whose end counts as a refusal.
+- **It is this cluster's:** a Secret in it, one that exists at its last revision, opens with the encryption key in `talos/<cluster>/secrets.sops.yaml`. Without that key a restore is worth nothing. The name and ID in Cilium's settings only go into the message, because two projects can share them. The Kubernetes CA was turned down: a cluster whose CA was rotated would be refused its own older snapshots.
+- **What it can't tell, it refuses:** a snapshot without a Secret, or a cluster whose secrets have only the older `aescbc` key.
+
+**The pages put `verify` on the line of the wipe and of the recovery,** with `&&`, besides in step 1. `talosctl bootstrap --recover-from` with an empty path starts an empty etcd without an error, and nothing in it ties a snapshot to a cluster. So a variable that isn't set, or one left from another cluster in the same shell, ends at `verify`.
+
+**It uses etcd's Go library,** of the minor version Talos restores with, and not `etcdutl` as a tool each project pins: the tool can't say whose a snapshot is. It adds about 4 MB to the CLI.
+
 ## A dead host leaves through a command
 
 `autark8s host remove` takes a host that is gone for good out of the project and out of each cluster's state. By hand it was a `tofu state rm`, typed on a bad day, with nothing checking the name.

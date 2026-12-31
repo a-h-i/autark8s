@@ -452,7 +452,7 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 		return found
 	}
 	// Every other command under cluster must offer the clusters.
-	noCluster := map[string]string{"cluster add": "new name"}
+	noCluster := map[string]string{"cluster add": "new name", "cluster snapshot decrypt": "file"}
 	takingACluster := taking(noCluster, []string{"cluster"})
 	for _, known := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "upgrade", "bootstrap", "patch add", "prove public-reply", "component add"} {
 		if !slices.Contains(takingACluster, "cluster "+known) {
