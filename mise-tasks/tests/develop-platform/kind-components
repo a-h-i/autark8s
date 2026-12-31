@@ -50,6 +50,13 @@ tests/kind/left-out: apps/lgtm/mimir is left out, and has the test mise-tasks/ki
 tests/kind/left-out: there is no component kubernetes/apps/gone" ]
 }
 
+@test "names a second component with a name that has a test" {
+  mkdir -p "$tree/kubernetes/controllers/mimir"
+  check
+  [ "$status" -eq 1 ]
+  [ "$output" = "kubernetes/apps/lgtm/mimir: mise-tasks/kind/mimir already tests another component of that name" ]
+}
+
 @test "fails for a test with no component of its name" {
   job renamed
   check

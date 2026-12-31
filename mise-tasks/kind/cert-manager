@@ -10,7 +10,7 @@
 #MISE   "kubernetes/controllers/gateway-api-crds/**",
 #MISE   "kubernetes/controllers/prometheus-operator-crds/**",
 #MISE   "kubernetes/controllers/cert-manager/**",
-#MISE   "fixture-projects/forgejo/kubernetes/observability/configs/**",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/configs/generated/**",
 #MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/kind/cert-manager"]
@@ -54,7 +54,7 @@ YAML
 eventually 60 "a Gateway names a hostname and an issuer" apply_file "$work/gateway.yaml"
 certificate_names_the_host() {
   kubectl -n web get secret app-tls -o jsonpath='{.data.tls\.crt}' | base64 -d >"$work/tls.crt" \
-    && openssl x509 -in "$work/tls.crt" -noout -ext subjectAltName | grep -F 'DNS:app.example.com'
+    && openssl verify -CAfile "$work/tls.crt" -verify_hostname app.example.com "$work/tls.crt"
 }
 eventually 120 "the Secret the Gateway names holds a certificate for its hostname" certificate_names_the_host
 

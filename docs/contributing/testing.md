@@ -71,7 +71,7 @@ A component's kind test runs it from our own manifests in a throwaway cluster, w
 Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run, as [live-proofs.md](live-proofs.md) says.
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
-- **What a kind test leaves out:** an upgrade with data in place, a certificate authority outside the cluster, and what kind forces: its own node image instead of Talos, and four of Cilium's settings.
+- **What a kind test leaves out:** an upgrade with data in place, a certificate authority outside the cluster, and what kind forces: its own node image instead of Talos, and four of Cilium's settings. Mimir's test makes its own Secrets, so a key missing from a project's secret file passes. It leaves out the gateway objects, the certificates and the other stores, and builds the manifests itself in place of Flux's wiring in `kubernetes/cluster`.
 - **What a kubeconfig from a lost control plane's cluster can do.** `kubeconfig-containers` shows that real Talos takes `127.0.0.1` as the control plane that took the connection, that `cluster kubeconfig` gets a kubeconfig through the proxy's config with the first one gone, and that the request without `--nodes 127.0.0.1` fails. Only [`tests/e2e/run lost3`](dev-platform-tests.md#the-lost3-stage) shows:
   - that the kubeconfig works, as `kubectl get nodes` answers;
   - that etcd keeps quorum and the lost control plane can be replaced;

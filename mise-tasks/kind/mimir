@@ -14,7 +14,9 @@
 #MISE   "kubernetes/controllers/cert-manager/**",
 #MISE   "kubernetes/controllers/trust-roots/**",
 #MISE   "kubernetes/apps/lgtm/**",
-#MISE   "fixture-projects/forgejo/kubernetes/**",
+#MISE   "fixture-projects/forgejo/kubernetes/settings/**",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/cluster-vars.yaml",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/apps/lgtm/**",
 #MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/kind/mimir"]
@@ -168,10 +170,17 @@ write_sample() {
 }
 query() { as "$1" "$forwarded/prometheus/api/v1/query?query=kind_test_sample"; }
 ci_reads_it() { query ci | jq -e '.data.result | map(.value[1]) == ["42"]'; }
-production_finds_nothing() { query production | jq -e '.status == "success" and .data.result == []'; }
+production_answers() { query production >"$work/production" && jq -e '.status == "success"' "$work/production"; }
+production_found_nothing() {
+  jq -e '.data.result == []' "$work/production" >/dev/null && return 0
+  cat "$work/production"
+  return 1
+}
 eventually 120 "the tenant ci writes a sample" write_sample
 eventually 120 "the tenant ci reads the same value back" ci_reads_it
-eventually 60 "the tenant production finds nothing" production_finds_nothing
+eventually 60 "the tenant production's query is answered" production_answers
+step "the tenant production finds nothing"
+production_found_nothing >"$work/last" || exit 1
 
 write_rule() {
   printf 'name: kind-test\ninterval: 10s\nrules:\n  - alert: KindTest_%s\n    expr: vector(1)\n    labels: { severity: critical }\n' "$1" \
@@ -180,15 +189,26 @@ write_rule() {
 for tenant in "${tenants[@]}"; do
   eventually 120 "the tenant $tenant has a rule that fires" write_rule "$tenant"
 done
-# alerts <tenant>: the names of the test's alerts that reached that tenant's address, one a line.
-alerts() {
+# What reached the receiver of the test's alerts, one "<alert> <address>" a line.
+deliveries() {
   docker logs "$name-receiver" 2>/dev/null \
-    | jq -r --arg path "/services/$1" 'select(.path == $path and .host == "hooks.slack.com:443") | .body | scan("KindTest_[a-z]+")' | sort -u
+    | jq -r '. as $post | .body | scan("KindTest_[a-z]+") | "\(.) \($post.host)\($post.path)"' | sort -u
 }
-reached() { [[ $(alerts "$1") == "KindTest_$1" ]]; }
+expected() { echo "KindTest_$1 hooks.slack.com:443/services/$1"; }
+reached() { deliveries | grep -xF "$(expected "$1")"; }
+only_the_expected_arrived() {
+  local arrived wanted tenant
+  arrived=$(deliveries)
+  wanted=$(for tenant in "${tenants[@]}"; do expected "$tenant"; done | sort)
+  [[ $arrived == "$wanted" ]] && return 0
+  printf 'what arrived:\n%s\n' "$arrived"
+  return 1
+}
 for tenant in "${tenants[@]}"; do
   eventually 300 "the tenant $tenant's alert reaches its own address" reached "$tenant"
 done
+step "each alert reached its own tenant's address and no other"
+only_the_expected_arrived >"$work/last" || exit 1
 
 mkdir -p .cache/kind
 echo passed >.cache/kind/mimir

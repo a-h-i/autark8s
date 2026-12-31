@@ -38,6 +38,10 @@ check_kind_components() {
   while read -r component; do
     name=${component##*/}
     if [[ -x mise-tasks/kind/$name ]]; then
+      [[ $tested != *" $name "* ]] || {
+        echo "kubernetes/$component: mise-tasks/kind/$name already tests another component of that name"
+        status=1
+      }
       tested+="$name "
       [[ -z ${left[$component]:-} ]] || {
         echo "tests/kind/left-out: $component is left out, and has the test mise-tasks/kind/$name"
