@@ -262,6 +262,9 @@ for scenario in "${scenarios[@]}"; do
       configure
       prove_mirror
       grub_updates
+      vm_boot_other "$HOST_VM_STATE/tree-head"
+      prove_grub current
+      vm_boot_other "$HOST_VM_STATE/tree-head"
       install_over
       ;;
     bios-one-drive)
