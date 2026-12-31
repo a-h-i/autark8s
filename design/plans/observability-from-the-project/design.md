@@ -19,13 +19,29 @@ Iterations 7 to 9, the sign-in with tokens, are [not built](../../not-doing.md):
 
 ### 11. LGTM comes with the ingest
 
-- **Outcome:** stating the ingest brings its stack. Nobody adds `app:lgtm` by hand.
+Status: draft
+
+- **Outcome:** stating the ingest brings its stack. Nobody adds `app:lgtm` by hand, and a stated ingest with no stack behind it is a state that says what it waits for.
 - **Holds:**
-  - `app:lgtm` leaves the components a person adds. The stated ingest brings it, as it brings Alloy.
-  - Sync adds it once what it needs is there (volumes, DNS, the buckets and their key), and until then names what is missing.
-  - Nothing removes it by itself. When the ingest moves to another cluster or outside the project the old stack keeps running, and `autark8s check` warns about it without failing.
-  - **Decided in its design:** whether the whole app becomes a ResourceSet rendered from settings, as [the periods](../../observability/observability.md#10-retention) are. It decides how a person changes the stack's sizes and limits, which are Kustomize patches today and would not reach objects the operator makes.
-- **Release:** v0.3. Designed when it is reached.
+  - **`app:lgtm` leaves the components a person adds.** `cluster component add` names `observability set` for it, as it does for the other parts that come from a setting.
+  - **Sync brings the stack's folder first, and lists the stack once it can run.** For the ingest's cluster, `observability set` and `cluster sync` write the starter folders when they are missing. They list `lgtm` in the cluster's `apps` and `platform-monitoring` kustomizations only when what the files can show is there:
+    - the gateway (`infra:envoy-gateway`) and a data disk;
+    - the buckets and the endpoint in `object-storage.yaml`, no longer the starter's placeholders;
+    - the buckets' key (`observability-s3.sops.yaml`) and Grafana's sign-in (`grafana-oidc.sops.yaml` and the values in `operator-oidc-vars.yaml`), each there and filled.
+  - **Until then the commands name what is missing,** one line each with the file or the command, and `autark8s check` fails on it as it fails on anything a sync would still change.
+  - **The dead man's switch is no longer needed for the folder to build.** Its secret is listed when it is there, as Slack's is.
+  - **Listing the stack is what turns on the rest,** in the same sync: the ingest cluster's own Alloy, the writers' list, the tenants and the periods.
+  - **Nothing removes the stack.** The entry is written into the person's kustomization and stays theirs. A stack on a cluster that is no longer the ingest keeps running, and sync and `observability set` go on saying so, as today.
+  - **The stack's parts stay plain HelmReleases,** and a person changes sizes and limits with Kustomize patches as today ([the decision](decisions.md#lgtm)).
+- **Shown by:** on the `full` stage, the project states its ingest, fills in the buckets and the two secrets, and one sync brings the stack up with no `component add`. Before the files are filled, the sync lists nothing and names each missing thing.
+- **Watch:**
+  - **Two needs can't be read from files:** that the buckets exist, and that the cluster has a default StorageClass. The stack is listed without them and its pods then wait. The runbook says so.
+  - **A line a person takes out comes back** at the next sync while the ingest still names the cluster. The way to run no stack is to state another ingest or none.
+  - **A project of v0.2 that states an ingest with no stack** gets the starter folder at its first sync after the update, and nothing is listed until it is filled. The release note says it. A project that already has the stack sees no change.
+  - **A moved ingest leaves two stacks asking for one name.** That is so today and stays the person's to end; the message names the line to take out.
+  - **The starter's kustomization changes** (the dead man's switch entry). A project that has it keeps its own file; only new folders get the new shape.
+  - `observability unset` still refuses while a cluster lists the stack.
+- **Release:** v0.3.
 
 ### 6. Slack by command
 

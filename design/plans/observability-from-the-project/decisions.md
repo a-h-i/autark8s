@@ -48,5 +48,17 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 
 ### LGTM comes with the ingest, in v0.3
 
-- **Decided (maintainer, 2026-12-29):** the stated ingest brings the LGTM stack to its cluster, once what it needs is there. Nothing removes it by itself. It is built after iteration 9 and v0.3 may wait for it.
+- **Decided (maintainer, 2026-12-29):** the stated ingest brings the LGTM stack to its cluster, once what it needs is there. Nothing removes it by itself. v0.3 may wait for it.
 - **Why:** it changes how a project gets its stack, which after v0.3 would wait for v0.4.
+
+### The stack is listed once the files show it can run (draft, for the maintainer)
+
+- **Proposed (lead, 2026-12-31):** sync writes the stack's folder at once, and lists the stack only when the gateway, a data disk, the buckets' names, their key and Grafana's sign-in are in the project's files. Until then it names what is missing.
+- **Why:** sync adds the stack unasked, and the folder's values are the person's to fill in. A stack listed before its secret files exist breaks the build of every app of the cluster.
+- **Rejected:** listing it at once, as `component add` does today: right for a command a person runs on purpose, wrong for a sync after an update. Bringing the stack with `observability set` only and never with sync: a stated ingest with no stack would stay a state every command has to explain. Checking that the buckets exist: needs the provider's key and the network at every sync.
+
+### The stack's parts stay plain HelmReleases (draft, for the maintainer)
+
+- **Proposed (lead, 2026-12-31):** the whole LGTM app does not become a ResourceSet. A setting that the project states is rendered into a values ConfigMap, as [the periods](../../observability/observability.md#10-retention) are, when one is added. Sizes and limits stay Kustomize patches.
+- **Why:** a patch of a HelmRelease that a ResourceSet makes finds no target. One without a `target` fails the build, and one with a `target` is dropped without a word (run with kustomize 5.8.3). That would break the two patches every v0.2 project has, sync's own Grafana patch and the trusted roots of the stores, and every size a person set.
+- **Rejected:** the whole app as a ResourceSet with every size as a setting: each value a person may want becomes a key of ours to name, document and keep. Reopen when the same sizes are asked for often enough to be worth stating in the project.
