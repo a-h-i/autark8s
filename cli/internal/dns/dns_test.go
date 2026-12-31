@@ -20,6 +20,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -442,9 +443,7 @@ func stub(t *testing.T, driver, version, capabilities string) {
 	t.Helper()
 	bin := t.TempDir()
 	script := "#!/bin/sh\ncase $1 in version) echo '" + version + "' ;; *) echo '" + capabilities + "' ;; esac\n"
-	if err := os.WriteFile(filepath.Join(bin, dns.Executable(driver)), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, dns.Executable(driver)), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

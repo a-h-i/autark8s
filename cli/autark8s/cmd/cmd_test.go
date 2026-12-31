@@ -20,6 +20,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -77,9 +78,7 @@ const sopsStub = "#!/bin/sh\ncat >/dev/null\n[ \"$3\" = encrypt ] && printf 'luk
 func stubTool(t *testing.T, name, script string) {
 	t.Helper()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, name), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

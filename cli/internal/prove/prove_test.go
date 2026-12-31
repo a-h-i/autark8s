@@ -45,7 +45,7 @@ func stub(t *testing.T, name, script string) (log string) {
 	t.Helper()
 	bin := t.TempDir()
 	log = filepath.Join(t.TempDir(), "log")
-	write(t, filepath.Join(bin, name), "#!/bin/sh\nlog="+log+"\n"+script+"\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(bin, name), "#!/bin/sh\nlog="+log+"\n"+script+"\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
 }

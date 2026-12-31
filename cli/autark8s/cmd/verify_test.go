@@ -10,13 +10,12 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestTheCLIsVerifierRunsTheCosignTheCLIWasBuiltWith(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "mise"), []byte("#!/bin/sh\necho \"$*\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "mise"), "#!/bin/sh\necho \"$*\"\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	was := release.CosignVersion
 	release.CosignVersion = "3.1.6"

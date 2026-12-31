@@ -25,9 +25,7 @@ func RuntimeDir(t *testing.T) string {
 	t.Helper()
 	bin, dir := t.TempDir(), t.TempDir()
 	for name, script := range RuntimeDirStubs {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		WriteProgram(t, filepath.Join(bin, name), script)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("XDG_RUNTIME_DIR", dir)
