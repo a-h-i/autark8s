@@ -303,6 +303,8 @@ func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zone
 		if have := find(listed, name, kind); have != nil {
 			c.changes.sets = append(c.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: have}})
 			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s", name, kind, strings.Join(have.Values, ", "), zone))
+		} else {
+			c.lines = append(c.lines, fmt.Sprintf("delete the marker of %s %s, which is gone, from %s", name, kind, zone))
 		}
 		c.changes.markers = append(c.changes.markers, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 	}
