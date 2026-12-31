@@ -51,6 +51,40 @@ func TestObservabilitySetListsAWrongNameBesideTheOtherReasons(t *testing.T) {
 	})
 }
 
+func TestObservabilityRefusesAnUnknownSectionAndChangesNothing(t *testing.T) {
+	p := newSendingProject(t)
+	p.edit(t, "autark8s.yaml", func(c map[string]any) { c["admns"] = map[string]any{} })
+	for _, args := range [][]string{{"unset"}, {"set", "--url", ingestOutside}} {
+		p.unchanged(t, func() {
+			out, err := p.says(t, noTerminal(), append(append([]string{"observability"}, args...), "--apply")...)
+			if err == nil || !strings.Contains(err.Error(), "additional properties 'admns' not allowed") {
+				t.Errorf("%v: got %v\n%s", args, err, out)
+			}
+		})
+	}
+}
+
+// The driver is not installed, so asking it is an error of its own.
+func TestObservabilityJudgesEveryClusterBeforeItAsksADNSDriver(t *testing.T) {
+	p := newSendingProject(t)
+	p.edit(t, "autark8s.yaml", func(c map[string]any) {
+		dns := c["dns"].(map[string]any)
+		dns["providers"] = map[string]any{"public": map[string]any{"driver": "absent", "credentials": "dns/public.sops.yaml"}}
+		dns["infra"].(map[string]any)["provider"] = "public"
+	})
+	unset := []string{"observability", "unset", "--apply"}
+	if _, err := p.says(t, noTerminal(), unset...); err == nil || !strings.Contains(err.Error(), "autark8s-dns-absent") {
+		t.Fatalf("without a fault it does not ask the driver: %v", err)
+	}
+	p.replaceFile(t, "topology/clusters/mon.yaml", "name: mon", "name: mon\nmax_pods: 0")
+	p.unchanged(t, func() {
+		_, err := p.says(t, noTerminal(), unset...)
+		if err == nil || !strings.Contains(err.Error(), "at '/max_pods'") || strings.Contains(err.Error(), "autark8s-dns-absent") {
+			t.Errorf("got %v, want the fault in mon alone", err)
+		}
+	})
+}
+
 func TestTheIngestsSyncRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
 	p := newIngestProject(t, []string{"ci", "mon"})
 	p.hasIngest(t, map[string]any{"cluster": "mon"})

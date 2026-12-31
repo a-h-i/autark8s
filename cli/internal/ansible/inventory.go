@@ -16,25 +16,11 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 type object = map[string]any
-
-// Inventory is the inventory of all the project's hosts for a run on the selected ones, or nil when the person gives their own in
-// ANSIBLE_INVENTORY.
-func Inventory(env tool.Env, p *model.Project, selected []string) ([]byte, error) {
-	if env.Get("ANSIBLE_INVENTORY") != "" {
-		return nil, nil
-	}
-	raw, err := inventory(p, selected)
-	if err != nil {
-		return nil, fmt.Errorf("inventory: %w", err)
-	}
-	return raw, nil
-}
 
 func inventory(p *model.Project, selected []string) ([]byte, error) {
 	names, err := p.Hosts()

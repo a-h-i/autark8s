@@ -6,7 +6,7 @@
 - **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
 - **Time:** 20 minutes with one control plane, 30 with three, in one sitting, plus the time to overwrite the old disk: about 35 minutes for 300 GiB on a hard disk.
 
-**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. No [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) may be open: every node runs the file's `kubernetes_version`.
+**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. No [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) may be open: every node runs the file's `kubernetes_version`. Sync counts a control plane that moves as lost: it [starts no upgrade beside it](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version), and across a minor it refuses the plan.
 
 The old host's other VMs aren't covered. A new host that already runs exclusive-CPU VMs of this cluster was not run, and there are no steps for it yet: leave the control plane where it is.
 

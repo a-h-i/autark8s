@@ -258,7 +258,7 @@ func TestAnInterruptStopsTheSync(t *testing.T) {
 		p.cluster().script(t, "dry", ": >"+ready+"\nexec sleep 60\n")
 		files := p.files(t)
 		out, err := p.syncContext(interruptOnce(t, ready), t, interact.AsTerminal(strings.NewReader("y\n")))
-		if err == nil || !strings.Contains(err.Error(), "context canceled") || strings.Contains(out, "[y/N]") {
+		if err == nil || !strings.Contains(err.Error(), "context canceled") || strings.Contains(out, "[y/N]") || strings.Contains(out, "wait for the upgrade") {
 			t.Errorf("got %v:\n%s", err, out)
 		}
 		p.cluster().gone(t)
@@ -391,6 +391,58 @@ func TestAFailedDryRunAdvisesToDeleteOnlyTheNodeTheFileDoesNotList(t *testing.T)
 	contains(t, out, workerLine)
 	if got := strings.Count(out, "kubectl delete node "); got != 1 || !strings.Contains(out, "`kubectl delete node small-cp-3`") {
 		t.Errorf("%d nodes to delete in:\n%s", got, out)
+	}
+}
+
+// heldFix is the line on a fix that may wait in the plan, for nodes that run v1.36.8.
+const heldFix = "this plan's machine config changes wait for the upgrade. If one of them fixes what talosctl said, " +
+	"set kubernetes_version back to v1.36.8 and sync, then set it forward and sync again\n"
+
+func TestAFailedDryRunNamesTheWayOnForAFixThatWaitsInThePlan(t *testing.T) {
+	for how, args := range map[string][]string{"asking": nil, "--apply": {"--apply"}} {
+		t.Run(how, func(t *testing.T) {
+			p := behindAMinor(t)
+			p.cluster().replay(t, "dry", "skipped-minor")
+			var out, errOut strings.Builder
+			cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+			cmd.SetOut(&out)
+			cmd.SetErr(&errOut)
+			cmd.SetIn(interact.AsTerminal(strings.NewReader("y\n")))
+			cmd.SetArgs(append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...))
+			err := cmd.ExecuteContext(t.Context())
+			if err == nil || err.Error() != stopDryRun {
+				t.Errorf("got %v", err)
+			}
+			contains(t, errOut.String(), "unsupported upgrade path 1.37->1.39", heldFix)
+			if strings.Contains(out.String(), "wait for the upgrade") || strings.Contains(out.String(), "[y/N]") {
+				t.Errorf("standard output:\n%s", out.String())
+			}
+		})
+	}
+}
+
+func TestTheWayOnForAWaitingFixIsLeftOutWhereItWouldMislead(t *testing.T) {
+	failing := func(t *testing.T, p skewProject) { p.cluster().replay(t, "dry", "skipped-minor") }
+	for name, project := range map[string]func(t *testing.T) skewProject{
+		"a plan that changes no config beyond the version": func(t *testing.T) skewProject {
+			p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
+			failing(t, p)
+			return p
+		},
+		"nodes on more than one version": func(t *testing.T) skewProject {
+			p := behindAMinor(t)
+			p.runs(t, "v1.37.4", cp1)
+			failing(t, p)
+			return p
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := project(t)
+			out, err := p.sync(t, noTerminal(), "--apply")
+			if err == nil || !strings.HasPrefix(err.Error(), talosFailed) || strings.Contains(out, "wait for the upgrade") {
+				t.Errorf("got %v:\n%s", err, out)
+			}
+		})
 	}
 }
 

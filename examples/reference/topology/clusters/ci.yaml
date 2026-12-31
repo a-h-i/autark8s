@@ -1,5 +1,5 @@
 # The CI cluster: GitHub Actions runners, a pull-through registry cache and
-# BuildKit. It runs on two hosts, so it is on a vSwitch.
+# BuildKit. It runs on two hosts, so it is on a vSwitch, one of its own.
 # See docs/project/topology.md of autark8s for every field.
 name: ci
 # Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.

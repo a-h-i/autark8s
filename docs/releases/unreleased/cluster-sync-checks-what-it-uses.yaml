@@ -7,7 +7,7 @@ body: |-
 
   - a fault in the cluster's own file, in the file of a host it lists, or in that of the vSwitch it is on. A host's `provider_id` with a value that only autark8s's own rules refuse, such as `1e3`, gives a warning line, since these commands do not use it
   - a wrong `name`, or a fault in `id` or `telemetry`, in any cluster's file, and a fault in `clusters` in any vSwitch file
-  - a section at the top of `autark8s.yaml` that autark8s does not know, and a fault in `observability`, `dns`, `certificates`, `repo` or `trust`; for `cluster add` also one in `admins`, `clusters` or `state`, but for a bad cluster name under `clusters`. `observability unset` goes past an unknown section with one warning line
+  - a section at the top of `autark8s.yaml` that autark8s does not know, and a fault in `observability`, `dns`, `certificates`, `repo` or `trust`; for `cluster add` also one in `admins`, `clusters` or `state`, but for a bad cluster name under `clusters`
   - a VM on a host that the cluster does not list in `hosts`, a listed host without a file, and an `id` that another cluster has. `autark8s check` passed these three before, and its `cluster-files` check now names them for a cluster on Flux
 
   A fault anywhere else in `autark8s.yaml` or in another cluster's or vSwitch's file gives one warning line. A cluster with `hosts: []` and `node_pools: {}` still syncs, although `autark8s check` refuses it.

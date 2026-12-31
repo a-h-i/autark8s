@@ -253,25 +253,18 @@ func (i Ingest) StateIn(settings *yamledit.Node) {
 	}
 }
 
-// HostIngestAddress is the address the project's hosts send to: the ingest's, else base_remote_url of a project that has
-// not moved. It is empty when the project states neither.
-func HostIngestAddress(settings *yamledit.Node, zone string) (string, error) {
+// HostIngestAddress is the address the project's hosts send to, which is empty when it states no ingest. It refuses a project
+// that still has base_remote_url.
+func HostIngestAddress(root string, settings *yamledit.Node, zone string) (string, error) {
 	ingest, err := ParseIngest(settings)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", File, err)
 	}
-	old, hasOld := oldAddress(settings)
-	switch {
-	case hasOld && ingest.Stated():
-		return "", fmt.Errorf("%s has both observability.base_remote_url and observability.ingest: remove base_remote_url", File)
-	case ingest.Stated():
-		return ingest.Address(zone)
-	case hasOld:
-		url, _ := old.(string)
-		if !ingestURL.MatchString(url) {
-			return "", fmt.Errorf("observability.base_remote_url in %s %s", File, ingestRule)
-		}
-		return url, nil
+	if _, stated := oldAddress(settings); stated {
+		return "", checkMoved(root, settings, ingest)
 	}
-	return "", nil
+	if !ingest.Stated() {
+		return "", nil
+	}
+	return ingest.Address(zone)
 }

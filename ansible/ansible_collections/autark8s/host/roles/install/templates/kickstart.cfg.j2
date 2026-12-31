@@ -25,6 +25,10 @@ logvol / --vgname=system --name=root --fstype={{ system.fs }} --percent=100
 %packages
 @core
 python3
+grub2-pc
+grub2-efi-x64
+shim-x64
+efibootmgr
 %end
 
 %pre --interpreter=/bin/bash --erroronfail
@@ -76,9 +80,18 @@ partitions=/dev/disk/by-partuuid
 {% endif %}
 {% if install_verdict.targets | length > 1 %}
 
-array_numbers=({{ '1 2 3' if install_verdict.facts.firmware == 'uefi' else '2 3' }})
 blocks=/sys/block
 {{ lookup('ansible.builtin.file', 'kickstart-mirror.sh') }}
+{% endif %}
+
+{% if install_verdict.facts.firmware == 'uefi' %}
+# Anaconda wrote the boot loader of UEFI: this is the one of BIOS, which i386-pc means.
+for id in "${system_drives[@]}"; do
+  grub2-install --target=i386-pc "$(readlink -e "/dev/disk/by-id/$id")"
+done
+{% else %}
+# Anaconda wrote the boot loader of BIOS: GRUB's configuration for UEFI, whose loaders the packages brought.
+gen_grub_cfgstub /boot/grub2 /boot/efi/EFI/almalinux
 {% endif %}
 %end
 

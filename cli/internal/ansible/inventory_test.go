@@ -141,8 +141,6 @@ func TestInventoryRereadsAndRefusesIncompleteInputs(t *testing.T) {
 	}
 	write(t, settings, "dns: {default: {host: {primary: 192.0.2.1}}}", 0600)
 	check("secondary")
-	write(t, settings, "observability: {base_remote_url: http://example.org}", 0600)
-	check("base_remote_url")
 	write(t, settings, "observability: {ingest: {}}", 0600)
 	check("observability.ingest")
 	write(t, settings, "admins: {}\ndns: private-marker\n", 0600)

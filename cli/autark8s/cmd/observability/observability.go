@@ -8,7 +8,6 @@ package observability
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -122,7 +121,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
-	shared, err := entail.ForSettings(root, to, is)
+	shared, err := entail.ForSettings(root, p.NewFiles(), to, is)
 	if err != nil {
 		return err
 	}
@@ -142,7 +141,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	}
 	if from == to && len(files.Changes) == 0 {
 		fmt.Fprintf(out, "%s states %s already, and every cluster's files follow it\n", project.File, describe(to, is))
-		return left(cmd, root, to, clusters)
+		return left(cmd, p, root, to, clusters)
 	}
 	fmt.Fprintf(out, "the project sends its telemetry to: %s\nit would send it to:                 %s\n", describe(from, was), describe(to, is))
 	if from != to {
@@ -190,7 +189,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")
-	return left(cmd, root, to, clusters)
+	return left(cmd, p, root, to, clusters)
 }
 
 func resolve(p *model.Project, cluster string) (*model.Resolved, error) {
@@ -201,66 +200,52 @@ func resolve(p *model.Project, cluster string) (*model.Resolved, error) {
 	return c.Resolve()
 }
 
-// plan is what the changed ingest changes in every cluster on Flux, and in the passwords of all that send to it. It reports every
-// cluster that stops it.
+// plan is what the changed ingest changes in every cluster on Flux, and in the passwords of all that send to it. It judges every
+// cluster before it asks a DNS driver, and each time reports every cluster that stops it.
 func plan(cmd *cobra.Command, env tool.Env, p *model.Project, to project.Ingest) ([]clusterPlan, entail.Plan, error) {
-	entries, err := topology.EntryFiles(env.Root())
+	names, err := p.OnFlux()
 	if err != nil {
 		return nil, entail.Plan{}, err
 	}
-	var read []clusterRead
+	used, err := each(names, func(name string) (*model.Resolved, error) { return resolve(p, name) })
+	if err != nil {
+		return nil, entail.Plan{}, err
+	}
 	var all []topology.Cluster
-	for _, e := range entries {
-		if _, err := os.Stat(topology.ClusterFile(env.Root(), e.Cluster)); errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		c := readCluster(cmd, env, p, e.Cluster)
-		if c.err == nil {
-			all = c.used.Clusters
-		}
-		read = append(read, c)
+	if len(used) > 0 {
+		all = used[0].Clusters
 	}
 	writers, unmade := entail.ForWriters(cmd.Context(), env, to, all)
-	var clusters []clusterPlan
-	var stops []string
-	for _, c := range read {
-		var files entail.Plan
-		err := c.err
-		if err == nil {
-			files, err = entail.ForSet(c.used, c.bridge, writers)
-		}
+	clusters, err := each(used, func(c *model.Resolved) (clusterPlan, error) {
+		d, err := dns.For(cmd.Context(), env, c)
 		if err != nil {
-			if !slices.Contains(stops, err.Error()) {
-				stops = append(stops, err.Error())
-			}
-			continue
+			return clusterPlan{}, err
 		}
-		clusters = append(clusters, clusterPlan{c.name, files})
-	}
-	if len(stops) > 0 {
-		return nil, writers, errors.New(strings.Join(stops, "\n") + "\nnothing changed")
+		files, err := entail.ForSet(c, d.Bridge(), writers)
+		return clusterPlan{c.Cluster.Name, files}, err
+	})
+	if err != nil {
+		return nil, writers, err
 	}
 	return clusters, writers, unmade
 }
 
-// clusterRead is a cluster with all that its files are made from, or why that can't be had.
-type clusterRead struct {
-	name   string
-	used   *model.Resolved
-	bridge []entail.DNSProvider
-	err    error
-}
-
-func readCluster(cmd *cobra.Command, env tool.Env, p *model.Project, cluster string) clusterRead {
-	used, err := resolve(p, cluster)
-	if err != nil {
-		return clusterRead{name: cluster, err: err}
+// each is what do gives for every item, or every distinct reason why it can't.
+func each[From, To any](items []From, do func(From) (To, error)) ([]To, error) {
+	var done []To
+	var stops []string
+	for _, item := range items {
+		result, err := do(item)
+		if err == nil {
+			done = append(done, result)
+		} else if !slices.Contains(stops, err.Error()) {
+			stops = append(stops, err.Error())
+		}
 	}
-	d, err := dns.For(cmd.Context(), env, used)
-	if err != nil {
-		return clusterRead{name: cluster, err: err}
+	if len(stops) > 0 {
+		return nil, errors.New(strings.Join(stops, "\n") + "\nnothing changed")
 	}
-	return clusterRead{name: cluster, used: used, bridge: d.Bridge()}
+	return done, nil
 }
 
 func plans(clusters []clusterPlan) []entail.Plan {
@@ -294,8 +279,8 @@ func holdsBack(clusters []clusterPlan, cluster string) bool {
 }
 
 // left says what the ingest leaves for a person.
-func left(cmd *cobra.Command, root string, to project.Ingest, clusters []clusterPlan) error {
-	hosts, err := topology.Hosts(root)
+func left(cmd *cobra.Command, p *model.Project, root string, to project.Ingest, clusters []clusterPlan) error {
+	hosts, err := p.Hosts()
 	if err != nil {
 		return err
 	}
@@ -319,7 +304,11 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 		}
 		next = append(next, "configure the hosts, which send there from then on: "+configure)
 		if to.Cluster != "" {
-			if _, err := os.Stat(topology.ClusterFile(root, to.Cluster)); errors.Is(err, os.ErrNotExist) {
+			names, err := p.Clusters()
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(names, to.Cluster) {
 				next = append(next, report.NoIngestCluster(to.Cluster))
 			}
 		}

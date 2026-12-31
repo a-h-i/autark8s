@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // desired gives the project host of each Robot server that belongs on the vSwitch, by the server's number.
@@ -285,6 +286,10 @@ func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer,
 		return err
 	}
 	refresh, err := v.SetNetwork(n.VLAN, n.Subnet)
+	var outside *topology.AddressError
+	if errors.As(err, &outside) {
+		return fmt.Errorf("%w, checked against the subnets Robot gave", err)
+	}
 	if err != nil {
 		return err
 	}

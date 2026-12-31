@@ -6,7 +6,7 @@
 # Usage, on the VM: check-install <uefi|bios> <passphrase> <system drive id>...
 #
 # Checks what the install playbook must leave on the host VM test's machine:
-# the first three partitions of every system drive, for that firmware and for
+# the partitions of every system drive, for
 # one drive or a mirror; the arrays of a mirror; the root's LUKS volume and
 # volume group; a boot loader for every system drive; the network profile; the
 # host's packages; and that no file holds the passphrase. Prints one line for each expectation that
@@ -52,11 +52,7 @@ array() {
 # Every system drive has the same layout: a mirror's new and replaced members are placed by number, start and size.
 member=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 [[ $# -eq 1 ]] || member=A19D880F-05FC-4D3B-A006-743F0F84911E
-if [[ $firmware == uefi ]]; then
-  want="2048,524288,C12A7328-F81F-11D2-BA4B-00A0C93EC93B;526336,2097152,$member;2623488,16777216,$member"
-else
-  want="2048,2048,21686148-6449-6E6F-744E-656564454649;4096,2097152,$member;2101248,16777216,$member"
-fi
+want="2048,524288,C12A7328-F81F-11D2-BA4B-00A0C93EC93B;526336,2097152,$member;2623488,16777216,$member;34,2014,21686148-6449-6E6F-744E-656564454649"
 drives=()
 for id; do
   drive=$(readlink -f "/dev/disk/by-id/$id")
@@ -66,7 +62,7 @@ for id; do
   drives+=("$drive")
   got=$(sfdisk --json "$drive" | python3 -c '
 import json, sys
-parts = json.load(sys.stdin)["partitiontable"]["partitions"][:3]
+parts = json.load(sys.stdin)["partitiontable"]["partitions"][:4]
 print(";".join("%d,%d,%s" % (p["start"], p["size"], p["type"]) for p in parts))')
   [[ $got == "$want" ]] || fail "the first partitions of $id (start,size,type) are $got, not $want"
 done
@@ -85,14 +81,17 @@ else
   ls /dev/md/boot /dev/md/root >/dev/null 2>&1 || fail "the arrays are not /dev/md/boot and /dev/md/root: $(ls /dev/md | xargs)"
 fi
 
+efi=$(findmnt -no SOURCE /boot/efi)
+[[ $(findmnt -no FSTYPE /boot/efi) == vfat ]] || fail "/boot/efi is $(findmnt -no FSTYPE /boot/efi), not vfat"
+if [[ $# -eq 1 ]]; then
+  [[ $efi == "$(part "${drives[0]}" 1)" ]] || fail "/boot/efi is $efi, not the system drive's first partition"
+else
+  array "$efi" esp 1.0 1 no
+fi
+for drive in "${drives[@]}"; do
+  head -c 440 "$drive" | grep -a GRUB >/dev/null || fail "$drive has no GRUB boot code in its first sector"
+done
 if [[ $firmware == uefi ]]; then
-  efi=$(findmnt -no SOURCE /boot/efi)
-  [[ $(findmnt -no FSTYPE /boot/efi) == vfat ]] || fail "/boot/efi is $(findmnt -no FSTYPE /boot/efi), not vfat"
-  if [[ $# -eq 1 ]]; then
-    [[ $efi == "$(part "${drives[0]}" 1)" ]] || fail "/boot/efi is $efi, not the system drive's first partition"
-  else
-    array "$efi" esp 1.0 1 no
-  fi
   entries=$(efibootmgr)
   order=$(sed -n 's/^BootOrder: //p' <<<"$entries")
   while read -r number partition; do
@@ -104,11 +103,6 @@ if [[ $firmware == uefi ]]; then
       fail "no boot entry for the EFI partition of $drive"; continue
     }
     [[ ,$order, == *,$number,* ]] || fail "the boot entry of $drive, $number, is not in the boot order $order"
-  done
-else
-  ! findmnt /boot/efi >/dev/null || fail "a BIOS install has a file system at /boot/efi"
-  for drive in "${drives[@]}"; do
-    head -c 440 "$drive" | grep -a GRUB >/dev/null || fail "$drive has no GRUB boot code in its first sector"
   done
 fi
 

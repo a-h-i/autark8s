@@ -12,3 +12,7 @@ package = false
 # The folder that holds ansible_collections/, so a test imports a plugin as Ansible names it.
 pythonpath = ["../../../../.."]
 addopts = ["-p", "no:cacheprovider", "--import-mode=importlib"]
+
+[tool.coverage.report]
+# The collection's folders have no __init__.py. Without this, a file that no test loads is left out of the figure.
+include_namespace_packages = true

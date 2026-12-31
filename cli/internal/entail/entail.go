@@ -360,10 +360,10 @@ func (p *Plan) removeEntry(rel string, e kustomization.Entry) error {
 	return p.edit(rel, func(path string, raw []byte) ([]byte, error) { return kustomization.RemoveText(path, raw, e) })
 }
 
-// ForSettings compares the shared settings that hold the ingest's address, for a project with no cluster.
-func ForSettings(root string, ingest project.Ingest, address string) (Plan, error) {
+// ForSettings compares the shared settings that hold the ingest's address, for a project with no cluster. It reads through files.
+func ForSettings(root string, files *model.Files, ingest project.Ingest, address string) (Plan, error) {
 	p := newPlan(root)
-	p.ingest = ingest
+	p.files, p.ingest = files, ingest
 	return p, p.compareIngest(address)
 }
 

@@ -24,7 +24,7 @@ func TestTabOnAFlagsValueOffersNoFileNames(t *testing.T) {
 		"cluster add --modules": path, "hetzner auction --config": path, "init --checkout": path,
 		"admin add --age": free, "cluster add --api-hostname": free, "cluster add --artifact": free, "cluster add --digest": free,
 		"cluster add --kubernetes-version": free, "cluster add --state-s3-bucket": free, "cluster add --state-s3-endpoint": free,
-		"cluster add --state-s3-region": free, "cluster add --tag": free, "cluster add --talos-version": free,
+		"cluster add --state-s3-region": free, "dns infra set --zone": free, "cluster add --tag": free, "cluster add --talos-version": free,
 		"hetzner auction watch --open-order": free, "host add --address": free, "host add --region": free,
 		"observability set --url": free, "secret new --generate": free, "secret new --k8s-secret": free, "secret new --type": free, "update --to": "only the network knows the releases",
 		"host prove mirror --degraded": "decided: typed once after a drive fails",

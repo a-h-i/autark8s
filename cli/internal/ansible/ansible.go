@@ -23,7 +23,7 @@ type Play struct {
 	Playbook string
 	// Hosts are the hosts the run is limited to, each named by its file in topology/hosts/.
 	Hosts []string
-	// Inventory is what Inventory gave for the hosts.
+	// Inventory is that of the Held for the hosts.
 	Inventory []byte
 	// Check makes the run a dry run.
 	Check bool
@@ -130,7 +130,7 @@ func yamlEnabled(plugins string) bool {
 
 // linkVars links the project's folders of variables into the inventory's folder, those that exist and are not linked yet.
 func linkVars(root, folder string) error {
-	for _, dir := range []string{"group_vars", "host_vars"} {
+	for _, dir := range varFolders {
 		path := filepath.Join(root, "ansible", "inventory", dir)
 		if _, err := os.Lstat(path); os.IsNotExist(err) {
 			continue

@@ -7,6 +7,7 @@ package sdk
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -57,6 +58,17 @@ func TestAServingDriverOpensAnAccountOnce(t *testing.T) {
 	list("new")
 	if opened != 2 {
 		t.Errorf("opened %d times after the credentials changed, want 2", opened)
+	}
+}
+
+func TestADriverWithoutADescriptionSpeaksNoADI12(t *testing.T) {
+	s := NewServer(stubDriver(&stub{}, new(int)))
+	version, err := s.Version(t.Context(), &adiv1.VersionRequest{})
+	if err != nil || !slices.Equal(version.GetProtocols(), []string{"1.0", "1.1"}) {
+		t.Errorf("version: got %v, %v, want the protocols 1.0 and 1.1", version, err)
+	}
+	if _, err := s.Describe(t.Context(), &adiv1.DescribeRequest{}); AsError(err) == nil || AsError(err).Code != Unsupported {
+		t.Errorf("describe: got %v, want unsupported", err)
 	}
 }
 

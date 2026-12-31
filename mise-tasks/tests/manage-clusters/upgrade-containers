@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="cluster upgrade names a fault of a real cluster in containers, and takes it to a later patch with the recorded step lines"
+#MISE description="cluster upgrade names a fault of a real cluster in containers, and takes it across a minor and then a patch with the recorded step lines"
 #MISE depends=["ansible-deps", "build:cli"]
 #MISE sources=[
 #MISE   "scripts/traced",
@@ -39,11 +39,13 @@ load ../../../tests/scripts/talos_containers
 # Every wait's limit, and the containers' own, is four times as long under the nightly's trace.
 slower=1
 [ -z "${TRACED:-}${TRACED_WRITE:-}" ] || slower=4
-containers_timeout=$((1800 * slower))
+containers_timeout=$((3600 * slower))
 
-# The Kubernetes version the cluster starts on, an earlier patch, and the fixture's minor it was chosen for.
-upgrade_from=v1.37.3
-upgrade_from_for=v1.37
+# The cluster starts on the last patch of the minor before the fixture's, goes to an earlier patch of the fixture's minor,
+# and from there to the fixture's version. upgrade_for is the minor the two were chosen for.
+upgrade_from=v1.36.8
+upgrade_through=v1.37.3
+upgrade_for=v1.37
 recording=cli/internal/upgrade/testdata/talosctl-upgrade-k8s.yaml
 control_planes=(small-cp-1 small-cp-2 small-cp-3)
 nodes=("${control_planes[@]}" small-worker-1)
@@ -84,18 +86,24 @@ print_what_nodes_say() {
   [ -z "${kubeconfig:-}" ] || kube -n kube-system get pods -o wide || true
 }
 
-# starts_earlier <version>: true when $upgrade_from was chosen for the minor of that version and is before it.
-starts_earlier() {
+# chosen_for <version>: true when the two starting versions were chosen for the minor of that version and lead up to it.
+chosen_for() {
   local minor=${1%.*}
-  if [ "$minor" != "$upgrade_from_for" ]; then
-    echo "the fixture states Kubernetes $1, and this test's start was chosen for $upgrade_from_for: set upgrade_from to" \
-      "the last patch of the minor before $minor and upgrade_from_for to $minor; the run is then a minor upgrade"
+  local before=${minor%.*}.$((${minor#*.} - 1))
+  if [ "$minor" != "$upgrade_for" ]; then
+    echo "the fixture states Kubernetes $1, and this test's start was chosen for $upgrade_for: set upgrade_from to the" \
+      "last patch of $before, upgrade_through to an earlier patch of $minor and upgrade_for to $minor"
     return 1
   fi
-  [ "$upgrade_from" != "$1" ] && [ "$(printf '%s\n' "$upgrade_from" "$1" | sort -V | head -n 1)" = "$upgrade_from" ] || {
-    echo "the fixture states Kubernetes $1: set upgrade_from to an earlier version than it"
+  [ "${upgrade_from%.*}" = "$before" ] || {
+    echo "set upgrade_from to a version of $before, the minor before the fixture's"
     return 1
   }
+  [ "${upgrade_through%.*}" = "$minor" ] && [ "$upgrade_through" != "$1" ] \
+    && [ "$(printf '%s\n' "$upgrade_through" "$1" | sort -V | head -n 1)" = "$upgrade_through" ] || {
+      echo "the fixture states Kubernetes $1: set upgrade_through to an earlier patch of $minor than it"
+      return 1
+    }
 }
 
 # start_nodes: the control planes and the worker, with machine configs made from the project's Talos secrets.
@@ -104,7 +112,8 @@ start_nodes() {
   sops -d "$project/talos/small/secrets.sops.yaml" >"$runtime/secrets.yaml" || return
   talosctl gen config small "https://$api:6443" --with-secrets "$runtime/secrets.yaml" --additional-sans "$api" \
     --kubernetes-version "${upgrade_from#v}" --output-types controlplane,worker --with-cluster-discovery=false \
-    --with-docs=false --with-examples=false -o "$runtime/configs" || return
+    --with-docs=false --with-examples=false -o "$runtime/configs" \
+    --config-patch $'apiVersion: v1alpha1\nkind: KubeletConfig\nconfig:\n  featureGates:\n    KubeletInUserNamespace: true' || return
   for node in "${nodes[@]}"; do
     # The nodes resolve the API's name to the control planes, and so find each other without a discovery service.
     role=controlplane alias=(--network-alias "$api")
@@ -247,11 +256,36 @@ dry_run() {
 # same_lines <expected> <got>: compares them, and shows where they differ.
 same_lines() { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2"); }
 
-@test "cluster upgrade brings every component to the file's version, through the recorded steps" {
-  local version question dry upgrade node
-  version=$(yq -er .kubernetes_version "$project/topology/clusters/small.yaml")
-  starts_earlier "$version"
+# set_version <version>: the version the project's cluster file states.
+set_version() { VERSION=$1 yq -i '.kubernetes_version = strenv(VERSION)' "$project/topology/clusters/small.yaml"; }
+
+# upgrades_to <version> <dry run of the recording> <upgrade of the recording>: answers yes to cluster upgrade, and compares
+# every component's version and talosctl's step lines.
+upgrades_to() {
+  local version=$1 question dry upgrade
   question="upgrade small to Kubernetes $version?"
+  run there timeout $((900 * slower)) python3 -P "$repo/tests/scripts/answer.py" "$question" y -- autark8s cluster upgrade small
+  printf '%s\n' "$output"
+  [ "$status" -eq 0 ] || {
+    echo "cluster upgrade ended with $status"
+    return 1
+  }
+
+  same_lines "all 4 nodes of small are Ready on Kubernetes $version"$'\n'"upgraded small to Kubernetes $version: run \`autark8s cluster sync small\` next" \
+    "$(tr -d '\r' <<<"$output" | tail -n 2)" || return
+  same_lines "" "$(checked "$output")" || return
+  # kube-proxy's pods are replaced after the command ends.
+  eventually 120 is_on "$version" || return
+  dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
+  upgrade=$(awk -v question="$question" 'index($0, question) { on = 1; next } on { print } on && /^done\r?$/ { exit }' <<<"$output")
+  same_steps "$2" "$dry" || return
+  same_steps "$3" "$upgrade"
+}
+
+@test "cluster upgrade brings every component across a minor and then a patch, through the recorded steps" {
+  local version node
+  version=$(yq -er .kubernetes_version "$project/topology/clusters/small.yaml")
+  chosen_for "$version"
 
   podman image exists "$proxy_image" || podman pull -q "$proxy_image"
   talos_image
@@ -266,6 +300,7 @@ same_lines() { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2"); }
   eventually 60 fetch_kubeconfig
   eventually 300 is_on "$upgrade_from"
   eventually 180 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
+  set_version "$upgrade_through"
 
   local frozen="small-cp-2 ($net.12)" halfway="an upgrade can stop halfway while this lasts" etcd cni
   etcd=$(process_of small-cp-2 etcd)
@@ -287,20 +322,8 @@ same_lines() { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2"); }
   eventually 120 ready_count 4
   eventually 180 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
 
-  run there timeout $((900 * slower)) python3 -P "$repo/tests/scripts/answer.py" "$question" y -- autark8s cluster upgrade small
-  printf '%s\n' "$output"
-  [ "$status" -eq 0 ] || {
-    echo "cluster upgrade ended with $status"
-    return 1
-  }
+  upgrades_to "$upgrade_through" minor-dry-run minor-upgrade
 
-  same_lines "all 4 nodes of small are Ready on Kubernetes $version"$'\n'"upgraded small to Kubernetes $version: run \`autark8s cluster sync small\` next" \
-    "$(tr -d '\r' <<<"$output" | tail -n 2)"
-  same_lines "" "$(checked "$output")"
-  # kube-proxy's pods are replaced after the command ends.
-  eventually 120 is_on "$version"
-  dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
-  upgrade=$(awk -v question="$question" 'index($0, question) { on = 1; next } on { print } on && /^done\r?$/ { exit }' <<<"$output")
-  same_steps dry-run "$dry"
-  same_steps upgrade "$upgrade"
+  set_version "$version"
+  upgrades_to "$version" dry-run upgrade
 }

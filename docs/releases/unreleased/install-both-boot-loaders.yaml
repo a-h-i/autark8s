@@ -1,0 +1,11 @@
+component: Changed
+kind: host
+body: |-
+  `autark8s host install` took BIOS or UEFI from the system that ran on the server, often a rescue system, and the host then started only in that mode. It now installs the boot loaders of both on each system drive, with one layout: the EFI partition, `/boot`, the root and a BIOS boot partition. The host also starts after its firmware is switched, or in another server. A host that the install runs on with BIOS has no boot entry for UEFI: the firmware has to find `EFI/BOOT/BOOTX64.EFI` by itself, which was tried in VMs only.
+
+  On such a host `autark8s host prove mirror` checks both boot loaders on each drive, and warns when the one for BIOS is older than the installed package. `autark8s host replace-drive --new` writes both.
+
+  Hosts that are already installed keep their layout and their one boot loader, and every command treats them as before. Only a new install gives them both.
+custom:
+  Title: |-
+    A new host starts with BIOS and with UEFI, whichever it was installed with.

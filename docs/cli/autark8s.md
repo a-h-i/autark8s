@@ -32,6 +32,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s check](#autark8s-check)	 - Run the static checks on the project's files
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
 * [autark8s doctor](#autark8s-doctor)	 - Check that this workstation is ready to work on the project
 * [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
@@ -785,7 +786,7 @@ In a terminal it asks before it changes anything; elsewhere it changes nothing w
 
 When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. It names it too when trust-manager comes or goes.
 
-Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run, checks and listing, and then applies the plan it showed. It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. It starts no upgrade beside a lost node or without etcd's quorum, never goes back a version and skips no minor. Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy and says the way on; within a minor it refuses nothing, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.
+Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run, checks and listing, and then applies the plan it showed. It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. It starts no upgrade beside a lost node or without etcd's quorum, never goes back a version and skips no minor. Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy and says the way on; within a minor it refuses nothing, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
@@ -944,6 +945,91 @@ autark8s cluster upgrade <cluster> [flags]
 **SEE ALSO**
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s dns
+
+Say what serves the project's DNS
+
+**Options**
+
+```text
+  -h, --help   help for dns
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+
+## autark8s dns infra
+
+Say which domain the clusters' names are under, and what serves it
+
+**Options**
+
+```text
+  -h, --help   help for infra
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
+* [autark8s dns infra set](#autark8s-dns-infra-set)	 - Set the project's domain and the provider that serves it
+
+## autark8s dns infra set
+
+Set the project's domain and the provider that serves it
+
+**Synopsis**
+
+Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. A flag you leave out keeps its value.
+
+It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. It writes no cluster's files: it ends with the clusters to sync. When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns infra set [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns infra set --zone infra.example.com
+  autark8s dns infra set --provider main
+  autark8s dns infra set --zone infra.example.com --provider main --apply
+```
+
+**Options**
+
+```text
+      --apply             make the change without asking; outside a terminal the change is made only with it
+  -h, --help              help for set
+      --provider string   the entry of dns.providers that serves the domain
+      --zone string       the domain the clusters' names are under, such as infra.example.com
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
 
 ## autark8s doctor
 
@@ -1823,7 +1909,7 @@ Prove that a mirrored host keeps its system on the mirror
 
 **Synopsis**
 
-Reads the host, whose `storage.system.on` names an array, over one SSH connection as `root`, and prints `PASS` when: every array on the system drives is RAID1, running, with a member up on every system drive and no rebuild under way; the root, `/boot`, `/boot/efi` and each volume group on the system array sit on those arrays; the boot loader is on every system drive: on BIOS the same core image on each, on UEFI an active entry in the firmware's boot order for each drive's EFI partition, and none of this system's for a partition that is gone; and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1. A `WARNING:` before `PASS` names each member with places the array can't read.
+Reads the host, whose `storage.system.on` names an array, over one SSH connection as `root`, and prints `PASS` when: every array on the system drives is RAID1, running, with a member up on every system drive and no rebuild under way; the root, `/boot`, `/boot/efi` and each volume group on the system array sit on those arrays; the boot loader is on every system drive: on BIOS the same core image on each, on UEFI an active entry in the firmware's boot order for each drive's EFI partition, and none of this system's for a partition that is gone, and on a host that was installed with both boot loaders, both; and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1. A `WARNING:` before `PASS` names each member with places the array can't read, and a BIOS boot loader that is older than the installed package.
 
 `--degraded <drive id>` proves the host after that drive of the system array was failed, removed or replaced by a blank one: every array lacks exactly its member on that drive, runs, and the boot loader is checked on the other drives only.
 
@@ -2632,6 +2718,7 @@ Manage the project's vSwitches
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s vswitch add](#autark8s-vswitch-add)	 - Add a vSwitch's starter file to the topology
+* [autark8s vswitch address](#autark8s-vswitch-address)	 - Change which public addresses a cluster on a vSwitch may hand out
 * [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch
 
 ## autark8s vswitch add
@@ -2640,7 +2727,7 @@ Add a vSwitch's starter file to the topology
 
 **Synopsis**
 
-Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Use --hetzner to import ID, VLAN and subnets from Robot without changing membership.
+Writes `topology/vswitches/<name>.yaml` with the clusters on it, the public subnets given with --subnet and no public addresses; add those with `autark8s vswitch address add`. Use --hetzner to import ID, VLAN and subnets from Robot without changing membership.
 
 ```text
 autark8s vswitch add <name> [flags]
@@ -2650,15 +2737,17 @@ autark8s vswitch add <name> [flags]
 
 ```text
   autark8s vswitch add ingress --cluster ci
+  autark8s vswitch add public --cluster small --subnet 192.0.2.0/28=192.0.2.1
 ```
 
 **Options**
 
 ```text
-      --cluster strings   a cluster whose nodes are on the vSwitch; repeat it
-  -h, --help              help for add
-      --hetzner           import an existing Robot vSwitch by name
-      --vlan int          the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
+      --cluster strings      a cluster whose nodes are on the vSwitch; repeat it
+  -h, --help                 help for add
+      --hetzner              import an existing Robot vSwitch by name
+      --subnet stringArray   a public subnet routed to the vSwitch, as <network>/<mask>=<gateway>; repeat it, the order sets the routing tables
+      --vlan int             the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
 ```
 
 **Options inherited from parent commands**
@@ -2670,6 +2759,100 @@ autark8s vswitch add <name> [flags]
 **SEE ALSO**
 
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+
+## autark8s vswitch address
+
+Change which public addresses a cluster on a vSwitch may hand out
+
+**Options**
+
+```text
+  -h, --help   help for address
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+* [autark8s vswitch address add](#autark8s-vswitch-address-add)	 - Give a cluster on a vSwitch public address blocks
+* [autark8s vswitch address remove](#autark8s-vswitch-address-remove)	 - Take public address blocks from a cluster on a vSwitch
+
+## autark8s vswitch address add
+
+Give a cluster on a vSwitch public address blocks
+
+**Synopsis**
+
+Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block that is not an aligned IPv4 block inside a subnet of the vSwitch is refused, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
+
+The file is written anew: its spacing, comments and order may change.
+
+```text
+autark8s vswitch address add <vswitch> <cluster> <address>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch address add public small 192.0.2.2/32 192.0.2.8/30
+```
+
+**Options**
+
+```text
+  -h, --help   help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch address](#autark8s-vswitch-address)	 - Change which public addresses a cluster on a vSwitch may hand out
+
+## autark8s vswitch address remove
+
+Take public address blocks from a cluster on a vSwitch
+
+**Synopsis**
+
+Takes exactly the blocks named out of the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster does not have is refused, and nothing is taken out. It changes no server and nothing at a provider.
+
+The file is written anew: its spacing, comments and order may change.
+
+```text
+autark8s vswitch address remove <vswitch> <cluster> <address>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch address remove public small 192.0.2.8/30
+```
+
+**Options**
+
+```text
+  -h, --help   help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch address](#autark8s-vswitch-address)	 - Change which public addresses a cluster on a vSwitch may hand out
 
 ## autark8s vswitch cluster
 
@@ -2699,7 +2882,7 @@ Put clusters on a vSwitch
 
 **Synopsis**
 
-Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which you add by hand. It changes no server and nothing at a provider. A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.
+Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which `autark8s vswitch address add` adds. It changes no server and nothing at a provider. A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.
 
 The file is written anew: its spacing, comments and order may change.
 
