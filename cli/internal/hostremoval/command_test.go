@@ -418,7 +418,7 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 	rest := []string{"--destroy", "ci/worker-1", "--destroy", "obs/worker-1"}
 	neverBuilt := "\nif obs was never built, move topology/clusters/obs.yaml out of that folder, run the command again, and put it back without atlas in it"
 	noRoom := func(line string) string {
-		return "there is no room for these moves:\n  " + line + "\nmove a VM elsewhere, or drop a worker; `autark8s host capacity` shows what each host has\nto keep a control plane that has no room, add a server first: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/#if-the-other-hosts-have-no-room"
+		return "there is no room for these moves:\n  " + line + "\nmove a VM elsewhere, or drop a worker; `autark8s host capacity` shows what each host has\na cluster in no vSwitch file keeps all its VMs on one host\nto keep a control plane that has no room, add a server first: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/#if-the-other-hosts-have-no-room"
 	}
 	for name, c := range map[string]struct {
 		change func(t *testing.T, p *removalProject)

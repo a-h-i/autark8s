@@ -24,6 +24,7 @@ const (
 	moveControlPlane = "https://autark8s.org/docs/latest/runbooks/move-a-control-plane/"
 	removeWorker     = "https://autark8s.org/docs/latest/procedures/remove-a-worker/"
 	retireHost       = "https://autark8s.org/docs/latest/runbooks/retire-a-host/"
+	reusedAddress    = Runbook + "#2-take-it-out-of-the-project"
 )
 
 // VM is a cluster's VM: two clusters can have one of the same name.
@@ -175,24 +176,33 @@ func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 	return left, nil
 }
 
-// waysOff names what to put back in the files, then the page for each kind of VM among vms; a VM no cluster's file has may be of either.
+// waysOff says what to check of the VMs the files don't place here, then names the page for each kind the files do give.
 func (s Seen) waysOff(vms []VM) string {
-	var ways string
+	var doubts string
 	var controlPlane, worker bool
 	for _, vm := range vms {
 		i := slices.IndexFunc(s.Clusters, func(c Cluster) bool { return c.Name == vm.Cluster })
 		node, known := s.Clusters[i].node(vm.Name)
-		controlPlane = controlPlane || !known || node.ControlPlane
-		worker = worker || !known || !node.ControlPlane
-		if known && node.Host != s.Host {
-			ways += fmt.Sprintf("\n  first set the `host` of %s back to %s in topology/clusters/: it still runs here", vm, s.Host)
+		if !known {
+			doubts += fmt.Sprintf("\n  %s: the state records it on %s, no cluster file names it. Check where it is and what it is before anything else", vm, s.Host)
+			continue
 		}
+		if node.Host != s.Host {
+			doubts += fmt.Sprintf("\n  %s: the state records it on %s, its file puts it on %s. Check where it runs before anything else; if on %s, set its `host` back to %s",
+				vm, s.Host, node.Host, s.Host, s.Host)
+		}
+		controlPlane = controlPlane || node.ControlPlane
+		worker = worker || !node.ControlPlane
+	}
+	ways := doubts
+	if doubts != "" {
+		ways += fmt.Sprintf("\n  if %s is off for good and another machine has its address: %s", s.Host, reusedAddress)
 	}
 	if controlPlane {
 		ways += "\n  to move a control plane: " + moveControlPlane
 	}
 	if worker {
-		ways += "\n  to remove a worker: " + removeWorker
+		ways += "\n  to remove a worker: " + removeWorker + " (check first, before any move: no steps take away a cluster's last worker or last data disk)"
 	}
 	return ways
 }

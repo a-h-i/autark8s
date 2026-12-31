@@ -51,6 +51,9 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
 
 `--move <cluster>/<vm>=<new-host>` needs `<new-host>` in the project. Describe and install a replacement server before step 2, under a name of its own. If a cluster has lost most or all of its control planes, do the section above first.
 
+- **A cluster in no vSwitch file keeps all its VMs on one host:** move all of them to the same one. To put a running cluster on a vSwitch, which means downtime, follow [putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md).
+- **A cluster on a vSwitch:** connect the new host in step 3 below, as [step 3 of that procedure](../procedures/put-a-cluster-on-a-vswitch.md#3-the-hosts) says.
+
 1. [Describe it](../procedures/describe-a-host.md), every step. Its `storage` block needs a volume group for each `storage_pool` of the VMs that move there.
 
    ```sh
