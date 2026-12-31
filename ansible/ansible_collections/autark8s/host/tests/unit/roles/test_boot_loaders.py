@@ -298,6 +298,29 @@ def test_a_file_of_uefi_is_reported_and_left_to_the_playbook(host, change, state
     assert capsys.readouterr().err == f"still not healthy: uefi is {state}: {file}\n"
 
 
+def test_a_file_of_uefi_that_cannot_be_read_is_named(host, capsys):
+    file = host.efi / "grubx64.efi"
+    file.unlink()
+    file.mkdir()
+    assert host.states() == [("uefi", None, "unreadable")]
+    assert host.run() == ([], 1)
+    assert capsys.readouterr().err == f"still not healthy: uefi is unreadable: {file}\n"
+
+
+def test_the_bios_loader_is_written_when_rpm_cannot_name_the_files_of_uefi(host, capsys):
+    host.fails = {"rpm"}
+    host.update(kernel=b"kernel 2")
+    assert host.run() == ([("a",), ("b",)], 1)
+    assert capsys.readouterr().err == "still not healthy: uefi is unreadable: rpm: it broke\n"
+
+
+def test_a_drive_without_a_name_for_a_host_file_goes_by_the_kernels(host):
+    (host.by_id / "ata-a").rename(host.by_id / "wwn-a")
+    host.update(kernel=b"kernel 2")
+    assert host.states() == [("bios-core-image", host.device("a"), "old"), ("bios-core-image", "ata-b", "old")]
+    assert host.run() == ([("a",), ("b",)], 0)
+
+
 def test_an_expected_core_image_that_cannot_be_made_writes_nothing(host, capsys):
     host.fails = {"grub2-mkimage"}
     assert host.run() == ([], 1)
