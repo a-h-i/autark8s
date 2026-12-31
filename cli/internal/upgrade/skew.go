@@ -249,6 +249,9 @@ func (s Skew) Refusal() error {
 	if len(s.Nodes) == 0 || s.Upgrades() {
 		return nil
 	}
+	if s.newer() && len(s.Made) == 0 && len(s.Changed) == 0 {
+		return s.refuseGoingBack()
+	}
 	var refusals []error
 	for _, refusal := range []string{s.refuseChange(), s.refuseNewerKubelet(), s.refuseOlderKubelet(), s.refuseOlderServer(), s.refuseAPIServerSkew()} {
 		if refusal != "" {
@@ -260,6 +263,23 @@ func (s Skew) Refusal() error {
 		return fmt.Errorf("%s runs Kubernetes %s and its file says %s. %s", s.Cluster, list(versions(s.Nodes, "")), s.File, way)
 	}
 	return errors.Join(refusals...)
+}
+
+// refuseGoingBack refuses a plan that makes and changes no node while one is newer than the file.
+func (s Skew) refuseGoingBack() error {
+	runs := versions(s.Nodes, "")
+	newest := runs[len(runs)-1]
+	way, _ := s.wayOn("", ", then sync again.")
+	if semver.MajorMinor(newest) == semver.MajorMinor(s.File) {
+		way = fmt.Sprintf("To keep what runs, %s, then sync again. To go back to %s, run `autark8s cluster upgrade %s`.", s.setNewest(), s.File, s.Cluster)
+	}
+	return fmt.Errorf("%s runs Kubernetes %s and its file says %s. No sync goes back a version. %s", s.Cluster, list(runs), s.File, way)
+}
+
+// setNewest is the change of the file that names what the newest node runs.
+func (s Skew) setNewest() string {
+	all := versions(s.Nodes, "")
+	return fmt.Sprintf("set kubernetes_version to %s (the newest the nodes run)", all[len(all)-1])
 }
 
 // blocked is why no upgrade runs where one is due, or "", and what the way on then ends in.
@@ -385,7 +405,7 @@ func (s Skew) wayOn(ahead, then string) (way string, upgrades bool) {
 		return fmt.Sprintf("`autark8s cluster upgrade` skips no minor: set kubernetes_version to a version of %s.%d, run `autark8s cluster upgrade %s`, and go on from there.",
 			semver.Major(from), minor(from)+1, s.Cluster), true
 	}
-	return fmt.Sprintf("`autark8s cluster upgrade` does not go back a minor: set kubernetes_version to %s (the newest the nodes run)%s", newest, then), false
+	return fmt.Sprintf("`autark8s cluster upgrade` does not go back a minor: %s%s", s.setNewest(), then), false
 }
 
 // upgradesFrom is the oldest control plane component's version, as talosctl upgrades from, or the oldest of all with none.

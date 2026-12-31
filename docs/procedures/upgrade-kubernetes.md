@@ -56,7 +56,7 @@ It says so before it asks, or refuses the plan:
 - **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. A node made again on the newer version can't join an older API server, so follow [When it stops](#when-it-stops).
 - **Etcd has lost its quorum:** recover it first.
 - **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, upgrade, and go on from there.
-- **A node is newer than the file:** no sync goes back a version.
+- **A node is newer than the file:** no sync goes back a version. A plan that makes and changes no node is refused, in a dry run too. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, run `autark8s cluster upgrade <cluster>`.
 - **A node was taken out of the file and Kubernetes still lists it:** the dry run fails, and sync says to run `kubectl delete node <name>` if the node is gone for good.
 
 The rules are in [what sync does with a version](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version).

@@ -574,22 +574,60 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 	})
 }
 
+// newerRefused is the refusal of a plan that makes and changes no node while a node is newer than the file.
+func newerRefused(runs, file, way string) string {
+	return "ci runs Kubernetes " + runs + " and its file says " + file + ". No sync goes back a version. " + way
+}
+
+// patchBack is the way on for a file a patch behind, where the newest the nodes run is newest.
+func patchBack(newest, file string) string {
+	return "To keep what runs, set kubernetes_version to " + newest + " (the newest the nodes run), then sync again. To go back to " + file + ", run `autark8s cluster upgrade ci`."
+}
+
 func TestSyncNeverGoesBackAVersion(t *testing.T) {
-	t.Run("a patch behind names what the upgrade command does", func(t *testing.T) {
-		p := on(t, "v1.37.3", "v1.37.4", bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
-		p.passes(t, notBrought(everyNode, "v1.37.3"))
-		if slices.Contains(p.calls(t), "upgrade:dry") {
-			t.Error("it upgraded")
-		}
-	})
-	t.Run("a minor behind is applied without a word", func(t *testing.T) {
-		p := on(t, "v1.36.8", "v1.37.4", bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
-		p.passes(t)
-	})
+	all := []planned{bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1)}
+	for name, c := range map[string]struct {
+		file, runs string
+		changes    []planned
+		want       string
+	}{
+		"a minor behind":                {"v1.36.8", "v1.37.4", all, newerRefused("v1.37.4", "v1.36.8", backTo("v1.37.4"))},
+		"a minor behind, nothing to do": {"v1.36.8", "v1.37.4", nil, newerRefused("v1.37.4", "v1.36.8", backTo("v1.37.4"))},
+		"a patch behind":                {"v1.37.3", "v1.37.4", all, newerRefused("v1.37.4", "v1.37.3", patchBack("v1.37.4", "v1.37.3"))},
+	} {
+		t.Run(name+" is refused", func(t *testing.T) {
+			p := on(t, c.file, c.runs, c.changes...)
+			p.refused(t, c.want)
+			if slices.Contains(p.calls(t), "upgrade:dry") {
+				t.Error("it started a dry run")
+			}
+		})
+	}
 	t.Run("a node newer than the file holds the others back", func(t *testing.T) {
 		p := on(t, "v1.37.4", "v1.36.8", bumped(cp1))
 		p.runs(t, "v1.37.5", wk1)
-		p.passes(t, notBrought(everyNode, "v1.37.4"))
+		p.refused(t, newerRefused("v1.36.8 and v1.37.5", "v1.37.4", patchBack("v1.37.5", "v1.37.4")))
+	})
+	t.Run("a patch behind with a config change moves the nodes", func(t *testing.T) {
+		p := on(t, "v1.37.3", "v1.37.4", patchedAll()...)
+		p.passes(t, "this plan also moves "+everyNode+" from Kubernetes v1.37.4 to v1.37.3")
+	})
+	for name, file := range map[string]string{"a minor": "v1.36.8", "a patch": "v1.37.3"} {
+		t.Run(name+" behind with a node added is applied", func(t *testing.T) {
+			p := on(t, file, "v1.37.4", added(wk2)...)
+			p.topology(t, file, cp1, cp2, cp3, wk1, wk2)
+			out, err := p.sync(t, noTerminal(), "--apply")
+			if calls := p.calls(t); err != nil || !slices.Contains(calls, "tofu:apply") {
+				t.Errorf("%v, ran %v:\n%s", err, calls, out)
+			}
+		})
+	}
+	t.Run("with no node answering nothing is refused", func(t *testing.T) {
+		p := on(t, "v1.36.8", "v1.37.4", all...)
+		for _, n := range []string{cp1, cp2, cp3, wk1} {
+			p.silence(n)
+		}
+		p.passes(t, anyNodeUnread)
 	})
 }
 

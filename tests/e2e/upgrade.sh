@@ -188,7 +188,7 @@ e2e_upgrade_patch() {
   printf 'machine:\n  sysctls:\n    vm.max_map_count: "262144"\n' >"$E2E_PROJECT/talos/small/patches/all/e2e-skew.yaml"
 }
 
-# Both syncs are dry runs, so a guard that lets one through changes nothing.
+# Every sync here is a dry run, so a guard that lets one through changes nothing.
 e2e_judge_upgrade_skew() {
   local before out status=0 cluster=$E2E_PROJECT/topology/clusters/small.yaml moved
   before=$(e2e_upgrade_instances) || e2e_fail skew "the running components could not be read"
@@ -205,12 +205,21 @@ e2e_judge_upgrade_skew() {
 
   V=v1.36.8 yq -i '.kubernetes_version = strenv(V)' "$cluster"
   out=$(e2e_adopter autark8s cluster sync small 2>&1) || status=$?
-  V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$cluster"
   rm "$E2E_PROJECT/talos/small/patches/all/e2e-skew.yaml"
   echo "$out"
   ((status == 1)) || e2e_fail skew "a change across a minor must be refused"
   grep -qF "small runs Kubernetes $E2E_FROM and its file says v1.36.8, another minor." <<<"$out" \
     || e2e_fail skew "the refusal must name what the nodes run"
+
+  status=0
+  out=$(e2e_adopter autark8s cluster sync small 2>&1) || status=$?
+  V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$cluster"
+  echo "$out"
+  ((status == 1)) || e2e_fail skew "a version behind the nodes with nothing else changed must be refused"
+  grep -qF "small runs Kubernetes $E2E_FROM and its file says v1.36.8. No sync goes back a version." <<<"$out" \
+    || e2e_fail skew "the refusal must say that no sync goes back"
+  grep -qF "set kubernetes_version to $E2E_FROM (the newest the nodes run), then sync again." <<<"$out" \
+    || e2e_fail skew "the refusal must name the way on"
   e2e_upgrade_run_at skew "$E2E_FROM"
   e2e_upgrade_kept skew "$before"
 }
