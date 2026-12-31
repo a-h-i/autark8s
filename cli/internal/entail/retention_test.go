@@ -34,11 +34,11 @@ func TestADeletionInAFolderBesideLGTMLeavesTheStoreToBeChecked(t *testing.T) {
 	write(t, root, "kubernetes/t/apps/other/gone.yaml", inLGTM+"$patch: delete\n")
 	write(t, root, lgtmOfT+"mine.yaml", release+"spec: { valuesFrom: null }\n")
 	write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml }]\n")
-	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), lgtmOfT+"mine.yaml takes the ConfigMap loki-retention out") {
+	if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), lgtmOfT+"mine.yaml takes the ConfigMap loki-retention out") {
 		t.Errorf("refused with %v", err)
 	}
 	write(t, root, lgtmOfT+"mine.yaml", inLGTM+"$patch: delete\n")
-	if _, err := For(root, "t", nil); err != nil {
+	if _, err := forCluster(root, "t", nil); err != nil {
 		t.Errorf("the store deleted where it is built: %v", err)
 	}
 }

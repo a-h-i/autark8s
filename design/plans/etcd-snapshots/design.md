@@ -4,7 +4,7 @@ Status: approved 2026-12-31
 
 What is wanted and why is in [outline.md](outline.md), and what was decided in [decisions.md](decisions.md).
 
-**Iteration 1 is built, and 2 can start.** It uses only what the facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) has already: `Settings`, `Cluster` and the credentials of `cli/internal/access`. **3 and 4 are on hold** until #1834 is complete. Then the code is read again and this page corrected before iteration 3 gets its scenarios.
+**Iteration 1 is built, and 2 and 3 can start.** The facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) that they rest on is merged. 3 shares only the file format and the snapshot procedure with 1, and its proof uses `verify`.
 
 ## Goals
 
@@ -56,12 +56,44 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
    - **Shown by:** scheduled snapshots arrive, one is downloaded and restored, and the alert fires when the job is broken.
    - **Brings** a step for a snapshot off the hosts before risky work: the scheduled job, run by hand.
    - **Watch:** the job [stays off the control planes](#how-the-job-reaches-the-talos-api).
+   - **Tests it brings:** cases for `promtool` on the alert (by the hour, by the week, never succeeded, overdue, no metrics); a live stage `schedule` with a run every few minutes, once with a post-quantum key; and the alert's expression asked in the stage `full`, the only one with a metrics store.
+   - **Watch:** a snapshot holds its own Job as still running, so a restore may bring that Job back.
+   - **In CI,** [a restore on Talos in containers](iterations/ci-snapshot-containers-scenarios.md) keeps `talos-backup` and our commands together. It lands in parts, from iteration 1 on.
+   - **Closed by** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
    - **The walk** checks that the pages agree with each other, and notes every step that is copied by hand, looked up elsewhere or easy to get wrong.
    - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, and `decrypt` or `restore` fetching the latest one.
    - **What no run has shown yet** about a restore, to be covered on the way where it is cheap: more than one worker; a TopoLVM volume that is bound again; a recovery on another host while the old one lives.
    - **Before v0.3 is tagged,** while names and flags can still change without breaking an adopter. A large rework is a pull request of its own.
+
+## The schedule
+
+A cluster gets one by stating it in its topology file:
+
+```yaml
+etcd:
+  backups:
+    schedule: "17 2 * * *"
+    s3:
+      bucket: production-etcd-snapshots
+      endpoint: https://s3.region-1.example.com
+      region: region-1
+    recipients: [age1...] # optional; the project's admins when it is left out
+```
+
+- **A Flux Kustomization of its own,** `etcd-backup`, after the controllers. It holds the namespace, the Talos ServiceAccount, the CronJob, its egress and the alert. Talos makes the ServiceAccount's CRD only once the Talos document is applied, and the alert's CRD comes from the controllers: with either missing in a shared layer, Flux would stop that layer and all that wait for it. Here only the backup waits. The checks that build a cluster's layers build this one too.
+- **OpenTofu reads `etcd.backups` from the topology file itself,** and renders the Talos document while it is there. A generated Talos patch would be one sync late, since sync plans before it writes.
+- **`cluster sync` derives** the Kustomization and the job's settings, and takes them away when the section goes. It refuses a schedule beside a patch of the project's own that opens the Talos API to Kubernetes, since Talos would merge both.
+- **The credential** is a SOPS file of the project, `kubernetes/<cluster>/etcd-backup/etcd-backup-s3.sops.yaml`, with the keys `access-key-id` and `secret-access-key` as OpenBao's has. Without it sync says which file to make and writes nothing.
+- **The object** is `etcd/<cluster>-<time>.snap.zst.age`, so clusters can share a bucket.
+- **The way to the store** follows from the endpoint: its host, also with the bucket in front, and its port. The job trusts the project's own roots, as OpenBao's does.
+- **The recipients** are read when sync runs. After `admin add` or `admin remove`, the job goes on with the old ones until the next sync, and `autark8s check` says so.
+- **One kind of age key.** `talos-backup` refuses a mix of classic and post-quantum recipients ([findings](findings.md#age-with-both-kinds-of-key)), so sync refuses it first, and names the admins of each kind and the two ways on: `recipients`, or new keys.
+- **`schedule`** has the five fields of cron, in UTC.
+- **The job** runs on a worker without a taint, and sync refuses a cluster that has none. It has a deadline, since `talos-backup` has no time limit and a run that hangs would hold up every later one. The manifest states that it is not suspended, so Flux undoes a suspension.
+- **The alert** holds for any schedule. It fires when one of these has been true for two hours: the last scheduled run is newer than the last success, or there was never a success; the next run is overdue; or the metrics of the CronJob are gone. Counting two hours from the last scheduled run would never fire for a job that fails every hour. It reaches someone only where the cluster sends metrics to an ingest with alerts, which the page says.
+- **After it is turned off,** a credential that Talos already gave the job stays valid for up to six hours, and Talos leaves the CRD and the Service `talos` in place. The page says so.
 
 ## How the job reaches the Talos API
 
@@ -71,14 +103,11 @@ Run on the dev platform on 2026-12-30 ([findings](findings.md#the-job-on-the-pla
 - **An egress policy** in the job's namespace, to Cilium's entity `kube-apiserver` on port 50000, and one to the object store.
 - **A worker to run on.** The job tolerates no control-plane taint: from there the firewall drops its connection.
 
-## Settled when the hold ends
-
-- **The shape of `etcd.backups`:** adopters' files keep these names, so the maintainer chooses from two or three options.
-- **Where the bucket's credential lives:** a SOPS file that Flux applies; the CLI doesn't read it.
-- **A scheduled snapshot that is damaged:** `talos-backup` checks only the size. Either `decrypt` finding it is enough, or the check goes upstream.
-
 ## Calls made without the maintainer
 
 1. **A control plane that does not answer stops a restore** unless it is named as gone: it may still run etcd, and a second cluster can't be undone.
 2. **No restore on Talos 1.14** through the command.
 3. **`restore` takes the encrypted file too,** as `verify` does, so it doesn't need `decrypt` first.
+4. **`schedule` has no default,** so that a file says what runs.
+5. **A damaged scheduled snapshot is found by `verify`,** not by the job: `talos-backup` checks only the size.
+6. **A refusal of mixed keys,** not a fork or a wrapper of `talos-backup`.

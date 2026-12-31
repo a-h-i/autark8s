@@ -2,10 +2,9 @@
 
 ## The order
 
-### The schedule waits for the CLI's facade
+### The schedule is built beside iteration 1
 
-- **Decided (maintainer, 2026-12-30; lifted for iterations 1 and 2 on 2026-12-31):** nothing else is specified or built until [#1834](https://github.com/a-h-i/autark8s/issues/1834) is complete.
-- **Why:** the facade changes how every command reads, checks and writes a project's files. The first two iterations write none, and what they read from it is merged.
+- **Decided (maintainer, 2026-12-31):** iteration 3 no longer waits, since the facade is merged.
 
 ### The restore command comes right after `take` and `decrypt`
 
@@ -35,6 +34,11 @@
 - **Decided (maintainer, 2026-12-31):** only the schedule uploads.
 - **Why:** only the schedule takes away the need to remember, and `talos-backup` uploads by itself. The CLI then needs no S3 client and not the bucket's credential.
 - **Rejected:** an upload from `take`, for a snapshot off the hosts before risky work: the scheduled job can be run by hand.
+
+### `etcd.backups` holds the schedule and the store, in the cluster's topology file
+
+- **Decided (maintainer, 2026-12-31):** `schedule`, and `s3` with the same `bucket`, `endpoint` and `region` as `state.default`.
+- **Rejected:** the store once in `autark8s.yaml`, which splits one setting over two files; and a component like OpenBao's, where the Talos document would be kept in step by hand.
 
 ### The tests cover how we call the tools
 
