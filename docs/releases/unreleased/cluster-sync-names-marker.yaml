@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When a record of the cluster was already gone from its DNS zone and only the marker beside it was left, `autark8s cluster sync` asked to make changes without naming any. It now prints the marker it would delete.
+custom:
+  Title: |-
+    `autark8s cluster sync` names a leftover DNS marker before it deletes it.
