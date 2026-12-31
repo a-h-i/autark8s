@@ -84,6 +84,51 @@ func TestParseHardwareLeavesOutAPrefixOrGatewayTheServerDoesNotHave(t *testing.T
 	}
 }
 
+func TestParseHardwareReadsTheCardOfABridge(t *testing.T) {
+	const card = `"address":"00:00:5e:00:53:54"`
+	bridge := func(ports string) []byte {
+		out := strings.NewReplacer(
+			`"dev":"enp0s31f6"`, `"dev":"vmbr0"`,
+			`"ifname":"enp0s31f6","addr_info"`, `"ifname":"vmbr0","addr_info"`,
+			"== links\n[", `== links
+[{"ifname":"vmbr0","address":"02:00:00:00:00:01","linkinfo":{"info_kind":"bridge"}},
+{"ifname":"tap0","address":"02:00:00:00:00:01","master":"vmbr0","linkinfo":{"info_kind":"tun","info_slave_kind":"bridge"}},`+ports,
+		).Replace(string(dedicatedServer))
+		return []byte(out)
+	}
+	for name, c := range map[string]struct {
+		ports string
+		want  Uplink
+		why   []string
+	}{
+		"one card": {
+			`{"ifname":"eno1","address":"02:00:00:00:00:09","permaddr":"00:00:5e:00:53:54","master":"vmbr0","linkinfo":{"info_slave_kind":"bridge"}},`,
+			Uplink{MAC: "00:00:5e:00:53:54", Prefix: 26, Gateway: "198.51.100.1"}, nil,
+		},
+		"two cards": {
+			`{"ifname":"eno1",` + card + `,"master":"vmbr0"},{"ifname":"eno2","address":"00:00:5e:00:53:55","master":"vmbr0"},`,
+			Uplink{}, []string{"vmbr0", "eno1 (00:00:5e:00:53:54)", "eno2 (00:00:5e:00:53:55)"},
+		},
+		"a bond": {
+			`{"ifname":"eno1",` + card + `,"master":"bond0"},{"ifname":"bond0",` + card + `,"master":"vmbr0","linkinfo":{"info_kind":"bond"}},`,
+			Uplink{}, []string{"vmbr0", "no network card"},
+		},
+	} {
+		hw, _, err := parseHardware(bridge(c.ports), "198.51.100.10")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if hw.Uplink != c.want || (hw.NoUplink == "") != (c.why == nil) {
+			t.Errorf("%s: read as %+v (%q), want %+v", name, hw.Uplink, hw.NoUplink, c.want)
+		}
+		for _, text := range c.why {
+			if !strings.Contains(hw.NoUplink, text) {
+				t.Errorf("%s: %q lacks %q", name, hw.NoUplink, text)
+			}
+		}
+	}
+}
+
 func TestParseHardwareReadsAnAddressWithAPrefixOf32(t *testing.T) {
 	out := strings.NewReplacer(`"198.51.100.10","prefixlen":26`, `"198.51.100.10","prefixlen":32`, `"flags":[]`, `"flags":["onlink"]`).Replace(string(dedicatedServer))
 	hw, _, err := parseHardware([]byte(out), "198.51.100.10")

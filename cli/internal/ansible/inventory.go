@@ -151,7 +151,7 @@ func hostVars(h object, defaults []any, ingest string) object {
 	}
 	return object{
 		"ansible_host": h["address"], "provider_id": h["provider_id"],
-		"storage": storage, "hardware_drives": ids, "uplink_mac": uplink["mac"],
+		"storage": storage, "hardware_drives": ids, "uplink_mac": uplink["mac"], "uplink_gateway": uplink["gateway"],
 		"resolvers_servers": defaults, "clusters": []any{},
 		// A host's own variable, which none of the project's group_vars override.
 		"alloy_ingest_url": ingest,

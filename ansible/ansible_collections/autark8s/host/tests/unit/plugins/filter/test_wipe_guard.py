@@ -210,3 +210,13 @@ def test_an_observation_that_cannot_be_read_is_a_refusal(key, answer):
     verdict = wipe_guard(observed(**{key: answer}), declared())
     assert not verdict["ok"]
     assert any(f"observation {key} " in e for e in verdict["errors"]), verdict["errors"]
+
+
+def test_a_server_with_its_address_on_a_bridge_is_wiped():
+    bridge = {"ifname": "vmbr0", "address": "02:00:00:00:00:07", "linkinfo": {"info_kind": "bridge"}}
+    addr = [
+        {"ifname": "eno1", "address": MAC, "master": "vmbr0", "addr_info": []},
+        {**bridge, "addr_info": [{"local": HOST, "prefixlen": 26}]},
+    ]
+    result = wipe_guard(observed(addr=addr, route=[{"dev": "vmbr0", "gateway": "198.51.100.1"}]), declared())
+    assert (result["ok"], result["errors"]) == (True, [])
