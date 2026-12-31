@@ -2633,6 +2633,7 @@ Manage the project's vSwitches
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s vswitch add](#autark8s-vswitch-add)	 - Add a vSwitch's starter file to the topology
+* [autark8s vswitch address](#autark8s-vswitch-address)	 - Change which public addresses a cluster on a vSwitch may hand out
 * [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch
 
 ## autark8s vswitch add
@@ -2641,7 +2642,7 @@ Add a vSwitch's starter file to the topology
 
 **Synopsis**
 
-Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Use --hetzner to import ID, VLAN and subnets from Robot without changing membership.
+Writes `topology/vswitches/<name>.yaml` with the clusters on it, the public subnets given with --subnet and no public addresses; add those with `autark8s vswitch address add`. Use --hetzner to import ID, VLAN and subnets from Robot without changing membership.
 
 ```text
 autark8s vswitch add <name> [flags]
@@ -2651,15 +2652,17 @@ autark8s vswitch add <name> [flags]
 
 ```text
   autark8s vswitch add ingress --cluster ci
+  autark8s vswitch add public --cluster small --subnet 192.0.2.0/28=192.0.2.1
 ```
 
 **Options**
 
 ```text
-      --cluster strings   a cluster whose nodes are on the vSwitch; repeat it
-  -h, --help              help for add
-      --hetzner           import an existing Robot vSwitch by name
-      --vlan int          the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
+      --cluster strings      a cluster whose nodes are on the vSwitch; repeat it
+  -h, --help                 help for add
+      --hetzner              import an existing Robot vSwitch by name
+      --subnet stringArray   a public subnet routed to the vSwitch, as <network>/<mask>=<gateway>; repeat it, the order sets the routing tables
+      --vlan int             the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
 ```
 
 **Options inherited from parent commands**
@@ -2671,6 +2674,100 @@ autark8s vswitch add <name> [flags]
 **SEE ALSO**
 
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+
+## autark8s vswitch address
+
+Change which public addresses a cluster on a vSwitch may hand out
+
+**Options**
+
+```text
+  -h, --help   help for address
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+* [autark8s vswitch address add](#autark8s-vswitch-address-add)	 - Give a cluster on a vSwitch public address blocks
+* [autark8s vswitch address remove](#autark8s-vswitch-address-remove)	 - Take public address blocks from a cluster on a vSwitch
+
+## autark8s vswitch address add
+
+Give a cluster on a vSwitch public address blocks
+
+**Synopsis**
+
+Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block that is not an aligned IPv4 block inside a subnet of the vSwitch is refused, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
+
+The file is written anew: its spacing, comments and order may change.
+
+```text
+autark8s vswitch address add <vswitch> <cluster> <address>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch address add public small 192.0.2.2/32 192.0.2.8/30
+```
+
+**Options**
+
+```text
+  -h, --help   help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch address](#autark8s-vswitch-address)	 - Change which public addresses a cluster on a vSwitch may hand out
+
+## autark8s vswitch address remove
+
+Take public address blocks from a cluster on a vSwitch
+
+**Synopsis**
+
+Takes exactly the blocks named out of the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster does not have is refused, and nothing is taken out. It changes no server and nothing at a provider.
+
+The file is written anew: its spacing, comments and order may change.
+
+```text
+autark8s vswitch address remove <vswitch> <cluster> <address>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch address remove public small 192.0.2.8/30
+```
+
+**Options**
+
+```text
+  -h, --help   help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch address](#autark8s-vswitch-address)	 - Change which public addresses a cluster on a vSwitch may hand out
 
 ## autark8s vswitch cluster
 
@@ -2700,7 +2797,7 @@ Put clusters on a vSwitch
 
 **Synopsis**
 
-Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which you add by hand. It changes no server and nothing at a provider. A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.
+Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which `autark8s vswitch address add` adds. It changes no server and nothing at a provider. A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.
 
 The file is written anew: its spacing, comments and order may change.
 

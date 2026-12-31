@@ -66,6 +66,12 @@ var RemoveSignals = signals(true)
 // AddToSwitch completes a command's vSwitch, then the clusters that are on none.
 var AddToSwitch = switchClusters(Switch, func(root, _ string) ([]string, error) { return freeClusters(root) })
 
+// AddBlocks completes a command's vSwitch that lists a cluster, then the cluster, and nothing for the blocks.
+var AddBlocks = blocks(false)
+
+// RemoveBlocks completes a command's vSwitch that lists a cluster, then the cluster, then the blocks it has.
+var RemoveBlocks = blocks(true)
+
 // RemoveFromSwitch completes a command's vSwitch that lists a cluster, then the clusters on it.
 var RemoveFromSwitch = switchClusters(switches(checkHasClusters), clustersOn)
 
@@ -209,6 +215,42 @@ func signals(listed bool) cobra.CompletionFunc {
 			}), nil
 		})
 	}
+}
+
+// blocks completes a vSwitch and a cluster on it, then, as has says, the cluster's blocks, none twice.
+func blocks(has bool) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if len(args) < 2 {
+			return RemoveFromSwitch(cmd, args, typed)
+		}
+		if afterDash(cmd) {
+			return nil, cobra.ShellCompDirectiveDefault
+		}
+		if !has {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return offer(cmd, func(root string) ([]string, error) {
+			v, err := model.Open(root).VSwitch(args[0])
+			if err != nil {
+				return nil, err
+			}
+			defer v.Close()
+			names, err := v.Blocks(args[1])
+			typed := cidrs(args[2:])
+			return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(typed, name) }), err
+		})
+	}
+}
+
+// cidrs writes each typed block as the commands read it, and leaves out what is none.
+func cidrs(typed []string) []string {
+	var blocks []string
+	for _, text := range typed {
+		if block, err := topology.ParseBlock(text); err == nil {
+			blocks = append(blocks, block.CIDR())
+		}
+	}
+	return blocks
 }
 
 // switchClusters completes a vSwitch of the kind, then those clusters that fit it, none twice.

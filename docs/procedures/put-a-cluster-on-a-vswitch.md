@@ -17,10 +17,10 @@ Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID,
 Create the private network in the provider's panel or API, on a VLAN from 4000 to 4091, then write its file:
 
 ```sh
-autark8s vswitch add <vswitch> --vlan <vlan>
+autark8s vswitch add <vswitch> --vlan <vlan> --subnet <network>/<mask>=<gateway>
 ```
 
-When the provider routes a public subnet to it, add the subnet under `subnets` in the file, with its gateway.
+`--subnet` is a public subnet the provider routes to it, with its gateway: repeat it for each one, or leave it out when there is none. Their order sets the routing tables on the nodes. For a vSwitch that has a file already, add a subnet at the end of `subnets` by hand.
 
 **At Hetzner**
 
@@ -36,16 +36,17 @@ Put the cluster on the vSwitch, with no public addresses:
 autark8s vswitch cluster add <vswitch> <cluster>
 ```
 
-It adds `<cluster>: { addresses: [] }` under `clusters` in the file. For a cluster that hands out public addresses, edit that entry by hand:
+It adds `<cluster>: { addresses: [] }` under `clusters` in the file. For a cluster that hands out public addresses, add blocks from the vSwitch's subnets:
 
-```yaml
-clusters:
-  <cluster>: { addresses: [{ ip: "<address>", prefix: 32 }] }
+```sh
+autark8s vswitch address add <vswitch> <cluster> <address>/<prefix>...
 ```
+
+A bare address is one address, `/32`. `autark8s vswitch address remove <vswitch> <cluster> <address>/<prefix>...` takes blocks away again.
 
 To take a cluster off again, run `autark8s vswitch cluster remove <vswitch> <cluster>`.
 
-Both commands write the file anew: its spacing, comments and order may change.
+These commands write the file anew: its spacing, comments and order may change.
 
 Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 

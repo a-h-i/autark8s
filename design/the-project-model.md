@@ -114,6 +114,14 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **Removing the last cluster is allowed** and leaves `clusters: {}`. The next `hetzner vswitch sync --apply` then disconnects every server, and its preview warns. A refusal without a flag would stand in the way of `hetzner vswitch delete`.
 - **The next step names both ways without a `provider_id`:** the provider, or at Hetzner the sync. A new vSwitch at Hetzner has no ID until its first sync makes it, and one made by hand in Robot would then be refused by `sync`.
 
+`vswitch address add` and `remove` change one listed cluster's blocks, and `vswitch add --subnet` writes a new vSwitch's subnets, in the order typed.
+
+- **A block is given as `<address>/<prefix>`,** and a bare address is `/32`.
+- **The CLI checks only what `topology` checks in Go:** the subnets (`CheckSubnets`), and that each added block is aligned and inside a subnet (`CheckAddresses`). Gateways, reserved addresses, overlaps and the count of addresses are the OpenTofu module's rules ([rules A4 to A7](../docs/project/topology.md)), so they are refused at the plan of `cluster sync`.
+  - **Rejected:** a second copy of those rules in Go. Each rule would then have two owners.
+- **`add` judges the blocks it adds,** not those the cluster has. One it has is named and left.
+- **`remove` repairs:** it takes out exactly the blocks named without judging them, and refuses them all when the cluster lacks one. It does not use the subnets.
+
 ### How the vSwitch file is written
 
 Every command that reads or changes a vSwitch file takes it from the facade, `cli/internal/model`, changes it in memory and saves it. Only `hetzner vswitch sync` sets the network and binds a `provider_id`. The file is replaced or deleted only while it is the one that was read, and `cluster add`, `sync` and `delete` also refuse when a file they decided from has changed. For the cluster and host files that `sync` reads, the guard is on its next step at Robot and not on the save: a vSwitch that Robot has just made gets its ID saved in any case.
@@ -121,7 +129,7 @@ Every command that reads or changes a vSwitch file takes it from the facade, `cl
 - **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
 - **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.
 - **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
-- **Neither command asks whether an address is inside a subnet.** The refresh in `sync` asks when it changes the subnets, and the OpenTofu module always does ([rule A3](../docs/project/topology.md)).
+- **Neither `cluster` command asks whether an address is inside a subnet.** The refresh in `sync` asks when it changes the subnets, and the OpenTofu module always does ([rule A3](../docs/project/topology.md)).
 
 `status`, `sync` and `delete` judge the parts they use, and warn about the others: `status` uses the `provider_id`, `delete` also `clusters`, and `sync` also `vlan` and `subnets`, the `hosts` of the vSwitch's clusters, and the `region`, `address` and `provider_id` of those hosts. The refresh in `sync` repairs, so a field at the top of the file that the schema does not know does not stop it.
 
@@ -169,6 +177,7 @@ On Tab, a command that takes a name of something in the project offers the names
   - `completion.Admin` is every admin in `autark8s.yaml`, for `admin remove`.
   - `completion.Switch`, `SyncableSwitch` and `DeletableSwitch` are the vSwitches that `status`, `sync` and `delete` take as far as the files tell: every one whose file is valid, those with a `provider_id` or a `vlan`, and those bound and with no cluster. `sync` and `delete` refuse by the same functions (`hetzner.CheckSyncable`, `hetzner.CheckDeletable`), so `delete` offers none when any vSwitch file can't be read.
   - `completion.AddToSwitch` offers the vSwitches `Switch` does, then the clusters on no vSwitch, and none when a vSwitch file can't be read. `completion.RemoveFromSwitch` offers the valid vSwitches that list a cluster, then the clusters on that one, also one without a topology file. Neither offers a cluster typed twice.
+  - `completion.AddBlocks` and `RemoveBlocks` offer what `RemoveFromSwitch` does, the vSwitch and then a cluster on it. Then `RemoveBlocks` offers that cluster's blocks, none typed twice, and `AddBlocks` nothing.
   - `completion.AddSignals` and `RemoveSignals` offer the cluster, then the signals its file does not list, or lists, none typed twice.
 - **A test finds those commands in the command tree** (`TestTabOffersTheNamesOfTheProject` in `cli/autark8s/main_test.go`): every runnable command under `cluster`, `host` and `hetzner host` unless the test names it as an exception with its reason.
 - **A command says which kinds in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, with one kind for each argument that takes a name, in order, or `completion.Repeated(completion.Host)` where it takes several of one, which offers no name twice. `cluster signal` and `vswitch cluster` `add` and `remove` set `completion.AddSignals`, `RemoveSignals`, `AddToSwitch` and `RemoveFromSwitch`, which are such functions themselves. A misspelled kind does not compile. No other code can read the kind back from the function.
