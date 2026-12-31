@@ -34,6 +34,13 @@
 - **Why:** the branches of a Talos upgrade need a dry run that can show them.
 - **Cost:** v0.3 waits for the Talos command, and so for these.
 
+### A timeline of facts, and states where behaviour differs
+
+- **Decided (the maintainer, 2026-12-31):** a run keeps its facts as a timeline of snapshots.
+- **Proposed (the line lead, 2026-12-31):** the state pattern is used for the phase of a machine. A step has a small set of named states and one function between them.
+- **Why:** probing servers and running playbooks would add machines, phases and kinds of step. What a machine in a phase needs next differs more with each. Waiting, running and failing stay the same for every step.
+- **Rejected:** states of the store, which is data and behaves the same whatever it holds, and an object for each state of a step, which would share with the middleware the job of driving it.
+
 ## Gathering
 
 ### Standard channels and workers
