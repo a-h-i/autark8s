@@ -11,7 +11,7 @@ The interface between autark8s and a DNS provider. A driver is an executable, `a
 
 - **A driver is a thin layer over a provider's API.** The CLI decides what is autark8s's.
 - **A small core is required:** `version`, `describe`, `capabilities`, `records-list` and `records-apply`. A delegation needs nothing more: it is NS records in the parent zone, written through the parent's driver.
-- **A driver names its own keys.** `describe` lists the settings and the credentials it takes, so a caller has no table of them. It is new in ADI 1.2: a caller reads `version` first, and an older driver goes on working for the rest.
+- **A driver names its own keys.** `describe` lists the settings and the types of credential it takes, so a caller has no table of them. It is new in ADI 1.2: a caller reads `version` first, and an older driver goes on working for the rest.
 - **The rest is optional capabilities,** as CSI has for snapshots and volume expansion. The CLI reads `capabilities` first and never calls an operation the driver did not declare.
 - **One schema, two transports:**
   - **Exec** is how the CLI runs a driver. It is required of every driver, so any language can write one. Its JSON is the schema's proto3 mapping.
@@ -44,13 +44,18 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 
      type credentials struct {
          User string `json:"user" help:"Name of the account"`
-         password // a way of signing in, the first one offered
+         password // a credential type, the first one offered
          keyFile  // another
      }
+
+     sdk.Describe(settings{}, credentials{}, "password", "key file")
      ```
 
-   - **A key is required** unless its tag `adi` says `optional`. A credential whose value can have several lines says `multiline`.
-   - **An embedded struct is a way of signing in.** An account uses exactly one of them, and each needs at least one required key.
+   - **A key is required** unless its tag `adi` says `optional`. A credential's field whose value can have several lines says `multiline`.
+   - **An embedded struct is a credential type,** in the order to offer them. The fields outside the embedded structs are in every type: `user` above is in both. With no embedded struct, the credentials are one type.
+   - **Each type has a name,** a few words for a person to choose by. They are the last arguments, in the order of the structs. The driver panics when it starts if one is missing.
+   - **A credential is of the type whose required fields are all there.** So each type needs a required field, and no type's fields, required or optional, may contain all the required fields of another: a credential of the one would also fit the other. The conformance test checks both.
+   - **In the JSON the types are `credentialTypes`,** each with its `name` and `fields`. The schema calls them `credential_types`.
    - **`sdk.Describe` takes flat structs only:** exported fields that are strings or numbers, each with its key alone in the tag `json`, and in the credentials embedded structs of such fields, with no tag. The driver panics when it starts on a field of another type, on a missing tag, and on a tag with which `Decode` refuses the key as described, such as `json:"port,string"`.
    - **A driver that needs more,** such as a setting that is neither text nor a number, writes its `Description` out, with a kind of its own. A caller that does not know the kind can't ask for the setting.
    - **Without a `Description`** the driver speaks ADI 1.0 and 1.1 only, and does not pass the conformance test.
@@ -72,7 +77,7 @@ The SDK answers the `writers` operations with `unsupported`: no driver can imple
 - `client.Dial(socket)` reaches its `serve`;
 - `client.InProcess(driver)` calls a Go driver in the test itself, where its provider is a fake.
 
-It also holds what `describe` says against the account it is given: each key the account has is described, and none that is required is missing. It sees one account, so a driver with several ways of signing in calls `conformance.Describe` with an account for each of the others.
+It also holds what `describe` says against the account it is given: each key the account has is described, none that is required is missing, and its credential is of one type. It sees one account, so a driver with several credential types calls `conformance.Describe` with an account for each of the others.
 
 **`conformance.Omissions` is a test of its own,** which `Run` never calls. It leaves out each key in turn, and the driver must refuse the account exactly when the key is required. Without an optional key the driver sends its login wherever its default points, such as another port or host. So run it on a fake, or on an account whose credentials may go there. The built-in drivers run it on their fakes only.
 

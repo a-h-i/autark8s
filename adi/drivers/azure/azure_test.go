@@ -429,7 +429,7 @@ func TestLogin(t *testing.T) {
 	}
 }
 
-func TestDescribeWithEachWayToSignIn(t *testing.T) {
+func TestDescribeWithEachCredentialType(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
 		t.Fatal(err)
@@ -439,7 +439,7 @@ func TestDescribeWithEachWayToSignIn(t *testing.T) {
 	conformance.Omissions(t, d, federate(t, file))
 	conformance.Omissions(t, d, account(t))
 	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
-	if err != nil || got.GetCredentialGroups()[0].GetCredentials()[0].GetName() != "client_secret" {
+	if err != nil || got.GetCredentialTypes()[0].GetName() != "client secret" || got.GetCredentialTypes()[0].GetFields()[2].GetName() != "client_secret" {
 		t.Errorf("got %v, %v, want the client secret offered first", got, err)
 	}
 }

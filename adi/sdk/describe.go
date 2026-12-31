@@ -21,13 +21,16 @@ const (
 // Describe gives the description of the structs a driver passes to Decode, so a key it reads is a key it describes.
 //
 // Each field has its name in the tag json and its line of help in the tag help. It is required unless the tag adi has
-// the word optional. A credential whose value can have several lines has the word multiline there. A struct embedded in
-// credentials is a way of signing in, the first the one to offer.
+// the word optional. A credential's field whose value can have several lines has the word multiline there.
 //
-// It takes flat structs: exported strings and numbers, and in credentials embedded structs of them with no tag of their
-// own. It panics on any other field, and on tags with which Decode would refuse a key it describes. A driver that needs
-// more writes its Description out.
-func Describe(settings, credentials any) *adiv1.DescribeResponse {
+// A struct embedded in credentials is one credential type, which also has the fields outside the embedded structs.
+// Without an embedded struct, credentials is the one type. The names of the types come last, in the structs' order,
+// which is the order to offer them in.
+//
+// It takes flat structs: exported strings and numbers, and in credentials embedded structs of strings with no tag of
+// their own. It panics on any other field, on a type without a name, and on tags with which Decode would refuse a key it
+// describes. A driver that needs more writes its Description out.
+func Describe(settings, credentials any, typeNames ...string) *adiv1.DescribeResponse {
 	description := &adiv1.DescribeResponse{}
 	given := reflect.TypeOf(settings)
 	for i := range given.NumField() {
@@ -39,23 +42,66 @@ func Describe(settings, credentials any) *adiv1.DescribeResponse {
 		description.Settings = append(description.Settings, &adiv1.Setting{Name: k.name, Kind: kind(field), Required: k.required, Help: k.help})
 	}
 	taken := reflect.TypeOf(credentials)
-	for i := range taken.NumField() {
-		field := taken.Field(i)
+	description.CredentialTypes = credentialTypes(taken)
+	if len(typeNames) != len(description.CredentialTypes) {
+		panic(fmt.Sprintf("the credentials have %d types, and %d names are given", len(description.CredentialTypes), len(typeNames)))
+	}
+	for i, name := range typeNames {
+		if name == "" {
+			panic(fmt.Sprintf("the name of credential type %d is empty", i+1))
+		}
+		description.CredentialTypes[i].Name = name
+	}
+	mustDecode(description, given, taken)
+	return description
+}
+
+// credentialTypes gives the types a credentials struct holds, without their names.
+func credentialTypes(credentials reflect.Type) []*adiv1.CredentialType {
+	var embedded []int
+	for i := range credentials.NumField() {
+		field := credentials.Field(i)
 		if !field.Anonymous {
-			description.Credentials = append(description.Credentials, credential(field))
 			continue
 		}
 		if field.Type.Kind() != reflect.Struct {
 			panic(field.Name + " is embedded, and not a struct")
 		}
-		group := &adiv1.CredentialGroup{}
-		for j := range field.Type.NumField() {
-			group.Credentials = append(group.Credentials, credential(field.Type.Field(j)))
-		}
-		description.CredentialGroups = append(description.CredentialGroups, group)
+		embedded = append(embedded, i)
 	}
-	mustDecode(description, given, taken)
-	return description
+	if len(embedded) == 0 {
+		return []*adiv1.CredentialType{{Fields: credentialFields(credentials, -1)}}
+	}
+	var types []*adiv1.CredentialType
+	for _, i := range embedded {
+		types = append(types, &adiv1.CredentialType{Fields: credentialFields(credentials, i)})
+	}
+	return types
+}
+
+// credentialFields gives the fields of the type whose embedded struct is at an index, in the struct's order.
+func credentialFields(credentials reflect.Type, own int) []*adiv1.CredentialField {
+	var fields []*adiv1.CredentialField
+	for i := range credentials.NumField() {
+		field := credentials.Field(i)
+		switch {
+		case !field.Anonymous:
+			fields = append(fields, credentialField(field))
+		case i == own:
+			for j := range field.Type.NumField() {
+				fields = append(fields, credentialField(field.Type.Field(j)))
+			}
+		}
+	}
+	return fields
+}
+
+func credentialField(field reflect.StructField) *adiv1.CredentialField {
+	k := readKey(field)
+	if kind(field) != Text {
+		panic(k.name + " is a credential's field, which can only be text")
+	}
+	return &adiv1.CredentialField{Name: k.name, Required: k.required, Multiline: k.multiline, Help: k.help}
 }
 
 // mustDecode panics unless Decode takes every key of a description into the structs it was made from.
@@ -68,12 +114,9 @@ func mustDecode(description *adiv1.DescribeResponse, settings, credentials refle
 		}
 	}
 	secrets := map[string]string{}
-	for _, credential := range description.GetCredentials() {
-		secrets[credential.GetName()] = "x"
-	}
-	for _, group := range description.GetCredentialGroups() {
-		for _, credential := range group.GetCredentials() {
-			secrets[credential.GetName()] = "x"
+	for _, credentialType := range description.GetCredentialTypes() {
+		for _, field := range credentialType.GetFields() {
+			secrets[field.GetName()] = "x"
 		}
 	}
 	if err := Decode(values, reflect.New(settings).Interface()); err != nil {
@@ -82,14 +125,6 @@ func mustDecode(description *adiv1.DescribeResponse, settings, credentials refle
 	if err := Decode(secrets, reflect.New(credentials).Interface()); err != nil {
 		panic(fmt.Sprintf("Decode refuses the credentials as described: %v", err))
 	}
-}
-
-func credential(field reflect.StructField) *adiv1.Credential {
-	k := readKey(field)
-	if kind(field) != Text {
-		panic(k.name + " is a credential, which can only be text")
-	}
-	return &adiv1.Credential{Name: k.name, Required: k.required, Multiline: k.multiline, Help: k.help}
 }
 
 func kind(field reflect.StructField) string {

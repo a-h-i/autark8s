@@ -21,10 +21,13 @@ func described() *adiv1.DescribeResponse {
 			{Name: "port", Kind: "number", Help: "x"},
 			{Name: "tags", Kind: "list", Help: "x"},
 		},
-		Credentials: []*adiv1.Credential{{Name: "user", Required: true, Help: "x"}},
-		CredentialGroups: []*adiv1.CredentialGroup{
-			{Credentials: []*adiv1.Credential{{Name: "secret", Required: true, Help: "x"}}},
-			{Credentials: []*adiv1.Credential{{Name: "file", Required: true, Help: "x"}, {Name: "hint", Help: "x"}}},
+		CredentialTypes: []*adiv1.CredentialType{
+			{Name: "secret", Fields: []*adiv1.CredentialField{
+				{Name: "user", Required: true, Help: "x"}, {Name: "secret", Required: true, Help: "x"},
+			}},
+			{Name: "key file", Fields: []*adiv1.CredentialField{
+				{Name: "user", Required: true, Help: "x"}, {Name: "file", Required: true, Help: "x"}, {Name: "hint", Help: "x"},
+			}},
 		},
 	}
 }
@@ -46,14 +49,28 @@ func TestADescriptionThatIsMalformed(t *testing.T) {
 		"none":              {func(*adiv1.DescribeResponse) {}, nil},
 		"no name":           {func(d *adiv1.DescribeResponse) { d.Settings[0].Name = "" }, []string{"a key has no name"}},
 		"no kind":           {func(d *adiv1.DescribeResponse) { d.Settings[0].Kind = "" }, []string{"host has no kind"}},
-		"no help":           {func(d *adiv1.DescribeResponse) { d.Credentials[0].Help = " " }, []string{"user lacks one line of help"}},
-		"help of two lines": {func(d *adiv1.DescribeResponse) { d.Credentials[0].Help = "a\nb" }, []string{"user lacks one line of help"}},
-		"in both lists":     {func(d *adiv1.DescribeResponse) { d.Credentials[0].Name = "host" }, []string{"host is there twice"}},
-		"in two groups": {func(d *adiv1.DescribeResponse) { d.CredentialGroups[1].Credentials[1].Name = "secret" },
-			[]string{"secret is there twice"}},
-		"an empty group": {func(d *adiv1.DescribeResponse) { d.CredentialGroups[0].Credentials = nil }, []string{"credential group 1 has no required key"}},
-		"a group of optional keys": {func(d *adiv1.DescribeResponse) { d.CredentialGroups[1].Credentials[0].Required = false },
-			[]string{"credential group 2 has no required key"}},
+		"no help":           {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[0].Help = " " }, []string{"user lacks one line of help"}},
+		"help of two lines": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[0].Help = "a\nb" }, []string{"user lacks one line of help"}},
+		"a field with a setting's name": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Fields[2].Name = "host" },
+			[]string{"host is there twice"}},
+		"a field twice in one type": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Fields[2].Name = "user" },
+			[]string{"user is there twice"}},
+		"no type": {func(d *adiv1.DescribeResponse) { d.CredentialTypes = nil }, []string{"there is no credential type"}},
+		"a type without a name": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Name = " " },
+			[]string{"credential type 2 lacks a name of one line"}},
+		"two types of one name": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Name = "secret" },
+			[]string{"two credential types have the name secret"}},
+		"a type without fields": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields = nil },
+			[]string{`the credential type "secret" has no required field`}},
+		"a type of optional fields": {func(d *adiv1.DescribeResponse) {
+			d.CredentialTypes[1].Fields[0].Required, d.CredentialTypes[1].Fields[1].Required = false, false
+		}, []string{`the credential type "key file" has no required field`}},
+		"two types with the same required fields": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Fields[1].Name = "secret" },
+			[]string{`the credential type "key file" has all the required fields of "secret"`, `the credential type "secret" has all the required fields of "key file"`}},
+		"a type that requires less of the same": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[1].Required = false },
+			[]string{`the credential type "key file" has all the required fields of "secret"`}},
+		"a type whose optional field completes another": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Fields[2].Name = "secret" },
+			[]string{`the credential type "key file" has all the required fields of "secret"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			description := described()
@@ -100,13 +117,12 @@ func TestAnAccountThatIsNotAsDescribed(t *testing.T) {
 		}, nil},
 		"a setting not described": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) { d.Settings = d.Settings[1:] },
 			[]string{"the setting host of the account is not described"}},
-		"a credential not described": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) { d.Credentials = nil },
-			[]string{"the credential user of the account is not described"}},
+		"a credential not described": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) { p.Credentials["pin"] = "1" },
+			[]string{`the credential type "key file" has no field pin, and the account has it`}},
 		"a setting that is not required": {func(d *adiv1.DescribeResponse, p *adiv1.Provider) { delete(p.Settings.Fields, "host") },
 			[]string{"the setting host is required, and the account works without it"}},
-		"a credential of the group that is not required": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) {
-			d.CredentialGroups[1].Credentials[1].Required = true
-		}, []string{"the credential hint is required, and the account works without it"}},
+		"a field that is not required": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) { d.CredentialTypes[1].Fields[2].Required = true },
+			[]string{`the account has all the required fields of 0 credential types [], want 1`}},
 		"text for a number": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) {
 			p.Settings.Fields["port"] = structpb.NewStringValue("1")
 		}, []string{"the setting port is not a number in the account"}},
@@ -115,10 +131,10 @@ func TestAnAccountThatIsNotAsDescribed(t *testing.T) {
 		}, []string{"the setting host is not a text in the account"}},
 		"a list for text": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) { d.Settings[2].Kind = "text" },
 			[]string{"the setting tags is not a text in the account"}},
-		"two ways of signing in": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) { p.Credentials["secret"] = "s" },
-			[]string{"the account has credentials of 2 groups, want 1"}},
-		"no way of signing in": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) { delete(p.Credentials, "file") },
-			[]string{"the account has credentials of 0 groups, want 1"}},
+		"a credential of two types": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) { p.Credentials["secret"] = "s" },
+			[]string{`the account has all the required fields of 2 credential types ["secret" "key file"], want 1`}},
+		"a credential of no type": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) { delete(p.Credentials, "file") },
+			[]string{`the account has all the required fields of 0 credential types [], want 1`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			description, account := described(), working()

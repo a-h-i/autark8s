@@ -681,7 +681,7 @@ func federated(file string) *adiv1.Provider {
 	return &adiv1.Provider{Credentials: map[string]string{"role_arn": "arn:aws:iam::" + accountID + ":role/dns", "web_identity_token_file": file}}
 }
 
-func TestDescribeWithEachWayToSignIn(t *testing.T) {
+func TestDescribeWithEachCredentialType(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
 		t.Fatal(err)
@@ -693,7 +693,7 @@ func TestDescribeWithEachWayToSignIn(t *testing.T) {
 	conformance.Omissions(t, d, p)
 	conformance.Omissions(t, d, account())
 	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
-	if err != nil || got.GetCredentialGroups()[0].GetCredentials()[0].GetName() != "access_key_id" {
+	if err != nil || got.GetCredentialTypes()[0].GetName() != "access key" || got.GetCredentialTypes()[0].GetFields()[0].GetName() != "access_key_id" {
 		t.Errorf("got %v, %v, want the access key offered first", got, err)
 	}
 }

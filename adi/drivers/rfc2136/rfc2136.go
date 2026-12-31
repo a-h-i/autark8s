@@ -45,7 +45,7 @@ func Driver(version string) sdk.Driver {
 	return sdk.Driver{
 		Name:         "rfc2136",
 		Version:      version,
-		Description:  sdk.Describe(settings{}, credentials{}),
+		Description:  sdk.Describe(settings{}, credentials{}, "TSIG key"),
 		Capabilities: func(map[string]any) ([]string, error) { return nil, nil },
 		Open:         open,
 	}

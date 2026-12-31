@@ -65,20 +65,20 @@ flowchart LR
 
 ### `describe`, ADI 1.2
 
-`autark8s-dns-<driver> describe </dev/null` lists what the driver takes. Its request is empty: it needs no settings and no credentials, and reaches no provider. The answer has two lists, never mixed:
+`autark8s-dns-<driver> describe </dev/null` lists what the driver takes. Its request is empty: it needs no settings and no credentials, and reaches no provider. The answer has two parts, never mixed:
 
-- **Settings:** each with its `name`, its `kind` (`text` or `number`), whether it is `required`, and a line of `help`. They are flat, and go to `autark8s.yaml` in clear.
-- **Credentials:** each with its `name`, whether it is `required`, whether it can be `multiline`, and a line of `help`. They are always strings, and always secret.
-- **Ways of signing in:** ordered groups of credentials, beside the shared ones. With groups, exactly one is given; with none, there is nothing to choose. A name is in one place only.
+- **`settings`:** each with its `name`, its `kind` (`text` or `number`), whether it is `required`, and a line of `help`. They are flat, and go to `autark8s.yaml` in clear.
+- **`credential_types`,** in JSON `credentialTypes`: at least one, in the order to offer them. Each has a short `name` for a person and its `fields`, all that one credential of that type holds. A field has its `name`, whether it is `required`, whether it can be `multiline`, and a line of `help`. Fields are always strings, and always secret. One that several types have is in each.
 
-| Driver  | Settings                             | Shared credentials                                         | Groups                                                                            |
-| ------- | ------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| route53 | `region`, optional                   |                                                            | `access_key_id` and `secret_access_key`; `role_arn` and `web_identity_token_file` |
-| azure   | `subscription_id`, `resource_group`  | `tenant_id`, `client_id`                                   | `client_secret`; `federated_token_file`                                           |
-| google  | `project_id`                         | `credentials_json`, multiline                              |                                                                                   |
-| rfc2136 | `server`; `port`, a number, optional | `tsig_key_name`, `tsig_secret`; `tsig_algorithm`, optional |                                                                                   |
+| Driver  | Settings                             | Credential types, and their fields                                                                                          |
+| ------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| route53 | `region`, optional                   | access key: `access_key_id`, `secret_access_key`; role: `role_arn`, `web_identity_token_file`                               |
+| azure   | `subscription_id`, `resource_group`  | client secret: `tenant_id`, `client_id`, `client_secret`; federated token: `tenant_id`, `client_id`, `federated_token_file` |
+| google  | `project_id`                         | service account or external account JSON: `credentials_json`, multiline                                                     |
+| rfc2136 | `server`; `port`, a number, optional | TSIG key: `tsig_key_name`, `tsig_secret`; `tsig_algorithm`, optional                                                        |
 
-- **The input chooses the group.** When a file or stdin has a credential of one group, the prompt completes that group, or without a terminal the command names what it lacks. Credentials of two groups are refused. With none given, the prompt asks for the first group.
+- **The input chooses the type:** the one whose required fields are all there. No type's fields, required or optional, contain all the required fields of another, so a credential of one type never fits a second. One that fits several is refused, and so is a field that its type does not have.
+- **When no type is whole,** the prompt completes the first type that has every field given, or without a terminal the command names what that type lacks. With none given, the prompt offers the types by name, in the driver's order.
 - **An optional value that is not given is left out,** so the driver's default holds. What a value means stays the driver's to judge.
 - **A driver that needs more than this,** such as a nested setting or a yes-or-no one, declares a kind the command does not know. The command refuses it and points to the by-hand page. It never guesses a type.
 - **It is an operation every driver of 1.2 has,** not a capability. The baseline callers ask for stays 1.0, so older drivers go on working in `cluster sync` and in clusters. A driver advertises 1.0, 1.1 and 1.2; one built on the new SDK without a description leaves out 1.2.
@@ -143,7 +143,7 @@ flowchart LR
 - **Outcome:** anyone can ask a driver what it takes: `autark8s-dns-azure describe </dev/null`.
 - **Holds:** the operation in the schema, the SDK, the conformance test and the four drivers, with a release note for each driver.
 - **Shown by:** each driver's answer, beside [the reference](../../../docs/project/dns.md#built-in-driver-reference).
-- **Watch:** a key the driver reads and a key it describes must not drift apart. The conformance test fails a driver whose test account uses a name it does not describe, or lacks one it calls required. It sees one account, so each driver's own tests cover its other group and its defaults.
+- **Watch:** a key the driver reads and a key it describes must not drift apart. The conformance test fails a driver whose test account uses a name it does not describe, or lacks one it calls required. It sees one account, so each driver's own tests cover its other credential type and its defaults.
 
 ### 3. `cluster dns-writer add`
 
@@ -185,7 +185,7 @@ flowchart LR
 
 ## Proof
 
-- **Unit tests** of what is newly computed: the pin from a name, a setting's type from the description, and which group was given and what it lacks. The Google key gives the same string from a file, stdin and the prompt, line ends included.
+- **Unit tests** of what is newly computed: the pin from a name, a setting's type from the description, and which credential type was given and what it lacks. The Google key gives the same string from a file, stdin and the prompt, line ends included.
 - **Credentials, with the real sops:** a rule that leaves a credential readable is refused, also when the value starts with `ENC[`. A value pasted as a key, broken YAML and a failing sops print none of the input.
 - **The versions:** the SDK's test asks for 1.0, 1.1 and 1.2 (`adi/sdk/transports_test.go:258`), and a driver of 1.1 is never sent `describe`.
 - **`cluster dns-writer add`:** a writer file that exists is replaced, and the preview names it.

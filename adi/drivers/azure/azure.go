@@ -68,7 +68,7 @@ func driver(version string, transport policy.Transporter) sdk.Driver {
 	return sdk.Driver{
 		Name:        "azure",
 		Version:     version,
-		Description: sdk.Describe(settings{}, credentials{}),
+		Description: sdk.Describe(settings{}, credentials{}, "client secret", "federated token"),
 		Capabilities: func(map[string]any) ([]string, error) {
 			return []string{sdk.Zones, sdk.WriterGrants}, nil
 		},

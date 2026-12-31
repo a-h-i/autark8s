@@ -34,7 +34,7 @@ func driver(version string, transport http.RoundTripper) sdk.Driver {
 	return sdk.Driver{
 		Name:        "google",
 		Version:     version,
-		Description: sdk.Describe(settings{}, credentials{}),
+		Description: sdk.Describe(settings{}, credentials{}, "service account or external account JSON"),
 		Capabilities: func(map[string]any) ([]string, error) {
 			return []string{sdk.Zones, sdk.WriterGrants, sdk.AtomicBatch}, nil
 		},

@@ -659,18 +659,19 @@ func (*DescribeRequest) Descriptor() ([]byte, []int) {
 	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{9}
 }
 
-// A name is in it once, whichever list it is in.
 type DescribeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// In the order to ask for them, as the credentials are.
+	// In the order to ask for them, as a credential type's fields are. No setting has the name of a credential's field.
 	Settings []*Setting `protobuf:"bytes,1,rep,name=settings,proto3" json:"settings,omitempty"`
-	// The credentials every account has. The rest are in credential_groups.
-	Credentials []*Credential `protobuf:"bytes,2,rep,name=credentials,proto3" json:"credentials,omitempty"`
-	// The ways of signing in, the first the one to offer. An account has the credentials of exactly one group, and none of
-	// another's. Empty when there is nothing to choose.
-	CredentialGroups []*CredentialGroup `protobuf:"bytes,3,rep,name=credential_groups,json=credentialGroups,proto3" json:"credential_groups,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The types of credential the driver takes, at least one, in the order to offer them. An account has one credential,
+	// of one type.
+	//
+	// A given credential is of the type whose required fields are all there. No type's fields, required or optional,
+	// contain all the required fields of another type, since a credential of the one would then also fit the other. A
+	// caller refuses a credential that fits no type or several, and one with a field its type does not have.
+	CredentialTypes []*CredentialType `protobuf:"bytes,2,rep,name=credential_types,json=credentialTypes,proto3" json:"credential_types,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DescribeResponse) Reset() {
@@ -710,16 +711,9 @@ func (x *DescribeResponse) GetSettings() []*Setting {
 	return nil
 }
 
-func (x *DescribeResponse) GetCredentials() []*Credential {
+func (x *DescribeResponse) GetCredentialTypes() []*CredentialType {
 	if x != nil {
-		return x.Credentials
-	}
-	return nil
-}
-
-func (x *DescribeResponse) GetCredentialGroups() []*CredentialGroup {
-	if x != nil {
-		return x.CredentialGroups
+		return x.CredentialTypes
 	}
 	return nil
 }
@@ -797,11 +791,66 @@ func (x *Setting) GetHelp() string {
 	return ""
 }
 
+// One type of credential, such as an access key or a role.
+type CredentialType struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A few words for a person to choose by, such as `access key`. No two types of a driver have the same.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// All that a credential of this type holds, at least one of them required. A field that several types have is in each.
+	Fields        []*CredentialField `protobuf:"bytes,2,rep,name=fields,proto3" json:"fields,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CredentialType) Reset() {
+	*x = CredentialType{}
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CredentialType) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CredentialType) ProtoMessage() {}
+
+func (x *CredentialType) ProtoReflect() protoreflect.Message {
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CredentialType.ProtoReflect.Descriptor instead.
+func (*CredentialType) Descriptor() ([]byte, []int) {
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CredentialType) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CredentialType) GetFields() []*CredentialField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
 // A key of Provider.credentials. Its value is always text, and always secret.
-type Credential struct {
+type CredentialField struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Whether an account must have it: every account, or in a group every account that signs in that way.
+	// Whether a credential of this type must have it. The help of one that is not required says what holds without it.
 	Required bool `protobuf:"varint,2,opt,name=required,proto3" json:"required,omitempty"`
 	// Whether the value can have several lines, such as a key file's text.
 	Multiline bool `protobuf:"varint,3,opt,name=multiline,proto3" json:"multiline,omitempty"`
@@ -811,21 +860,21 @@ type Credential struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Credential) Reset() {
-	*x = Credential{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+func (x *CredentialField) Reset() {
+	*x = CredentialField{}
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Credential) String() string {
+func (x *CredentialField) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Credential) ProtoMessage() {}
+func (*CredentialField) ProtoMessage() {}
 
-func (x *Credential) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+func (x *CredentialField) ProtoReflect() protoreflect.Message {
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -836,82 +885,37 @@ func (x *Credential) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Credential.ProtoReflect.Descriptor instead.
-func (*Credential) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{12}
+// Deprecated: Use CredentialField.ProtoReflect.Descriptor instead.
+func (*CredentialField) Descriptor() ([]byte, []int) {
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *Credential) GetName() string {
+func (x *CredentialField) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-func (x *Credential) GetRequired() bool {
+func (x *CredentialField) GetRequired() bool {
 	if x != nil {
 		return x.Required
 	}
 	return false
 }
 
-func (x *Credential) GetMultiline() bool {
+func (x *CredentialField) GetMultiline() bool {
 	if x != nil {
 		return x.Multiline
 	}
 	return false
 }
 
-func (x *Credential) GetHelp() string {
+func (x *CredentialField) GetHelp() string {
 	if x != nil {
 		return x.Help
 	}
 	return ""
-}
-
-// The credentials of one way of signing in. At least one is required, so that an account shows which way it uses.
-type CredentialGroup struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Credentials   []*Credential          `protobuf:"bytes,1,rep,name=credentials,proto3" json:"credentials,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CredentialGroup) Reset() {
-	*x = CredentialGroup{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CredentialGroup) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CredentialGroup) ProtoMessage() {}
-
-func (x *CredentialGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CredentialGroup.ProtoReflect.Descriptor instead.
-func (*CredentialGroup) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{13}
-}
-
-func (x *CredentialGroup) GetCredentials() []*Credential {
-	if x != nil {
-		return x.Credentials
-	}
-	return nil
 }
 
 type CapabilitiesRequest struct {
@@ -2163,24 +2167,23 @@ const file_autark8s_adi_v1_adi_proto_rawDesc = "" +
 	"\n" +
 	"transports\x18\x04 \x03(\tR\n" +
 	"transports\"\x11\n" +
-	"\x0fDescribeRequest\"\xd6\x01\n" +
+	"\x0fDescribeRequest\"\x94\x01\n" +
 	"\x10DescribeResponse\x124\n" +
-	"\bsettings\x18\x01 \x03(\v2\x18.autark8s.adi.v1.SettingR\bsettings\x12=\n" +
-	"\vcredentials\x18\x02 \x03(\v2\x1b.autark8s.adi.v1.CredentialR\vcredentials\x12M\n" +
-	"\x11credential_groups\x18\x03 \x03(\v2 .autark8s.adi.v1.CredentialGroupR\x10credentialGroups\"a\n" +
+	"\bsettings\x18\x01 \x03(\v2\x18.autark8s.adi.v1.SettingR\bsettings\x12J\n" +
+	"\x10credential_types\x18\x02 \x03(\v2\x1f.autark8s.adi.v1.CredentialTypeR\x0fcredentialTypes\"a\n" +
 	"\aSetting\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
 	"\brequired\x18\x03 \x01(\bR\brequired\x12\x12\n" +
-	"\x04help\x18\x04 \x01(\tR\x04help\"n\n" +
-	"\n" +
-	"Credential\x12\x12\n" +
+	"\x04help\x18\x04 \x01(\tR\x04help\"^\n" +
+	"\x0eCredentialType\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x128\n" +
+	"\x06fields\x18\x02 \x03(\v2 .autark8s.adi.v1.CredentialFieldR\x06fields\"s\n" +
+	"\x0fCredentialField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\brequired\x18\x02 \x01(\bR\brequired\x12\x1c\n" +
 	"\tmultiline\x18\x03 \x01(\bR\tmultiline\x12\x12\n" +
-	"\x04help\x18\x04 \x01(\tR\x04help\"P\n" +
-	"\x0fCredentialGroup\x12=\n" +
-	"\vcredentials\x18\x01 \x03(\v2\x1b.autark8s.adi.v1.CredentialR\vcredentials\"L\n" +
+	"\x04help\x18\x04 \x01(\tR\x04help\"L\n" +
 	"\x13CapabilitiesRequest\x125\n" +
 	"\bprovider\x18\x01 \x01(\v2\x19.autark8s.adi.v1.ProviderR\bprovider\":\n" +
 	"\x14CapabilitiesResponse\x12\"\n" +
@@ -2289,8 +2292,8 @@ var file_autark8s_adi_v1_adi_proto_goTypes = []any{
 	(*DescribeRequest)(nil),         // 9: autark8s.adi.v1.DescribeRequest
 	(*DescribeResponse)(nil),        // 10: autark8s.adi.v1.DescribeResponse
 	(*Setting)(nil),                 // 11: autark8s.adi.v1.Setting
-	(*Credential)(nil),              // 12: autark8s.adi.v1.Credential
-	(*CredentialGroup)(nil),         // 13: autark8s.adi.v1.CredentialGroup
+	(*CredentialType)(nil),          // 12: autark8s.adi.v1.CredentialType
+	(*CredentialField)(nil),         // 13: autark8s.adi.v1.CredentialField
 	(*CapabilitiesRequest)(nil),     // 14: autark8s.adi.v1.CapabilitiesRequest
 	(*CapabilitiesResponse)(nil),    // 15: autark8s.adi.v1.CapabilitiesResponse
 	(*RecordsListRequest)(nil),      // 16: autark8s.adi.v1.RecordsListRequest
@@ -2327,64 +2330,63 @@ var file_autark8s_adi_v1_adi_proto_depIdxs = []int32{
 	39, // 3: autark8s.adi.v1.Change.update:type_name -> autark8s.adi.v1.Change.Update
 	2,  // 4: autark8s.adi.v1.Change.delete:type_name -> autark8s.adi.v1.RecordSet
 	11, // 5: autark8s.adi.v1.DescribeResponse.settings:type_name -> autark8s.adi.v1.Setting
-	12, // 6: autark8s.adi.v1.DescribeResponse.credentials:type_name -> autark8s.adi.v1.Credential
-	13, // 7: autark8s.adi.v1.DescribeResponse.credential_groups:type_name -> autark8s.adi.v1.CredentialGroup
-	12, // 8: autark8s.adi.v1.CredentialGroup.credentials:type_name -> autark8s.adi.v1.Credential
-	0,  // 9: autark8s.adi.v1.CapabilitiesRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 10: autark8s.adi.v1.RecordsListRequest.provider:type_name -> autark8s.adi.v1.Provider
-	2,  // 11: autark8s.adi.v1.RecordsListResponse.records:type_name -> autark8s.adi.v1.RecordSet
-	0,  // 12: autark8s.adi.v1.RecordsApplyRequest.provider:type_name -> autark8s.adi.v1.Provider
-	3,  // 13: autark8s.adi.v1.RecordsApplyRequest.changes:type_name -> autark8s.adi.v1.Change
-	0,  // 14: autark8s.adi.v1.ZoneGetRequest.provider:type_name -> autark8s.adi.v1.Provider
-	4,  // 15: autark8s.adi.v1.ZoneGetResponse.zone:type_name -> autark8s.adi.v1.Zone
-	0,  // 16: autark8s.adi.v1.ZoneEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
-	4,  // 17: autark8s.adi.v1.ZoneEnsureResponse.zone:type_name -> autark8s.adi.v1.Zone
-	0,  // 18: autark8s.adi.v1.ZoneDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 19: autark8s.adi.v1.WriterListRequest.provider:type_name -> autark8s.adi.v1.Provider
-	5,  // 20: autark8s.adi.v1.WriterListResponse.writers:type_name -> autark8s.adi.v1.Writer
-	0,  // 21: autark8s.adi.v1.WriterEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
-	5,  // 22: autark8s.adi.v1.WriterEnsureResponse.writer:type_name -> autark8s.adi.v1.Writer
-	40, // 23: autark8s.adi.v1.WriterEnsureResponse.credentials:type_name -> autark8s.adi.v1.WriterEnsureResponse.CredentialsEntry
-	0,  // 24: autark8s.adi.v1.WriterDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 25: autark8s.adi.v1.WriterGrantListRequest.provider:type_name -> autark8s.adi.v1.Provider
-	6,  // 26: autark8s.adi.v1.WriterGrantListResponse.grants:type_name -> autark8s.adi.v1.Grant
-	0,  // 27: autark8s.adi.v1.WriterGrantRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 28: autark8s.adi.v1.WriterRevokeRequest.provider:type_name -> autark8s.adi.v1.Provider
-	2,  // 29: autark8s.adi.v1.Change.Update.from:type_name -> autark8s.adi.v1.RecordSet
-	2,  // 30: autark8s.adi.v1.Change.Update.to:type_name -> autark8s.adi.v1.RecordSet
-	7,  // 31: autark8s.adi.v1.Driver.Version:input_type -> autark8s.adi.v1.VersionRequest
-	9,  // 32: autark8s.adi.v1.Driver.Describe:input_type -> autark8s.adi.v1.DescribeRequest
-	14, // 33: autark8s.adi.v1.Driver.Capabilities:input_type -> autark8s.adi.v1.CapabilitiesRequest
-	16, // 34: autark8s.adi.v1.Driver.RecordsList:input_type -> autark8s.adi.v1.RecordsListRequest
-	18, // 35: autark8s.adi.v1.Driver.RecordsApply:input_type -> autark8s.adi.v1.RecordsApplyRequest
-	20, // 36: autark8s.adi.v1.Driver.ZoneGet:input_type -> autark8s.adi.v1.ZoneGetRequest
-	22, // 37: autark8s.adi.v1.Driver.ZoneEnsure:input_type -> autark8s.adi.v1.ZoneEnsureRequest
-	24, // 38: autark8s.adi.v1.Driver.ZoneDelete:input_type -> autark8s.adi.v1.ZoneDeleteRequest
-	26, // 39: autark8s.adi.v1.Driver.WriterList:input_type -> autark8s.adi.v1.WriterListRequest
-	28, // 40: autark8s.adi.v1.Driver.WriterEnsure:input_type -> autark8s.adi.v1.WriterEnsureRequest
-	30, // 41: autark8s.adi.v1.Driver.WriterDelete:input_type -> autark8s.adi.v1.WriterDeleteRequest
-	32, // 42: autark8s.adi.v1.Driver.WriterGrantList:input_type -> autark8s.adi.v1.WriterGrantListRequest
-	34, // 43: autark8s.adi.v1.Driver.WriterGrant:input_type -> autark8s.adi.v1.WriterGrantRequest
-	36, // 44: autark8s.adi.v1.Driver.WriterRevoke:input_type -> autark8s.adi.v1.WriterRevokeRequest
-	8,  // 45: autark8s.adi.v1.Driver.Version:output_type -> autark8s.adi.v1.VersionResponse
-	10, // 46: autark8s.adi.v1.Driver.Describe:output_type -> autark8s.adi.v1.DescribeResponse
-	15, // 47: autark8s.adi.v1.Driver.Capabilities:output_type -> autark8s.adi.v1.CapabilitiesResponse
-	17, // 48: autark8s.adi.v1.Driver.RecordsList:output_type -> autark8s.adi.v1.RecordsListResponse
-	19, // 49: autark8s.adi.v1.Driver.RecordsApply:output_type -> autark8s.adi.v1.RecordsApplyResponse
-	21, // 50: autark8s.adi.v1.Driver.ZoneGet:output_type -> autark8s.adi.v1.ZoneGetResponse
-	23, // 51: autark8s.adi.v1.Driver.ZoneEnsure:output_type -> autark8s.adi.v1.ZoneEnsureResponse
-	25, // 52: autark8s.adi.v1.Driver.ZoneDelete:output_type -> autark8s.adi.v1.ZoneDeleteResponse
-	27, // 53: autark8s.adi.v1.Driver.WriterList:output_type -> autark8s.adi.v1.WriterListResponse
-	29, // 54: autark8s.adi.v1.Driver.WriterEnsure:output_type -> autark8s.adi.v1.WriterEnsureResponse
-	31, // 55: autark8s.adi.v1.Driver.WriterDelete:output_type -> autark8s.adi.v1.WriterDeleteResponse
-	33, // 56: autark8s.adi.v1.Driver.WriterGrantList:output_type -> autark8s.adi.v1.WriterGrantListResponse
-	35, // 57: autark8s.adi.v1.Driver.WriterGrant:output_type -> autark8s.adi.v1.WriterGrantResponse
-	37, // 58: autark8s.adi.v1.Driver.WriterRevoke:output_type -> autark8s.adi.v1.WriterRevokeResponse
-	45, // [45:59] is the sub-list for method output_type
-	31, // [31:45] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	12, // 6: autark8s.adi.v1.DescribeResponse.credential_types:type_name -> autark8s.adi.v1.CredentialType
+	13, // 7: autark8s.adi.v1.CredentialType.fields:type_name -> autark8s.adi.v1.CredentialField
+	0,  // 8: autark8s.adi.v1.CapabilitiesRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 9: autark8s.adi.v1.RecordsListRequest.provider:type_name -> autark8s.adi.v1.Provider
+	2,  // 10: autark8s.adi.v1.RecordsListResponse.records:type_name -> autark8s.adi.v1.RecordSet
+	0,  // 11: autark8s.adi.v1.RecordsApplyRequest.provider:type_name -> autark8s.adi.v1.Provider
+	3,  // 12: autark8s.adi.v1.RecordsApplyRequest.changes:type_name -> autark8s.adi.v1.Change
+	0,  // 13: autark8s.adi.v1.ZoneGetRequest.provider:type_name -> autark8s.adi.v1.Provider
+	4,  // 14: autark8s.adi.v1.ZoneGetResponse.zone:type_name -> autark8s.adi.v1.Zone
+	0,  // 15: autark8s.adi.v1.ZoneEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
+	4,  // 16: autark8s.adi.v1.ZoneEnsureResponse.zone:type_name -> autark8s.adi.v1.Zone
+	0,  // 17: autark8s.adi.v1.ZoneDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 18: autark8s.adi.v1.WriterListRequest.provider:type_name -> autark8s.adi.v1.Provider
+	5,  // 19: autark8s.adi.v1.WriterListResponse.writers:type_name -> autark8s.adi.v1.Writer
+	0,  // 20: autark8s.adi.v1.WriterEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
+	5,  // 21: autark8s.adi.v1.WriterEnsureResponse.writer:type_name -> autark8s.adi.v1.Writer
+	40, // 22: autark8s.adi.v1.WriterEnsureResponse.credentials:type_name -> autark8s.adi.v1.WriterEnsureResponse.CredentialsEntry
+	0,  // 23: autark8s.adi.v1.WriterDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 24: autark8s.adi.v1.WriterGrantListRequest.provider:type_name -> autark8s.adi.v1.Provider
+	6,  // 25: autark8s.adi.v1.WriterGrantListResponse.grants:type_name -> autark8s.adi.v1.Grant
+	0,  // 26: autark8s.adi.v1.WriterGrantRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 27: autark8s.adi.v1.WriterRevokeRequest.provider:type_name -> autark8s.adi.v1.Provider
+	2,  // 28: autark8s.adi.v1.Change.Update.from:type_name -> autark8s.adi.v1.RecordSet
+	2,  // 29: autark8s.adi.v1.Change.Update.to:type_name -> autark8s.adi.v1.RecordSet
+	7,  // 30: autark8s.adi.v1.Driver.Version:input_type -> autark8s.adi.v1.VersionRequest
+	9,  // 31: autark8s.adi.v1.Driver.Describe:input_type -> autark8s.adi.v1.DescribeRequest
+	14, // 32: autark8s.adi.v1.Driver.Capabilities:input_type -> autark8s.adi.v1.CapabilitiesRequest
+	16, // 33: autark8s.adi.v1.Driver.RecordsList:input_type -> autark8s.adi.v1.RecordsListRequest
+	18, // 34: autark8s.adi.v1.Driver.RecordsApply:input_type -> autark8s.adi.v1.RecordsApplyRequest
+	20, // 35: autark8s.adi.v1.Driver.ZoneGet:input_type -> autark8s.adi.v1.ZoneGetRequest
+	22, // 36: autark8s.adi.v1.Driver.ZoneEnsure:input_type -> autark8s.adi.v1.ZoneEnsureRequest
+	24, // 37: autark8s.adi.v1.Driver.ZoneDelete:input_type -> autark8s.adi.v1.ZoneDeleteRequest
+	26, // 38: autark8s.adi.v1.Driver.WriterList:input_type -> autark8s.adi.v1.WriterListRequest
+	28, // 39: autark8s.adi.v1.Driver.WriterEnsure:input_type -> autark8s.adi.v1.WriterEnsureRequest
+	30, // 40: autark8s.adi.v1.Driver.WriterDelete:input_type -> autark8s.adi.v1.WriterDeleteRequest
+	32, // 41: autark8s.adi.v1.Driver.WriterGrantList:input_type -> autark8s.adi.v1.WriterGrantListRequest
+	34, // 42: autark8s.adi.v1.Driver.WriterGrant:input_type -> autark8s.adi.v1.WriterGrantRequest
+	36, // 43: autark8s.adi.v1.Driver.WriterRevoke:input_type -> autark8s.adi.v1.WriterRevokeRequest
+	8,  // 44: autark8s.adi.v1.Driver.Version:output_type -> autark8s.adi.v1.VersionResponse
+	10, // 45: autark8s.adi.v1.Driver.Describe:output_type -> autark8s.adi.v1.DescribeResponse
+	15, // 46: autark8s.adi.v1.Driver.Capabilities:output_type -> autark8s.adi.v1.CapabilitiesResponse
+	17, // 47: autark8s.adi.v1.Driver.RecordsList:output_type -> autark8s.adi.v1.RecordsListResponse
+	19, // 48: autark8s.adi.v1.Driver.RecordsApply:output_type -> autark8s.adi.v1.RecordsApplyResponse
+	21, // 49: autark8s.adi.v1.Driver.ZoneGet:output_type -> autark8s.adi.v1.ZoneGetResponse
+	23, // 50: autark8s.adi.v1.Driver.ZoneEnsure:output_type -> autark8s.adi.v1.ZoneEnsureResponse
+	25, // 51: autark8s.adi.v1.Driver.ZoneDelete:output_type -> autark8s.adi.v1.ZoneDeleteResponse
+	27, // 52: autark8s.adi.v1.Driver.WriterList:output_type -> autark8s.adi.v1.WriterListResponse
+	29, // 53: autark8s.adi.v1.Driver.WriterEnsure:output_type -> autark8s.adi.v1.WriterEnsureResponse
+	31, // 54: autark8s.adi.v1.Driver.WriterDelete:output_type -> autark8s.adi.v1.WriterDeleteResponse
+	33, // 55: autark8s.adi.v1.Driver.WriterGrantList:output_type -> autark8s.adi.v1.WriterGrantListResponse
+	35, // 56: autark8s.adi.v1.Driver.WriterGrant:output_type -> autark8s.adi.v1.WriterGrantResponse
+	37, // 57: autark8s.adi.v1.Driver.WriterRevoke:output_type -> autark8s.adi.v1.WriterRevokeResponse
+	44, // [44:58] is the sub-list for method output_type
+	30, // [30:44] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_autark8s_adi_v1_adi_proto_init() }

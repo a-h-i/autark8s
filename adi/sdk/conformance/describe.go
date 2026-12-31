@@ -20,7 +20,7 @@ import (
 )
 
 // Describe tests what a driver says it takes against a working account. It calls no operation but describe, and prints
-// no value of the account. Run calls it with its own account; a driver with several ways of signing in calls it with an
+// no value of the account. Run calls it with its own account; a driver with several credential types calls it with an
 // account for each of the others.
 func Describe(t *testing.T, driver grpc.ClientConnInterface, account *adiv1.Provider) {
 	description := describe(t, driver)
@@ -33,6 +33,10 @@ func Describe(t *testing.T, driver grpc.ClientConnInterface, account *adiv1.Prov
 // account in turn. Without an optional key, such as a server's port, the driver signs in wherever its default points, so
 // give it only an account whose credentials may go there, such as a fake's. Run never calls it.
 func Omissions(t *testing.T, driver grpc.ClientConnInterface, account *adiv1.Provider) {
+	accounts, fault := withoutEachKey(describe(t, driver), account)
+	if fault != "" {
+		t.Fatalf("describe: %s", fault)
+	}
 	// Not patient: a default can point at a provider that is not there.
 	once := adiv1.NewDriverClient(timed{driver, t})
 	try := func(name string, account *adiv1.Provider, refused bool) {
@@ -44,7 +48,7 @@ func Omissions(t *testing.T, driver grpc.ClientConnInterface, account *adiv1.Pro
 		})
 	}
 	try("with every key", account, false)
-	for _, without := range withoutEachKey(describe(t, driver), account) {
+	for _, without := range accounts {
 		try("without "+without.key, without.account, without.required)
 	}
 }
@@ -77,8 +81,7 @@ func omissionFault(refused bool, err error) string {
 // malformed gives what is wrong with a description by itself.
 func malformed(description *adiv1.DescribeResponse) []string {
 	var faults []string
-	seen := map[string]bool{}
-	check := func(name, help string) {
+	check := func(seen map[string]bool, name, help string) {
 		switch {
 		case name == "":
 			faults = append(faults, "a key has no name")
@@ -90,24 +93,63 @@ func malformed(description *adiv1.DescribeResponse) []string {
 			faults = append(faults, name+" lacks one line of help")
 		}
 	}
+	settings := map[string]bool{}
 	for _, setting := range description.GetSettings() {
-		check(setting.GetName(), setting.GetHelp())
+		check(settings, setting.GetName(), setting.GetHelp())
 		if setting.GetKind() == "" {
 			faults = append(faults, setting.GetName()+" has no kind")
 		}
 	}
-	for _, credential := range description.GetCredentials() {
-		check(credential.GetName(), credential.GetHelp())
+	types := description.GetCredentialTypes()
+	if len(types) == 0 {
+		faults = append(faults, "there is no credential type")
 	}
-	for i, group := range description.GetCredentialGroups() {
-		if !slices.ContainsFunc(group.GetCredentials(), (*adiv1.Credential).GetRequired) {
-			faults = append(faults, fmt.Sprintf("credential group %d has no required key", i+1))
+	names := map[string]bool{}
+	for i, credentialType := range types {
+		name := credentialType.GetName()
+		switch {
+		case strings.TrimSpace(name) == "" || strings.Contains(name, "\n"):
+			faults = append(faults, fmt.Sprintf("credential type %d lacks a name of one line", i+1))
+		case names[name]:
+			faults = append(faults, "two credential types have the name "+name)
 		}
-		for _, credential := range group.GetCredentials() {
-			check(credential.GetName(), credential.GetHelp())
+		names[name] = true
+		seen := maps.Clone(settings)
+		for _, field := range credentialType.GetFields() {
+			check(seen, field.GetName(), field.GetHelp())
+		}
+		if len(required(credentialType)) == 0 {
+			faults = append(faults, fmt.Sprintf("the credential type %q has no required field", name))
+			continue
+		}
+		for j, other := range types {
+			if i != j && holds(other, required(credentialType)) {
+				faults = append(faults, fmt.Sprintf("the credential type %q has all the required fields of %q", other.GetName(), name))
+			}
 		}
 	}
 	return faults
+}
+
+// required gives the names of a type's required fields.
+func required(credentialType *adiv1.CredentialType) []string {
+	var names []string
+	for _, field := range credentialType.GetFields() {
+		if field.GetRequired() {
+			names = append(names, field.GetName())
+		}
+	}
+	return names
+}
+
+// holds says whether a type has a field of each name.
+func holds(credentialType *adiv1.CredentialType, names []string) bool {
+	for _, name := range names {
+		if !slices.ContainsFunc(credentialType.GetFields(), func(field *adiv1.CredentialField) bool { return field.GetName() == name }) {
+			return false
+		}
+	}
+	return true
 }
 
 // mismatches gives where a working account is not what the description says.
@@ -129,23 +171,14 @@ func mismatches(description *adiv1.DescribeResponse, account *adiv1.Provider) []
 		faults = append(faults, "the setting "+name+" of the account is not described")
 	}
 
-	credentials := maps.Clone(account.GetCredentials())
-	described := description.GetCredentials()
-	groups := groupsOf(description, account)
-	if len(description.GetCredentialGroups()) > 0 && len(groups) != 1 {
-		faults = append(faults, fmt.Sprintf("the account has credentials of %d groups, want 1", len(groups)))
+	credentialType, fault := typeOf(description, account)
+	if fault != "" {
+		return append(faults, fault)
 	}
-	for _, group := range groups {
-		described = slices.Concat(described, group.GetCredentials())
-	}
-	for _, credential := range described {
-		if _, given := credentials[credential.GetName()]; !given && credential.GetRequired() {
-			faults = append(faults, "the credential "+credential.GetName()+" is required, and the account works without it")
+	for _, name := range slices.Sorted(maps.Keys(account.GetCredentials())) {
+		if !holds(credentialType, []string{name}) {
+			faults = append(faults, fmt.Sprintf("the credential type %q has no field %s, and the account has it", credentialType.GetName(), name))
 		}
-		delete(credentials, credential.GetName())
-	}
-	for _, name := range slices.Sorted(maps.Keys(credentials)) {
-		faults = append(faults, "the credential "+name+" of the account is not described")
 	}
 	return faults
 }
@@ -161,18 +194,24 @@ func hasKind(value *structpb.Value, kind string) bool {
 	return kind != sdk.Text && kind != sdk.Number
 }
 
-// groupsOf gives the credential groups that the account has a credential of.
-func groupsOf(description *adiv1.DescribeResponse, account *adiv1.Provider) []*adiv1.CredentialGroup {
-	var groups []*adiv1.CredentialGroup
-	for _, group := range description.GetCredentialGroups() {
-		if slices.ContainsFunc(group.GetCredentials(), func(credential *adiv1.Credential) bool {
-			_, given := account.GetCredentials()[credential.GetName()]
-			return given
-		}) {
-			groups = append(groups, group)
+// typeOf gives the type of the account's credential, the one whose required fields are all there, or what is wrong.
+func typeOf(description *adiv1.DescribeResponse, account *adiv1.Provider) (*adiv1.CredentialType, string) {
+	var fitting []*adiv1.CredentialType
+	var names []string
+	for _, credentialType := range description.GetCredentialTypes() {
+		lacks := func(name string) bool {
+			_, given := account.GetCredentials()[name]
+			return !given
+		}
+		if !slices.ContainsFunc(required(credentialType), lacks) {
+			fitting = append(fitting, credentialType)
+			names = append(names, credentialType.GetName())
 		}
 	}
-	return groups
+	if len(fitting) != 1 {
+		return nil, fmt.Sprintf("the account has all the required fields of %d credential types %q, want 1", len(fitting), names)
+	}
+	return fitting[0], ""
 }
 
 // lacking is an account without one of its keys.
@@ -182,8 +221,13 @@ type lacking struct {
 	account  *adiv1.Provider
 }
 
-// withoutEachKey gives a working account without one described key at a time, for each key it has.
-func withoutEachKey(description *adiv1.DescribeResponse, account *adiv1.Provider) []lacking {
+// withoutEachKey gives a working account without one described key at a time, for each key it has, or what is wrong with
+// its credential.
+func withoutEachKey(description *adiv1.DescribeResponse, account *adiv1.Provider) ([]lacking, string) {
+	credentialType, fault := typeOf(description, account)
+	if fault != "" {
+		return nil, fault
+	}
 	var accounts []lacking
 	for _, setting := range description.GetSettings() {
 		if _, given := account.GetSettings().GetFields()[setting.GetName()]; given {
@@ -192,16 +236,12 @@ func withoutEachKey(description *adiv1.DescribeResponse, account *adiv1.Provider
 			accounts = append(accounts, lacking{setting.GetName(), setting.GetRequired(), without})
 		}
 	}
-	credentials := description.GetCredentials()
-	for _, group := range groupsOf(description, account) {
-		credentials = slices.Concat(credentials, group.GetCredentials())
-	}
-	for _, credential := range credentials {
-		if _, given := account.GetCredentials()[credential.GetName()]; given {
+	for _, field := range credentialType.GetFields() {
+		if _, given := account.GetCredentials()[field.GetName()]; given {
 			without := proto.CloneOf(account)
-			delete(without.GetCredentials(), credential.GetName())
-			accounts = append(accounts, lacking{credential.GetName(), credential.GetRequired(), without})
+			delete(without.GetCredentials(), field.GetName())
+			accounts = append(accounts, lacking{field.GetName(), field.GetRequired(), without})
 		}
 	}
-	return accounts
+	return accounts, ""
 }

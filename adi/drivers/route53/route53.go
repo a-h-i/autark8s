@@ -35,7 +35,7 @@ func driver(version string, client aws.HTTPClient) sdk.Driver {
 	return sdk.Driver{
 		Name:        "route53",
 		Version:     version,
-		Description: sdk.Describe(settings{}, credentials{}),
+		Description: sdk.Describe(settings{}, credentials{}, "access key", "role"),
 		Capabilities: func(map[string]any) ([]string, error) {
 			return []string{sdk.Zones, sdk.WriterGrants, sdk.AtomicBatch}, nil
 		},

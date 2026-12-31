@@ -271,8 +271,8 @@ func TestExecOnTheWire(t *testing.T) {
 				{"name": "state", "kind": "text", "required": true, "help": "File that holds the provider's state"},
 				{"name": "declares", "kind": "list", "required": false, "help": "Capabilities to declare; none when absent"},
 				{"name": "panics", "kind": "yes-no", "required": false, "help": "Whether records-list panics; no when absent"}],
-			"credentials": [{"name": "token", "required": true, "multiline": false, "help": "Token of the account"}],
-			"credentialGroups": []}`},
+			"credentialTypes": [{"name": "token", "fields": [
+				{"name": "token", "required": true, "multiline": false, "help": "Token of the account"}]}]}`},
 		{"grant a writer", "writer-grant", `{` + p + `, "zone":"example.com", "principal":"principal-1"}`, 0, `{}`},
 		{"writer grant ownership", "writer-grant-list", `{` + p + `, "zone":"example.com"}`, 0,
 			`{"grants":[{"principal":"principal-1","foreign":false},{"principal":"principal-2","foreign":true}]}`},

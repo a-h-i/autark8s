@@ -58,7 +58,9 @@ func Driver() sdk.Driver {
 				{Name: "declares", Kind: "list", Help: "Capabilities to declare; none when absent"},
 				{Name: "panics", Kind: "yes-no", Help: "Whether records-list panics; no when absent"},
 			},
-			Credentials: []*adiv1.Credential{{Name: "token", Required: true, Help: "Token of the account"}},
+			CredentialTypes: []*adiv1.CredentialType{
+				{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", Required: true, Help: "Token of the account"}}},
+			},
 		},
 		Capabilities: func(settings map[string]any) ([]string, error) {
 			var s Settings

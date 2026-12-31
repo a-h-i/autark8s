@@ -171,15 +171,16 @@ message VersionResponse {
 
 message DescribeRequest {}
 
-// A name is in it once, whichever list it is in.
 message DescribeResponse {
-  // In the order to ask for them, as the credentials are.
+  // In the order to ask for them, as a credential type's fields are. No setting has the name of a credential's field.
   repeated Setting settings = 1;
-  // The credentials every account has. The rest are in credential_groups.
-  repeated Credential credentials = 2;
-  // The ways of signing in, the first the one to offer. An account has the credentials of exactly one group, and none of
-  // another's. Empty when there is nothing to choose.
-  repeated CredentialGroup credential_groups = 3;
+  // The types of credential the driver takes, at least one, in the order to offer them. An account has one credential,
+  // of one type.
+  //
+  // A given credential is of the type whose required fields are all there. No type's fields, required or optional,
+  // contain all the required fields of another type, since a credential of the one would then also fit the other. A
+  // caller refuses a credential that fits no type or several, and one with a field its type does not have.
+  repeated CredentialType credential_types = 2;
 }
 
 // A key of Provider.settings.
@@ -194,20 +195,23 @@ message Setting {
   string help = 4;
 }
 
-// A key of Provider.credentials. Its value is always text, and always secret.
-message Credential {
+// One type of credential, such as an access key or a role.
+message CredentialType {
+  // A few words for a person to choose by, such as `access key`. No two types of a driver have the same.
   string name = 1;
-  // Whether an account must have it: every account, or in a group every account that signs in that way.
+  // All that a credential of this type holds, at least one of them required. A field that several types have is in each.
+  repeated CredentialField fields = 2;
+}
+
+// A key of Provider.credentials. Its value is always text, and always secret.
+message CredentialField {
+  string name = 1;
+  // Whether a credential of this type must have it. The help of one that is not required says what holds without it.
   bool required = 2;
   // Whether the value can have several lines, such as a key file's text.
   bool multiline = 3;
   // One line for a person: what it is.
   string help = 4;
-}
-
-// The credentials of one way of signing in. At least one is required, so that an account shows which way it uses.
-message CredentialGroup {
-  repeated Credential credentials = 1;
 }
 
 message CapabilitiesRequest {
