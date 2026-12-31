@@ -158,7 +158,7 @@ Pull request 8 is a stack of three:
 - **The writes, built:** `repo set`, `repo host-keys`, `host add`, `host configure` and `host install` check every text before the first write. A host's passphrase is one of the secrets of an `entail` plan, so every passphrase and the hosts' password are encrypted before the first is written.
 - **`check` and Tab, built:** `topology-schema` takes its files from `Project.Faults`, which adds the faults between the files that `topology.CheckAcross` finds. The lines about retention and every name Tab offers come from the facade. Tab still reads no file that is a link, and still offers the VMs of a cluster file that is half written.
 
-Known limit: each play of a host command reads the project again, so the real run can use other files than the dry run showed.
+Known limit: a host play does not catch an edit of `group_vars` or `host_vars` made after its comparison, while it runs. It does not see an edit of `ansible.cfg` or of the collections between its dry run and its real run, nor of an inventory of the person's own. `host replace-drive` compares before its first write, and not between the rounds that fill a drive ([the project model](../../the-project-model.md)).
 
 Known limit: the secrets of a plan are written together, just before its other files. When `component add` of LGTM can't write them, it writes the rest and names the command that makes them.
 

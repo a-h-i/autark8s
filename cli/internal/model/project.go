@@ -22,6 +22,8 @@ type Project struct {
 	settings *Settings
 	// read holds what the clusters' files read, so that each file is read once for all of them.
 	read *Files
+	// listed is the names that Topology read the files of; nil before it.
+	listed listing
 }
 
 // Open is the project at root.

@@ -333,7 +333,7 @@ func (s *Settings) ForHosts() (used HostSettings, err error) {
 	if err := s.root.Get("trust", "roots").Decode(&roots); err != nil {
 		return used, fmt.Errorf("%s: trust.roots: %w", project.File, err)
 	}
-	if used.TrustRoots, err = trustroots.Inventory(os.ReadFile, s.project.root, roots); err != nil {
+	if used.TrustRoots, err = trustroots.Inventory(s.project.read.Text, s.project.root, roots); err != nil {
 		return used, err
 	}
 	if used.Ingest, used.IngestAddress, err = s.HostIngest("admins", "trust"); err != nil {
