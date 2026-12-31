@@ -274,7 +274,7 @@ func (e *Engine) Attach(ctx context.Context, vswitchID, serverID string) (protoc
 		}
 		if err != nil {
 			if added && madeNothing(err) {
-				if forgetErr := e.store.inTx(ctx, func(tx storeTx) error { return tx.detach(ctx, v.ID, s.ID) }); forgetErr != nil {
+				if forgetErr := e.store.inTx(ctx, func(tx storeTx) error { _, err := tx.detach(ctx, v.ID, s.ID); return err }); forgetErr != nil {
 					return protocol.ProviderVSwitch{}, errors.Join(err, forgetErr)
 				}
 			}
@@ -301,10 +301,15 @@ func (e *Engine) Detach(ctx context.Context, vswitchID, serverID string) (protoc
 			return protocol.ProviderVSwitch{}, insideFailed(s.Order.Namespace, err)
 		}
 	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.detach(ctx, v.ID, s.ID) }); err != nil {
+	var detached bool
+	if err := e.store.inTx(ctx, func(tx storeTx) (err error) { detached, err = tx.detach(ctx, v.ID, s.ID); return err }); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
-	return e.recordedVSwitchView(ctx, v.ID)
+	view, err := e.recordedVSwitchView(ctx, v.ID)
+	if err == nil && !detached {
+		serve.NothingRemoved(ctx)
+	}
+	return view, err
 }
 
 // pair reads a vSwitch and a server, and holds them to one namespace.

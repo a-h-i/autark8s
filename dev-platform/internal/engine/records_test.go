@@ -74,10 +74,12 @@ func TestRecordsFromDNS(t *testing.T) {
 	if got, err := w.client.Records(ctx, "dev"); err != nil || !slices.Equal(got, want) {
 		t.Fatalf("list: %v %v", got, err)
 	}
-	for _, want := range []bool{true, false} {
-		result, err := w.client.RemoveRecord(ctx, "dev", "api.lab")
-		if err != nil || result.Changed != want || result.Name != "api."+labZone {
-			t.Fatalf("remove: %v %v", result, err)
+	notices := 0
+	client := w.client.OnNothingRemoved(func() { notices++ })
+	for i, want := range []bool{true, false} {
+		result, err := client.RemoveRecord(ctx, "dev", "api.lab")
+		if err != nil || result.Changed != want || result.Name != "api."+labZone || notices != i {
+			t.Fatalf("remove: %v %v, %d notices", result, err, notices)
 		}
 	}
 	if _, err := w.client.RemoveRecord(ctx, "dev", "external"); err == nil || !strings.Contains(err.Error(), "external."+devSuffix+" changed during the update: try again") {
