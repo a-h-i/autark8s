@@ -34,13 +34,13 @@ What is wanted and why is in [outline.md](outline.md), and what was decided in [
 6. **Recovers** with `talosctl bootstrap --recover-from`, without `--recover-skip-hash-check`, and submits it once.
 7. **Reads the outcome from etcd,** not from the exit code: `talosctl` exits 0 for a file that etcd refuses. It ends in one of four ways, each with its own message:
    - **not submitted:** nothing changed;
-   - **etcd runs;**
+   - **etcd runs,** also when the connection broke after the file was sent;
    - **etcd refused the file:** the error, and that the node waits again;
-   - **unknown,** when the connection is lost: don't recover or wipe again, and which commands only look.
+   - **unknown,** when the node can't be asked any more, etcd has not started within five minutes, or the command is interrupted after the file was sent: don't recover or wipe again, and which commands only look.
 
-**Why the time, and not a fixed step:** each restore has to end above every revision the cluster ever reached, also when an older snapshot is restored after a newer one. The time does that with nothing to remember, as long as the cluster writes fewer than 1,000 revisions a second on average. It is the node's time, which Talos has synchronized before it takes a bootstrap, not that of the operator's machine. If it is not above the snapshot's revision, `restore` refuses.
+**Why the time, and not a fixed step:** each restore has to end above every revision the cluster ever reached, also when an older snapshot is restored after a newer one. The time does that with nothing to remember, as long as the cluster writes fewer than 1,000 revisions a second on average. It is the node's time, which Talos has synchronized before it takes a bootstrap, not that of the operator's machine. If it is not above the snapshot's revision, or is before the time in the file's name, `restore` refuses.
 
-**Talos 1.15 or newer.** On 1.14 `restore` refuses, and the pages keep their steps by hand: that version has no `etcdmembershipstatus`, and a refused file leaves data that has to be wiped.
+**Talos 1.15 or newer,** by what the node runs, not by the topology file. On 1.14 `restore` refuses, and the pages keep their steps by hand: that version has no `etcdmembershipstatus`, and a refused file leaves data that has to be wiped.
 
 ## The iterations
 
