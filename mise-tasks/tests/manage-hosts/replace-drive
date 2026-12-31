@@ -244,6 +244,14 @@ PY
   refused "virtio-OTHER is not a drive of the system array of m, which has $s1 and $s2"
 }
 
+@test "a host file edited after it was shown stops --old before any write" {
+  echo "echo '# edited' >>'$fx/topology/hosts/m.yaml'" >"$host/before-1"
+  replace --old "$s2" --apply
+  [ "$status" -ne 0 ]
+  says "topology/hosts/m.yaml changed" "nothing was changed: run this again"
+  untouched
+}
+
 # new_drive: s2 is gone, and s3, a drive with another customer's system, is in its place. Its tools change the host as the real ones do.
 new_drive() {
   rm -rf "$host" && python3 -I "$repo/ansible/ansible_collections/autark8s/host/tests/unit/plugins/replace_drive_host.py" "$host" new
@@ -302,6 +310,26 @@ filled() {
   says "Being copied: md127 (/) 25%" "m can start from either drive, and may be rebooted"
   [[ ${output%%may be rebooted*} == *"Being copied: md127"* ]]
   untouched
+}
+
+@test "variables edited after they were shown stop --new before any write" {
+  new_drive
+  echo "echo 'mine: 1' >>'$fx/ansible/inventory/host_vars/m.yml'" >"$host/before-1"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "ansible/inventory/host_vars/m.yml changed" "nothing was changed: run this again"
+  untouched
+}
+
+@test "a host file edited once the drive is being filled does not stop the filling" {
+  new_drive
+  echo "echo 'broken: [' >>'$fx/topology/hosts/m.yaml'" >"$host/before-3"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  grep -q broken "$fx/topology/hosts/m.yaml"
+  filled 11
 }
 
 @test "scenario 7: --new with the drive that holds the system is refused" {

@@ -2,8 +2,13 @@
 [project]
 name = "autark8s-host-unit-tests"
 version = "0"
-requires-python = ">=3.12"
-dependencies = ["cryptography==51.0.1", "pytest==9.2.0", "pytest-cov==7.1.0"]
+requires-python = ">=3.13"
+dependencies = [
+    "ansible-core==2.22.1",
+    "cryptography==51.0.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+]
 
 [tool.uv]
 package = false
@@ -12,3 +17,7 @@ package = false
 # The folder that holds ansible_collections/, so a test imports a plugin as Ansible names it.
 pythonpath = ["../../../../.."]
 addopts = ["-p", "no:cacheprovider", "--import-mode=importlib"]
+
+[tool.coverage.report]
+# The collection's folders have no __init__.py. Without this, a file that no test loads is left out of the figure.
+include_namespace_packages = true

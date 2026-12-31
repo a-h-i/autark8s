@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -32,6 +33,32 @@ type Subnet struct {
 	Mask    *int
 	Gateway string
 }
+
+// ParseSubnet reads a subnet given as <network>/<mask>=<gateway>; CheckSubnets judges its values.
+func ParseSubnet(text string) (Subnet, error) {
+	network, gateway, _ := strings.Cut(text, "=")
+	p, err := netip.ParsePrefix(network)
+	if err != nil || gateway == "" {
+		return Subnet{}, fmt.Errorf("subnet %q: write it as <network>/<mask>=<gateway>", text)
+	}
+	mask := p.Bits()
+	return Subnet{IP: p.Addr().String(), Mask: &mask, Gateway: gateway}, nil
+}
+
+// ParseBlock reads an address block given as <address>/<prefix>, a bare address being that one address.
+func ParseBlock(text string) (AddressBlock, error) {
+	if addr, err := netip.ParseAddr(text); err == nil && addr.Zone() == "" {
+		return AddressBlock{IP: addr.String(), Prefix: addr.BitLen()}, nil
+	}
+	p, err := netip.ParsePrefix(text)
+	if err != nil {
+		return AddressBlock{}, fmt.Errorf("address %q: write it as <address>/<prefix>", text)
+	}
+	return AddressBlock{IP: p.Addr().String(), Prefix: p.Bits()}, nil
+}
+
+// CIDR is the block's address and prefix.
+func (b AddressBlock) CIDR() string { return fmt.Sprintf("%s/%d", b.IP, b.Prefix) }
 
 // CIDR is the subnet's address and mask.
 func (s Subnet) CIDR() string { return fmt.Sprintf("%s/%d", s.IP, *s.Mask) }
@@ -89,16 +116,26 @@ func RoutingTables(subnets []Subnet) map[string]int {
 	return tables
 }
 
+// AddressError is a cluster's address block that no subnet of the vSwitch takes.
+type AddressError struct {
+	Cluster string
+	Block   AddressBlock
+}
+
+func (e *AddressError) Error() string {
+	return fmt.Sprintf("%s address %s is not an aligned IPv4 block inside a subnet of the vSwitch", e.Cluster, e.Block.CIDR())
+}
+
 // CheckAddresses refuses a cluster's address block that is not an aligned IPv4 block inside one of the subnets.
 func CheckAddresses(blocks map[string][]AddressBlock, subnets []Subnet) error {
 	for _, c := range slices.Sorted(maps.Keys(blocks)) {
 		for _, b := range blocks[c] {
-			block, err := netip.ParsePrefix(fmt.Sprintf("%s/%d", b.IP, b.Prefix))
+			block, err := netip.ParsePrefix(b.CIDR())
 			if err != nil || !block.Addr().Is4() || block.Masked() != block || !slices.ContainsFunc(subnets, func(s Subnet) bool {
 				p, _ := netip.ParsePrefix(s.CIDR())
 				return p.Bits() <= block.Bits() && p.Contains(block.Addr())
 			}) {
-				return fmt.Errorf("%s assigned address %s outside refreshed subnets", c, b.IP)
+				return &AddressError{c, b}
 			}
 		}
 	}

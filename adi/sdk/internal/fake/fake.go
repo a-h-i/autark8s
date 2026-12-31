@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
@@ -23,10 +24,10 @@ const Token = "sentinel-token-of-the-fake-provider"
 type Settings struct {
 	// State is the provider's file.
 	State string `json:"state"`
-	// Declares are the capabilities the driver declares.
-	Declares []string `json:"declares"`
-	// Panics makes records-list panic.
-	Panics bool `json:"panics"`
+	// Declares are the capabilities the driver declares, with spaces between them.
+	Declares string `json:"declares"`
+	// Panics makes records-list panic when it is not 0.
+	Panics int `json:"panics"`
 }
 
 // State is what the provider holds.
@@ -52,20 +53,33 @@ func Driver() sdk.Driver {
 	return sdk.Driver{
 		Name:    "fake",
 		Version: "1.2.3",
+		Description: &adiv1.DescribeResponse{
+			Settings: []*adiv1.Setting{
+				{Name: "state", DataType: sdk.String, Required: true, Help: "File that holds the provider's state"},
+				{Name: "declares", DataType: sdk.String, Help: "Capabilities to declare, with spaces between them; none when absent"},
+				{Name: "panics", DataType: sdk.Number, Help: "1 to make records-list panic; 0 when absent"},
+			},
+			CredentialTypes: []*adiv1.CredentialType{
+				{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", Required: true, Help: "Token of the account"}}},
+			},
+		},
 		Capabilities: func(settings map[string]any) ([]string, error) {
 			var s Settings
 			err := sdk.Decode(settings, &s)
-			return s.Declares, err
+			return strings.Fields(s.Declares), err
 		},
 		Open: func(_ context.Context, settings map[string]any, credentials map[string]string) (sdk.Provider, error) {
 			var s Settings
 			if err := sdk.Decode(settings, &s); err != nil {
 				return nil, err
 			}
+			if s.State == "" || credentials["token"] == "" {
+				return nil, sdk.Errorf(sdk.InvalidArgument, "the setting state or the credential token is missing")
+			}
 			if credentials["token"] != Token {
 				return nil, sdk.Errorf(sdk.Unauthenticated, "the provider refused the token")
 			}
-			return &provider{path: s.State, panics: s.Panics}, nil
+			return &provider{path: s.State, panics: s.Panics != 0}, nil
 		},
 	}
 }

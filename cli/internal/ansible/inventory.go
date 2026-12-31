@@ -16,25 +16,11 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 type object = map[string]any
-
-// Inventory is the inventory of all the project's hosts for a run on the selected ones, or nil when the person gives their own in
-// ANSIBLE_INVENTORY.
-func Inventory(env tool.Env, p *model.Project, selected []string) ([]byte, error) {
-	if env.Get("ANSIBLE_INVENTORY") != "" {
-		return nil, nil
-	}
-	raw, err := inventory(p, selected)
-	if err != nil {
-		return nil, fmt.Errorf("inventory: %w", err)
-	}
-	return raw, nil
-}
 
 func inventory(p *model.Project, selected []string) ([]byte, error) {
 	names, err := p.Hosts()
@@ -163,13 +149,17 @@ func hostVars(h object, defaults []any, ingest string) object {
 	if dns, ok := h["dns"].(object); ok {
 		defaults = []any{dns["primary"], dns["secondary"]}
 	}
-	return object{
+	vars := object{
 		"ansible_host": h["address"], "provider_id": h["provider_id"],
 		"storage": storage, "hardware_drives": ids, "uplink_mac": uplink["mac"],
 		"resolvers_servers": defaults, "clusters": []any{},
 		// A host's own variable, which none of the project's group_vars override.
 		"alloy_ingest_url": ingest,
 	}
+	if gateway, ok := uplink["gateway"]; ok {
+		vars["uplink_gateway"] = gateway
+	}
+	return vars
 }
 
 // clusterVLAN is the VLAN of the vSwitch the cluster is on, or nil when it is on none.

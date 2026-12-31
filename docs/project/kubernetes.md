@@ -15,6 +15,8 @@ kubernetes/
     ├── <cluster>.autark8s.yaml  the platform's release, and what applies it
     ├── cluster-vars.yaml        generated: the cluster's name and node network
     ├── lb-pools.yaml            generated: one entry per public address block of the cluster
+    ├── etcd-backup.yaml         generated: what applies etcd-backup/, while the cluster has a snapshot schedule
+    ├── etcd-backup/             generated, but for the bucket's key, etcd-backup-s3.sops.yaml
     ├── controllers/             CRDs, operators and controllers
     │   ├── adi-bridge-tsig.sops.yaml
     │   │                        generated: TSIG keys for each DNS provider, when DNS writer files and opted-in ACME issuers (in topology/clusters/<cluster>.yaml) exist
@@ -41,7 +43,7 @@ autark8s cluster sync <cluster> --files-only
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - It pins the release's content as well as its tag: it reads the digest of autark8s's own release and verifies its signature. For a mirror or a fork, give the digest with `--digest sha256:...`.
-- `cluster-vars.yaml` (which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN`, `ACME_EMAIL` when `certificates.issuers.letsencrypt-dns01.acme.email` is set, and `CLUSTER_ISSUER` when the cluster's topology file sets `certificates.default_issuer` or lists a sole issuer) comes from the cluster's topology file and from `dns.infra.zone` and `certificates.issuers` in `autark8s.yaml`; `lb-pools.yaml` comes from its vSwitch file.
+- `cluster-vars.yaml` (which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN`, `CLUSTER_ISSUER` when the cluster has a [default issuer](topology.md#certificatesissuers-which-issuers-a-cluster-runs), and `ACME_EMAIL` when `certificates.issuers.letsencrypt-dns01.acme.email` is set) comes from the cluster's topology file and from `dns.infra.zone` and `certificates.issuers` in `autark8s.yaml`; `lb-pools.yaml` comes from its vSwitch file.
 - `controllers/generated/`, `configs/generated/`, and the `adi-bridge-tsig.sops.yaml` files come from:
   - the cluster's topology file and its hosts' files;
   - `observability.ingest`, `trust.roots`, `dns`, and `certificates.issuers` in `autark8s.yaml`;
@@ -50,6 +52,7 @@ autark8s cluster sync <cluster> --files-only
 - `apps/lgtm/generated/` of the cluster that is the project's ingest comes from every cluster's `telemetry.signals`, from `apps/lgtm/alertmanager/` and from which keys of `apps/lgtm/alertmanager-slack.sops.yaml` have a value. `cluster sync` of any cluster writes it. It lists the folder in `apps/lgtm/kustomization.yaml`, and `alertmanager-slack.sops.yaml` while the file is there.
 - `apps/lgtm/generated/retention-patch.yaml` of every cluster that runs LGTM comes from [`observability.retention`](settings.md#observabilityretention) in `autark8s.yaml` and from every cluster's `telemetry.retention`. `cluster sync` of any cluster writes it, and lists the folder.
 - While `trust.roots` names a root, `cluster sync` lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)).
+- `etcd-backup.yaml` and `etcd-backup/` come from [`etcd.backups`](topology.md#etcdbackups-etcd-snapshots-on-a-schedule) and from the admins' age keys. `cluster sync` takes them out with the setting, and leaves `etcd-backup-s3.sops.yaml`.
 - While a cluster writes to a remote ingest, `cluster sync` lists `alloy/alloy-ingest.sops.yaml` under `resources:` in `controllers/kustomization.yaml`. When it stops, `cluster sync` takes the line out. It refuses first if the cluster would run no Alloy but still has resources or patches of its own for it.
 - `kubernetes/settings/generated/observability-vars.yaml` comes from `observability.ingest` and `dns.infra.zone` in `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` comes from `repo.url`.
 - The `cluster-files` check fails while any of these files is out of date.

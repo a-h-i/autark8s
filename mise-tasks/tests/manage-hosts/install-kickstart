@@ -64,7 +64,7 @@ STUB
 echo "sfdisk $*" >> "$CALLS"
 dev=${@: -1}
 cat > "$STATE/table.${dev##*/}"
-echo "${SFDISK_PARTS:-3}" > "$STATE/parts"
+echo "${SFDISK_PARTS:-4}" > "$STATE/parts"
 STUB
 
   # efibootmgr: prints $STATE/boot; -b <n> -B deletes an entry, -o <order> sets the order.
@@ -111,6 +111,16 @@ esp=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
 bios_boot=21686148-6449-6E6F-744E-656564454649
 linux=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 raid=A19D880F-05FC-4D3B-A006-743F0F84911E
+
+# table <type>: the table each system drive gets; the type is the one of /boot's and the root's partitions.
+table() {
+  echo "label: gpt
+first-lba: 34
+1 : start=2048, size=256MiB, type=$esp
+2 : size=1024MiB, type=$1
+3 : size=40960MiB, type=$1
+4 : start=34, size=2014, type=$bios_boot"
+}
 luks="--encrypted --luks-version=luks2 --passphrase=secret-of-the-test"
 
 @test "pre: volume groups and arrays are stopped, then the other drives and the system drive are erased, each partition before its drive" {
@@ -131,30 +141,21 @@ sfdisk --wipe always --wipe-partitions always /dev/nvme1n1
 udevadm settle" ]
 }
 
-@test "pre: one drive on UEFI gets an EFI partition, /boot and the root's partition, in the host file's sizes" {
+@test "pre: one drive gets the partitions of both boot loaders, /boot's and the root's, whatever the firmware" {
   pre
-  [ "$(cat "$STATE/table.nvme1n1")" = "label: gpt
-first-lba: 2048
-size=256MiB, type=$esp
-size=1024MiB, type=$linux
-size=40960MiB, type=$linux" ]
+  [ "$(cat "$STATE/table.nvme1n1")" = "$(table "$linux")" ]
   [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1
 part /boot/efi --fstype=efi --onpart=nvme1n1p1
 part /boot --fstype=ext4 --onpart=nvme1n1p2
 part pv.system --onpart=nvme1n1p3 $luks" ]
-}
-
-@test "pre: one drive on BIOS gets a BIOS boot partition in the EFI partition's place" {
   pre 'firmware=bios'
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [ "$(sed -n 3p "$STATE/table.nvme1n1")" = "size=1MiB, type=$bios_boot" ]
-  if grep -q "$esp" "$STATE/table.nvme1n1"; then
-    echo "unexpected match in $STATE/table.nvme1n1"; return 1
-  fi
+  [ "$(cat "$STATE/table.nvme1n1")" = "$(table "$linux")" ]
   [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1
-part biosboot --fstype=biosboot --onpart=nvme1n1p1
+part biosboot --fstype=biosboot --onpart=nvme1n1p4
+part /boot/efi --fstype=vfat --fsoptions=umask=0077,shortname=winnt --onpart=nvme1n1p1
 part /boot --fstype=ext4 --onpart=nvme1n1p2
 part pv.system --onpart=nvme1n1p3 $luks" ]
   if grep -q '^mdadm --create' "$CALLS"; then
@@ -167,11 +168,7 @@ part pv.system --onpart=nvme1n1p3 $luks" ]
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [ "$(cat "$STATE/table.nvme1n1")" = "label: gpt
-first-lba: 2048
-size=256MiB, type=$esp
-size=1024MiB, type=$raid
-size=40960MiB, type=$raid" ]
+  [ "$(cat "$STATE/table.nvme1n1")" = "$(table "$raid")" ]
   cmp "$STATE/table.nvme1n1" "$STATE/table.nvme0n1"
   [ "$(sed -n '/^wipefs -a \/dev\/sda$/,$p' "$CALLS" | tail -n +2)" = "wipefs -a /dev/nvme1n1p1
 wipefs -a /dev/nvme1n1
@@ -197,19 +194,17 @@ raid /boot --device=boot --useexisting --fstype=ext4
 raid pv.system --device=root --useexisting $luks" ]
 }
 
-@test "pre: a mirror on BIOS has a BIOS boot partition on every system drive, and no array for them" {
+@test "pre: a mirror on BIOS has the same partitions and arrays, and a BIOS boot partition on every system drive" {
   pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B); firmware=bios'
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [ "$(sed -n 3p "$STATE/table.nvme0n1")" = "size=1MiB, type=$bios_boot" ]
-  [ "$(grep -c '^mdadm --create' "$CALLS")" -eq 2 ]
-  if grep -q 'md/esp' "$CALLS"; then
-    echo "unexpected match in $CALLS"; return 1
-  fi
+  [ "$(cat "$STATE/table.nvme0n1")" = "$(table "$raid")" ]
+  [ "$(sed -n 's/^mdadm --create \([^ ]*\) .*/\1/p' "$CALLS" | xargs)" = "/dev/md/esp /dev/md/boot /dev/md/root" ]
   [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1,nvme0n1
-part biosboot --fstype=biosboot --onpart=nvme1n1p1
-part biosboot --fstype=biosboot --onpart=nvme0n1p1
+part biosboot --fstype=biosboot --onpart=nvme1n1p4
+part biosboot --fstype=biosboot --onpart=nvme0n1p4
+raid /boot/efi --device=esp --useexisting --fstype=vfat --fsoptions=umask=0077,shortname=winnt
 raid /boot --device=boot --useexisting --fstype=ext4
 raid pv.system --device=root --useexisting $luks" ]
 }
@@ -301,10 +296,11 @@ raid pv.system --device=root --useexisting $luks" ]
 
 @test "pre: each file system gets the partition made for it, in whatever order lsblk lists them, on one drive and on a mirror" {
   local order firmware first
-  for order in '3 1 2' '2 1 3' '2 3 1'; do
+  for order in '4 3 1 2' '2 1 3 4' '2 4 3 1'; do
     for firmware in uefi bios; do
       first="part /boot/efi --fstype=efi"
-      [[ $firmware == uefi ]] || first="part biosboot --fstype=biosboot"
+      [[ $firmware == uefi ]] || first="part biosboot --fstype=biosboot --onpart=sda4
+part /boot/efi --fstype=vfat --fsoptions=umask=0077,shortname=winnt"
       LSBLK_LISTS=$order pre "firmware=$firmware; system_drives=(ata-B); other_drives=(nvme-A)"
       [ "$status" -eq 0 ] || {
         echo "$output"; return 1
@@ -325,20 +321,20 @@ part pv.system --onpart=sda3 $luks" ]
   done
 }
 
-@test "pre: three partitions that are not numbers 1, 2 and 3 make no array and write no storage command" {
-  LSBLK_LISTS='1 2 4' pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B)'
+@test "pre: partitions that are not numbers 1 to 4 make no array and write no storage command" {
+  LSBLK_LISTS='1 2 3 5' pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B)'
   [ "$status" -ne 0 ]
-  [[ "$output" == *"install: /dev/nvme1n1 has the partitions /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p4 after partitioning, not /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p3"* ]]
+  [[ "$output" == *"install: /dev/nvme1n1 has the partitions /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p3 /dev/nvme1n1p5 after partitioning, not /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p3 /dev/nvme1n1p4"* ]]
   if grep -q '^mdadm --create' "$CALLS"; then
     echo "unexpected match in $CALLS"; return 1
   fi
   [ ! -e "$STATE/storage.ks" ]
 }
 
-@test "pre: a system drive without its three partitions after partitioning makes no array and writes no storage command" {
+@test "pre: a system drive without its four partitions after partitioning makes no array and writes no storage command" {
   SFDISK_PARTS=2 pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B)'
   [ "$status" -ne 0 ]
-  [[ "$output" == *"install: /dev/nvme1n1 has the partitions /dev/nvme1n1p1 /dev/nvme1n1p2 after partitioning, not /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p3"* ]]
+  [[ "$output" == *"install: /dev/nvme1n1 has the partitions /dev/nvme1n1p1 /dev/nvme1n1p2 after partitioning, not /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p3 /dev/nvme1n1p4"* ]]
   if grep -q '^mdadm --create' "$CALLS"; then
     echo "unexpected match in $CALLS"; return 1
   fi
@@ -572,19 +568,18 @@ lose() {
   echo 1 >"$STATE/block/md$1/md/degraded"
 }
 
-# mirror <array numbers>: runs the mirror script as the kickstart does.
+# mirror: runs the mirror script as the kickstart does.
 mirror() {
   run env PATH="$stubs:$PATH" bash -c 'set -euo pipefail
 system_drives=(nvme-SYS ata-B)
-array_numbers=($1)
 blocks=$STATE/block
 source "$0"
-echo "the script went on"' "$files/kickstart-mirror.sh" "$1"
+echo "the script went on"' "$files/kickstart-mirror.sh"
 }
 
 @test "mirror: whole arrays are left alone, and nothing is said" {
   mirror_of 1 2 3
-  mirror '1 2 3'
+  mirror
   [ "$status" -eq 0 ]
   [ "$output" = "the script went on" ]
   [ ! -s "$CALLS" ]
@@ -596,9 +591,9 @@ echo "the script went on"' "$files/kickstart-mirror.sh" "$1"
     id=ata-B
     [[ $part == sda2 ]] || id=nvme-SYS
     : >"$CALLS"
-    mirror_of 2 3
+    mirror_of 1 2 3
     lose 2 "$part"
-    mirror '2 3'
+    mirror
     [ "$status" -eq 0 ] || {
       echo "$output"; return 1
     }
@@ -613,7 +608,7 @@ the script went on" ]
   mirror_of 1 2 3
   lose 1 sda1
   lose 3 sda3
-  mirror '1 2 3'
+  mirror
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -626,27 +621,27 @@ the script went on" ]
 }
 
 @test "mirror: a member that can't be added stops the install, and the message names the array, the drive and what to do" {
-  mirror_of 2 3
+  mirror_of 1 2 3
   lose 2 sda2
-  ADD_FAILS=sda2 mirror '2 3'
+  ADD_FAILS=sda2 mirror
   [ "$status" -ne 0 ]
   [ "$output" = "mdadm: Cannot open /dev/sda2: Device or resource busy
 install: the array of /boot lacks /dev/sda2, on the drive ata-B, and it can't be added back. The mirror would keep one copy. Check that drive, then install again" ]
 }
 
 @test "mirror: a member that fails while it is copied stops the install" {
-  mirror_of 2 3
+  mirror_of 1 2 3
   lose 2 sda2
-  COPY_FAILS=sda2 mirror '2 3'
+  COPY_FAILS=sda2 mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: the array of /boot had lost /dev/sda2, on the drive ata-B: added back
 install: the array of /boot is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
 }
 
 @test "mirror: a copy of /boot that doesn't end in time stops the install, which says how far it was" {
-  mirror_of 2 3
+  mirror_of 1 2 3
   lose 2 sda2
-  COPY_HANGS=yes copy_limit=2 mirror '2 3'
+  COPY_HANGS=yes copy_limit=2 mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: the array of /boot had lost /dev/sda2, on the drive ata-B: added back
 install: the array of /boot is not whole after 2 seconds: 589248 / 2093056 sectors are copied. Check both system drives, then install again" ] || {
@@ -662,70 +657,70 @@ spare() {
 }
 
 @test "mirror: a member of /boot that is there and not copied yet is waited for, whoever added it" {
-  mirror_of 2 3
+  mirror_of 1 2 3
   spare 2 nvme1n1p2 recover
-  mirror '2 3'
+  mirror
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
   [ "$output" = "the script went on" ]
   [ "$(cat "$STATE/block/md2/md/dev-nvme1n1p2/state")" = in_sync ]
-  mirror_of 2 3
+  mirror_of 1 2 3
   spare 2 nvme1n1p2 idle
-  COPY_NEVER=yes mirror '2 3'
+  COPY_NEVER=yes mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: the array of /boot is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
 }
 
 @test "mirror: a member of the root that is not copied yet passes only while the array copies to it" {
-  mirror_of 2 3
+  mirror_of 1 2 3
   spare 3 sda3 recover
-  mirror '2 3'
+  mirror
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
   [ "$output" = "the script went on" ]
-  mirror_of 2 3
+  mirror_of 1 2 3
   spare 3 sda3 idle
-  mirror '2 3'
+  mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: the array of the root is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
-  mirror_of 2 3
+  mirror_of 1 2 3
   lose 3 sda3
-  COPY_NEVER=yes mirror '2 3'
+  COPY_NEVER=yes mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: the array of the root had lost /dev/sda3, on the drive ata-B: added back
 install: the array of the root is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
 }
 
 @test "mirror: partitions of one number in two arrays stop the install, and nothing is added" {
-  mirror_of 2 3
+  mirror_of 1 2 3
   lose 2 sda2
   mkdir -p "$STATE/block/md9/slaves" "$STATE/block/md9/md"
   member 9 sda2 in_sync
-  mirror '2 3'
+  mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: two arrays hold /boot's partitions, nvme1n1p2 sda2: /dev/md2 and /dev/md9" ]
   [ ! -s "$CALLS" ]
 }
 
 @test "mirror: a member whose drive failed during the install is not added back, and stops the install" {
-  mirror_of 2 3
+  mirror_of 1 2 3
   member 3 sda3 faulty,write_error
-  mirror '2 3'
+  mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: the array of the root dropped /dev/sda3, on the drive ata-B, after an error. Check that drive, then install again" ]
   [ ! -s "$CALLS" ]
 }
 
 @test "mirror: an array that isn't there, or a drive that is gone, stops the install" {
-  mirror_of 3
-  mirror '2 3'
+  mirror_of 1 3
+  mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: no array holds /boot's partitions, nvme1n1p2 sda2" ]
-  mirror_of 2 3
+  mirror_of 1 2 3
   sed_i '/^ata-B /d' "$STATE/drives"
-  mirror '2 3'
+  mirror
   [ "$status" -ne 0 ]
   [ "$output" = "install: the drive ata-B isn't on the server any more" ]
   [ ! -s "$CALLS" ]

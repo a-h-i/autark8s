@@ -1,39 +1,30 @@
 # Taking an etcd snapshot
 
-Saves etcd's whole state, which is the cluster's, in one file. Nothing takes one for you.
+Saves etcd's whole state, which is the cluster's, in one encrypted file. Nothing takes one for you unless the cluster has [a schedule](schedule-etcd-snapshots.md).
 
-- **Needs:** a healthy cluster. If etcd doesn't run, don't take one over the one you have: see [a control plane has failed](../troubleshooting/control-plane-failed.md).
-- **Leaves:** `etcd.snapshot` in the cluster's runtime folder, which `autark8s cluster runtime-folder <cluster>` prints, in place of an earlier one. Keep it private: its Secrets are encrypted, with a key in `talos/<cluster>/secrets.sops.yaml` that a restore needs, but everything else in it can be read.
+- **Needs:** a cluster whose etcd has a leader. If yours has none or doesn't answer, see [a control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Leaves:** `<cluster>-<time>.snap.zst.age`, which every admin's age key in `autark8s.yaml` opens, in a private place of your own.
 
-Take one before anything that can lose etcd's data, such as a reboot or an upgrade of a control plane, and after a change you can't make again. `<ip>` is a control plane's address.
+Take one before anything that can lose etcd's data, such as a reboot or an upgrade of a control plane, and after a change you can't make again. Run every command from the project's root.
 
-1. **Get the credentials,** in the project's root:
-
-   ```sh
-   eval "$(autark8s cluster kubeconfig <cluster>)"
-   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
-   ```
-
-   - Expected: no error. If there is one, stop here.
-
-2. **Check the cluster:**
+1. **Take the snapshot:**
 
    ```sh
-   talosctl -n <ip> etcd members
-   kubectl -n flux-system get kustomizations
+   autark8s cluster snapshot take <cluster>
    ```
 
-   - Expected: every control plane is a member with `LEARNER` `false`, and every Kustomization is `True`. One that isn't doesn't stop the snapshot, which saves the cluster as it is.
+   - Expected: which control plane it is from, then the file's path.
+   - **If it prints an error, you have no snapshot:** don't start the work you wanted it for.
 
-3. **Take the snapshot:**
+2. **Check that this project can restore it.** `<file>` is that path:
 
    ```sh
-   folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     talosctl -n <ip> etcd snapshot "$folder/etcd.snapshot"
+   autark8s cluster snapshot verify <cluster> <file>
    ```
 
-   - Expected: the snapshot saved, with its size and key count. If it prints an error, you have no snapshot: don't start the work you wanted it for.
+   - Expected: the snapshot is whole, and a Secret in it opens with the cluster's key.
+   - **If it prints an error,** don't count on this snapshot, and don't start the work you wanted it for.
 
-4. **Copy `"$folder/etcd.snapshot"` to a private place of your own,** never the repository, with the cluster and the time in its name. Logging out or rebooting can empty the runtime folder. Delete the copy when it has served.
+3. **Move the file to a private place of your own,** off this machine and the cluster's hosts, and keep its name: only that says when it was taken. Git ignores it in the project. Delete it when it has served.
 
-A restore also needs `talos/<cluster>/secrets.sops.yaml` from the project, and an age key that decrypts it.
+A restore also needs `talos/<cluster>/secrets.sops.yaml` from the project, and an age key that opens both files.

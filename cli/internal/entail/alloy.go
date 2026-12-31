@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -24,7 +25,7 @@ import (
 const (
 	// CredentialFile is the credential a cluster's Alloy writes to the ingest with, in its controllers folder: the Secret
 	// alloy/alloy-ingest.
-	CredentialFile = "alloy/alloy-ingest.sops.yaml"
+	CredentialFile = model.CredentialFile
 
 	platformAlloy  = platform + "/controllers/alloy"
 	alloyNamespace = "alloy"
@@ -418,7 +419,7 @@ func (p *Plan) compareIngest(url string) error {
 		return err
 	}
 	if url != "" && url != had {
-		if p.Resent, err = ResentTo(p.root, p.ingest, url); err != nil {
+		if p.Resent, err = model.Open(p.root).ResentTo(p.ingest, url); err != nil {
 			return err
 		}
 	}

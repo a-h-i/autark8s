@@ -42,6 +42,9 @@ var Component Kind = components
 // Admin is the kind of an admin's name.
 var Admin Kind = admins
 
+// DNSProvider is the kind of a DNS provider's name.
+var DNSProvider Kind = dnsProviders
+
 // Root is the kind of an OpenTofu root, by its path under tofu/.
 var Root Kind = tofu.Roots
 
@@ -65,6 +68,12 @@ var RemoveSignals = signals(true)
 
 // AddToSwitch completes a command's vSwitch, then the clusters that are on none.
 var AddToSwitch = switchClusters(Switch, func(root, _ string) ([]string, error) { return freeClusters(root) })
+
+// AddBlocks completes a command's vSwitch that lists a cluster, then the cluster, and nothing for the blocks.
+var AddBlocks = blocks(false)
+
+// RemoveBlocks completes a command's vSwitch that lists a cluster, then the cluster, then the blocks it has.
+var RemoveBlocks = blocks(true)
 
 // RemoveFromSwitch completes a command's vSwitch that lists a cluster, then the clusters on it.
 var RemoveFromSwitch = switchClusters(switches(checkHasClusters), clustersOn)
@@ -146,6 +155,19 @@ func Node(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobr
 	})
 }
 
+// ControlPlane completes a flag's value with the control planes of the cluster that is the command's first argument.
+func ControlPlane(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	return ofCluster(cmd, args, func(c topology.Cluster) []string {
+		var names []string
+		for _, n := range c.Nodes {
+			if n.ControlPlane {
+				names = append(names, n.Name)
+			}
+		}
+		return names
+	})
+}
+
 // ofCluster offers what names reads from the file of the cluster that is the first argument.
 func ofCluster(cmd *cobra.Command, args []string, names func(topology.Cluster) []string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	if len(args) == 0 {
@@ -209,6 +231,42 @@ func signals(listed bool) cobra.CompletionFunc {
 			}), nil
 		})
 	}
+}
+
+// blocks completes a vSwitch and a cluster on it, then, as has says, the cluster's blocks, none twice.
+func blocks(has bool) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if len(args) < 2 {
+			return RemoveFromSwitch(cmd, args, typed)
+		}
+		if afterDash(cmd) {
+			return nil, cobra.ShellCompDirectiveDefault
+		}
+		if !has {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return offer(cmd, func(root string) ([]string, error) {
+			v, err := model.Open(root).VSwitch(args[0])
+			if err != nil {
+				return nil, err
+			}
+			defer v.Close()
+			names, err := v.Blocks(args[1])
+			typed := cidrs(args[2:])
+			return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(typed, name) }), err
+		})
+	}
+}
+
+// cidrs writes each typed block as the commands read it, and leaves out what is none.
+func cidrs(typed []string) []string {
+	var blocks []string
+	for _, text := range typed {
+		if block, err := topology.ParseBlock(text); err == nil {
+			blocks = append(blocks, block.CIDR())
+		}
+	}
+	return blocks
 }
 
 // switchClusters completes a vSwitch of the kind, then those clusters that fit it, none twice.
@@ -305,6 +363,18 @@ func admins(root string) ([]string, error) {
 		return nil, err
 	}
 	return settings.Admins()
+}
+
+// dnsProviders lists the DNS providers of the project file.
+func dnsProviders(root string) ([]string, error) {
+	if err := plain(filepath.Join(root, project.File)); err != nil {
+		return nil, err
+	}
+	settings, err := model.Open(root).Settings()
+	if err != nil {
+		return nil, err
+	}
+	return settings.DNSProviders(), nil
 }
 
 // switches is the kind of a vSwitch whose file is valid and that check does not refuse.

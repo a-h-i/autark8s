@@ -9,7 +9,7 @@ A project's `topology/` folder declares what each physical host offers (`hosts/`
 - **Commands that do not refuse a bad name:** `autark8s host capacity` reads the files directly; `autark8s cluster signal list` (with no arguments) and `autark8s hetzner host list` print a `broken` row and exit `0`; `autark8s tofu clusters/<name>` does not check the topology name rule.
 - **No in-place rename:** a cluster running under a refused name cannot be renamed in place (the name is in its folders, secrets, VMs and state), and `autark8s update` renames nothing.
 - **Some names can't be given to a new one.** `autark8s host add` refuses `all`, `hosts` and `localhost`, which Ansible takes for something else. `autark8s cluster add` refuses `hosts`, the user all hosts send their telemetry with; `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
-- **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, one vSwitch, and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
+- **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, two vSwitches (one for `ci` alone), and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host
 
@@ -83,6 +83,7 @@ Optional. The host's storage pools derive from it.
 | `telemetry.retention`         | Optional. How long the cluster's signals are kept, [described below](#telemetryretention-how-long-a-clusters-signals-are-kept).                                                                                                    |
 | `certificates.issuers`        | Optional. Which `ClusterIssuer`s the cluster runs, [described below](#certificatesissuers-which-issuers-a-cluster-runs).                                                                                                           |
 | `certificates.default_issuer` | Optional. The `ClusterIssuer` for apps that use `${CLUSTER_ISSUER}`; defaults to the sole entry of `certificates.issuers`, [described below](#certificatesissuers-which-issuers-a-cluster-runs).                                   |
+| `etcd.backups`                | Optional. A schedule of etcd snapshots and the bucket they go to, [described below](#etcdbackups-etcd-snapshots-on-a-schedule).                                                                                                    |
 | `max_pods`                    | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
 | `node_pools.<pool>`           | One entry per node pool, described below.                                                                                                                                                                                          |
 
@@ -149,6 +150,26 @@ certificates:
 - **Forgejo, LGTM and Radar** use the sole listed issuer automatically. To choose among several, set `certificates.default_issuer` to a lower-case DNS-1123 label (1–63 characters). An explicit choice takes precedence even with one listed issuer.
 - To use a `ClusterIssuer` you manage yourself, set `default_issuer` to its name and include its manifest in the cluster's Kustomize build. Keep `issuers: []` if you generate none.
 - Run `autark8s cluster sync <cluster> --files-only`, then `autark8s check`. A cluster needs no default until a certificate uses `${CLUSTER_ISSUER}`. You can still patch one certificate's `spec.issuerRef.name` to another available issuer.
+
+### `etcd.backups`: etcd snapshots on a schedule
+
+While it is there, a job in the cluster takes an etcd snapshot, encrypts it and uploads it. [The procedure](../procedures/schedule-etcd-snapshots.md) turns it on and off, with the bucket's key.
+
+```yaml
+etcd:
+  backups:
+    schedule: "17 2 * * *"
+    s3:
+      bucket: production-etcd-snapshots
+      endpoint: https://s3.region-1.example.com
+      region: region-1
+```
+
+| Field        | Meaning                                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `schedule`   | When, in the five fields of cron, in UTC. A short form such as `@daily` is refused.                                      |
+| `s3`         | The store: `bucket`, `endpoint`, an `https` URL, and `region`.                                                           |
+| `recipients` | Optional. The age keys that open a snapshot, all classic or all post-quantum. Without it, those of the project's admins. |
 
 ### The node network
 

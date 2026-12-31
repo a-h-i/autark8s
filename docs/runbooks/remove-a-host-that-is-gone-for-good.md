@@ -36,11 +36,14 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
    - **One is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) before anything else. That page asks every control plane at its end, and one on a dead host doesn't answer: come back once all the others name the same leader. etcd then has quorum and nothing is wiped, so go to step 2. If they name none, go on only with a control plane that ran all the time.
 
 2. **One still runs:** save its state now, with the credentials and the two points for an etcd that says no leader in [step 1 of restoring etcd](control-plane-failure/restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), then come back. If it has restarted since the others were lost, or its etcd has no data or can't start, or you can't save its state, stop: there are no steps for this yet. Leave the project as it is, and keep every VM, disk and dead server.
-3. **None is left:** look for a snapshot now, `etcd.snapshot` in the folder this prints, or a copy someone kept.
+3. **None is left:** look for a snapshot now, where you or another admin keep them, and check it:
 
    ```sh
-   autark8s cluster runtime-folder <cluster>
+   autark8s cluster snapshot verify <cluster> <file>
    ```
+
+   - Expected: it is whole, and a Secret in it opens with the cluster's key.
+   - **On an error,** keep the file as it is. [What it says decides](../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) whether it is no use, or whether another admin or another try can still open it. You have no snapshot only when every file you found is no use.
 
 4. **Accept what is lost.** The last writes may be only on the dead servers' disks. If you can't accept that, or don't know, stop: leave the project as it is, and keep the servers off, with their drives.
 
@@ -51,6 +54,7 @@ The command asks where each VM of the host goes. Type the name of a host with ro
 - **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand. Where you can, choose a host without another control plane of that cluster.
 - **No room, etcd has lost quorum, one control plane still runs, and every lost one was on a dead host?** Then you can drop all of them, never only some. The cluster runs on the one that is left, with no spare: losing that one stops it.
 - **A worker you have no room for** can be dropped.
+- **A worker you move:** where you can, choose a host without another worker of that cluster. A Postgres database that keeps its instances on separate hosts leaves one waiting otherwise.
 - **Is every VM of a cluster on this host?** Then at least one must move: the command refuses to leave a cluster without a VM.
 
 Then it shows what moves, what is dropped and which disks are lost. **Answer yes only when that is right and the server is off for good.**
@@ -130,13 +134,16 @@ If you dropped a worker and `kubectl get nodes` still lists it, delete its node:
 kubectl delete node <worker>
 ```
 
+- This also deletes the claims of the TopoLVM volumes that were on it, and their apps start again with empty volumes where there is room.
+- It can say `deleted` and then wait for more than five minutes. Let it finish.
+
 ```sh
 talosctl -n <ip> etcd members
 kubectl get nodes
 kubectl -n flux-system get kustomizations
 ```
 
-- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
+- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down until step 6, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
 
 ```sh
 autark8s cluster sync <cluster>
@@ -144,7 +151,45 @@ autark8s cluster sync <cluster>
 
 - Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer no and stop.
 
-## 6. Make sure the server never comes back
+## 6. Bring back the apps that had a volume on the host
+
+Only if a worker was on it. Every node and Kustomization can look healthy while such an app is down.
+
+1. For each worker you moved, list the pods that don't run:
+
+   ```sh
+   kubectl get pods -A -o wide --field-selector spec.nodeName=<worker> | grep -v Running
+   ```
+
+   One that stays in `ContainerCreating` or `PodInitializing` may wait for a volume that died with the host. Look at its last events:
+
+   ```sh
+   kubectl -n <namespace> describe pod <pod>
+   ```
+
+   - **`failed to find LV`:** its volume is gone. Go on with 2.
+   - **Not there yet?** It can take ten minutes after the sync to show. Look again.
+   - **Only something else after that** is another fault: don't delete its claims.
+
+2. The message names the volume, `pvc-...`. Find its claim, the line with that name under `VOLUME`:
+
+   ```sh
+   kubectl -n <namespace> get pvc
+   ```
+
+   Delete each such claim, then the pod. The data was on the dead host, so nothing more is lost.
+
+   ```sh
+   kubectl -n <namespace> delete pvc <claim> --wait=false
+   kubectl -n <namespace> delete pod <pod>
+   ```
+
+   - Expected: a StatefulSet makes the claim and the pod again, and the pod is `Running` within a minute or so, with an empty volume. This was run with a StatefulSet. A claim you declared in the project comes back when Flux applies it again.
+   - **A [Postgres](../capabilities/postgres.md) database with another instance still running:** the operator makes the lost one again as a copy of that one, so the database needs no restore. If it stays `Pending` on `anti-affinity rules`, its database allows one instance on each host and none is free: the database goes on without it until another host has a worker.
+
+3. Restore the data of each other app from its own backup, such as [a Postgres database](../procedures/restore-postgres.md). This also goes for the apps of a worker you dropped. [An app's data](../concepts/app-data.md) says how to be ready for the next time.
+
+## 7. Make sure the server never comes back
 
 **Still never start it or unlock its disks.** They hold the cluster's keys and an old control plane.
 

@@ -4,8 +4,7 @@
 
 // Package google is the ADI driver for Google Cloud DNS's public zones.
 //
-// Settings: project_id, the project that holds the zones. Credentials: credentials_json, a service account's key or an
-// external account's configuration. It needs the role roles/dns.admin on the project.
+// Its account needs the role roles/dns.admin on the project.
 package google
 
 import (
@@ -20,11 +19,11 @@ import (
 )
 
 type settings struct {
-	ProjectID string `json:"project_id"`
+	ProjectID string `json:"project_id" help:"ID of the Google Cloud project that holds the zones"`
 }
 
 type credentials struct {
-	JSON string `json:"credentials_json"`
+	JSON string `json:"credentials_json" adi:"multiline" help:"Text of a service account's JSON key, or of an external account's configuration that takes its token from a file"`
 }
 
 // Driver is the Google Cloud DNS driver at a version.
@@ -33,8 +32,9 @@ func Driver(version string) sdk.Driver { return driver(version, http.DefaultTran
 // driver reaches Google through transport.
 func driver(version string, transport http.RoundTripper) sdk.Driver {
 	return sdk.Driver{
-		Name:    "google",
-		Version: version,
+		Name:        "google",
+		Version:     version,
+		Description: sdk.Describe(settings{}, credentials{}, "service account or external account JSON"),
 		Capabilities: func(map[string]any) ([]string, error) {
 			return []string{sdk.Zones, sdk.WriterGrants, sdk.AtomicBatch}, nil
 		},

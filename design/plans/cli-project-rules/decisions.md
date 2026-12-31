@@ -28,16 +28,28 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
   - A command states what it uses, and `topology` decides whether a finding blocks it.
   - A problem in what it uses refuses before anything is written.
   - A problem elsewhere gives one warning line that points at `autark8s check`.
-  - Repair commands ask for the lenient read by name: `host remove`, `host pull`, the refresh in `hetzner vswitch sync`, `admin remove`, `repo set`, `observability unset` and `update`.
+  - Repair commands ask for the lenient read by name: `host remove`, `host pull`, the refresh in `hetzner vswitch sync`, `admin remove`, `repo set` and `update`.
   - `check` lists every failure. Tab stays best effort.
 - **Why:** a refusal for any problem anywhere locks out the person who is repairing the project. Silence writes files from a project nobody understood.
 - **Rejected:** every command loads and checks the whole project first. Simpler for callers, but an unrelated mistake stops every command. Reopen for an explicit audit of a whole project.
 - **Rejected:** a flag that skips validation. It says nothing about what is still checked.
 
+### `observability unset` is no repair
+
+- **Decided (the maintainer, 2026-12-31):** "Refuse before any write". An unknown section of `autark8s.yaml` stops `observability unset`, as it stops `set`.
+- **Why:** `unset` writes the files of every cluster from the settings, and a misspelt section could be one of those it reads.
+- **Rejected:** a named repair that goes past the section with a warning line.
+
 ### A misspelt section of `autark8s.yaml` blocks
 
 - **Decided (the maintainer, 2026-12-28):** a section the schema does not know, such as `observabilty`, blocks every command that reads settings, except the repair commands.
 - **Why:** it belongs to no section, so no command can say that it does not use it. Read as "no ingest", it is the fault [#1511](https://github.com/a-h-i/autark8s/issues/1511) describes.
+
+### The host plays refuse a project that has not moved to the ingest
+
+- **Decided (the maintainer, 2026-12-31):** "Refuse and point to `autark8s update`, like the other commands". A project that still has `observability.base_remote_url` stops the host plays, and `host add`, which reads the address the same way.
+- **Why:** one rule for every command that uses the ingest, and no second reading of an address the schema does not know.
+- **Not refused:** a project whose cluster lists Alloy by hand and that states no ingest. Its hosts' address doesn't depend on that list.
 
 ### A project that passes `check` today may stop syncing
 
@@ -49,6 +61,14 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
 - **Decided (the maintainer, 2026-12-28):** the field is enough. The line that #1511 asks for is waived.
 - **Why:** `check` itself gives a line only for a YAML error, and the field for the rest.
 - **Rejected:** a line for every problem. The position of every value would have to be carried through the schema check.
+
+### A host play is refused when the project changed after its dry run
+
+- **Decided (the maintainer, 2026-12-31):** "Refuse and ask to run again; the real run only uses what the dry run showed". The plays read the project once, and after the person's yes the command compares the project with what the dry run read.
+- **Variable folders (the lead, 2026-12-31):** anything changed under `group_vars` or `host_vars` refuses, a note included.
+- **Limit (the lead, 2026-12-31):** an edit made after that comparison, while the play runs, is not caught. It is an edit by hand during a running command ([#1899](https://github.com/a-h-i/autark8s/issues/1899)).
+- **Rejected:** a private copy of `group_vars` and `host_vars` for both runs, built only for that limit.
+- **Rejected:** reading the project again for the real run, which could erase drives by a host file that no dry run showed.
 
 ## `cluster add` and its secrets
 

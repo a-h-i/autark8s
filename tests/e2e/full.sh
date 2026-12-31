@@ -58,10 +58,8 @@ e2e_full_cluster() {
   gateway=$(autark8s-dev vswitch ls --namespace "$E2E_NS" --json | jq -er '.vswitches[0].gateways[0]') || e2e_fail full-cluster "the namespace has no vSwitch"
   gateway=${gateway%/*}
   network=${gateway%.*}
-  e2e_adopter autark8s vswitch add public --vlan 4000 --cluster small
-  GATEWAY=$gateway NETWORK=$network.$((${gateway##*.} - 1)) ADDRESS=$network.$((${gateway##*.} + 1)) yq -i '
-    .subnets = [{"ip": strenv(NETWORK), "mask": 28, "gateway": strenv(GATEWAY)}] |
-    .clusters.small.addresses = [{"ip": strenv(ADDRESS), "prefix": 32}]' "$p/topology/vswitches/public.yaml"
+  e2e_adopter autark8s vswitch add public --vlan 4000 --cluster small --subnet "$network.$((${gateway##*.} - 1))/28=$gateway"
+  e2e_adopter autark8s vswitch address add public small "$network.$((${gateway##*.} + 1))/32"
   e2e_adopter autark8s cluster component add small infra:envoy-gateway
   e2e_adopter autark8s cluster signal add small traces --apply
   key=$(e2e_service dns | jq -c .key)
@@ -481,6 +479,38 @@ e2e_judge_full_alerts() {
   e2e_wait "$limit" e2e_full_alerted hosts "e2e hosts metric" || e2e_fail alerts "an alert of the hosts is not delivered"
 }
 
+# e2e_full_snapshot_alert no | yes <since>: whether the expression of EtcdSnapshotMissing holds in the cluster's metrics. Yes is through the
+# last four minutes, longer than from one run to the next, and all of them after <since>, in seconds, since it holds too while there is no job.
+e2e_full_snapshot_alert() {
+  local expr answer
+  [[ $1 == no ]] || (($(date +%s) - $2 > 240)) || return 1
+  expr=$(kubectl --request-timeout=30s -n etcd-backup get prometheusrules -o json | jq -er '[.items[].spec.groups[].rules[] | select(.alert == "EtcdSnapshotMissing") | .expr] | select(length == 1) | .[0]') || return 1
+  [[ $1 == no ]] || expr="count_over_time(($expr)[4m:30s]) >= 8"
+  answer=$(e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode "query=$expr") || return 1
+  jq -e --arg want "$1" '.status == "success" and (.data.result | length > 0) == ($want == "yes")' <<<"$answer"
+}
+
+e2e_full_snapshot_succeeded() {
+  e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode 'query=kube_cronjob_status_last_successful_time{cronjob="etcd-backup"}' | jq -e '.data.result | length > 0'
+}
+
+# The alert's two hours are promtool's to show: here the metrics it reads are there, and say the same of a good job and of a broken one.
+e2e_judge_full_snapshots() {
+  local since
+  e2e_schedule_on
+  e2e_wait 900 e2e_full_snapshot_succeeded || e2e_fail snapshots "the metrics show no snapshot that succeeded"
+  e2e_wait 300 e2e_full_snapshot_alert no || e2e_fail snapshots "the alert's expression is true for a job that succeeds"
+  if ! e2e_broken full:snapshots; then
+    e2e_schedule_credential wrong wrong
+    e2e_push "Break the snapshots' credential"
+    flux --timeout=5m reconcile kustomization flux-system --with-source
+  fi
+  since=$(date +%s)
+  e2e_wait 900 e2e_full_snapshot_alert yes "$since" || e2e_fail snapshots "the alert's expression is not true for a job with a wrong credential"
+  kubectl --request-timeout=30s -n etcd-backup get jobs,pods
+  e2e_schedule_off
+}
+
 # e2e_full_browser <jar> <curl argument...>: a request with a browser's cookies, its certificate checked against the user's root alone.
 e2e_full_browser() {
   curl -sS --max-time 30 --cacert "$E2E_PROJECT/$E2E_ROOT_FILE" -b "$1" -c "$1" "${@:2}"
@@ -870,7 +900,8 @@ e2e_full_stage() {
   e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
   e2e_cluster_stage
   e2e_step observability "$E2E_WORK/observability.log" e2e_full_observability
-  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends retention host-stops; do
+  e2e_schedule_names
+  for step in certificates ingest cluster-sends alerts snapshots sign-in tenants host-sends retention host-stops; do
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_full_${step//-/_}"
   done
   e2e_say "full: every step passed"

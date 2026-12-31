@@ -32,13 +32,14 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
 - **A change adds its test where the code's tests are:**
 
-  | A change to                            | Adds or extends                                                                    |
-  | -------------------------------------- | ---------------------------------------------------------------------------------- |
-  | Go code                                | The package's `*_test.go` ([§5](#5-go-tests))                                      |
-  | A script                               | Its script test ([§4](#4-script-tests))                                            |
-  | A filter plugin of the host collection | `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests))          |
-  | A module                               | An assertion in the module's `tests/*.tftest.hcl` ([§7](#7-opentofu-module-tests)) |
-  | A check                                | Its file and its two fixtures ([§8](#8-writing-a-check))                           |
+  | A change to                             | Adds or extends                                                                    |
+  | --------------------------------------- | ---------------------------------------------------------------------------------- |
+  | Go code                                 | The package's `*_test.go` ([§5](#5-go-tests))                                      |
+  | A script                                | Its script test ([§4](#4-script-tests))                                            |
+  | A filter plugin of the host collection  | `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests))          |
+  | An action plugin of the host collection | Its interface test in `tests/unit/plugins/action/` ([§6](#6-python-unit-tests))    |
+  | A module                                | An assertion in the module's `tests/*.tftest.hcl` ([§7](#7-opentofu-module-tests)) |
+  | A check                                 | Its file and its two fixtures ([§8](#8-writing-a-check))                           |
 
 - **Tests are in proportion to the work.** Effort follows risk, and a test nobody would miss costs review, CI and every later change:
 
@@ -206,7 +207,7 @@ The CLI, the dev platform and ADI are tested with `go test`, a task for each are
 
 ## 6. Python unit tests
 
-The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run unit:host-plugins`.
+The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`. The action plugins have interface tests in `tests/unit/plugins/action/`. Both are run by `mise run unit:host-plugins`. A program that a role puts on a host is tested the same way, in `tests/unit/roles/`. The coverage figure is of `plugins/` and `roles/`, with the files that no unit test loads.
 
 - **A test gives the function the values it needs,** built in the test from small helpers, not a rendered fixture. Values given directly reach the paths a fixture never does: each refusal, each branch of a plan.
 - **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to faked tools, the playbook's wiring.

@@ -30,6 +30,8 @@ type Driver struct {
 	// Name is the <driver> of autark8s-dns-<driver>.
 	Name    string
 	Version string
+	// Description is what the driver takes, from Describe or written out. Without one it does not speak ADI 1.2.
+	Description *adiv1.DescribeResponse
 	// Capabilities are the optional capabilities the driver has with these settings. It reaches no provider.
 	Capabilities func(settings map[string]any) ([]string, error)
 	// Open makes a Provider. The SDK reuses it for later calls with the same settings and credentials, so it must not

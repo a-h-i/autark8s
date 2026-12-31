@@ -126,7 +126,7 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 
 What happens to the branch is yours: merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
 
-**Read the notes before you merge.** Where one says to sync a cluster before the merge, first finish a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) of it that is still open. Then sync on the update branch, with its tools (`mise install`). Make the edits it asks for first, and commit them with what sync wrote:
+**Read the notes before you merge.** Where one says to sync a cluster before the merge, first finish a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) of it that is still open: that sync would otherwise [upgrade first](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version) and then make the update's changes, and a stop is harder to read. Then sync on the update branch, with its tools (`mise install`). Make the edits it asks for first, and commit them with what sync wrote:
 
 ```sh
 autark8s cluster sync <cluster>

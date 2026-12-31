@@ -55,20 +55,7 @@ type ByHand struct {
 }
 
 // Resent are the credentials that a new address of the ingest will be sent; the zero value is none.
-type Resent struct {
-	Address string
-	// Files are relative to the project's root.
-	Files []string
-}
-
-// ResentTo are the credentials the project has, for an ingest whose address is new.
-func ResentTo(root string, ingest project.Ingest, address string) (Resent, error) {
-	files, err := credentials(root, ingest)
-	if err != nil || len(files) == 0 {
-		return Resent{}, err
-	}
-	return Resent{Address: address, Files: files}, nil
-}
+type Resent = model.Resent
 
 // writer is a cluster that sends to the project's own ingest, or the hosts together.
 type writer struct {
@@ -76,7 +63,7 @@ type writer struct {
 }
 
 func clusterWriter(cluster string) writer {
-	return writer{cluster, path.Join("kubernetes", cluster, "controllers", CredentialFile)}
+	return writer{cluster, model.ClusterCredential(cluster)}
 }
 
 var hostsWriter = writer{project.HostsUser, project.HostsSecrets}
@@ -111,39 +98,18 @@ func (w *passwords) join(other passwords) {
 
 // lacksPassword says whether the writer's file is missing or holds no password, without decrypting it: sops leaves an empty value
 // as it is.
-func lacksPassword(root string, w writer) (bool, error) {
-	raw, err := os.ReadFile(filepath.Join(root, w.file))
-	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
-	} else if err != nil {
-		return false, err
-	}
-	if w.isHosts() {
-		missing, err := project.LacksHostsPassword(raw)
-		return missing, err
-	}
-	s, err := parseSecret(w.file, raw)
-	return s.value("password") == "", err
-}
+func lacksPassword(root string, w writer) (bool, error) { return model.LacksPassword(root, w.file) }
 
-// secretFile is a Kubernetes Secret's values: a key is under stringData, or under data in base64.
-type secretFile struct {
-	StringData map[string]string `yaml:"stringData"`
-	Data       map[string]string `yaml:"data"`
-}
+// secretFile is a Kubernetes Secret's values.
+type secretFile model.SecretValues
 
 func parseSecret(rel string, raw []byte) (secretFile, error) {
 	var s secretFile
 	return s, secrets.OneDocument(rel, raw, &s)
 }
 
-// value is the key's value as the file has it; Kubernetes takes stringData over data, empty or not.
-func (s secretFile) value(key string) string {
-	if v, there := s.StringData[key]; there {
-		return v
-	}
-	return s.Data[key]
-}
+// value is the key's value as the file has it.
+func (s secretFile) value(key string) string { return model.SecretValues(s).Value(key) }
 
 // field is the key's new value for the encrypted file that s was read from, in the block that has the key.
 func (s secretFile) field(key, value string) secrets.Field {
@@ -691,31 +657,6 @@ func (w writer) give(ctx context.Context, env tool.Env, was []byte, password str
 	username := s.field("username", w.user)
 	username.Public = true
 	return secrets.Stage(ctx, env, w.file, was, username, s.field("password", password))
-}
-
-// credentials are the files that hold a password for the ingest: every cluster's but the ingest's own, and the hosts'.
-func credentials(root string, ingest project.Ingest) ([]string, error) {
-	entries, err := topology.EntryFiles(root)
-	if err != nil {
-		return nil, err
-	}
-	var writers []writer
-	for _, e := range entries {
-		if e.Cluster != ingest.Cluster {
-			writers = append(writers, clusterWriter(e.Cluster))
-		}
-	}
-	var files []string
-	for _, w := range append(writers, hostsWriter) {
-		lacks, err := lacksPassword(root, w)
-		if err != nil {
-			return nil, err
-		}
-		if !lacks {
-			files = append(files, w.file)
-		}
-	}
-	return files, nil
 }
 
 // stageSecret makes a new Kubernetes Secret ready, which states its type unless that is empty. Every value but a username is a secret.

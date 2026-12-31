@@ -18,7 +18,13 @@ Run every command from the repo root, with everything committed and `gh` signed 
 
 **A change an adopter must know about or act on adds a note file** to `docs/releases/unreleased/` in the same change. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says what a note holds and which changes get one.
 
-**The release's checklist is an issue,** titled `vX.Y checklist` for a major or minor release, such as `v0.2 checklist`, with the label `area/ci`. It lists what can only be done once a candidate of that release exists: a run that needs a published tag, or a step by hand. A change that leaves such a step adds a line to it in the same pull request, with what to run and what shows it worked, and creates the issue when there is none. A patch release has no checklist.
+**The release's checklist is an issue,** titled `vX.Y checklist` for a major or minor release, such as `v0.2 checklist`, with the label `area/ci`. It lists what has to be shown before the release is tagged. A change that leaves something to show adds a line to it in the same pull request, with what to run and what shows it worked, and creates the issue when there is none. Run each line at the earliest of these points that can show it, tick it, and write the result under it:
+
+1. **As soon as its feature is merged,** on a dev build from `main`.
+2. **Once all of the release's features are merged,** in one combined run that takes one project through all of them on a dev build.
+3. **On the first candidate,** only what needs a published release: the published CLI and artifacts install and verify, a released CLI hands `autark8s update` over to the new one, and a real project goes through that update. So do the lines touched by a change made since the combined run.
+
+A patch release has no checklist.
 
 ## 2. Prepare the notes
 
@@ -80,7 +86,7 @@ To release without `macos` when GitHub has no macOS runner, start the release by
 
 A tag pushed too early is fixed by re-running its `release` run once the CI is green (`gh run rerun <id>`).
 
-For a major or minor release, work through the issue `vX.Y checklist` on the first candidate: run each line, tick it, and write the result under it. A line that fails gets a fix on `main` and another candidate. The release is tagged only when every line is ticked.
+For a major or minor release, run what the [`vX.Y checklist` issue](#1-while-you-work) leaves for the first candidate. A line that fails there gets a fix on `main` and another candidate. The release is tagged only when every line is ticked.
 
 After a candidate, do sections 2 and 3 once more for the release. The tag is the only version.
 

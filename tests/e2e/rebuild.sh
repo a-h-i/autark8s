@@ -135,7 +135,7 @@ e2e_rebuild_left() {
     file=$(e2e_adopter autark8s cluster runtime-folder small)/db
     [[ -s $file ]] || e2e_fail left "etcd's file was not saved"
   fi
-  e2e_runbook "$wipe"
+  if [[ $E2E_STAGE == lost ]]; then e2e_wipe_etcd "$B_CP_IP"; else e2e_runbook "$wipe"; fi
   e2e_wait 300 e2e_etcd_waits "$B_CP_IP" || e2e_fail left "etcd must wait without data after the wipe: $(e2e_etcd_shown "$B_CP_IP")"
 }
 

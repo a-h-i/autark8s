@@ -96,6 +96,12 @@ def install_passphrase_errors(value):
     return errors
 
 
+def _carries(card, holder):
+    """Whether the card is the device `holder`, or a port of it when that is a bridge."""
+    bridge = (holder.get("linkinfo") or {}).get("info_kind") == "bridge"
+    return holder.get("ifname") in [card["ifname"]] + ([card.get("master")] if bridge else [])
+
+
 def _links(text):
     links = {}
     for line in (text or "").splitlines():
@@ -346,9 +352,14 @@ class Guard:
                 and l.get("ifname") in physical
                 and (l.get("permaddr") or l.get("address") or "").lower() == mac
             ]
-            held = [
-                a for l in found[:1] for a in l.get("addr_info") or [] if a.get("local") == self.d.get("ansible_host")
+            holders = [
+                (l, a)
+                for l in self.addr
+                if isinstance(l, dict)
+                for a in l.get("addr_info") or []
+                if a.get("local") == self.d.get("ansible_host")
             ]
+            held = [(l["ifname"], a) for l, a in holders if found and _carries(found[0], l)]
             if not found:
                 p.append(f"no physical NIC has the permanent MAC {mac}")
             elif len(found) > 1:
@@ -356,19 +367,30 @@ class Guard:
                     f"{len(found)} physical NICs have the permanent MAC {mac}: {', '.join(l['ifname'] for l in found)}"
                 )
             elif not held:
-                p.append(f"{found[0]['ifname']} doesn't hold the host's address {self.d.get('ansible_host')}")
+                name, address = found[0]["ifname"], self.d.get("ansible_host")
+                p.append(
+                    f"{name} doesn't hold the host's address {address}"
+                    + "".join(
+                        f"; {l.get('ifname')} does, which isn't a bridge with {name} in it" for l, _ in holders[:1]
+                    )
+                )
             elif self.route is not None and self.resolv is not None:
-                p += self._uplink(found[0]["ifname"], mac, held[0])
+                p += self._uplink(found[0]["ifname"], mac, *held[0])
         self.check("G3 hardware", [self.links, self.disks, self.nics, self.addr, self.route, self.resolv], p)
 
-    def _uplink(self, name, mac, held):
-        """Records the uplink's network for the kickstart; returns why it can't be read."""
+    def _uplink(self, name, mac, holder, held):
+        """Records the network of the card `name`, whose address `holder` has, for the kickstart; returns why it can't be read."""
         p = []
         gateways = [
-            r.get("gateway") for r in self.route if isinstance(r, dict) and r.get("dev") == name and r.get("gateway")
+            r.get("gateway") for r in self.route if isinstance(r, dict) and r.get("dev") == holder and r.get("gateway")
         ]
         if not gateways:
-            p.append(f"no default route goes through {name}")
+            p.append(f"no default route goes through {holder}")
+        elif self.d.get("uplink_gateway") not in (None, gateways[0]):
+            self.notes.append(
+                f"the host file's gateway is {self.d['uplink_gateway']}, and the server's is {gateways[0]}: "
+                "this can be the wrong server, or one that moved. The installer uses the server's"
+            )
         observed = [
             l.split()[1] for l in self.resolv.splitlines() if l.startswith("nameserver ") and len(l.split()) > 1
         ]
@@ -385,7 +407,7 @@ class Guard:
             prefix = held.get("prefixlen")
             mask = 0xFFFFFFFF << (32 - prefix) & 0xFFFFFFFF if isinstance(prefix, int) and 0 <= prefix <= 32 else None
             if mask is None:
-                return [f"{name} holds {held['local']} without an IPv4 prefix"]
+                return [f"{holder} holds {held['local']} without an IPv4 prefix"]
             self.uplink = {
                 "name": name,
                 "mac": mac,
@@ -449,7 +471,7 @@ class Guard:
         boot, root, size = system.get("boot_gib"), system.get("root_gib"), self.disks[dev].get("size")
         if not all(isinstance(v, int) and not isinstance(v, bool) for v in (boot, root, size)):
             return []
-        need = 1 + (1 if self.firmware == "bios" else 256) + (boot + root) * 1024 + 1
+        need = 1 + 256 + (boot + root) * 1024 + 1
         if size // 2**20 >= need:
             return []
         return [

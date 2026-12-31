@@ -1,0 +1,55 @@
+# A cluster with a schedule for etcd snapshots: two control planes and a worker.
+name: on
+id: 8
+talos_version: v1.15.0
+kubernetes_version: v1.37.4
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.on.infra.example.com
+hosts: [h1]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      on-cp-1:
+        {
+          host: h1,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 10,
+        }
+      on-cp-2:
+        {
+          host: h1,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 11,
+        }
+  worker:
+    role: worker
+    nodes:
+      on-w-1:
+        {
+          host: h1,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 21,
+        }
+etcd:
+  backups:
+    schedule: "17 2 * * *"
+    s3:
+      bucket: on-etcd-snapshots
+      endpoint: https://s3.region-1.example.com
+      region: region-1

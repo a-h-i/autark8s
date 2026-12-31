@@ -44,7 +44,7 @@ ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalc
 - **The drive failed:** it is gone from `lsblk`, a member shows `(F)`, the kernel logged errors on it, or every array lacks its member on that drive. Replace it. On a system array, `autark8s host replace-drive` does that, by [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md).
 - **The array only lost its member:** other arrays still use the same drive, and the kernel logged no error on it. Add the member back, as below.
 
-**Adding a member back.** On the system's arrays, the missing member is the partition with the same number as the one that is left, on the other drive: 1 for `esp` (UEFI), 2 for `boot`, 3 for `root`.
+**Adding a member back.** On the system's arrays, the missing member is the partition with the same number as the one that is left, on the other drive: 1 for `esp`, 2 for `boot`, 3 for `root`.
 
 ```sh
 ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-part<n> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
@@ -143,7 +143,7 @@ A real run finds each device again right before it changes it: a partition by it
 
 ## A system on a mirror
 
-A host whose `storage.system.on` names an array has its system on a RAID1 mirror of that array's drives. The install makes its arrays over the same partition of every drive: on UEFI the EFI partition's (metadata 1.0, mounted at `/boot/efi`), then `/boot`'s, and the root's, which holds its LUKS volume and the volume group `system`. Their superblocks are named `<host>:esp`, `<host>:boot` and `<host>:root`. On BIOS each drive has a BIOS boot partition and no array for it. The storage role never changes them.
+A host whose `storage.system.on` names an array has its system on a RAID1 mirror of that array's drives. The install makes its arrays over the same partition of every drive: the EFI partition's (metadata 1.0, mounted at `/boot/efi`), `/boot`'s, and the root's, which holds its LUKS volume and the volume group `system`. Their superblocks are named `<host>:esp`, `<host>:boot` and `<host>:root`. Each drive also has a BIOS boot partition, in no array. The storage role never changes them. A host installed with v0.2 or earlier has the partition of one firmware only, as number 1: the EFI partition on UEFI, or the BIOS boot partition and no `esp`.
 
 ```sh
 ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmonitor; grep -o "rd.md.uuid=[^ ]*" /proc/cmdline; lsinitrd -m | grep -x mdraid; for d in /dev/disk/by-id/<drive>...; do sgdisk -p $d; done'
@@ -152,7 +152,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 **Healthy:**
 
 - Every array shows `[UU]`.
-- Each drive has the same partitions, at the same numbers and sectors: 1 the EFI partition or, on BIOS, the BIOS boot partition, 2 `/boot`, 3 the root, then one per volume group on the array, named after it.
+- Each drive has the same partitions, at the same numbers and sectors: 1 the EFI partition, 2 `/boot`, 3 the root, 4 the BIOS boot partition, which comes first on the drive, then one per volume group on the array, named after it.
 - `/etc/mdadm.conf` holds the install's `ARRAY` lines, one per array it made, and one per volume group's array between `# BEGIN storage role` and `# END storage role`. `mdmonitor` is `active`.
 - The kernel command line has `rd.md.uuid=<the root's array>`, on a host of our own install one for `/boot`'s array too, and the initramfs holds `mdraid`.
 - The storage plan of `autark8s host configure <host>` has no `actions`.
@@ -167,7 +167,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
   - a stray partition on a system drive, which the plan would delete.
 - **A LUKS volume, LVM or an array on a whole system drive** can refuse the plan too, with "a removal would reach the system drive /dev/<drive>; nothing was planned". The note, where the plan prints one, says what the drive holds.
 - **A failing drive that still answers but reads badly** refuses the whole plan instead of holding it, and the `host` play stops at the storage role. The refusals say two tools disagree about a device on that drive, such as "wipefs finds a partition table (…) on /dev/<drive>, and sfdisk reads none", or "mdadm --detail of /dev/<array> names …, and mdadm --examine --scan names …". The device they name is on the failing drive. Nothing is changed while the plan refuses. Take its members out of the arrays (step 2 of the procedure), and have it swapped or wipe it: once the drive is gone or blank, the plan holds with its note and the play runs.
-- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loader (on UEFI, each drive's boot entry) and `mdadm.conf` are as they should be; `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
+- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loaders of each drive and `mdadm.conf` are as they should be ([what it checks of the boot loaders](host-boot-and-unlock.md#what-prove-mirror-says-of-the-boot-loaders)); `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
 
 **Rebuilding:** a member was added back, and the array copies to it.
 

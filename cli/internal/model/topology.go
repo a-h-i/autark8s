@@ -6,8 +6,11 @@ package model
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -21,12 +24,49 @@ type Topology struct {
 	VSwitches []topology.VSwitch
 }
 
+// listing is the names of the project's hosts, clusters and vSwitches, by the folder of their files.
+type listing map[string][]string
+
+func (p *Project) listing() (listing, error) {
+	names := listing{}
+	for folder, list := range map[string]func() ([]string, error){"hosts": p.Hosts, "clusters": p.Clusters, "vswitches": p.VSwitches} {
+		var err error
+		if names[folder], err = list(); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+// Unchanged refuses when a file that was read is no longer what it was, or, after Topology, when topology/ has other files.
+func (p *Project) Unchanged() error {
+	changed := []error{p.read.Check()}
+	if p.settings != nil {
+		changed = append(changed, p.settings.checkUnchanged())
+	}
+	for _, h := range p.hosts {
+		changed = append(changed, h.Check())
+	}
+	if p.listed != nil {
+		now, err := p.listing()
+		changed = append(changed, err)
+		for _, folder := range slices.Sorted(maps.Keys(now)) {
+			if !slices.Equal(now[folder], p.listed[folder]) {
+				changed = append(changed, fmt.Errorf("topology/%s has other files than were read", folder))
+			}
+		}
+	}
+	return errors.Join(changed...)
+}
+
 // Topology reads every topology file, and refuses a fault in one and one between them.
 func (p *Project) Topology() (*Topology, error) {
-	hosts, err := p.Hosts()
+	names, err := p.listing()
 	if err != nil {
 		return nil, err
 	}
+	p.listed = names
+	hosts := names["hosts"]
 	t := &Topology{Hosts: map[string]map[string]any{}}
 	for _, name := range hosts {
 		h, err := p.Host(name)
@@ -37,11 +77,7 @@ func (p *Project) Topology() (*Topology, error) {
 			return nil, err
 		}
 	}
-	clusters, err := p.Clusters()
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range clusters {
+	for _, name := range names["clusters"] {
 		c, err := p.WholeCluster(name)
 		if err != nil {
 			return nil, err
@@ -52,7 +88,7 @@ func (p *Project) Topology() (*Topology, error) {
 		}
 		t.Clusters = append(t.Clusters, stated)
 	}
-	if t.VSwitches, err = p.wholeVSwitches(); err != nil {
+	if t.VSwitches, err = p.wholeVSwitches(names["vswitches"]); err != nil {
 		return nil, err
 	}
 	return t, errors.Join(topology.CheckAcross(hosts, t.Clusters, t.VSwitches)...)
@@ -94,18 +130,16 @@ func (p *Project) Faults(rels []string) []error {
 	return append(faults, topology.CheckAcross(hosts, clusters, switches)...)
 }
 
-// wholeVSwitches is what every vSwitch file states, each judged against its schema.
-func (p *Project) wholeVSwitches() ([]topology.VSwitch, error) {
-	names, err := p.VSwitches()
-	if err != nil {
-		return nil, err
-	}
+// wholeVSwitches is what the vSwitch files of those names state, each judged against its schema.
+func (p *Project) wholeVSwitches(names []string) ([]topology.VSwitch, error) {
 	read := reads{}
 	for _, name := range names {
-		raw, err := read.file(topology.VSwitchFile(p.root, name))
+		path := topology.VSwitchFile(p.root, name)
+		raw, err := p.read.Text(path)
 		if err != nil {
 			return nil, err
 		}
+		read[path] = raw
 		if _, err := topology.Validate(filepath.ToSlash(topology.VSwitchFile("", name)), raw); err != nil {
 			return nil, topology.NameAlone(err)
 		}

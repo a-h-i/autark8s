@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  When `cluster sync` would upgrade Kubernetes first, the dry run fails, and the same plan changes a machine config, sync now says how to apply a fix that is among those changes: set `kubernetes_version` back and sync, then set it forward and sync again. A removed feature gate or flag that you took out of a patch is such a fix.
+custom:
+  Title: |-
+    A minor upgrade whose fix waits in the same plan names the way on.

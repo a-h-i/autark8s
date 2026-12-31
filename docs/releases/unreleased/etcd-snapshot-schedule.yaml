@@ -1,0 +1,7 @@
+component: Added
+kind: cluster
+body: |-
+  With `etcd.backups` in its topology file, a cluster takes an etcd snapshot on your schedule, encrypts it to the admins' age keys and uploads it to your S3-compatible bucket. The alert `EtcdSnapshotMissing` says when a due snapshot has been missing for two hours. A cluster without the setting stays as it is ([Taking etcd snapshots on a schedule](https://github.com/a-h-i/autark8s/blob/main/docs/procedures/schedule-etcd-snapshots.md)).
+custom:
+  Title: |-
+    A cluster can take etcd snapshots on a schedule.

@@ -3,9 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package route53 is the ADI driver for Amazon Route 53's public hosted zones.
-//
-// Setting: region, us-east-1 unless it is set. Credentials: either access_key_id and secret_access_key, or role_arn and
-// web_identity_token_file.
 package route53
 
 import (
@@ -25,7 +22,7 @@ import (
 
 type settings struct {
 	// Region picks the AWS partition and the STS endpoint: Route 53 and IAM have one endpoint for a partition.
-	Region string `json:"region"`
+	Region string `json:"region" adi:"optional" help:"AWS region, which picks the partition and where a role is taken; us-east-1 when absent"`
 }
 
 const defaultRegion = "us-east-1"
@@ -36,8 +33,9 @@ func Driver(version string) sdk.Driver { return driver(version, nil) }
 // driver reaches AWS through client, or through the AWS SDK's own when it is nil.
 func driver(version string, client aws.HTTPClient) sdk.Driver {
 	return sdk.Driver{
-		Name:    "route53",
-		Version: version,
+		Name:        "route53",
+		Version:     version,
+		Description: sdk.Describe(settings{}, credentials{}),
 		Capabilities: func(map[string]any) ([]string, error) {
 			return []string{sdk.Zones, sdk.WriterGrants, sdk.AtomicBatch}, nil
 		},

@@ -47,6 +47,7 @@ func syncCommand() *cobra.Command {
 			"Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. " +
 			"For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
 			"It also writes how long every LGTM of the project keeps its telemetry, from `observability.retention` in `autark8s.yaml` and `telemetry.retention` in each cluster's topology file, and names each period that becomes shorter: older data is deleted for good once Flux applies it. " +
+			"While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. " +
 			"When the ingest's address is new, sync names every credential that will be sent there. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
@@ -60,7 +61,7 @@ func syncCommand() *cobra.Command {
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
 			"Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run, checks and listing, and then applies the plan it showed. " +
-			"It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. " +
+			"It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. " +
 			"It starts no upgrade beside a lost node or without etcd's quorum, never goes back a version and skips no minor. " +
 			"Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy and says the way on; within a minor it refuses nothing, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
@@ -131,6 +132,9 @@ func checkFiles(cluster string, files entail.Plan) error {
 		return nil
 	}
 	var stale strings.Builder
+	if files.Snapshots.Rekeyed {
+		stale.WriteString("\n  its etcd snapshots still go to the old age keys, not to those of " + report.SnapshotKeys(files.Snapshots))
+	}
 	for _, c := range files.Changes {
 		fmt.Fprintf(&stale, "\n  would %s %s", c.Action, c.Path)
 	}
@@ -157,6 +161,7 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
+	nameSnapshots(cmd, cluster, files.Snapshots, true)
 	nameTenants(cmd, files)
 }
 
@@ -231,6 +236,13 @@ func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
 	}
 }
 
+// nameSnapshots says that the files add the etcd snapshots' schedule to the cluster, take it out, or change who can open one.
+func nameSnapshots(cmd *cobra.Command, cluster string, snapshots entail.Snapshots, filesOnly bool) {
+	for _, line := range report.Snapshots(cluster, snapshots, filesOnly) {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+}
+
 // write makes the changes to the files and names each it made.
 func write(cmd *cobra.Command, env tool.Env, files entail.Plan) error {
 	return report.Save(cmd.Context(), cmd.OutOrStdout(), env, files)
@@ -279,6 +291,7 @@ func (s sync) run() error {
 		nameRemoval(s.cmd, s.cluster)
 	}
 	nameTrustRoots(s.cmd, s.cluster, s.files.TrustRoots)
+	nameSnapshots(s.cmd, s.cluster, s.files.Snapshots, false)
 
 	root, err := tofu.OpenCluster(ctx, s.env, s.cluster)
 	if err != nil {
@@ -385,6 +398,7 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, version)
 	}
 	u.kept = "no version changed" + none
+	u.failedDry = skew.HeldFix()
 	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
 	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", s.cluster, s.cluster)
 	u.again = "Run " + wayOn

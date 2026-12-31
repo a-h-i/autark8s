@@ -214,3 +214,53 @@ func TestAPlanMadeFromAFileThatChangedSinceIsRefused(t *testing.T) {
 		t.Error("a host's file that went is not noticed")
 	}
 }
+
+func TestTheClustersOfAProjectAreMadeFromOneReadOfEachFile(t *testing.T) {
+	root := resolvable(t)
+	writeFile(t, root, "topology/hosts/b.yaml", topologytest.Host(t, "name: b\naddress: 192.0.2.8\n"))
+	p := Open(root)
+	ci, err := p.Cluster("ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ci.Resolve(); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, root, prodFile, "id: 2", "id: 7")
+	edit(t, root, otherSwitch, "prod: { addresses: [] }", "prod: { addresses: [{ ip: \"203.0.113.3\", prefix: 32 }] }")
+
+	prod, err := p.Cluster("prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, err := prod.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if used.Cluster.ID != 2 || len(used.Blocks) != 0 {
+		t.Errorf("prod has the ID %d and the addresses %v, want those of the first read", used.Cluster.ID, used.Blocks)
+	}
+	refused(t, used.Files().Check(), "changed during operation")
+}
+
+func TestAClusterTakenAgainHasWhatWasSaved(t *testing.T) {
+	root := resolvable(t)
+	p := Open(root)
+	ci, err := p.Cluster("ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ci.AddSignals("traces"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ci.Save(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := p.Cluster("ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(again.Topology()), textOf(t, root, ciFile); got != want {
+		t.Errorf("got\n%s\nwant what is on the disk\n%s", got, want)
+	}
+}
