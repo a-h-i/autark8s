@@ -1,0 +1,119 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cluster
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+)
+
+// edit is one command's change of a cluster's own files, saved together with the files that follow from it. A command opens it,
+// changes the cluster, plans what follows, shows both, and saves.
+type edit struct {
+	cmd     *cobra.Command
+	session *interact.Session
+	root    string
+	project *model.Project
+	cluster *model.Cluster
+	tools   *tool.Env
+}
+
+func openEdit(cmd *cobra.Command, cluster string) (*edit, error) {
+	root, err := flags.ProjectRoot(cmd)
+	if err != nil {
+		return nil, err
+	}
+	p := model.Open(root)
+	c, err := p.WholeCluster(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return &edit{cmd: cmd, session: interact.New(cmd), root: root, project: p, cluster: c}, nil
+}
+
+// env is the project's environment, read when it is first asked for.
+func (e *edit) env() (tool.Env, error) {
+	if e.tools == nil {
+		env, err := tool.For(e.root)
+		if err != nil {
+			return tool.Env{}, err
+		}
+		e.tools = &env
+	}
+	return *e.tools, nil
+}
+
+// plan is the cluster as it is changed, and the files that follow from it. It writes nothing.
+func (e *edit) plan() (*model.Resolved, entail.Plan, error) {
+	used, err := e.cluster.Resolve()
+	if err != nil {
+		return nil, entail.Plan{}, err
+	}
+	env, err := e.env()
+	if err != nil {
+		return nil, entail.Plan{}, err
+	}
+	d, err := dns.For(e.cmd.Context(), env, used)
+	if err != nil {
+		return nil, entail.Plan{}, err
+	}
+	files, err := entail.For(used, d.Bridge())
+	if err != nil {
+		return nil, entail.Plan{}, err
+	}
+	return used, files, files.WithIngestList(e.cmd.Context(), env)
+}
+
+// show names the files that follow, and what they do in the cluster.
+func (e *edit) show(files entail.Plan) {
+	for _, c := range files.Changes {
+		fmt.Fprintf(e.cmd.OutOrStdout(), "would %s %s\n", c.Action, c.Path)
+	}
+	nameEffects(e.cmd, e.cluster.Name(), files)
+}
+
+// save writes the change and the files that follow once the person agrees, and says whether it did.
+func (e *edit) save(files entail.Plan) (bool, error) {
+	out := e.cmd.OutOrStdout()
+	if !e.cluster.Files().Dirty() && len(files.Changes) == 0 {
+		fmt.Fprintln(out, "nothing changed")
+		return false, nil
+	}
+	yes, err := e.session.Confirm("make these changes to "+e.cluster.Name()+"?", "nothing changed")
+	if err != nil || !yes {
+		return false, err
+	}
+	if err := e.cluster.Check(); err != nil {
+		return false, err
+	}
+	if err := files.Check(); err != nil {
+		return false, err
+	}
+	env, err := e.env()
+	if err != nil {
+		return false, err
+	}
+	made, err := files.WriteSecrets(e.cmd.Context(), env)
+	report.Changes(out, made)
+	if err != nil {
+		return false, err
+	}
+	saved, err := e.cluster.Save()
+	report.Saved(out, e.root, saved)
+	if err != nil {
+		return false, err
+	}
+	fmt.Fprintln(out, "commit and push these files: Flux applies them")
+	return true, nil
+}

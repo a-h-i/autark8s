@@ -15,11 +15,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
-	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -91,86 +89,37 @@ func signalListCommand() *cobra.Command {
 // changeSignals applies the change to the cluster's list of signals, and brings the cluster's files in line. The format unchanged
 // says that the cluster's list has, or has not, the names that change nothing.
 func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster) (model.SignalChange, error), unchanged string) error {
-	root, err := flags.ProjectRoot(cmd)
+	e, err := openEdit(cmd, cluster)
 	if err != nil {
 		return err
 	}
-	p := model.Open(root)
-	c, err := p.WholeCluster(cluster)
+	change, err := apply(e.cluster)
 	if err != nil {
 		return err
 	}
-	change, err := apply(c)
+	used, files, err := e.plan()
 	if err != nil {
-		return err
-	}
-	used, err := c.Resolve()
-	if err != nil {
-		return err
-	}
-	ingest := used.Settings.Ingest
-	env, err := tool.For(root)
-	if err != nil {
-		return err
-	}
-	out := cmd.OutOrStdout()
-	d, err := dns.For(cmd.Context(), env, used)
-	if err != nil {
-		return err
-	}
-	files, err := entail.For(used, d.Bridge())
-	if err != nil {
-		return err
-	}
-	if err := files.WithIngestList(cmd.Context(), env); err != nil {
 		return err
 	}
 	if files.Alloy.ByHand {
 		return errors.New("telemetry.signals decides nothing here: " + strings.Join(report.Alloy(cluster, files.Alloy), "\n"))
 	}
 
-	warn(cmd, p)
+	out := cmd.OutOrStdout()
+	warn(cmd, e.project)
 	nameRetention(cmd, files)
 	if len(change.NoChange) > 0 {
 		fmt.Fprintf(out, unchanged, cluster, strings.Join(change.NoChange, ", "))
 	}
-	listChanges := len(change.Changed) > 0
-	if listChanges {
+	if len(change.Changed) > 0 {
 		fmt.Fprintf(out, "%s lists %s; it would list %s\nwould change %s\n", cluster, listed(change.Was), listed(change.Is), topology.ClusterFile("", cluster))
 	}
-	for _, c := range files.Changes {
-		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
-	}
-	nameEffects(cmd, cluster, files)
-	if !ingest.Stated() {
+	e.show(files)
+	if !used.Settings.Ingest.Stated() {
 		fmt.Fprintf(out, "%s runs no Alloy: %s\n", cluster, noIngest)
 	}
-	if !listChanges && len(files.Changes) == 0 {
-		fmt.Fprintln(out, "nothing changed")
-		return nil
-	}
-	yes, err := interact.New(cmd).Confirm("make these changes to "+cluster+"?", "nothing changed")
-	if err != nil || !yes {
-		return err
-	}
-	if err := c.Check(); err != nil {
-		return err
-	}
-	if err := files.Check(); err != nil {
-		return err
-	}
-	made, err := files.WriteSecrets(cmd.Context(), env)
-	report.Changes(out, made)
-	if err != nil {
-		return err
-	}
-	saved, err := c.Save()
-	report.Saved(out, root, saved)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "commit and push these files: Flux applies them")
-	return nil
+	_, err = e.save(files)
+	return err
 }
 
 // listed is the signals for a person.
