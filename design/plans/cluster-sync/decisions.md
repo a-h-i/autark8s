@@ -32,7 +32,8 @@
 
 ### etcd is saved before what can cost it its state, and never restored by a sync
 
-- **Proposed (the line lead, 2026-12-31):** a snapshot is a step before an upgrade and before a control plane leaves. A restore stays a command of its own.
+- **Decided (the maintainer, 2026-12-31):** a snapshot is a step before an upgrade and before a control plane leaves. One that fails holds what waits for it. A restore stays a command of its own.
+- **Why:** a restore loses state, and only the operator can say which snapshot to go back to and which control planes are gone.
 
 ### Steps that do not depend on a failed one go on
 
