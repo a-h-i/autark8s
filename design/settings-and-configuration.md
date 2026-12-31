@@ -19,8 +19,8 @@ A value is set once, in the file for its scope. Nothing else repeats it.
 | One component in one cluster | the component's subfolder in the cluster's overlay      | its patches, values and secrets (§2)                                                                                                                                                                                                                                                                                                                                                            |
 
 - **Flux substitutes the Kubernetes settings.** Each layer names the ConfigMaps it reads in `postBuild.substituteFrom`, and a manifest uses a value as `${NAME}`. The layers are written once, in `kubernetes/cluster/`.
-- **A variable no settings file defines fails the `substitution` check,** because Flux would replace it with an empty string.
-- **Who else reads them:** the `kustomize` and `substitution` checks and `autark8s cluster bootstrap` read `cluster-vars.yaml` and every `kubernetes/settings/*-vars.yaml`; only the checks also read `kubernetes/settings/generated/*-vars.yaml`.
+- **A variable that neither a cluster's own `cluster-vars.yaml` nor a shared settings file defines fails the `substitution` check,** because Flux would replace it with an empty string.
+- **Who else reads them:** the `kustomize`, `substitution` and `certificate-issuers` checks and `autark8s cluster bootstrap` read each cluster's `cluster-vars.yaml` and every `kubernetes/settings/*-vars.yaml`; only the checks also read `kubernetes/settings/generated/*-vars.yaml`.
 - **Why substitution and not Kustomize `replacements`:** the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated for each cluster, so every layer reads the same values from it.
 - **The `kustomize` check substitutes before it validates,** because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
 - **`operator-oidc-vars.yaml` and `talos/oidc.yaml` name the same provider,** and the `operator-oidc-vars` check holds them equal.

@@ -99,6 +99,18 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **Rejected: one command that makes every password,** one more thing to run. **Rejected: every password derived from one project secret,** whose rotation would rotate every tenant.
 - **Rotation has no command.** It has an order of its own between writer and ingest, and a cluster's Alloy reads its password when it starts.
 
+### When the ingest doesn't answer
+
+- **Logs are retried without a limit,** by a cluster's Alloy, the ingest's own cluster included, and by a host's. The audit log is among them, and an upgrade of the ingest's cluster can outlast Alloy's default of 10 attempts, about 6 minutes, after which it drops the batch.
+- **The periods between retries are stated, not inherited:** from `500ms` up to `5m`. They are Alloy's defaults today, and a change of a default upstream doesn't change ours.
+- **The files are the buffer.** Alloy's queue is small and in memory. Once it is full Alloy stops reading, and goes on from there afterwards. So a restart of Alloy loses the queue, and what the node or host itself discards meanwhile is lost, such as a file rotated twice ([measured](../research/alloy.md#a-writer-that-is-refused)).
+- **All logs of a node or a host wait together,** as they share one writer.
+- **A tenant over its limit of active streams stops a writer.** Loki answers 429, which Alloy retries, so all logs of the node or host wait until the tenant is under the limit ([measured](../research/alloy.md#a-writer-that-is-refused)). That is chosen over a limit on retries, which drops the refused batch and lets the rest go on: an outage is likelier than 5,000 streams, and `AlloyLogsStopped` watches for logs that stop.
+  - Rejected: `retry_on_http_429 = false`. It would drop logs whenever a backlog meets the rate limit after an outage.
+- **A refusal is not retried:** Alloy drops a batch that gets another 4xx, such as the 401 of a wrong password.
+- **Metrics and traces keep Alloy's own limits.** Metrics wait on disk for up to 8 hours.
+- **Rejected: Alloy's write-ahead log for logs.** It is experimental, and lost the same lines in the measurement.
+
 ## 6. What runs in a cluster
 
 - **Alloy runs on every node,** in the node's network namespace, at the priority of the cluster's own system pods, so a node short of memory evicts it last. A second, small Alloy syncs the cluster's alert rules ([alerting.md](alerting.md#2-where-alerts-are-defined)).

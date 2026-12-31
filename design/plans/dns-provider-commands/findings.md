@@ -1,16 +1,12 @@
-# DNS providers by command: findings
+# DNS by command: findings
 
-Read at `124b6c4d`. Tried with mise 2026.12.18 in a scratch folder, on the published rfc2136 driver.
+Read at `124b6c4d`, and the section on the CLI again at `31039047`. Tried with mise 2026.12.18 in a scratch folder, on the published rfc2136 driver.
 
 ## Drivers and ADI
 
-- **A driver of today refuses an unknown operation** with the code `unsupported` and exit status 1. Tried: `autark8s-dns-rfc2136 describe` at 0.1.0.
-- **A new operation breaks no caller.** The CLI and the bridge ask only that a driver speaks 1.0 (`cli/internal/dns/driver.go:62`, `adi/bridge/driver.go:34`). The bridge needs no release.
-- **The conformance test asks for the newest protocol** (`adi/sdk/conformance/conformance.go:188`), and every driver takes the SDK from the checkout by a `replace`. So the schema, the SDK and all four drivers change together.
-- **The released drivers** are azure, google and route53 0.2.0, and rfc2136 0.1.0.
-- **Sign-in has two forms** in Route 53 (`adi/drivers/route53/login.go:33`) and Azure (`adi/drivers/azure/login.go:31`), of which exactly one is given.
-- **The SDK advertises the baseline and the newest version only** (`adi/sdk/server.go:114`), so raising the newest alone would drop 1.1.
-- **ADI's settings can nest and hold yes-or-no values;** credentials are strings (`adi/proto/autark8s/adi/v1/adi.proto:78`). The four drivers need neither.
+- **All four drivers answer `describe`** with no settings, credentials or account ([#2097](https://github.com/a-h-i/autark8s/pull/2097)). The released ones, azure, google and route53 0.2.0 and rfc2136 0.1.0, refuse it with `unsupported` and exit status 1.
+- **A credential is of the type whose required fields are all there,** and a caller refuses one that fits no type or several (`adi/proto/autark8s/adi/v1/adi.proto:181`).
+- **The suite's fake driver does not describe itself** (`cli/internal/dns/dnstest`). Its version is `1.2.3`.
 
 ## The pin
 
@@ -25,9 +21,17 @@ Read at `124b6c4d`. Tried with mise 2026.12.18 in a scratch folder, on the publi
 ## In the CLI
 
 - **No command asks for a hidden value today.** Prompts echo (`cli/autark8s/cmd/interact/interact.go:128`).
-- **Encrypting a new file from memory exists,** with a guard that is too weak here (`cli/internal/secrets/secrets.go:136`, `:228`). It looks only at the fields it is given, passes one that is empty, public or missing from the file, and takes any text that starts with `ENC[` for encrypted.
-- **A failing tool's stderr is in the error** the CLI shows (`cli/internal/tool/tool.go:243`), sops's too (`cli/internal/secrets/secrets.go:31`).
-- **Opening a driver calls `capabilities` at once** (`cli/internal/dns/driver.go:43`), whose answer may depend on the settings.
-- **`Settings.Save` writes `autark8s.yaml` in place** (`cli/internal/model/settings.go:466`). That is the facade's accepted limit, and this plan does not change it.
+- **The check that a new file is encrypted is too weak here** (`cli/internal/secrets/secrets.go:228`). It passes a field that is empty, public or missing from the file, and takes any text that starts with `ENC[` for encrypted.
+- **`secrets.Encrypt` gives the encrypted text back without writing it** (`:31`). It has three callers, and `StageNew`, which checks and writes, has three more.
+- **A failing tool's stderr is in the error** the CLI shows (`cli/internal/tool/tool.go:243`), sops's too.
+- **Opening a driver calls `capabilities` at once** (`cli/internal/dns/driver.go:43`), whose answer may depend on the settings. `Open` has one caller, `openAll`.
+- **`dns.For` works on a cluster with unsaved changes,** of its own file and of `autark8s.yaml`: it takes a `model.Resolved`. `cluster signal add` uses it so.
+- **`dns` imports `model`, and `entail` too,** so a rule in `model` can't ask a driver.
+- **`entail` asks the disk whether a writer file is there** (`cli/internal/entail/dns.go:608`, `:623`), not the texts its plan holds.
+- **`entail` refuses a driver that reports the version `dev`** once its writer file exists (`cli/internal/entail/dns.go:543`).
+- **The flow of a cluster change that writes the files that follow** is in `changeSignals` (`cli/autark8s/cmd/cluster/signal.go:93`), for two commands.
+- **`dns.For` refuses a `dns.writers` entry with no zone, and `entail` a listed writer file that is gone** (`cli/internal/dns/want.go`, `cli/internal/entail/dns.go:623`).
+- **With no provider left, `entail` keeps the `external-dns` namespace only while the TSIG file is listed** (`cli/internal/entail/dns.go:464`, `:573`), not while a writer file is. Read, not run: Flux would then have a Secret with no namespace.
+- **`Files.Save` writes new files before changed ones** (`cli/internal/model/files.go:190`), so a writer file can land before its identity.
+- **`Settings.Save` writes `autark8s.yaml` in place.** That is the facade's accepted limit, and this plan does not change it.
 - **The names of the built-in drivers** are in one list, for their images (`cli/internal/entail/dns.go:69`).
-- **`cluster sync` lists the writer file itself** once it exists (`cli/internal/entail/dns.go:745`).
