@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bash
-#MISE description="Go integration tests of cluster signals and the ingest"
+#MISE description="Go integration tests of cluster signals and the ingest, with line coverage"
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/go-coverage",
@@ -18,7 +18,7 @@
 #MISE   ".sops.yml",
 #MISE   "!@gitignore",
 #MISE ]
-#MISE outputs=[".cache/integration/signals-ingest"]
+#MISE outputs=[".cache/coverage/signals-ingest.lcov"]
 #MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "scripts/unit-capabilities cli"]}
 # shellcheck shell=bash
@@ -28,5 +28,3 @@
 
 set -euo pipefail
 scripts/go-coverage signals-ingest cli --only tests/ingest
-mkdir -p .cache/integration
-echo passed >.cache/integration/signals-ingest
