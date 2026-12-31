@@ -227,7 +227,7 @@ A driver can lack the power to make zones or to grant a writer rights. The dry r
 
 ## `DNS_DOMAIN` and `ACME_EMAIL`
 
-You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infra.zone`) and, when set, `ACME_EMAIL` (from `certificates.issuers.letsencrypt-dns01.acme.email`) into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and into your own layer too.
+You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infra.zone`), `ACME_EMAIL` when `certificates.issuers.letsencrypt-dns01.acme.email` is set, and `CLUSTER_ISSUER` when `certificates.default_issuer` or a sole `certificates.issuers` entry is set into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and into your own layer too.
 
 - **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Sync makes their records and certificates only with `dns.infra.provider`.
 - **`ACME_EMAIL`** is the address the ACME server writes to about `letsencrypt-dns01`'s account, for manifests that use `${ACME_EMAIL}`. Rendered `ClusterIssuer`s hold each issuer's `email` directly.
@@ -235,4 +235,4 @@ You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infr
 
 The address of an ingest that is a cluster of the project, `https://<cluster>.<dns.infra.zone>`, comes from `dns.infra.zone` too, unless `observability.ingest` gives it a `url` ([Project settings](settings.md#observabilityingest)).
 
-A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove.
+A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN`, `ACME_EMAIL` or `CLUSTER_ISSUER`, and say which lines to remove. `check` also refuses `CLUSTER_ISSUER` in any `kubernetes/settings/*-vars.yaml`.
