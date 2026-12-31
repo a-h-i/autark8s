@@ -97,6 +97,20 @@ def test_scenario_6_a_used_drive_is_erased_from_the_top_and_gets_the_good_drives
     assert new_drive.has_table(disks["vda"], disks["vdc"], NEW)
 
 
+def test_scenario_6_a_used_drive_whose_array_never_started_is_erased_too(server):
+    shutil.rmtree(server.path("sys/block/dm-9"))
+    server.fake.not_started("md9")
+    assert "array md9" in server.contents()
+    server.fill(server.shown())
+    assert server.writes == ALL[1:]
+
+
+def test_an_array_of_the_system_that_went_inactive_since_it_was_shown_stops_before_any_write(server):
+    server.before[2] = lambda: server.fake.not_started("md125")
+    assert "md125 is not running: it is inactive" in server.stopped(server.shown())
+    assert server.writes == []
+
+
 def test_the_new_table_may_start_as_early_as_the_good_drives(server):
     given, write_one = [], server.write
 

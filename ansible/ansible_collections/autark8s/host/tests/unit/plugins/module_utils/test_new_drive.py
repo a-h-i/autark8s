@@ -40,6 +40,7 @@ def disk(name, *partitions, size=SIZE, sector=512):
 
 def array(*holders, **members):
     return {
+        "state": "clean",
         "holders": list(holders),
         "members": {name: {"state": state} for name, state in members.items()},
     }

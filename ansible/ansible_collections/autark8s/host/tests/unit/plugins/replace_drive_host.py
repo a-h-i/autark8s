@@ -198,6 +198,18 @@ class FakeHost:
         disk = part.rstrip("0123456789")
         os.symlink(f"../../../{disk}/{part}", os.path.join(self.root, folder, "block"))
 
+    def not_started(self, array):
+        """Leaves an array as the kernel has it while a member is missing: its files are empty or not there, and nothing is on it."""
+        for file in ("sync_action", "sync_completed", "degraded"):
+            os.unlink(os.path.join(self.root, f"sys/block/{array}/md/{file}"))
+        for file, text in {"level": "", "raid_disks": "", "array_state": "inactive", "resync_start": "0"}.items():
+            write(self.root, f"sys/block/{array}/md/{file}", text)
+        for entry in os.listdir(os.path.join(self.root, f"sys/block/{array}/md")):
+            if entry.startswith("dev-"):
+                write(self.root, f"sys/block/{array}/md/{entry}/state", "spare")
+        shutil.rmtree(os.path.join(self.root, f"sys/block/{array}/holders"))
+        self._holders(array, None)
+
     def without_member(self, array, part):
         shutil.rmtree(os.path.join(self.root, f"sys/block/{array}/md/dev-{part}"))
 
