@@ -103,7 +103,8 @@ has_comments() {
 comments() { grep -rnoh '# mine: .*' autark8s.yaml topology kubernetes | sed 's/^[0-9]*://' | sort; }
 
 # manifests: every object each cluster and the shared settings build, one a line, sorted. The release pin and the separately checked issuer key are left out,
-# and so are the ingest's tenants, which tenants-update-acceptance compares, and their periods, which retention-update-acceptance compares.
+# and so are the ingest's tenants, which tenants-update-acceptance compares, their periods, which retention-update-acceptance compares,
+# and the sign-in settings' OIDC_HOST_PORT, which the update adds.
 manifests() {
   local tree folder
   tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
@@ -115,6 +116,7 @@ manifests() {
       | select(.kind == "HelmRelease" and .metadata.name == "grafana") |= del(.spec.values.datasources, .spec.values.env.OBSERVABILITY_CLUSTER_TENANTS)
       | select(.kind == "ConfigMap" and .metadata.name == "alertmanager-configs") |= del(.data)
       | select(.kind == "ConfigMap" and .metadata.name == "cluster-vars") |= del(.data.CLUSTER_ISSUER)
+      | select(.kind == "ConfigMap" and .metadata.name == "operator-oidc-vars") |= del(.data.OIDC_HOST_PORT)
       | select(.kind == "ResourceSetInputProvider" and .metadata.labels."autark8s.org/resourceset" != "lb-pools") |= del(.spec)
       | sort_keys(..)' "$tree/built.yaml" | LC_ALL=C sort
   done
@@ -161,6 +163,7 @@ update_states() {
   for cluster in observability obs ci; do
     [ "$(yq '.data.CLUSTER_ISSUER' "kubernetes/$cluster/cluster-vars.yaml")" = letsencrypt-dns01 ]
   done
+  [ "$(yq '.data.OIDC_HOST_PORT' kubernetes/settings/operator-oidc-vars.yaml)" = 443 ]
   manifests >"$after"
   diff "$before" "$after"
   comments >"$after.comments"

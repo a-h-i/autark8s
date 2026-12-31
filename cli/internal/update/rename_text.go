@@ -20,6 +20,8 @@ import (
 type RenameText struct {
 	Path  string
 	Pairs [][2]string
+	// Unless, when set, leaves alone a file that holds it.
+	Unless string
 }
 
 // Apply rewrites the files and returns those that held an old name.
@@ -34,6 +36,9 @@ func (r RenameText) Apply(env Env) ([]string, error) {
 		doc, err := textfile.Read(path)
 		if err != nil {
 			return changed, err
+		}
+		if r.Unless != "" && strings.Contains(string(doc), r.Unless) {
+			continue
 		}
 		out := string(doc)
 		for _, pair := range r.Pairs {
