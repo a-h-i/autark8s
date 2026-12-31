@@ -414,6 +414,11 @@ func TestSyncDelegatesAnAppZoneFromAParentAtAnotherProvider(t *testing.T) {
 	wantLines(t, w.fake.Sets(t, "example.com"),
 		"_autark8s-ns-dev.example.com TXT heritage=autark8s,project",
 		"dev.example.com NS ns1.fake.test,ns2.fake.test")
+	for _, l := range w.fake.Read(t).Log {
+		if strings.HasPrefix(l, "records-apply example.com ") && !strings.HasSuffix(l, "/autark8s-dns-fake records-apply") {
+			t.Errorf("the parent is not written by its own provider's driver: %s", l)
+		}
+	}
 }
 
 func TestSyncWithoutAnInfraProviderNamesTheRecordsToMake(t *testing.T) {
