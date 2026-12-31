@@ -24,7 +24,9 @@ const (
 // the word optional. A credential whose value can have several lines has the word multiline there. A struct embedded in
 // credentials is a way of signing in, the first the one to offer.
 //
-// It panics on a field it can't describe. A driver with such a setting writes its Description out.
+// It takes flat structs: exported strings and numbers, and in credentials embedded structs of them with no tag of their
+// own. It panics on any other field, and on tags with which Decode would refuse a key it describes. A driver that needs
+// more writes its Description out.
 func Describe(settings, credentials any) *adiv1.DescribeResponse {
 	description := &adiv1.DescribeResponse{}
 	given := reflect.TypeOf(settings)
@@ -43,13 +45,43 @@ func Describe(settings, credentials any) *adiv1.DescribeResponse {
 			description.Credentials = append(description.Credentials, credential(field))
 			continue
 		}
+		if field.Type.Kind() != reflect.Struct {
+			panic(field.Name + " is embedded, and not a struct")
+		}
 		group := &adiv1.CredentialGroup{}
 		for j := range field.Type.NumField() {
 			group.Credentials = append(group.Credentials, credential(field.Type.Field(j)))
 		}
 		description.CredentialGroups = append(description.CredentialGroups, group)
 	}
+	mustDecode(description, given, taken)
 	return description
+}
+
+// mustDecode panics unless Decode takes every key of a description into the structs it was made from.
+func mustDecode(description *adiv1.DescribeResponse, settings, credentials reflect.Type) {
+	values := map[string]any{}
+	for _, setting := range description.GetSettings() {
+		values[setting.GetName()] = "x"
+		if setting.GetKind() == Number {
+			values[setting.GetName()] = 1
+		}
+	}
+	secrets := map[string]string{}
+	for _, credential := range description.GetCredentials() {
+		secrets[credential.GetName()] = "x"
+	}
+	for _, group := range description.GetCredentialGroups() {
+		for _, credential := range group.GetCredentials() {
+			secrets[credential.GetName()] = "x"
+		}
+	}
+	if err := Decode(values, reflect.New(settings).Interface()); err != nil {
+		panic(fmt.Sprintf("Decode refuses the settings as described: %v", err))
+	}
+	if err := Decode(secrets, reflect.New(credentials).Interface()); err != nil {
+		panic(fmt.Sprintf("Decode refuses the credentials as described: %v", err))
+	}
 }
 
 func credential(field reflect.StructField) *adiv1.Credential {

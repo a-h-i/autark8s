@@ -5,6 +5,7 @@
 package sdk
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -56,8 +57,16 @@ func TestDescribeGivesWhatDecodeReads(t *testing.T) {
 	}
 }
 
+type login struct {
+	User string `json:"user" help:"x"`
+}
+
 func TestDescribeRefusesWhatItCannotDescribe(t *testing.T) {
 	type none struct{}
+	// Made at run time, since go vet refuses such a field in the source.
+	unexported := reflect.StructOf([]reflect.StructField{{
+		Name: "host", PkgPath: "sdk", Type: reflect.TypeFor[string](), Tag: `json:"host" help:"x"`,
+	}})
 	for name, tc := range map[string]struct {
 		settings, credentials any
 		want                  string
@@ -80,6 +89,17 @@ func TestDescribeRefusesWhatItCannotDescribe(t *testing.T) {
 		"a misspelt word": {struct {
 			Host string `json:"host" adi:"optionl" help:"x"`
 		}{}, none{}, `unknown word "optionl"`},
+		"an embedded struct with a name": {none{}, struct {
+			login `json:"login"`
+		}{}, `unknown field "user"`},
+		"an embedded pointer": {none{}, struct{ *login }{}, "not a struct"},
+		"a number as a string": {struct {
+			Port int `json:"port,string" help:"x"`
+		}{}, none{}, "Decode refuses the settings"},
+		"a field that JSON ignores": {struct {
+			Host string `json:"-" help:"x"`
+		}{}, none{}, `unknown field "-"`},
+		"an unexported field": {reflect.Zero(unexported).Interface(), none{}, `unknown field "host"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
