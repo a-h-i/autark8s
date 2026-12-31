@@ -44,18 +44,22 @@ type Snapshot struct {
 
 // Read reads the snapshot at path, encrypted or plain, once it is whole. It leaves the file as it is, and no copy.
 func Read(ctx context.Context, path string, identities Identities) (Snapshot, error) {
+	folder, err := os.MkdirTemp("", "autark8s-snapshot-*")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer os.RemoveAll(folder)
+	return ReadTo(ctx, path, filepath.Join(folder, "snapshot"), identities)
+}
+
+// ReadTo is Read that also leaves the plain snapshot in a new file at plain, for its owner alone.
+func ReadTo(ctx context.Context, path, plain string, identities Identities) (Snapshot, error) {
 	if err := checkPath(path); err != nil {
 		return Snapshot{}, err
 	}
 	if err := checkName(path); err != nil {
 		return Snapshot{}, err
 	}
-	folder, err := os.MkdirTemp("", "autark8s-snapshot-*")
-	if err != nil {
-		return Snapshot{}, err
-	}
-	defer os.RemoveAll(folder)
-	plain := filepath.Join(folder, "snapshot")
 	file, err := os.OpenFile(plain, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return Snapshot{}, err

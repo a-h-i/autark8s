@@ -22,7 +22,7 @@ func TestTabOnAnArgumentOffersNoFileNames(t *testing.T) {
 		"admin add <name>": name, "cluster add <name>": name, "cluster patch add [<name>]": name, "host add <name>": name,
 		"vswitch add <name>": name, "secret new [<key>...]": name,
 		"init [directory]": path, "secret new <path>": path,
-		"cluster snapshot decrypt <file>": path, "cluster snapshot verify <file>": path,
+		"cluster snapshot decrypt <file>": path, "cluster snapshot verify <file>": path, "cluster snapshot restore <file>": path,
 		"cluster prove public-reply <hostname>": free, "repo set [url]": free,
 	}
 	pressed := map[string]bool{}

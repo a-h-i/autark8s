@@ -249,7 +249,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 * [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
 * [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -776,7 +776,7 @@ autark8s cluster signal remove <cluster> <signal>... [flags]
 
 ## autark8s cluster snapshot
 
-Take a snapshot of a cluster's etcd, open one, and check one before a restore
+Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 **Options**
 
@@ -794,6 +794,7 @@ Take a snapshot of a cluster's etcd, open one, and check one before a restore
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster snapshot decrypt](#autark8s-cluster-snapshot-decrypt)	 - Write the plain snapshot beside an encrypted one
+* [autark8s cluster snapshot restore](#autark8s-cluster-snapshot-restore)	 - Start a cluster's etcd from a snapshot, on a control plane whose etcd waits
 * [autark8s cluster snapshot take](#autark8s-cluster-snapshot-take)	 - Save etcd's whole state in an encrypted file, in the current folder
 * [autark8s cluster snapshot verify](#autark8s-cluster-snapshot-verify)	 - Check that a snapshot is whole and the cluster's own, before a restore
 
@@ -831,7 +832,50 @@ autark8s cluster snapshot decrypt <file> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
+
+## autark8s cluster snapshot restore
+
+Start a cluster's etcd from a snapshot, on a control plane whose etcd waits
+
+**Synopsis**
+
+Starts etcd from a snapshot, encrypted or plain, on one control plane, and says whether etcd took it. Every change made after the snapshot is lost. It is a step of the runbooks for a control plane that failed, which bring the control plane to where its etcd waits: the command wipes nothing and makes no VM.
+
+It checks the file as `autark8s cluster snapshot verify` does. Then every control plane has to wait for a bootstrap, and it restores on the first by name, or on the one `--node` names; the others join it. It refuses beside an etcd that runs or has data, and beside a control plane that doesn't answer unless `--gone` names it, since a restore there makes a second cluster. It needs Talos 1.15 or newer on the nodes.
+
+etcd starts at a revision above any the cluster had, the node's time in milliseconds, so that the kubelets and controllers that kept running read everything again.
+
+In a terminal it asks before it restores; elsewhere it restores nothing without `--apply`. It waits up to five minutes for etcd. When it says that the outcome is unknown, don't restore or wipe again: it names the commands that only look. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read. The file you give stays as it is.
+
+```text
+autark8s cluster snapshot restore <cluster> <file> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster snapshot restore ci ci-2026-12-30T12:15:00Z.snap.zst.age
+```
+
+**Options**
+
+```text
+      --apply              make the change without asking; outside a terminal the change is made only with it
+      --gone stringArray   a control plane that doesn't answer, whose VM and disk you checked are gone; repeat it
+  -h, --help               help for restore
+      --node string        restore on the control plane of that name
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster snapshot take
 
@@ -870,7 +914,7 @@ autark8s cluster snapshot take <cluster> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster snapshot verify
 
@@ -906,7 +950,7 @@ autark8s cluster snapshot verify <cluster> <file> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster sync
 

@@ -1,0 +1,76 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package etcdrestore
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/printable"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+)
+
+// StartLimit is how long etcd has to start from the snapshot; a test shortens it.
+var StartLimit = 5 * time.Minute
+
+// askEvery is short enough to meet a refusal before the next try to join is added to it, which takes Talos three seconds.
+const askEvery = time.Second
+
+// Recover sends the plain snapshot to the target once, and waits until etcd runs from it. Its error says whether nothing changed,
+// etcd refused the snapshot, or nobody knows.
+func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
+	_, sent := t.run(ctx, target.Address, "bootstrap", "--recover-from="+plain)
+	if sent != nil && ctx.Err() == nil && notTaken(sent) {
+		return fmt.Errorf("%s did not take the snapshot, and nothing changed: %w", target.Name, sent)
+	}
+	for end := time.Now().Add(StartLimit); ctx.Err() == nil && time.Now().Before(end); {
+		if upgrade.EtcdHealth(ctx, t.env, t.config, []string{target.Address})[0].Healthy {
+			return nil
+		}
+		membership, err := t.get(ctx, target.Address, "etcdmembershipstatus")
+		if err == nil && refusedSince(target.said, membership.Error) {
+			return fmt.Errorf("etcd refused the snapshot, and %s waits for one again: %s", target.Name, printable.Lines(membership.Error))
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(askEvery):
+		}
+	}
+	why := fmt.Errorf("etcd on %s did not start within %s", target.Name, upgrade.Lasting(StartLimit))
+	if ctx.Err() != nil {
+		why = ctx.Err()
+	} else if sent != nil {
+		why = fmt.Errorf("%w, after %w", why, sent)
+	}
+	return fmt.Errorf(`%w
+The outcome is unknown: %s may have taken the snapshot, and then holds the cluster's state. Don't restore again, and don't wipe or reset any control plane.
+These commands only look, and the restore is done once the last one says Running and OK:
+  export TALOSCONFIG="$(autark8s cluster talosconfig %s)"
+  talosctl -n %s get etcdmembershipstatus
+  talosctl -n %s service etcd`, why, target.Name, t.cluster.Name, target.Address, target.Address)
+}
+
+// notTaken says whether talosctl's error shows that the node started no recovery; a connection that broke doesn't.
+func notTaken(err error) bool {
+	for _, sign := range []string{"error uploading snapshot", "code = FailedPrecondition", "code = AlreadyExists"} {
+		if strings.Contains(err.Error(), sign) {
+			return true
+		}
+	}
+	return false
+}
+
+// refusedSince says whether now is a refusal of the snapshot that was sent when the node said before. Talos keeps showing an older
+// refusal, with the error of its latest try to join after a semicolon; a new one stands alone at first.
+func refusedSince(before, now string) bool {
+	if !strings.HasPrefix(now, "failed to recover etcd from the snapshot") || now == before {
+		return false
+	}
+	reason, _, tried := strings.Cut(now, "; ")
+	earlier, _, _ := strings.Cut(before, "; ")
+	return reason != earlier || !tried
+}
