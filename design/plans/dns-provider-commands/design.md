@@ -95,7 +95,7 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 
 ## Iterations
 
-Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) 3 (`cluster dns writer add`) and 6 (`cluster dns add`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
+Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`) and 6 (`cluster dns add`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
 | #   | Iteration                                                                    | Size   | After                                                | Can run beside |
 | --- | ---------------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
