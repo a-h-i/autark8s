@@ -3,7 +3,7 @@
 - **The goal:** a writer (a cluster, or the hosts) sends its metrics and logs to its own tenant in the observability cluster.
 - **Triggered by:** a new cluster that should be observed, or a new kind of writer. For a writer that is gone, go to [Remove a tenant](#remove-a-tenant).
 
-Run every command from the repo root. If a result is not what a step says, stop. Before the push, don't push. After it, [step 5](#5-check-on-the-clusters) names the logs that say what is wrong.
+Run every command from the repo root. If a result is not what a step says, stop. Before step 4, push nothing. After it, [step 5](#5-check-on-the-clusters) names the logs that say what is wrong.
 
 Choose the tenant name once: the cluster's name (`ci`), also for the observability cluster itself, or `hosts` (shared by every host). It is the username on the ingest hostname (not a secret; the password is), its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo.
 
@@ -19,11 +19,13 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
 1. **Only for a writer from another project:**
    - **Its line in the ingest's password file:** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml` opens it (`observability` in `examples/reference/`); add the line that `htpasswd -s -n <tenant>` prints under `.htpasswd` (entering the password when prompted keeps it out of process arguments). The whole file is encrypted, usernames included.
    - **Its Alertmanager config,** `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`, as in 3: the file is what makes it a tenant, in Grafana too.
-2. **Its alerts to Slack:** create an incoming webhook of its own, in the channel its alerts go to. The key feeds only a derived config. A tenant with a config of its own, so every writer from another project, also needs a Slack receiver in that config, as in 3. Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`. In a project without that file, make it first:
+2. **Its alerts to Slack:** create an incoming webhook of its own, in the channel its alerts go to. The key feeds only a derived config. A tenant with a config of its own, so every writer from another project, also needs a Slack receiver in that config, as in 3. In a project without `kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, make it first:
 
    ```sh
    autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>
    ```
+
+   Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
 
 3. **Or to anything else:** write a config of its own, `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. It takes the place of the derived one, and is used as it is. The derived one is a good start: copy `generated/alertmanager/<tenant>.yaml`. A receiver's host goes in `alertmanager-egress.yaml`.
    - **A writer from another project** has none yet. Copy the one of a tenant that already sends to Slack, other than the observability cluster's own, which also feeds the dead man's switch. Put the new tenant's name where it says the other's.
@@ -131,7 +133,7 @@ For a cluster that is gone, or a writer from another project that no longer send
    A cluster that still runs Alloy writes its rules again, so stop it first.
 
 2. **Its config of its own,** when it has one: delete `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. While the file is there, the tenant stays.
-3. **Its derived files:** once the cluster's files are out of the project, or its `telemetry.signals` is `[]`, `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves.
+3. **Its derived files:** once the cluster's files are out of the project, or for any cluster other than the observability cluster itself once its `telemetry.signals` is `[]`, `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves. The observability cluster itself stays a tenant even with `telemetry.signals: []`.
 4. **Its line in the ingest's password file:** `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml`, and take out the line that starts with `<tenant>:`. Until then its password is accepted.
 5. **Its Slack key:** take it out of `alertmanager-slack.sops.yaml` with `sops edit`. The sync names a key that is no tenant's.
 
