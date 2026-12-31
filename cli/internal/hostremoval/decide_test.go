@@ -270,3 +270,22 @@ func TestAClusterThatKeepsAControlPlaneIsNotSaidToLoseThem(t *testing.T) {
 		t.Errorf("got %+v, %v", change, err)
 	}
 }
+
+func TestTheLastVMOfAClusterIsNotDropped(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		hosts []string
+		want  string
+	}{
+		"its only host": {[]string{"atlas"}, "ci would be left with no host and no VM, "},
+		"another host":  {[]string{"atlas", "borealis"}, "ci would be left with no VM, "},
+	} {
+		files, _ := seenOfAtlas(t)
+		seen := Seen{Host: "atlas", Hosts: c.hosts, Clusters: []Cluster{{Name: "ci", held: files.Clusters[0].held,
+			Topology: topology.Cluster{Hosts: c.hosts, Nodes: []topology.Node{{Name: "cp-1", Host: "atlas", ControlPlane: true}}}}}}
+		_, err := seen.Decide([]Choice{dropOf("ci", "cp-1")})
+		if err == nil || !strings.HasPrefix(err.Error(), c.want) || !strings.HasSuffix(err.Error(), "as with --move ci/cp-1=<host>") {
+			t.Errorf("%s: got %v, want %s", name, err, c.want)
+		}
+	}
+}
