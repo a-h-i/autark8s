@@ -1,6 +1,6 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-31
 
 ## The system
 

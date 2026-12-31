@@ -1,6 +1,6 @@
 # Outline
 
-Status: draft
+Status: approved 2026-12-31
 
 - **Why:** a Kubernetes upgrade is bolted on beside sync's plan, with its own question, messages and way on. Talos upgrades would be a second one. A difference that no part of the plan holds is not shown: a file behind its nodes went through without a word ([#2185](https://github.com/a-h-i/autark8s/pull/2185)).
 - **What changes:** an operator sees one plan of all that sync will do, in what order, and what happens when a step fails. A contributor adds a kind of change as a strategy, and tests it without running the command.
