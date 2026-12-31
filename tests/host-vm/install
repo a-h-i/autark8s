@@ -174,13 +174,13 @@ grub_updates() {
 
   grub_ages
   vm_say "host update, with a drive whose BIOS boot loader can't be written"
-  vm_ssh "blockdev --setro /dev/disk/by-id/$one-part4" >&2 || vm_die "can't make the BIOS boot partition of $one read-only"
+  vm_ssh "blockdev --setro /dev/disk/by-id/$one" >&2 || vm_die "can't make $one read-only"
   ! tree_play "$HOST_VM_STATE/tree-head" update "$log" --apply || vm_die "host update passed, and $one could not be written ($log)"
   grep -q "could not write the BIOS boot loader on $one:" "$log" || vm_die "host update did not name $one ($log)"
   vm_ssh systemctl is-failed --quiet autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service is not a failed unit"
   grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"
   vm_say "host update again, with both drives writable"
-  vm_ssh "blockdev --setrw /dev/disk/by-id/$one-part4" >&2 || vm_die "can't make the BIOS boot partition of $one writable"
+  vm_ssh "blockdev --setrw /dev/disk/by-id/$one" >&2 || vm_die "can't make $one writable"
   tree_play "$HOST_VM_STATE/tree-head" update "$log" --apply || {
     tail -n 40 "$log" >&2
     vm_die "host update failed ($log)"
