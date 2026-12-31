@@ -2,10 +2,15 @@
 
 ## The order
 
-### The plan waits for the CLI's facade
+### The bucket and the schedule wait for the CLI's facade
 
-- **Decided (maintainer, 2026-12-30):** the general plan is written now, and nothing is specified or built until [#1834](https://github.com/a-h-i/autark8s/issues/1834) is complete.
-- **Why:** the facade changes how every command reads, checks and writes a project's files. Commands built before it would be rewritten.
+- **Decided (maintainer, 2026-12-30; lifted for iterations 1 and 2 on 2026-12-31):** nothing else is specified or built until [#1834](https://github.com/a-h-i/autark8s/issues/1834) is complete.
+- **Why:** the facade changes how every command reads, checks and writes a project's files. The first two iterations write none, and what they read from it is merged.
+
+### The restore command comes right after `take` and `decrypt`
+
+- **Decided (maintainer, 2026-12-31):** `cluster snapshot restore` is iteration 2, not a candidate for the walk of the runbooks.
+- **Why:** a plain restore leaves the kubelets and Cilium on state that is gone, `talosctl` starts an empty etcd without a file and hides that etcd refused one ([findings](findings.md#talosctl-bootstrap---recover-from)). A command prevents all three.
 
 ### A walk of the runbooks closes the work
 
@@ -18,6 +23,12 @@
 - **Decided (maintainer, 2026-12-30):** both are built, and first.
 - **Why:** they are thin calls to tools we already ship, and turn a procedure of four steps into one command. The schedule does not wait long for them.
 - **Rejected:** leaving them out, because a job made from the CronJob can take a snapshot by hand and `age` with `zstd` can open one.
+
+### The revision is raised by `restore`, to the current time
+
+- **Decided (maintainer, 2026-12-31):** the restore raises it, not `take` or `decrypt`. That it goes to the time in milliseconds is proposed with the design.
+- **Why:** a raised file is good for one restore ([findings](findings.md#raising-the-revision)), and a snapshot that is kept stays as etcd wrote it.
+- **Rejected:** a fixed step, which fails at the second restore; and a counter, which would have to survive the loss that the restore is for.
 
 ### The tests cover how we call the tools
 
