@@ -18,8 +18,8 @@
 # - OpenSSL, GnuTLS, NSS (where p11-kit serves the store), a new Go program and Java, given the intermediate, accept the
 #   leaf for the user's name and refuse leaves for example.com, a name of another user, a name that only ends like the
 #   suffix, autark8s.internal, another .internal name, documentation, private and public IPv4 addresses, IPv6 addresses
-#   (the loopback, a global one, and IPv4-mapped forms), an email address, code signing, a client by its subject and a
-#   public URI
+#   (the loopback, a global one, and IPv4-mapped forms), an email address, code signing, a client by its subject, a public
+#   URI and a wildcard common name with no DNS name, which OpenSSL accepts as a known gap
 # - a key outside the rule is refused, and the anchor is unchanged
 # - untrusted, the anchor (and on Debian its link in /etc/ssl/certs) is gone, and curl, Go and Java refuse every leaf
 # - removing every root, as removing the dev platform does, removes two users' roots and leaves no anchor or link
