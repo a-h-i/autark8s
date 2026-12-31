@@ -46,15 +46,6 @@ autark8s cluster snapshot verify <cluster> "$snapshot"
 - **If it says `taken: unknown`,** ask who took it. If nobody can say when that was, stop.
 - **If it prints an error, stop.** Keep the file as it is, and see [what the error means](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot).
 
-If its name ends in `.age`, decrypt it. A plain one is ready:
-
-```sh
-autark8s cluster snapshot decrypt "$snapshot"
-```
-
-- Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
-- **On an error, stop.** If it says that the plain file `already exists`, keep both files. Copy the encrypted one to an empty folder of your own, set `snapshot` to that copy, and start this section again.
-
 ## 2. Where it comes back
 
 **On the same hosts** nothing changes in the project: go to step 3.
@@ -149,4 +140,4 @@ Every volume claim made before the snapshot is `Bound`; read a file you know in 
 kubectl get pvc -A
 ```
 
-Only after all three checks, delete the plain snapshot, and the encrypted one when it is no longer needed.
+Only after all three checks, delete the snapshot when it is no longer needed. If you recovered by hand, delete the plain one now.

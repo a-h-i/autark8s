@@ -44,9 +44,32 @@ What is left of etcd decides the recovery, however many control planes the clust
 - **The name says what the file is:** an encrypted file that doesn't end in `.snap.zst.age` is refused. The pages go by the name, and would send it to etcd as it is, after the wipe.
 - **Only `not whole` and another cluster's key rule a snapshot out.** A missing age key or a full disk says nothing about it, and the page after "no snapshot" starts an empty etcd. So a fault of the machine is never worded as damage.
 
-**The pages put `verify` on the line of the wipe and of the recovery,** with `&&`, besides in step 1. `talosctl bootstrap --recover-from` with an empty path starts an empty etcd without an error, and nothing in it ties a snapshot to a cluster. So a variable that isn't set, or one left from another cluster in the same shell, ends at `verify`.
+**The pages put `verify` on the line of the wipe,** with `&&`, besides in step 1. So a variable that isn't set, or one left from another cluster in the same shell, ends at `verify`.
 
 **It uses etcd's Go library,** of the minor version Talos restores with, and not `etcdutl` as a tool each project pins: the tool can't say whose a snapshot is. It adds about 4 MB to the CLI.
+
+## A restore says how it ended
+
+`autark8s cluster snapshot restore` starts etcd from a snapshot on a control plane whose etcd waits. The runbooks bring the control plane to that point: the command wipes nothing and makes no VM.
+
+**`talosctl bootstrap --recover-from` alone hides three things:** it exits 0 for a file that etcd refuses, it starts an empty etcd when the path is empty, and it leaves what kept running on state that is gone. It also asks nothing about the other control planes.
+
+**It goes on only when no other etcd can be there.** Every control plane has to wait for a bootstrap, with its machine stage `running`. An etcd that runs without a leader, or keeps crashing, counts as one with data. A control plane that gives no answer at all may still run etcd, so it has to be named with `--gone`; one that answers in part is never excused. It asks all of them once more after the yes.
+
+**It raises etcd's revision to the node's time in milliseconds,** in its own copy of the snapshot, and marks every earlier revision compacted. A restore puts the revision back, and the API server drops, without an error, every event up to the revision a client last saw: kubelets, Cilium and controllers would then wait for events that never come. A compacted revision makes them read everything again.
+
+- **The time, and not a fixed step:** each restore has to end above every revision the cluster ever reached, also when the same snapshot is restored twice. The time does that with nothing to remember, as long as the cluster writes fewer than 1,000 revisions a second on average.
+- **The node's time,** which Talos has synchronized before it takes a bootstrap, not the operator's. A clock that isn't after the snapshot is refused.
+- **It goes away** if Talos raises the revision itself ([asked for](https://github.com/siderolabs/talos/issues/15440)).
+
+**It reads the outcome from the node, not from `talosctl`'s exit code,** and ends in one of four ways:
+
+- **Nothing changed:** refused before the file was sent, or by the node before it began.
+- **etcd runs,** also when the connection broke after the file was sent.
+- **etcd refused the file:** the node waits again. Talos keeps showing an old refusal until an etcd starts, followed by the error of its latest try to join. So a refusal counts as new only when its reason differs from the one shown before, or when it stands without such an error.
+- **Unknown:** the node can't be asked, etcd did not start within five minutes, or the command was interrupted after the file was sent. The node may then hold the only copy of the state, so the command says not to restore or wipe again, and names the commands that only look.
+
+**It needs Talos 1.15,** by what the nodes run. Talos 1.14 doesn't say that etcd refused a file, and leaves that file's data in place, so the pages keep the steps by hand for it.
 
 ## A dead host leaves through a command
 
