@@ -153,3 +153,14 @@ Checked on 2026-11-14.
   - When cert-manager updates the Secret, Envoy Gateway reloads the proxies with it.
   - V: https://gateway.envoyproxy.io/v1.10/tasks/security/tls-cert-manager/
 - **cert-manager in the repo:** chart `v1.21.3`, with `config.gatewayAPI.enabled: true`. V (code): `kubernetes/controllers/cert-manager/`
+
+## Signing writers in at a listener
+
+Run in spikes on Envoy Gateway 1.10.1 on 2026-12-29 and 2026-12-30, on local clusters and the `full` stage; the scripts are on the branches `ingest-sign-in-spike` and `mtls-sign-in-spike`. **R** is run there, **V** is read in the cited source.
+
+- **A policy that Envoy cannot load still reports `Accepted`.** Envoy keeps the old configuration, and a restarted proxy has none. Seen with a JWT key set that is not JSON, and with a CEL rule too large to compile. R
+- **A refusal can be answered with 503** by a `BackendTrafficPolicy` with `responseOverride` for 401 and 403. R
+- **Basic auth and JWT cannot share one `SecurityPolicy`.** A second route that repeats the paths and matches a bearer token, or the header `X-Forwarded-Client-Cert`, can stand beside the password route. R; V: envoyproxy/gateway#8491
+- **JWT:** a policy takes at most 16 providers, with keys inline (`localJWKS`) or fetched. A claim written straight to a header (`claimToHeaders`) removes that header for every request on the listener that carries no token, password writers included. R
+- **Client certificates:** `ClientTrafficPolicy.tls.clientValidation` with `mode: VerifyIfGiven` takes certificates of another CA than the listener's own. The listener can write a header from the certificate (`headers.earlyRequestHeaders` with `%DOWNSTREAM_PEER_DNS_SAN%`), and a CEL rule can check `connection.dns_san_peer_certificate`. A CA bundle that is not valid closes that listener's routes and says so in the policy's status. Envoy takes no Ed25519 client certificate. The check is at the handshake, so an open connection outlives its certificate. R
+- **A stronger password hash is not coming soon:** envoyproxy/gateway#8969 and envoyproxy/envoy#36278 are open with no milestone. V, read on 2026-12-29
