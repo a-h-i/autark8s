@@ -239,43 +239,29 @@ func TestSpacesAroundATypedCredentialAreKept(t *testing.T) {
 	}
 }
 
-func TestAReadableFileIsWarnedOfHoweverTheRunEnds(t *testing.T) {
-	good := "key_id: " + firstID + "\ntoken: " + firstToken + "\n"
+func TestAFileThatIsStillNeededIsNotWarnedOf(t *testing.T) {
 	for name, tc := range map[string]struct {
-		text    string
-		in      io.Reader
-		args    []string
-		prepare func(t *testing.T, p writerProject)
+		in   io.Reader
+		args []string
+		sops string
 	}{
-		"a dry run":              {text: good, in: noTerminal()},
-		"a no":                   {text: good, in: typed("", "n")},
-		"text that is no YAML":   {text: "token: '" + firstToken, in: noTerminal()},
-		"a part of a credential": {text: "key_id: " + firstID, in: noTerminal()},
-		"no answer for the rest": {text: "key_id: " + firstID, in: typed("")},
-		"a sops that fails": {text: good, in: noTerminal(), args: []string{"--apply"}, prepare: func(t *testing.T, _ writerProject) {
-			tooltest.Stub(t, "sops", "exit 3")
-		}},
+		"a dry run":         {in: noTerminal()},
+		"a no":              {in: typed("", "n")},
+		"a sops that fails": {in: noTerminal(), args: []string{"--apply"}, sops: "exit 3"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newWriterProject(t)
-			if tc.prepare != nil {
-				tc.prepare(t, p)
+			if tc.sops != "" {
+				tooltest.Stub(t, "sops", tc.sops)
 			}
 			file := filepath.Join(t.TempDir(), "writer.yaml")
-			writeFile(t, file, tc.text)
+			writeFile(t, file, "key_id: "+firstID+"\ntoken: "+firstToken+"\n")
 			out, _ := p.add(t, tc.in, append([]string{"main", "--credentials", file}, tc.args...)...)
-			contains(t, out, "warning: delete "+file)
-			if strings.Contains(out, "encrypted") {
-				t.Errorf("it claims that something was encrypted:\n%s", out)
+			if strings.Contains(out, "delete ") {
+				t.Errorf("it says to delete a file that the next run needs:\n%s", out)
 			}
 		})
 	}
-	t.Run("a multiline field's file", func(t *testing.T) {
-		p := newWriterProject(t)
-		file := filepath.Join(t.TempDir(), "key.json")
-		writeFile(t, file, googleKey)
-		contains(t, p.must(t, typed("", "3", file, "n"), "main"), "warning: delete "+file)
-	})
 }
 
 func TestAnIdentityAloneNeedsNoDriverThatDescribesItself(t *testing.T) {

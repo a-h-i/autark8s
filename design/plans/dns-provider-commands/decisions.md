@@ -44,7 +44,7 @@
 
 ### Credentials come from a hidden prompt, a file or stdin
 
-- **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. A plain file is allowed, with a warning to delete it. autark8s itself writes no plain file.
+- **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. A plain file is allowed, with a warning to delete it once the credentials are written encrypted, and not before: until then the next run needs it. autark8s itself writes no plain file.
 
   > We can't only prompt for credentials in terminals, we must also be able to accept a file with the credentials as well
 

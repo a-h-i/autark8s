@@ -24,7 +24,7 @@ import (
 const Usage = "the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them"
 
 // Read takes one whole credential of a type the driver accepts, from the file from, from stdin for "-", or from the person for "". In a
-// terminal it asks for what is missing. files are the paths of the regular files it read, also with an error.
+// terminal it asks for what is missing. files are the paths of the regular files it read.
 func Read(s *interact.Session, accepted dns.Accepted, from string) (given map[string]string, files []string, err error) {
 	source := "the credentials"
 	switch from {
@@ -40,25 +40,25 @@ func Read(s *interact.Session, accepted dns.Accepted, from string) (given map[st
 		}
 	}
 	if err != nil {
-		return nil, files, fmt.Errorf("%s: %w", source, err)
+		return nil, nil, fmt.Errorf("%s: %w", source, err)
 	}
 	given, types, err := accepted.Take(given)
 	if err != nil {
-		return nil, files, fmt.Errorf("%s: %w", source, err)
+		return nil, nil, fmt.Errorf("%s: %w", source, err)
 	}
 	if whole, err := accepted.Whole(given); err == nil {
 		return whole, files, nil
 	}
 	if s.Terminal() {
 		asked, err := ask(s, types, given)
-		files = append(files, asked...)
 		if err != nil {
-			return nil, files, err
+			return nil, nil, err
 		}
+		files = append(files, asked...)
 	}
 	whole, err := accepted.Whole(given)
 	if err != nil {
-		return nil, files, fmt.Errorf("%s: %w", source, err)
+		return nil, nil, fmt.Errorf("%s: %w", source, err)
 	}
 	return whole, files, nil
 }
@@ -134,11 +134,11 @@ func ask(s *interact.Session, types []*adiv1.CredentialType, given map[string]st
 			continue
 		}
 		value, read, err := askField(s, f)
-		files = append(files, read...)
 		if err != nil {
-			return files, err
+			return nil, err
 		}
 		given[f.GetName()] = value
+		files = append(files, read...)
 	}
 	return files, nil
 }
@@ -153,7 +153,7 @@ func askField(s *interact.Session, f *adiv1.CredentialField) (value string, file
 		v = interact.Arg(name, prompt+" (path of a file that holds it)", &file)
 		v.Check = func(path string) error {
 			raw, from, err := read(path)
-			value, files = string(raw), append(files, from...)
+			value, files = string(raw), from
 			return err
 		}
 	}

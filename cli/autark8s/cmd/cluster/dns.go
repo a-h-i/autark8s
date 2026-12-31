@@ -116,11 +116,6 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	out := cmd.OutOrStdout()
 	writer := model.Writer{Identity: given.identity}
 	var files []string
-	defer func() {
-		for _, file := range files {
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: delete %s once you no longer need it: anyone who can read it has the credentials in it\n", file)
-		}
-	}()
 	onlyIdentity := given.identity != "" && was.HasFile && given.credentials == "" && !given.same
 	if !onlyIdentity {
 		accepted, err := driver.Accepts(cmd.Context())
@@ -164,6 +159,9 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	saved, err := e.save(plan)
 	if err != nil || !saved {
 		return err
+	}
+	for _, file := range files {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: delete %s once you no longer need it: it holds the credentials readable\n", file)
 	}
 	if change.Was.HasFile && change.Was.Identity == change.Is.Identity {
 		return nil
