@@ -55,8 +55,8 @@ func (k snapshot) restore() error {
 		wrote, written := k.wrote[path]
 		switch {
 		case err == nil && bytes.Equal(now, content):
-		case err == nil && written && !bytes.Equal(now, wrote):
-			failed = append(failed, fmt.Errorf("%s changed since this run wrote it, and is kept as it is now", path))
+		case written && (err != nil || !bytes.Equal(now, wrote)):
+			failed = append(failed, fmt.Errorf("%s changed since this run wrote it, and is left as it is now", path), err)
 		default:
 			failed = append(failed, os.WriteFile(path, content, 0o644))
 		}

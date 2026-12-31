@@ -749,24 +749,50 @@ func TestWhatAnAddedClusterEntailsIsPlannedFromAllClustersAndItsWrittenFiles(t *
 	}
 }
 
-func TestAddClusterThatFailsKeepsAnEditOfTheSettingsMadeSinceItWroteThem(t *testing.T) {
-	root := addable(t)
-	before := tree(t, root)
-	var edited string
-	_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(used *Resolved) (Entailed, error) {
-		if err := used.Files().Check(); err != nil {
-			t.Errorf("the settings as they were saved: %v", err)
-		}
-		edited = textOf(t, root, project.File) + "# saved meanwhile\n"
-		writeFile(t, root, project.File, edited)
-		return stubEntailed{write: used.Files().Check}, nil
-	})
-	settings := filepath.Join(root, project.File)
-	refused(t, err, settings+" changed during operation")
-	refused(t, err, "undo: "+settings+" changed since this run wrote it, and is kept as it is now")
-	before[settings] = edited
-	if !maps.Equal(before, tree(t, root)) {
-		t.Error("the project is not the one before plus the edited settings")
+func TestAddClusterThatFailsLeavesSettingsThatChangedSinceItWroteThem(t *testing.T) {
+	for name, change := range map[string]func(path string) error{
+		"edited": func(path string) error {
+			text, err := os.ReadFile(path)
+			return errors.Join(err, os.WriteFile(path, append(text, "# saved meanwhile\n"...), 0o644))
+		},
+		"removed": os.Remove,
+		"edited and not readable": func(path string) error {
+			return errors.Join(os.WriteFile(path, []byte("# mine\n"), 0o644), os.Chmod(path, 0o200))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "edited and not readable" && os.Getuid() == 0 {
+				t.Skip("root reads every file")
+			}
+			root := addable(t)
+			settings := filepath.Join(root, project.File)
+			want := tree(t, root)
+			broken := errors.New("broken")
+			_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(used *Resolved) (Entailed, error) {
+				if err := errors.Join(used.Files().Check(), change(settings)); err != nil {
+					t.Fatal(err)
+				}
+				if err := used.Files().Check(); err == nil {
+					t.Error("what follows would be written over settings that changed")
+				}
+				if info, err := os.Stat(settings); err == nil {
+					_ = os.Chmod(settings, 0o644)
+					want[settings] = textOf(t, root, project.File)
+					_ = os.Chmod(settings, info.Mode().Perm())
+				} else {
+					delete(want, settings)
+				}
+				return nil, broken
+			})
+			if !errors.Is(err, broken) {
+				t.Errorf("got %v", err)
+			}
+			refused(t, err, "undo: "+settings+" changed since this run wrote it, and is left as it is now")
+			_ = os.Chmod(settings, 0o644)
+			if !maps.Equal(want, tree(t, root)) {
+				t.Error("the project is not the one before with the settings as they were left")
+			}
+		})
 	}
 }
 
