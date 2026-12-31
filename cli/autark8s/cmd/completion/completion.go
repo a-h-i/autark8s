@@ -236,9 +236,21 @@ func blocks(has bool) cobra.CompletionFunc {
 			}
 			defer v.Close()
 			names, err := v.Blocks(args[1])
-			return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(args[2:], name) }), err
+			typed := cidrs(args[2:])
+			return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(typed, name) }), err
 		})
 	}
+}
+
+// cidrs writes each typed block as the commands read it, and leaves out what is none.
+func cidrs(typed []string) []string {
+	var blocks []string
+	for _, text := range typed {
+		if block, err := topology.ParseBlock(text); err == nil {
+			blocks = append(blocks, block.CIDR())
+		}
+	}
+	return blocks
 }
 
 // switchClusters completes a vSwitch of the kind, then those clusters that fit it, none twice.

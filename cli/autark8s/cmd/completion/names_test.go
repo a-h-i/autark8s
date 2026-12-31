@@ -184,5 +184,6 @@ func TestTheBlocksThatAClusterCanLose(t *testing.T) {
 	wantOffers(t, "remove", cmd, RemoveBlocks, []string{"ingress"}, []string{"ci"})
 	wantOffers(t, "remove", cmd, RemoveBlocks, []string{"ingress", "ci"}, []string{"192.0.2.2/32", "192.0.2.8/30"})
 	wantOffers(t, "remove", cmd, RemoveBlocks, []string{"ingress", "ci", "192.0.2.2/32"}, []string{"192.0.2.8/30"})
+	wantOffers(t, "remove after a bare address", cmd, RemoveBlocks, []string{"ingress", "ci", "192.0.2.2"}, []string{"192.0.2.8/30"})
 	wantOffers(t, "add", cmd, AddBlocks, []string{"ingress", "ci"}, nil)
 }

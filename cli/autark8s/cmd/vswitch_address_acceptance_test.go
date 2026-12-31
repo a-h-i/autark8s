@@ -83,11 +83,17 @@ func TestVSwitchAddressAddAppendsTheBlocks(t *testing.T) {
 	}
 	wantFile(t, file, head+"{ip: 192.0.2.2, prefix: 32}]}\n")
 
+	out, err = run(t, "--project", root, "vswitch", "address", "add", "public", "small", "192.0.2.4/32")
+	if err != nil || out != next {
+		t.Fatalf("%v, printed:\n%s", err, out)
+	}
+	wantFile(t, file, head+"{ip: 192.0.2.2, prefix: 32}, {ip: 192.0.2.4, prefix: 32}]}\n")
+
 	out, err = run(t, "--project", root, "vswitch", "address", "add", "public", "small", "192.0.2.2/32", "192.0.2.8/30")
 	if err != nil || out != "small has 192.0.2.2/32 already\n"+next {
 		t.Fatalf("%v, printed:\n%s", err, out)
 	}
-	both := head + "{ip: 192.0.2.2, prefix: 32}, {ip: 192.0.2.8, prefix: 30}]}\n"
+	both := head + "{ip: 192.0.2.2, prefix: 32}, {ip: 192.0.2.4, prefix: 32}, {ip: 192.0.2.8, prefix: 30}]}\n"
 	wantFile(t, file, both)
 
 	out, err = run(t, "--project", root, "vswitch", "address", "add", "public", "small", "192.0.2.8/30")

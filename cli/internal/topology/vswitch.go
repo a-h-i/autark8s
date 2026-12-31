@@ -116,6 +116,16 @@ func RoutingTables(subnets []Subnet) map[string]int {
 	return tables
 }
 
+// AddressError is a cluster's address block that no subnet of the vSwitch takes.
+type AddressError struct {
+	Cluster string
+	Block   AddressBlock
+}
+
+func (e *AddressError) Error() string {
+	return fmt.Sprintf("%s address %s is not an aligned IPv4 block inside a subnet of the vSwitch", e.Cluster, e.Block.CIDR())
+}
+
 // CheckAddresses refuses a cluster's address block that is not an aligned IPv4 block inside one of the subnets.
 func CheckAddresses(blocks map[string][]AddressBlock, subnets []Subnet) error {
 	for _, c := range slices.Sorted(maps.Keys(blocks)) {
@@ -125,7 +135,7 @@ func CheckAddresses(blocks map[string][]AddressBlock, subnets []Subnet) error {
 				p, _ := netip.ParsePrefix(s.CIDR())
 				return p.Bits() <= block.Bits() && p.Contains(block.Addr())
 			}) {
-				return fmt.Errorf("%s address %s is not an aligned IPv4 block inside a subnet of the vSwitch", c, b.CIDR())
+				return &AddressError{c, b}
 			}
 		}
 	}
