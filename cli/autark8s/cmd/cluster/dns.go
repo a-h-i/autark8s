@@ -48,9 +48,9 @@ func writerAddCommand() *cobra.Command {
 		Use:   "add <cluster> [<provider>]",
 		Short: "Give a cluster its DNS writer at a provider, or replace its credentials",
 		Long: "Writes the credentials that external-dns and the certificates' DNS-01 solver of the cluster use at the provider to `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, encrypted, and the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A file that is there is replaced, also one made by hand. The provider can be left out when the cluster writes its zones at one alone.\n\n" +
-			"The provider's driver says which credentials it takes. In a terminal the command asks for them, and shows nothing of what you type. `--credentials` takes them as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. `--same-credentials` copies the project's own, which needs an admin's age key; in production give a cluster credentials of its own, with fewer rights.\n\n" +
-			"`--writer` states the identity that sync grants the cluster's zones to, in `dns.writers` of the topology file, whose comments and layout may change. Leave it out for a writer that has its rights already, and for a Route 53 role. With only `--writer`, a cluster that has its credentials keeps them.\n\n" +
-			"It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and a driver too old to say what it takes. It does not ask the provider whether the credentials work.\n\n" +
+			"The provider's driver says which credentials it takes. In a terminal the command asks for them, and does not show them as you type. `--credentials` takes them as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. `--same-credentials` copies the project's own, which needs an admin's age key; in production give a cluster credentials of its own, with fewer rights.\n\n" +
+			"`--writer` states the identity that sync grants the cluster's zones to, in `dns.writers` of the topology file, whose comments and layout may change. Leave it out for a writer that has its rights already, and for a Route 53 role. With only `--writer`, a cluster that has its credentials keeps them, and the driver can be one too old to say what it takes.\n\n" +
+			"It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, new credentials with a driver too old to say what it takes, and a file `dns-<provider>.sops.yaml` that is a symbolic link. It does not ask the provider whether the credentials work.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
 		Example: "  autark8s cluster dns writer add ci main\n" +
 			"  autark8s cluster dns writer add ci main --credentials writer.yaml\n" +
@@ -85,6 +85,9 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	if err != nil {
 		return err
 	}
+	if err := credentials.Check(e.session, given.credentials); err != nil {
+		return err
+	}
 	if provider == "" {
 		if provider, err = e.onlyProvider(); err != nil {
 			return err
@@ -113,6 +116,11 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	out := cmd.OutOrStdout()
 	writer := model.Writer{Identity: given.identity}
 	var files []string
+	defer func() {
+		for _, file := range files {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: delete %s once you no longer need it: anyone who can read it has the credentials in it\n", file)
+		}
+	}()
 	onlyIdentity := given.identity != "" && was.HasFile && given.credentials == "" && !given.same
 	if !onlyIdentity {
 		accepted, err := driver.Accepts(cmd.Context())
@@ -156,9 +164,6 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	saved, err := e.save(plan)
 	if err != nil || !saved {
 		return err
-	}
-	for _, file := range files {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: delete %s once you no longer need it: it holds the credentials readable\n", file)
 	}
 	if change.Was.HasFile && change.Was.Identity == change.Is.Identity {
 		return nil

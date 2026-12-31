@@ -56,7 +56,7 @@ func (c *Cluster) WrittenProviders() ([]string, error) {
 }
 
 // Writer is what the cluster has of its writer at the provider. It refuses a provider that the project lacks, and one the cluster
-// writes no zone at.
+// writes no zone at, and a file that is a symbolic link, since a new text would replace what it links to.
 func (c *Cluster) Writer(provider string) (StatedWriter, error) {
 	settings, err := c.project.Settings()
 	if err != nil {
@@ -77,7 +77,11 @@ func (c *Cluster) Writer(provider string) (StatedWriter, error) {
 		return StatedWriter{}, err
 	}
 	w := StatedWriter{Identity: stated.DNS.Writers[provider], File: project.DNSWriterPath(c.name, provider)}
-	_, err = c.files.Text(filepath.Join(c.project.root, w.File))
+	path := filepath.Join(c.project.root, w.File)
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return StatedWriter{}, fmt.Errorf("%s is a symbolic link, and a writer's credentials need a file of their own: replace the link with a file", w.File)
+	}
+	_, err = c.files.Text(path)
 	w.HasFile = err == nil
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil

@@ -152,8 +152,9 @@ func (p writerProject) holds(t *testing.T, want map[string]string) {
 		t.Fatal(err)
 	}
 	var secret struct {
-		Kind     string `yaml:"kind"`
-		Metadata struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+		Metadata   struct {
 			Name      string `yaml:"name"`
 			Namespace string `yaml:"namespace"`
 		} `yaml:"metadata"`
@@ -161,6 +162,9 @@ func (p writerProject) holds(t *testing.T, want map[string]string) {
 	}
 	if err := yaml.Unmarshal(raw, &secret); err != nil {
 		t.Fatal("the writer file is not YAML")
+	}
+	if secret.APIVersion != "v1" {
+		t.Errorf("the writer file has apiVersion %q", secret.APIVersion)
 	}
 	if secret.Kind != "Secret" || secret.Metadata.Name != "dns-main" || secret.Metadata.Namespace != "external-dns" {
 		t.Errorf("the writer file is a %s %s/%s", secret.Kind, secret.Metadata.Namespace, secret.Metadata.Name)
@@ -223,6 +227,16 @@ func TestScenarioAWriterTypedAtThePrompt(t *testing.T) {
 	p.holds(t, map[string]string{"key_id": firstID, "token": firstToken})
 	if strings.Contains(out, "token_file") && strings.Contains(out, "token_file (hidden)") {
 		t.Errorf("it asked for what only a role needs:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		for _, field := range []string{"key_id, ", "token, ", "session, "} {
+			if strings.HasPrefix(line, field) && !strings.Contains(line, "(hidden)") {
+				t.Errorf("a credential is not asked for hidden: %q", line)
+			}
+		}
+	}
+	if asked := strings.Count(out, "(hidden)"); asked != 3 {
+		t.Errorf("it asked for %d hidden values, not the access key's 3:\n%s", asked, out)
 	}
 	if got := p.identity(t); got != writerIdentity {
 		t.Errorf("the identity is %q", got)
@@ -298,7 +312,7 @@ func TestScenarioTheProjectsOwnCredentialsForACluster(t *testing.T) {
 	if strings.Contains(out, "(hidden)") {
 		t.Errorf("it asked for credentials:\n%s", out)
 	}
-	contains(t, out, "copies values only")
+	contains(t, out, "copies values only", "a file that one of them names", "is not copied into the cluster")
 	p.holds(t, map[string]string{"key_id": projectID, "token": dnstest.Credential})
 }
 
