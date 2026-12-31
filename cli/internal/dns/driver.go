@@ -30,9 +30,10 @@ type Driver struct {
 	// Name is the <driver> of autark8s-dns-<driver>, and Version the driver version it answers with.
 	Name, Version string
 
-	capabilities []string
-	client       adiv1.DriverClient
-	account      *adiv1.Provider
+	protocols, capabilities []string
+
+	client  adiv1.DriverClient
+	account *adiv1.Provider
 }
 
 // Executable is the name of a driver's executable.
@@ -58,9 +59,9 @@ func Open(ctx context.Context, env tool.Env, provider string, p project.DNSProvi
 	if version.GetDriver() != p.Driver {
 		return nil, fmt.Errorf("%s says it is the driver %q", name, version.GetDriver())
 	}
-	d.Version = version.GetDriverVersion()
-	if !slices.Contains(version.GetProtocols(), sdk.Protocol) {
-		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, version.GetProtocols(), sdk.Protocol, sdk.Protocol)
+	d.Version, d.protocols = version.GetDriverVersion(), version.GetProtocols()
+	if !slices.Contains(d.protocols, sdk.Protocol) {
+		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, d.protocols, sdk.Protocol, sdk.Protocol)
 	}
 	caps, err := d.client.Capabilities(ctx, &adiv1.CapabilitiesRequest{Provider: d.account})
 	if err != nil {

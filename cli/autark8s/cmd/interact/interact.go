@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -64,8 +65,10 @@ type Value struct {
 	// Check refuses an answer, saying why; nil accepts any.
 	Check func(answer string) error
 
-	given bool
-	set   func(answer string) error
+	// hidden says the answer is a secret: a terminal does not show what is typed.
+	hidden bool
+	given  bool
+	set    func(answer string) error
 }
 
 // Flag is the value of flag name of cmd.
@@ -76,6 +79,51 @@ func Flag(cmd *cobra.Command, name, prompt string) Value {
 // Arg is an argument that is given when *dst is not empty.
 func Arg(name, prompt string, dst *string) Value {
 	return Value{Name: "<" + name + ">", Prompt: prompt, given: *dst != "", set: func(a string) error { *dst = a; return nil }}
+}
+
+// Hidden is a secret that is given when *dst is not empty.
+func Hidden(name, prompt string, dst *string) Value {
+	v := Arg(name, prompt, dst)
+	v.Name, v.hidden = name, true
+	return v
+}
+
+// Terminal says whether the person can be asked.
+func (s *Session) Terminal() bool { return s.terminal }
+
+// Rest is all of the input that is not read yet.
+func (s *Session) Rest() ([]byte, error) { return io.ReadAll(s.in) }
+
+// Offer asks for v in a terminal, unless it is given; a blank answer leaves it out.
+func (s *Session) Offer(v Value) error {
+	if v.given || !s.terminal {
+		return nil
+	}
+	_, err := s.ask(v, true)
+	return err
+}
+
+// Choose asks in a terminal for one of the options, and gives its index; a blank answer is the first.
+func (s *Session) Choose(what string, options []string) (int, error) {
+	out := s.cmd.ErrOrStderr()
+	fmt.Fprintln(out, what+":")
+	for i, option := range options {
+		fmt.Fprintf(out, "  %d) %s\n", i+1, option)
+	}
+	for {
+		fmt.Fprint(out, "choose [1]: ")
+		answer, err := s.line()
+		if err != nil {
+			return 0, fmt.Errorf("no answer for %s: %w", what, err)
+		}
+		if answer == "" {
+			return 0, nil
+		}
+		if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(options) {
+			return n - 1, nil
+		}
+		fmt.Fprintf(out, "type a number from 1 to %d\n", len(options))
+	}
 }
 
 // Fill makes sure every required value and at least one of the alternatives is given. Without a terminal it
@@ -129,11 +177,13 @@ func (s *Session) ask(v Value, blank bool) (bool, error) {
 	out := s.cmd.ErrOrStderr()
 	for {
 		suffix := ""
-		if blank {
-			suffix = " (blank to skip)"
+		if v.hidden {
+			suffix = " (hidden)"
 		}
-		fmt.Fprintf(out, "%s%s: ", v.Prompt, suffix)
-		answer, err := s.line()
+		if blank {
+			suffix += " (blank to skip)"
+		}
+		answer, err := s.answer(v.Prompt+suffix+": ", v.hidden)
 		if err != nil {
 			return false, fmt.Errorf("no answer for %s: %w", v.Name, err)
 		}
@@ -155,6 +205,23 @@ func (s *Session) ask(v Value, blank bool) (bool, error) {
 		}
 		return true, nil
 	}
+}
+
+// answer prompts and reads one line. For a hidden one the terminal's echo is off from before the prompt until the answer or Ctrl-C.
+func (s *Session) answer(prompt string, hidden bool) (string, error) {
+	out := s.cmd.ErrOrStderr()
+	if file, ok := s.cmd.InOrStdin().(*os.File); ok && hidden {
+		restore, err := hideEcho(int(file.Fd()))
+		if err != nil {
+			return "", fmt.Errorf("the terminal can't hide what is typed: %w", err)
+		}
+		defer func() {
+			restore()
+			fmt.Fprintln(out)
+		}()
+	}
+	fmt.Fprint(out, prompt)
+	return s.line()
 }
 
 // line reads one answer, without its newline.
