@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  When a cluster needs a DNS writer at a provider and has none, `autark8s cluster sync` names the `autark8s cluster dns writer add` command in place of the missing file. It also prints an `info:` line for a writer with no identity in `dns.writers`, where the provider's driver can grant one.
+custom:
+  Title: |-
+    `autark8s cluster sync` names the command that gives a cluster its DNS writer.

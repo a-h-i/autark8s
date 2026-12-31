@@ -388,7 +388,7 @@ func TestSyncRendersTheBridgeForAProviderWithItsWriterFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	contains(t, out, "dns: no external-dns or DNS-01 solver for main: it has no kubernetes/ci/controllers/dns-main.sops.yaml")
+	contains(t, out, "dns: no external-dns or DNS-01 solver for main: run `autark8s cluster dns writer add ci main`")
 
 	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
 	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")

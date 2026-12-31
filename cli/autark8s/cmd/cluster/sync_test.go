@@ -21,11 +21,11 @@ func TestNameUnwrittenAndWaitingACMEIssuers(t *testing.T) {
 	}{
 		"unwritten with ACME issuer": {
 			plan: entail.Plan{Unwritten: []string{"main"}, HasACMEIssuers: true},
-			want: "dns: no external-dns or DNS-01 solver for main: it has no kubernetes/ci/controllers/dns-main.sops.yaml with its writer's credentials\n",
+			want: "dns: no external-dns or DNS-01 solver for main: run `autark8s cluster dns writer add ci main`\n",
 		},
 		"unwritten without ACME issuer": {
 			plan: entail.Plan{Unwritten: []string{"main"}, HasACMEIssuers: false},
-			want: "dns: no external-dns for main: it has no kubernetes/ci/controllers/dns-main.sops.yaml with its writer's credentials\n",
+			want: "dns: no external-dns for main: run `autark8s cluster dns writer add ci main`\n",
 		},
 		"waiting ACME issuers with no DNS provider": {
 			plan: entail.Plan{HasACMEIssuers: true, WaitingACMEIssuers: []string{"company-ca", "letsencrypt-dns01"}},

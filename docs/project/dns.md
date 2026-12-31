@@ -111,7 +111,7 @@ certificates:
   issuers: [letsencrypt-dns01] # issuers from autark8s.yaml's certificates.issuers (or selfsigned)
 ```
 
-- **`dns.writers.<provider>`** is an identity you made at the provider for the cluster, in the form its driver takes: an Azure service principal's object id, an IAM user's ARN, a Google service account's email. `autark8s cluster dns writer add` writes it. Sync grants it each zone the cluster writes at that provider, and never revokes a grant.
+- **`dns.writers.<provider>`** is an identity you made at the provider for the cluster, in the form its driver takes: an Azure service principal's object id, an IAM user's ARN, a Google service account's email. `autark8s cluster dns writer add` writes it. Sync grants it each zone the cluster writes at that provider, and never revokes a grant. When the driver can grant and a writer has no identity stated, sync says so.
 
 ## The drivers and their credentials
 
@@ -205,7 +205,7 @@ For protocol internals and writing a custom driver, see [adi/README.md](../../ad
 
 ## The cluster's records and certificates
 
-A cluster's apps get names and certificates in its zones once the cluster has the writer's credentials, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Until then the dry run names the file it lacks, and the provider gets nothing in the cluster.
+A cluster's apps get names and certificates in its zones once the cluster has the writer's credentials, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Until then sync names the command that adds them, and the provider gets nothing in the cluster.
 
 ### The cluster's writer
 
@@ -248,7 +248,7 @@ Fill it in with the `sops edit` command it prints, state the identity in `dns.wr
 - **For each provider the cluster has a writer file for, an external-dns,** limited to the zones the cluster writes at that provider, or to `<cluster>.<dns.infra.zone>` in an infra zone shared with other clusters. It writes the Gateway's names. `bridge.yaml` and `external-dns-<provider>` go in `controllers/generated/`.
 - **For each issuer the cluster opts into under [`certificates.issuers`](topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`, a `ClusterIssuer/<name>`** in `configs/generated/clusterissuers.yaml` (sorted by name, with `generated` listed in `configs/kustomization.yaml`). Predefined `selfsigned` renders even without a DNS writer file. Adding a new ACME issuer to `autark8s.yaml` later requires opting existing clusters into it in `topology/clusters/<cluster>.yaml`.
 - **When the cluster both has a DNS writer file and opts into at least one ACME issuer:** `ClusterIssuer/<name>` manifests get account Secret `<name>-account`, `email` omitted when unset, base64-encoded `spec.acme.caBundle` when `ca_roots` is set, and RFC 2136 DNS-01 solvers through the ADI bridge for the same zones; `controllers/generated/` gets `controllers/adi-bridge` and `adi-bridge-patch.yaml`; `configs/generated/` gets the ADI network policy component; and both `controllers/` and `configs/` get `adi-bridge-tsig.sops.yaml`.
-- **Waiting ACME issuers:** when a cluster opts into an ACME issuer before its DNS writer file exists, sync succeeds without rendering that ACME issuer or `adi-bridge`, and prints a note naming either the missing `dns-<provider>.sops.yaml` file (saying "or DNS-01 solver" only when the cluster opted into an ACME issuer) or that no DNS provider covers the cluster yet.
+- **Waiting ACME issuers:** when a cluster opts into an ACME issuer before its DNS writer file exists, sync succeeds without rendering that ACME issuer or `adi-bridge`, and prints a note with either the `autark8s cluster dns writer add` command for the missing `dns-<provider>.sops.yaml` (saying "or DNS-01 solver" only when the cluster opted into an ACME issuer) or that no DNS provider covers the cluster yet.
 - **TSIG key encryption:** sync creates `adi-bridge-tsig.sops.yaml` encrypted; adding a key for a new provider later needs your age key.
 - **Generated files:** don't edit them by hand.
 - **A provider the cluster stops writing to** loses its external-dns. The records it wrote stay, marked `<cluster>-<provider>`, and so does its key in both TSIG files. Delete the records at the provider, and the key with `sops edit`, if you no longer want them.
