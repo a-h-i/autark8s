@@ -8,22 +8,22 @@ How TLS clients treat a private root in the system store and the limits on it: a
 - **A running Go or Python program keeps the roots it loaded** until it restarts; a Go program also misses an added root until then. **L.**
 - **Debian's tool writes the bundle with the process's umask,** so a sandboxed caller needs `0022`. **Debian and Ubuntu keep one bundle for every purpose;** Fedora keeps separate ones for TLS, email and code signing. V (code): `update-ca-trust`, `update-ca-certificates`.
 - **Java's store on Debian keeps a removed root:** `update-ca-certificates --fresh` does not take it out of `/etc/ssl/certs/java/cacerts`; Ubuntu's does. A sandbox that stops `ca-certificates-java`'s hook leaves Java's store lagging until the next update outside it. **L.**
-- **Browsers:** Firefox and Chromium trust the system store on Fedora. On Debian neither does: each needs a write to a per-user NSS store (no root), or for Firefox a policy file (root). Firefox's enterprise-roots switch did not work there. On Ubuntu, where both are snaps, neither does either ([below](#browsers-on-debian-and-ubuntu)). **L.**
+- **Browsers:** Firefox and Chromium trust the system store on Fedora, and not [on Debian and Ubuntu](#browsers-on-debian-and-ubuntu). **L.**
 - **On Debian and Ubuntu `libnss3`'s `libnssckbi.so` is Mozilla's built-in roots, not p11-kit,** so NSS there does not trust the system root.
 
 ## Browsers on Debian and Ubuntu
 
 Tried on 2026-12-31 in VMs of Debian 13 (Firefox ESR 153.9, Chromium 156, Google Chrome 159, `certutil` of NSS 3.110) and Ubuntu 26.04.1 (the snaps of Firefox 162 and Chromium 159, `certutil` of NSS 3.120), on a virtual X display, against the sign-in service of `autark8s-dev` 0.3.2. All **L**.
 
-| Browser                         | Its store, `cert9.db`, is in                          |
-| ------------------------------- | ----------------------------------------------------- |
-| Firefox ESR, Debian             | `~/.config/mozilla/firefox/<profile>/`                |
-| Chromium and Chrome, Debian     | `~/.local/share/pki/nssdb/`; `~/.pki/nssdb/` if there |
-| Firefox, Ubuntu's snap          | `~/snap/firefox/common/.mozilla/firefox/<profile>/`   |
-| Chromium, Ubuntu's snap         | `~/snap/chromium/<revision>/.local/share/pki/nssdb/`  |
-| Firefox ESR, `~/.mozilla` there | `~/.mozilla/firefox/<profile>/`                       |
+| Browser                         | Its store, `cert9.db`, is in                                                                 |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| Firefox ESR, Debian             | `~/.config/mozilla/firefox/<profile>/`                                                       |
+| Chromium and Chrome, Debian     | `~/.local/share/pki/nssdb/`; `~/.pki/nssdb/` if there                                        |
+| Firefox, Ubuntu's snap          | `~/snap/firefox/common/.mozilla/firefox/<profile>/`                                          |
+| Chromium, Ubuntu's snap         | `.local/share/pki/nssdb/` in `~/snap/chromium/<revision>/`; `.pki/nssdb/` there if it exists |
+| Firefox ESR, `~/.mozilla` there | `~/.mozilla/firefox/<profile>/`                                                              |
 
-- **None trusts the system store.** With the root added by `certutil -A -t C,,` each opens the site with no warning, and with it deleted each warns again.
+- **None trusts the system store,** and Firefox's enterprise-roots switch did not work on Debian. With the root added by `certutil -A -t C,,` each opens the site with no warning, and with it deleted each warns again.
 - **Never started:** there is no store to write to. Each makes its own at its first start.
 - **Running:** Firefox trusts an added root in the next tab. Chromium trusts it, or stops trusting a deleted one, only after a restart. Deleted under a running Firefox, the root still held on Debian until a restart. `certutil` wrote while each ran, and SQLite's integrity check passed after.
 - **Several profiles:** each Firefox profile has a store. Chromium's profiles share one.

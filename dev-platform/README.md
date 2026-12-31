@@ -110,7 +110,7 @@ sudo dnf remove autark8s-dev # on Debian and Ubuntu: sudo apt purge autark8s-dev
 ```
 
 - **The package takes every user's root CA out of the system trust store,** and leaves nothing of the network daemon.
-- **A root you added to a browser on Debian or Ubuntu stays there** until you [take it out](../docs/runbooks/try-on-your-own-machine.md#4-clean-up), also after `ca rm`. For a new root, take the old one out and add the new one.
+- **A root you added to a browser on Debian or Ubuntu stays there,** and trusted, until you [take it out](../docs/runbooks/try-on-your-own-machine.md#on-debian-and-ubuntu-have-your-browser-trust-your-sites). Do so after `ca rm`, after removing the package, and when `ca show` made a new root, before you add that one.
 - **What is yours stays:** your record, the group and its members, and a namespace you did not remove, which runs until your systemd session ends. Installed again, the dev platform finds them as they were, but for your CA: its root left the store, so `autark8s-dev ca show` makes a new one. Save the new root wherever you saved the old one, then run `autark8s-dev namespace up <name>` for each namespace, which has its services take certificates from the new CA.
 - **On Debian and Ubuntu, `apt remove` does the same and keeps whether each socket is on,** so one you disabled stays off when the package is installed again. `apt purge` forgets it.
 
