@@ -108,7 +108,11 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **A tenant over its limit of active streams stops a writer.** Loki answers 429, which Alloy retries, so all logs of the node or host wait until the tenant is under the limit ([measured](../research/alloy.md#a-writer-that-is-refused)). That is chosen over a limit on retries, which drops the refused batch and lets the rest go on: an outage is likelier than 5,000 streams, and `AlloyLogsStopped` watches for logs that stop.
   - Rejected: `retry_on_http_429 = false`. It would drop logs whenever a backlog meets the rate limit after an outage.
 - **A refusal is not retried:** Alloy drops a batch that gets another 4xx, such as the 401 of a wrong password.
-- **Metrics and traces keep Alloy's own limits.** Metrics wait on disk for up to 8 hours.
+- **Metrics and traces go on by themselves too,** seconds after the ingest answers and with no restart of Alloy ([measured](../research/alloy.md#an-ingest-that-is-down-for-metrics-and-traces)). The aim is that every signal reconnects, not that nothing is lost.
+  - Metrics are retried without a limit, `30ms` to `5s` apart, and wait on disk for up to 8 hours.
+  - A trace batch is retried for 5 minutes and then dropped, and the next one is tried. Up to 1,000 batches wait in memory; past that new ones are dropped. Hosts send no traces.
+- **The values that decide retrying and queueing are stated for them as well,** at Alloy's defaults of today. Those that only set the throughput or the shape of the wait, such as shards, consumers and jitter, are inherited.
+- **Rejected: a queue on disk for traces.** It would only save traces of an outage, which is not the aim.
 - **Rejected: Alloy's write-ahead log for logs.** It is experimental, and lost the same lines in the measurement.
 
 ## 6. What runs in a cluster
