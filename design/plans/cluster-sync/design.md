@@ -40,22 +40,23 @@ flowchart TB
 
 - **Gather** runs queries, at once where one does not need another's answer ([the order](#what-is-gathered)). Every answer is kept with its own error.
 - **A strategy** is a pure function from the facts to a decision, which is a value, or to nothing. Kubernetes and Talos decide this way. `dns`, `entail` and `tofu` already read and decide in one call, so their plans are gathered as they are, and a small adapter turns each into a step.
-- **The builder** joins the steps into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
-- **A guard** is a pure function that lets a step go on, or refuses it with the way on. Before the question it judges the facts as the steps before it would leave them: a machine config on the newer version is no fault when the upgrade comes first. Just before the step it judges live facts.
+- **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, DNS, files and machines. The one of `cluster upgrade` always has Kubernetes, and nothing else.
+- **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
+- **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order Kubernetes, DNS, files, machines.
 - **Middleware** is a chain of decorators around each step, and gatherers can be decorated too. Strategies, guards and plans are not: they are pure, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
-- **`cluster upgrade` stays a command** and shares the Kubernetes step, the builder, the executor and the gatherers it needs. It does not ask whether an upgrade is due: after a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
+- **`cluster upgrade` stays a command,** on the same gatherers (those it needs), Kubernetes sub-plan, builder and executor. It asks nothing about an upgrade being due: after a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
 - **`--check` and `--files-only`** stay outside the planner.
 
 One part decides at each moment:
 
-| Moment             | Who decides                                      |
-| ------------------ | ------------------------------------------------ |
-| Which steps exist  | the strategies and adapters, before the question |
-| Whether one starts | its guards                                       |
-| How it ended       | the step                                         |
-| What comes next    | the executor, from the graph and how it ended    |
+| Moment                             | Who decides                                   |
+| ---------------------------------- | --------------------------------------------- |
+| Which steps exist, and their order | the command's strategy, before the question   |
+| Whether one starts                 | its guards                                    |
+| How it ended                       | the step                                      |
+| What comes next                    | the executor, from the graph and how it ended |
 
 `syncplan` knows no facts, and a decision holds no function, so both can be written and tested simply:
 
@@ -120,6 +121,26 @@ stateDiagram-v2
 - **`Unknown` holds what waits for it,** as `Failed` does.
 - **After Ctrl-C, `Verify` and cleanups get a short time of their own,** since the run's is over.
 - **The sync has no state of its own.** Its result follows from its steps.
+
+## The guards
+
+Each rule of today's version skew guard becomes a guard of its own, on the step it is about:
+
+| Guard            | On         | Refuses                                                                                              |
+| ---------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
+| Version policy   | Machines   | versions that Kubernetes does not support together, once the step is done                            |
+| Minor by order   | Machines   | a step that moves a running node to another minor, which only the Kubernetes step does, node by node |
+| No skipped minor | Kubernetes | a file two minors or more ahead                                                                      |
+| Quorum           | Kubernetes | an upgrade of a cluster without etcd's quorum                                                        |
+| Lost node        | Kubernetes | an upgrade beside a node that is lost                                                                |
+| File behind      | the sync   | a file behind a node, when the plan makes and changes no node                                        |
+| Files as read    | every step | a project file that changed since it was gathered                                                    |
+
+- **The version policy is one rule, not one for each way to break it.** It takes the versions the cluster would have after the step, and knows nothing of upgrades or of the plan.
+- **Order is no guard's business.** The Kubernetes sub-plan comes before the machines, so the versions they are judged by are those after the upgrade.
+- **Before the question every guard is asked,** and every refusal is shown. Just before a step, the first refusal holds it.
+- **With no node answering, the guards on versions refuse nothing:** recovering a cluster runs through sync.
+- **A guard gives its own way on.** Where two refuse at once, the operator gets both, in the order of the steps.
 
 ## The timeline of facts
 
@@ -196,7 +217,7 @@ sequenceDiagram
 | Files      | nothing            | They are written in the project                                                                                                                                                                                 |
 | Machines   | Kubernetes and DNS | A node made on the newer version can't join an older API server. OpenTofu bootstraps the cluster through the API's name ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), and waits 20 minutes for it |
 
-- **One table in `clustersync` holds these edges.** A new strategy adds its row there. Talos gets its row in the sketch that comes first.
+- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. Talos gets its place in the sketch that comes first.
 - **While the machines are held, sync says not to push the files yet.** Flux would apply them before the nodes they need exist.
 
 ## What the operator sees
