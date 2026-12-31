@@ -34,6 +34,17 @@ func TestANewIngestAddressIsSentEveryPasswordButTheIngestsOwnCluster(t *testing.
 	}
 }
 
+func TestANewIngestAddressIsSentNothingByAProjectWithNoCredentials(t *testing.T) {
+	root := settingsProject(t, "dns: {}\n")
+	for _, cluster := range []string{"app", "ops"} {
+		writeFile(t, root, filepath.Join("kubernetes", cluster, cluster+".autark8s.yaml"), "")
+	}
+	got, err := Open(root).ResentTo(project.Ingest{Cluster: "ops"}, "https://new.example.com")
+	if err != nil || got.Address != "" || got.Files != nil {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
 func TestSettingTheZoneSaysWhatTheMovedIngestAddressIsSent(t *testing.T) {
 	for _, c := range []struct {
 		ingest, zone, provider, address string
