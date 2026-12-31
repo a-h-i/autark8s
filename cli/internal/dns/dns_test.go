@@ -308,14 +308,99 @@ func TestSyncMakesAnAppZoneDelegatedForTheProjectAndKeepsItWhenTheClusterDropsIt
 	}
 }
 
-func TestSyncRefusesAnAppZoneThatDoesNotExistWithNoParent(t *testing.T) {
-	w := newWorld(t)
-	w.dns.Zones["gone.example.org"] = project.DNSZone{Provider: "aws"}
-	w.cluster.DNS.AppZones = []string{"gone.example.org"}
-	_, err := w.sync(t, false)
-	if err == nil || !strings.Contains(err.Error(), "there is no zone gone.example.org at aws") {
-		t.Fatalf("got %v", err)
+func TestSyncRefusesAMissingZoneWithTheWayOnThatWorks(t *testing.T) {
+	const makeIt = ": make it there and delegate it from its parent, then run sync again"
+	for _, tc := range []struct {
+		name, capabilities, missing string
+		appZones                    []string
+		want                        string
+	}{
+		{"the domain's, on a driver that can make zones", "zones", "infra.example.com", nil,
+			"there is no zone infra.example.com at main" + makeIt},
+		{"the domain's, on a driver that can't", "", "infra.example.com", nil,
+			"there is no zone infra.example.com at main" + makeIt},
+		{"an app zone's parent", "zones", "example.com", []string{"dev.example.com"},
+			"there is no zone example.com at main" + makeIt},
+		{"an app zone right below a top-level domain, on a driver that can make zones", "zones", "example.com", []string{"example.com"},
+			"there is no zone example.com at main" + makeIt},
+		{"an app zone with no parent, on a driver that can make zones", "zones", "app.example.com", []string{"app.example.com"},
+			"there is no zone app.example.com at main: make it, or give it a parent in dns.zones for autark8s to make it"},
+		{"an app zone with no parent, on a driver that can't", "", "example.com", []string{"example.com"},
+			"there is no zone example.com at main" + makeIt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.dns.Zones["app.example.com"] = project.DNSZone{Provider: "main"}
+			dnstest.Capabilities(t, "fake", tc.capabilities)
+			w.fake.RemoveZone(t, tc.missing)
+			w.cluster.DNS.AppZones = tc.appZones
+			if _, err := w.sync(t, true); err == nil || err.Error() != tc.want {
+				t.Errorf("got  %v\nwant %s", err, tc.want)
+			}
+		})
 	}
+}
+
+func TestSyncReadsAZoneOfOneNameAtEachProviderByItself(t *testing.T) {
+	const infra, sub = "infra.example.com", "sub.infra.example.com"
+	for _, tc := range []struct {
+		name, at string // at is the one provider that holds infra.example.com
+		zones    map[string]project.DNSZone
+		appZone  string
+		want     string
+	}{
+		{"an app zone missing where the domain's exists", "main", map[string]project.DNSZone{infra: {Provider: "aws"}}, infra,
+			"there is no zone infra.example.com at aws"},
+		{"an app zone's parent missing where the domain's exists", "main", map[string]project.DNSZone{infra: {Provider: "aws"}, sub: {Provider: "main", Parent: infra}}, sub,
+			"there is no zone infra.example.com at aws"},
+		{"the domain's zone missing where an app zone exists", "aws", map[string]project.DNSZone{infra: {Provider: "aws"}}, infra,
+			"there is no zone infra.example.com at main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			dnstest.Capabilities(t, "fake", "zones")
+			aws := w.fake.Separate(t, "other")
+			if tc.at == "aws" {
+				w.fake.RemoveZone(t, infra)
+				aws.AddZone(t, infra)
+			}
+			w.dns.Zones, w.cluster.DNS.AppZones = tc.zones, []string{tc.appZone}
+			for _, apply := range []bool{false, true} {
+				if _, err := w.sync(t, apply); err == nil || !strings.HasPrefix(err.Error(), tc.want+": ") {
+					t.Errorf("apply %v: got %v, want %s", apply, err, tc.want)
+				}
+			}
+			for _, l := range append(w.fake.Read(t).Log, aws.Read(t).Log...) {
+				if strings.HasPrefix(l, "zone-ensure") || strings.HasPrefix(l, "records-apply") {
+					t.Errorf("the refused sync changed DNS: %s", l)
+				}
+			}
+		})
+	}
+}
+
+func TestSyncCleansUpAZoneOfOneNameAtEachProviderByItself(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	aws := w.fake.Separate(t, "other")
+	aws.AddZone(t, "infra.example.com")
+	stale := []*adiv1.RecordSet{
+		{Name: "ci.infra.example.com", Type: "NS", Ttl: 300, Values: []string{"old.test"}},
+		{Name: "_autark8s-ns-ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}},
+	}
+	for _, set := range stale {
+		aws.Put(t, "infra.example.com", set)
+	}
+	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "aws"}
+	w.cluster.DNS.AppZones = []string{"infra.example.com"}
+	const line = "delete ci.infra.example.com NS old.test from infra.example.com at aws\n"
+	wantIn(t, w.mustSync(t, false), "dns: would "+line)
+	wantIn(t, w.mustSync(t, true), "dns: done: "+line)
+	wantLines(t, aws.Sets(t, "infra.example.com"))
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"ci.infra.example.com NS ns1.fake.test,ns2.fake.test")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
 func TestWantRefusesWhatNoCapabilityOrFallbackCovers(t *testing.T) {
@@ -534,7 +619,7 @@ func TestSyncNamesTheMarkerItDeletesWhenItsRecordIsGone(t *testing.T) {
 	w := newWorld(t)
 	w.mustSync(t, true)
 	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "_autark8s-a-old.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}})
-	const says = "delete the marker of old.ci.infra.example.com A, which is gone, from infra.example.com\n"
+	const says = "delete the marker of old.ci.infra.example.com A, which is gone, from infra.example.com at main\n"
 	wantIn(t, w.mustSync(t, false), "dns: would "+says)
 	wantIn(t, w.mustSync(t, true), "dns: done: "+says)
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
