@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package update_test
+package update
 
 import (
 	"errors"
@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
+	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
 )
 
 const (
@@ -32,12 +33,12 @@ const (
 
 // The helpers the text tests in package update share with these.
 var (
-	newStarters = update.NewStarters
-	older       = update.Older
-	leftLines   = update.LeftLines
-	listAt      = update.ListAt
-	fromGitHub  = update.FromGitHub
-	yqImage     = update.YQImage
+	newStarters = updatetest.NewStarters
+	older       = updatetest.Older
+	leftLines   = updatetest.LeftLines
+	listAt      = updatetest.ListAt
+	fromGitHub  = updatetest.FromGitHub
+	yqImage     = updatetest.YQImage
 )
 
 // versionsProject is a committed project at v0.2.0 with clusters a and b and the files.

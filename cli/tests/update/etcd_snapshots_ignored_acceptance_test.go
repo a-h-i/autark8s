@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package update_test
+package update
 
 import (
 	"os"
@@ -18,7 +18,7 @@ import (
 // and the .gitignore it had.
 func updatedWithOwnRules(t *testing.T) (root, before string) {
 	t.Helper()
-	shipped, err := os.ReadFile(filepath.Join("testdata", "gitignore-v0.2.5"))
+	shipped, err := os.ReadFile(filepath.Join("..", "..", "internal", "update", "testdata", "gitignore-v0.2.5"))
 	if err != nil {
 		t.Fatal(err)
 	}

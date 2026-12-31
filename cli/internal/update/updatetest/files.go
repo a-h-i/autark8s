@@ -2,13 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package updatetest holds what the tests of internal/update share.
+// Package updatetest holds what the unit tests of internal/update and the suite cli/tests/update both read.
 package updatetest
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+)
+
+// ValuesBase is a values file as v0.0.2 shipped it, and ValuesTheirs as the next release does.
+const (
+	ValuesBase   = "# The values.\nreplicas: 1\nport: 80\nimage: busybox:1.36\n"
+	ValuesTheirs = "# The values.\nreplicas: 1\nport: 80\nimage: busybox:1.37\n"
 )
 
 // Read returns the text of a file under root.

@@ -200,12 +200,12 @@ The CLI, the dev platform and ADI are tested with `go test`, a task for each are
 
 ### Unit or integration, in the CLI
 
-|           | Unit test                             | Integration test                                                                                        |
-| --------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Checks    | What one package computes             | A command, or a flow across packages                                                                    |
-| May use   | Files it writes in a temporary folder | A whole project, stub programs, the real tools                                                          |
-| Lives     | Beside the code                       | In its area's suite: `cli/tests/ingest/` or `cli/tests/hostremove/`                                     |
-| Runs with | `mise run unit:cli`                   | `mise run integration:signals-ingest` or `integration:host-remove`, all with `mise run 'integration:*'` |
+|           | Unit test                             | Integration test                                                                                                              |
+| --------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Checks    | What one package computes             | A command, or a flow across packages                                                                                          |
+| May use   | Files it writes in a temporary folder | A whole project, stub programs, the real tools                                                                                |
+| Lives     | Beside the code                       | In its area's suite: `cli/tests/ingest/`, `cli/tests/hostremove/` or `cli/tests/update/`                                      |
+| Runs with | `mise run unit:cli`                   | `mise run integration:signals-ingest`, `integration:host-remove` or `integration:update`, all with `mise run 'integration:*'` |
 
 - **A test that runs a command, starts a stub program or drives a project through several packages is an integration test.** The other areas' command tests are still beside the commands, in `cli/autark8s/cmd/`, and run with the unit tests.
 - **A new suite** is a folder in `cli/tests/`, a task in `mise-tasks/integration/`, a name in the matrix of the `integration` job of [check.yaml](../../.github/workflows/check.yaml), and a folder that `unit:cli` leaves out.

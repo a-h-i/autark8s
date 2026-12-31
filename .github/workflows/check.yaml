@@ -159,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [signals-ingest, host-remove]
+        suite: [signals-ingest, host-remove, update]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package update_test
+package update
 
 import (
 	"errors"
@@ -15,11 +15,12 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/update"
+	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
 )
 
 const (
-	valuesBase   = "# The values.\nreplicas: 1\nport: 80\nimage: busybox:1.36\n"
-	valuesTheirs = "# The values.\nreplicas: 1\nport: 80\nimage: busybox:1.37\n"
+	valuesBase   = updatetest.ValuesBase
+	valuesTheirs = updatetest.ValuesTheirs
 )
 
 // valuesMerge is the merge of path to valuesTheirs, from valuesBase as v0.0.2 shipped it.

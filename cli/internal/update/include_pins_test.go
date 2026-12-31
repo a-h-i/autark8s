@@ -17,14 +17,8 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
 )
-
-// StarterArchiveComments are the comments about the archive that `autark8s init` of v0.1.1 wrote, by the entry below each.
-var StarterArchiveComments = map[string]string{
-	"include":            "# The tools the autark8s scripts run, as release v0.1.1 pins them. A pin in [tools] below wins.\n",
-	"[tool_alias]\n":     "# The autark8s CLI and the autark8s scripts and checks: two archives of one release.\n",
-	"[tools.autark8s]\n": "# Keep both on the release the include above names.\n",
-}
 
 // includedPins gives includePins the text an update to tag gives it: mise.toml once its pins are rewritten.
 func includedPins(t *testing.T, doc, tag string) string {
@@ -149,7 +143,7 @@ func TestTheArchiveLeavesAListHoweverItIsWritten(t *testing.T) {
 func TestTheArchivesCommentsGoHoweverTheyAreWritten(t *testing.T) {
 	t.Parallel()
 	const tools, alias, pins = "[tools.autark8s-tools]\n", "[tool_alias]\n", "[tools.autark8s]\n"
-	starter := StarterArchiveComments
+	starter := updatetest.StarterArchiveComments
 	for name, c := range map[string]struct {
 		above, comment string
 		// kept is what remains of comment, whole lines.
