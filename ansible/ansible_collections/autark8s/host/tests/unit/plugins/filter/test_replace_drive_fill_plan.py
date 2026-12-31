@@ -260,6 +260,7 @@ def test_the_look_names_the_drive_that_is_being_filled(server):
     server.fake.without_member("md125", "vdc4")
     plan = replace_drive_plan(host.read(), {"host": "m", "storage": STORAGE, "hardware_drives": [GOOD, OLD]})
     assert plan["lines"][-2:] == [
-        "A new drive is being filled. Go on with:",
+        "A new drive is being filled. Give the command that started it again: another id of the drive is refused. "
+        "With the id offered here, it is:",
         f"  autark8s host replace-drive m --new {NEW}",
     ]

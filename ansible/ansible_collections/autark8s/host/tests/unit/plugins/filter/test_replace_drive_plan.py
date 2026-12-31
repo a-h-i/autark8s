@@ -367,6 +367,19 @@ def test_a_drive_with_several_names_is_offered_once_under_the_one_host_add_write
     assert [line for line in lines if " --new " in line] == [f"  {LOOK} --new {offered}"]
 
 
+def test_a_fill_that_may_have_begun_under_another_name_asks_for_the_command_that_started_it():
+    reading = with_new_drive(recorded("bios-gone"), (1, 2, 3, 4))
+    del reading["links"]["virtio-VMNEW0001"]
+    reading["links"].update({"scsi-35000": "vde", "wwn-0x5000": "vde"})
+    member = {"gone": False, "state": "spare", "unreadable": 0, "unreadable_cut": False}
+    reading["arrays"][arrays(reading)["vms"]]["members"]["vde4"] = member
+    assert advice(reading) == [
+        "A new drive is being filled. Give the command that started it again: another id of the drive is refused. "
+        "With the id offered here, it is:",
+        f"  {LOOK} --new wwn-0x5000",
+    ]
+
+
 def test_a_cd_drive_is_not_offered():
     reading = recorded("bios-gone")
     reading["links"]["ata-QEMU_DVD-ROM_QM00001"] = "sr0"

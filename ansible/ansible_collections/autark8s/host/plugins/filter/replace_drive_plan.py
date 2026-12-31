@@ -355,7 +355,11 @@ class _Plan:
         bad = first if self._lacks(first) else second
         begun = self._stranger(any)
         if begun:
-            return ["A new drive is being filled. Go on with:", *self._fill_commands(begun)]
+            return [
+                "A new drive is being filled. Give the command that started it again: another id of the drive is refused. "
+                "With the id offered here, it is:",
+                *self._fill_commands(begun),
+            ]
         if self._left(bad):
             return self._still_there(bad)
         return self._after_removal(bad)
