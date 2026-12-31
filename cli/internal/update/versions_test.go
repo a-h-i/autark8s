@@ -122,11 +122,11 @@ func TestTheTargetIsTheNewestFullReleaseOrTheOneAskedForAndNeverOlder(t *testing
 
 func TestACandidateTakesTheStepsOfItsReleaseUnlessItHasItsOwn(t *testing.T) {
 	t.Parallel()
-	own, of := Snapshot{Steps: []Step{VolumeRule{}}}, Snapshot{Steps: []Step{StateDefault{}, ModuleDigest{}}}
-	snapshots := Snapshots{"v0.2.0-rc.2": own, "v0.2.0": of}
-	for tag, want := range map[string]int{"v0.2.0": 2, "v0.2.0-rc.1": 2, "v0.2.0-rc.2": 1, "v0.2.1": 0, "v0.2.1-rc.1": 0, "nightly": 0} {
-		if got := len(snapshots.For(tag).Steps); got != want {
-			t.Errorf("%s has %d steps, want %d", tag, got, want)
+	own, released := []Step{AddFile{Path: "of the candidate"}}, []Step{AddFile{Path: "of the release"}}
+	snapshots := Snapshots{"v0.2.0-rc.2": {Steps: own}, "v0.2.0": {Steps: released}}
+	for tag, want := range map[string][]Step{"v0.2.0": released, "v0.2.0-rc.1": released, "v0.2.0-rc.2": own, "v0.2.1": nil, "v0.2.1-rc.1": nil, "nightly": nil} {
+		if got := snapshots.For(tag).Steps; !slices.Equal(got, want) {
+			t.Errorf("%s has the steps %v, want %v", tag, got, want)
 		}
 	}
 }

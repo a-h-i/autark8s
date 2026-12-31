@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
 )
 
@@ -203,24 +204,32 @@ func TestAStoppedLocksFilesAreTheUpdatesOwn(t *testing.T) {
 
 func TestAMissingRequirementsFileComesBackFromTheStarterWhereGitKeepsIt(t *testing.T) {
 	t.Parallel()
+	starter, err := project.Requirements(project.Platform{Release: "v0.2.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, c := range map[string]struct {
 		files map[string]string
 		make  func(root string)
-		wrote bool
+		text  string
 		want  string
 	}{
-		"missing":         {nil, func(string) {}, true, ""},
-		"there":           {map[string]string{ansibleFile: "mine\n"}, func(string) {}, false, ""},
-		"ignored":         {map[string]string{".gitignore": "ansible/\n"}, func(string) {}, false, ansibleFile + " is ignored: remove the ignore rule before update --continue, and commit that edit after the update"},
-		"a linked folder": {nil, func(root string) { link(t, root, t.TempDir(), "ansible") }, false, "<root>/ansible is a symlink: move it aside before retrying"},
+		"missing":         {nil, func(string) {}, string(starter), ""},
+		"there":           {map[string]string{ansibleFile: "mine\n"}, func(string) {}, "mine\n", ""},
+		"ignored":         {map[string]string{".gitignore": "ansible/\n"}, func(string) {}, "", ansibleFile + " is ignored: remove the ignore rule before update --continue, and commit that edit after the update"},
+		"a linked folder": {nil, func(root string) { link(t, root, t.TempDir(), "ansible") }, "", "<root>/ansible is a symlink: move it aside before retrying"},
 	} {
 		root := repoOf(t, c.files)
 		c.make(root)
 		var out strings.Builder
 		written, err := restoreRequirements(Env{Root: root, Version: "v0.2.0", Out: &out})
 		says(t, name, root, err, c.want)
-		if slices.Equal(written, []string{ansibleFile}) != c.wrote || strings.HasPrefix(out.String(), ansibleFile+" was missing: ") != c.wrote {
+		wrote := c.text == string(starter)
+		if slices.Equal(written, []string{ansibleFile}) != wrote || strings.HasPrefix(out.String(), ansibleFile+" was missing: ") != wrote {
 			t.Errorf("%s: wrote %v and printed %q", name, written, out.String())
+		}
+		if text, err := os.ReadFile(filepath.Join(root, ansibleFile)); string(text) != c.text || (err != nil) != (c.text == "") {
+			t.Errorf("%s: the file is %q, %v, want %q", name, text, err, c.text)
 		}
 	}
 }

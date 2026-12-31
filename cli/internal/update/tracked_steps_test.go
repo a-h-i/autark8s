@@ -171,8 +171,12 @@ func TestOnlyAFileGitOrTheUpdateKeepsIsRaised(t *testing.T) {
 		if err != nil || wrote != c.wrote || out.String() != c.said {
 			t.Errorf("%s: wrote %v, %v, printed %q", name, wrote, err, out.String())
 		}
-		if got := updatetest.Read(t, root, file); (got == "a: 2\n") != c.wrote || slices.Contains(st.Pending.Changed, file) != c.wrote {
-			t.Errorf("%s: the file is %q and the update's are %v", name, got, st.Pending.Changed)
+		want := c.text
+		if c.wrote {
+			want = "a: 2\n"
+		}
+		if got := updatetest.Read(t, root, file); got != want || slices.Contains(st.Pending.Changed, file) != c.wrote {
+			t.Errorf("%s: the file is %q, want %q, and the update's are %v", name, got, want, st.Pending.Changed)
 		}
 	}
 }

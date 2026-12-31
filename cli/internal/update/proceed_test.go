@@ -6,6 +6,7 @@ package update
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +37,18 @@ func notes(t *testing.T, file string) stepOf {
 		}
 		updatetest.Write(t, env.Root, file, string(text)+env.From+" to "+env.Version+"\n")
 		return []string{file}, nil
+	}
+}
+
+// failsOnce is a step that fails the first time it runs.
+func failsOnce(err error) stepOf {
+	ran := false
+	return func(Env) ([]string, error) {
+		if !ran {
+			ran = true
+			return nil, err
+		}
+		return nil, nil
 	}
 }
 
@@ -165,15 +178,12 @@ func TestAStoppedVersionIsCommittedOnceItsFilesAreFixed(t *testing.T) {
 func TestAFailedVersionRunsAgainFromItsFirstStep(t *testing.T) {
 	t.Parallel()
 	broken, ran := errors.New("disk full"), 0
-	o, st, out := updating(t, Snapshots{"v0.2.0": {Steps: []Step{
-		AddFile{Path: "new", Content: "a\n"},
-		stepOf(func(Env) ([]string, error) {
-			if ran++; ran == 1 {
-				return nil, broken
-			}
-			return nil, nil
-		}),
-	}}}, "v0.2.0")
+	counts := stepOf(func(env Env) ([]string, error) {
+		ran++
+		updatetest.Write(t, env.Root, "new", fmt.Sprintf("run %d\n", ran))
+		return []string{"new"}, nil
+	})
+	o, st, out := updating(t, Snapshots{"v0.2.0": {Steps: []Step{counts, failsOnce(broken)}}}, "v0.2.0")
 	updatetest.Write(t, o.Root, "mine", "mine\n")
 	if err := o.proceed(st); !errors.Is(err, broken) || !strings.HasSuffix(out.String(), "failed at v0.2.0 on branch deps/autark8s; go on or give up:\n"+goOn) {
 		t.Fatalf("got %v, printed\n%s", err, out.String())
@@ -187,6 +197,9 @@ func TestAFailedVersionRunsAgainFromItsFirstStep(t *testing.T) {
 	}
 	if got := inGit(t, o.Root, "show", "--name-only", "--format=", "HEAD"); !strings.Contains(got, "\nnew") || strings.Contains(got, "mine") {
 		t.Errorf("the commit holds\n%s", got)
+	}
+	if got := inGit(t, o.Root, "show", "HEAD:new"); got != "run 2" {
+		t.Errorf("the first step's file was committed as %q, want what its second run wrote", got)
 	}
 }
 

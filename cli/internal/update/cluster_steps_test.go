@@ -149,13 +149,17 @@ func TestAClusterOnTheOldDNSIsKeptFromCrossing(t *testing.T) {
 
 func TestWhatCannotBeReadIsNotTakenForNoOldDNS(t *testing.T) {
 	t.Parallel()
-	for name, files := range map[string]map[string]string{
-		"the settings":     {projectFile: "dns: [\n", "topology/clusters/a.yaml": ""},
-		"the old settings": {projectFile: "admins: {}\n", "topology/clusters/a.yaml": "", "kubernetes/settings/dns-vars.yaml": "data: [\n"},
-		"a cluster's list": {projectFile: "admins: {}\n", controllersA + "kustomization.yaml": "resources: [\n"},
+	const broken = "data: [\n"
+	for file, files := range map[string]map[string]string{
+		projectFile:                         {"topology/clusters/a.yaml": ""},
+		"kubernetes/settings/dns-vars.yaml": {projectFile: "admins: {}\n", "topology/clusters/a.yaml": ""},
+		controllersA + "kustomization.yaml": {projectFile: "admins: {}\n"},
 	} {
-		if got, err := checkLegacyDNS(projectAt(t, files)); err == nil {
-			t.Errorf("%s: got %q and no error", name, got)
+		files[file] = broken
+		root := projectAt(t, files)
+		got, err := checkLegacyDNS(root)
+		if err == nil || !strings.HasPrefix(strings.TrimPrefix(err.Error(), root+"/"), file+": yaml: ") {
+			t.Errorf("with %s broken: got %q, %v", file, got, err)
 		}
 	}
 }

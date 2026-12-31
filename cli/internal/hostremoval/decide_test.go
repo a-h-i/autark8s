@@ -102,25 +102,51 @@ func TestTheVMsOfAHostAreThoseOfTheFilesAndOfTheStates(t *testing.T) {
 	}
 }
 
-func TestAHostThatAnswersAndHasNoVMMayBeRemoved(t *testing.T) {
+func TestAHostThatAnswersIsRemovedOnlyWithoutAVM(t *testing.T) {
 	t.Parallel()
-	seen := Seen{Host: "atlas", Answers: true, Clusters: []Cluster{{Name: "ci", Topology: topology.Cluster{Hosts: []string{"atlas", "borealis"}}}}}
-	if left, err := seen.Undecided(nil); err != nil || len(left) > 0 {
-		t.Errorf("got %v, %v", left, err)
+	const refusal = "atlas answers at 203.0.113.11 and has VMs: ci/cp-1\n"
+	inFile := []topology.Node{{Name: "cp-1", Host: "atlas"}}
+	for name, c := range map[string]struct {
+		nodes   []topology.Node
+		held    []string
+		refused bool
+	}{
+		"one VM in the cluster's file": {nodes: inFile, refused: true},
+		"one VM in the state":          {held: []string{"cp-1"}, refused: true},
+		"no VM":                        {},
+	} {
+		seen := Seen{Host: "atlas", Address: "203.0.113.11", Answers: true, Hosts: []string{"atlas", "borealis"}, Clusters: []Cluster{{Name: "ci",
+			Topology: topology.Cluster{Hosts: []string{"atlas", "borealis"}, Nodes: c.nodes}, State: tofu.HostState{VMs: c.held}}}}
+		for _, choices := range [][]Choice{nil, {dropOf("ci", "cp-1")}} {
+			left, err := seen.Undecided(choices)
+			if c.refused && (err == nil || !strings.HasPrefix(err.Error(), refusal)) {
+				t.Errorf("%s, with the choices %v: got %v, %v, want %s", name, choices, left, err, refusal)
+			}
+			if !c.refused && (err != nil || len(left) > 0) {
+				t.Errorf("%s, with the choices %v: got %v, %v", name, choices, left, err)
+			}
+		}
 	}
 }
 
 func TestEveryVMOfTheFilesNeedsAChoice(t *testing.T) {
 	t.Parallel()
-	seen, _ := seenOfAtlas(t)
-	seen.Clusters[0].State.VMs = []string{"old"}
-	choices := []Choice{moveOf("ci", "cp-1", "borealis")}
-	left, err := seen.Undecided(choices)
-	if want := []VM{{"ci", "worker-1"}, {"obs", "worker-1"}}; err != nil || !slices.Equal(left, want) {
-		t.Errorf("got %v, %v, want %v", left, err, want)
-	}
-	if _, err := seen.Decide(choices); err == nil || err.Error() != "no decision for ci/worker-1, obs/worker-1" {
-		t.Errorf("the plan was refused with %v", err)
+	for name, c := range map[string]struct {
+		choices []Choice
+		left    []VM
+		want    string
+	}{
+		"two without": {[]Choice{moveOf("ci", "cp-1", "borealis")}, []VM{{"ci", "worker-1"}, {"obs", "worker-1"}}, "no decision for ci/worker-1, obs/worker-1"},
+		"one without": {[]Choice{moveOf("ci", "cp-1", "borealis"), dropOf("ci", "worker-1")}, []VM{{"obs", "worker-1"}}, "no decision for obs/worker-1"},
+	} {
+		seen, _ := seenOfAtlas(t)
+		seen.Clusters[0].State.VMs = []string{"old"}
+		if left, err := seen.Undecided(c.choices); err != nil || !slices.Equal(left, c.left) {
+			t.Errorf("%s: got %v, %v, want %v", name, left, err, c.left)
+		}
+		if _, err := seen.Decide(c.choices); err == nil || err.Error() != c.want {
+			t.Errorf("%s: the plan was refused with %v, want %s", name, err, c.want)
+		}
 	}
 }
 
@@ -161,10 +187,10 @@ func TestAVMDoesNotMoveBesideOneOfItsNameThatIsThereAlready(t *testing.T) {
 	}
 }
 
-func TestADropFreesTheNameForAnotherClustersVM(t *testing.T) {
+func TestTwoDroppedVMsOfOneNameDoNotClash(t *testing.T) {
 	t.Parallel()
 	seen, _ := seenOfAtlas(t)
-	choices := []Choice{moveOf("ci", "worker-1", "borealis"), dropOf("obs", "worker-1"), dropOf("ci", "cp-1")}
+	choices := []Choice{dropOf("ci", "worker-1"), dropOf("obs", "worker-1"), dropOf("ci", "cp-1")}
 	if left, err := seen.Undecided(choices); err != nil || len(left) > 0 {
 		t.Errorf("got %v, %v", left, err)
 	}
@@ -242,23 +268,5 @@ func TestAClusterThatKeepsAControlPlaneIsNotSaidToLoseThem(t *testing.T) {
 	change, err := Cluster{Name: "ci", Topology: placed, held: seen.Clusters[0].held}.change("atlas", drops)
 	if err != nil || len(change.Drops) != 2 || change.NoControlPlane {
 		t.Errorf("got %+v, %v", change, err)
-	}
-}
-
-func TestTheLastVMOfAClusterIsNotDropped(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		hosts []string
-		want  string
-	}{
-		"its only host": {[]string{"atlas"}, "ci would be left with no host and no VM, "},
-		"another host":  {[]string{"atlas", "borealis"}, "ci would be left with no VM, "},
-	} {
-		seen := Seen{Host: "atlas", Hosts: c.hosts, Clusters: []Cluster{{Name: "ci",
-			Topology: topology.Cluster{Hosts: c.hosts, Nodes: []topology.Node{{Name: "cp-1", Host: "atlas", ControlPlane: true}}}}}}
-		_, err := seen.Decide([]Choice{dropOf("ci", "cp-1")})
-		if err == nil || !strings.HasPrefix(err.Error(), c.want) || !strings.HasSuffix(err.Error(), "as with --move ci/cp-1=<host>") {
-			t.Errorf("%s: got %v, want %s", name, err, c.want)
-		}
 	}
 }

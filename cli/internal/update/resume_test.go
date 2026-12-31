@@ -121,11 +121,28 @@ func TestAnUpdateGoesOnOnlyFromWhereItStopped(t *testing.T) {
 
 func TestAStagedChangeIsCommittedWithTheUpdate(t *testing.T) {
 	t.Parallel()
-	root := repoOf(t, map[string]string{"values.yaml": "a: 1\n"})
-	updatetest.Write(t, root, "values.yaml", "a: 2\n")
-	inGit(t, root, "add", "values.yaml")
-	if err := refuseUnstaged(root, nil); err != nil {
-		t.Error(err)
+	broken := errors.New("disk full")
+	o, st, _ := updating(t, Snapshots{"v0.2.0": {Steps: []Step{failsOnce(broken)}}}, "v0.2.0")
+	updatetest.Write(t, o.Root, "values.yaml", "a: 1\n")
+	inGit(t, o.Root, "add", "values.yaml")
+	inGit(t, o.Root, "commit", "-q", "-m", "values")
+	if err := o.proceed(st); !errors.Is(err, broken) {
+		t.Fatal(err)
+	}
+	updatetest.Write(t, o.Root, "values.yaml", "a: 2\n")
+	inGit(t, o.Root, "add", "values.yaml")
+	saved, err := loadState(o.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := o.continueState(saved); err != nil {
+		t.Fatal(err)
+	}
+	if got := inGit(t, o.Root, "log", "-1", "--format=%s"); got != commitMessage("v0.2.0") {
+		t.Errorf("the last commit is %q", got)
+	}
+	if got := inGit(t, o.Root, "show", "HEAD:values.yaml"); got != "a: 2" {
+		t.Errorf("the update committed %q, want what was staged", got)
 	}
 }
 
