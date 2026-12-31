@@ -44,7 +44,7 @@ Run every command from the project's root.
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: it says that it adds the job, and whose age keys open a snapshot. The plan changes the control planes' machine config, and no VM.
+   - Expected: it says that it adds the job, and whose age keys open a snapshot. The plan changes each control plane's machine config, replaces its `config_iso`, which holds it, and changes no VM.
    - Answer yes. No node restarts.
 
 5. **Commit and push** what it wrote. Flux then starts the job's part, `etcd-backup`:
