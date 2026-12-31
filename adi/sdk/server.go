@@ -20,13 +20,13 @@ import (
 // Protocol is the baseline ADI version clients require.
 const Protocol = "1.0"
 
-// LatestProtocol is the newest version SDK drivers speak.
-const LatestProtocol = "1.1"
+// LatestProtocol is the newest version, which a driver with a Description speaks.
+const LatestProtocol = "1.2"
 
 // TimeLimit is how long an operation of the exec transport's name may take.
 func TimeLimit(operation string) time.Duration {
 	switch operation {
-	case "version", "capabilities", "records-apply":
+	case "version", "describe", "capabilities", "records-apply":
 		return 10 * time.Second
 	}
 	return time.Minute
@@ -108,12 +108,23 @@ func (s *server) on(ctx context.Context, operation string, p *adiv1.Provider, ca
 }
 
 func (s *server) Version(context.Context, *adiv1.VersionRequest) (*adiv1.VersionResponse, error) {
+	protocols := []string{Protocol, "1.1"}
+	if s.driver.Description != nil {
+		protocols = append(protocols, LatestProtocol)
+	}
 	return &adiv1.VersionResponse{
 		Driver:        s.driver.Name,
 		DriverVersion: s.driver.Version,
-		Protocols:     []string{Protocol, LatestProtocol},
+		Protocols:     protocols,
 		Transports:    []string{"exec", "grpc"},
 	}, nil
+}
+
+func (s *server) Describe(context.Context, *adiv1.DescribeRequest) (*adiv1.DescribeResponse, error) {
+	if s.driver.Description == nil {
+		return nil, Errorf(Unsupported, "the driver does not describe its settings and credentials")
+	}
+	return s.driver.Description, nil
 }
 
 func (s *server) Capabilities(_ context.Context, r *adiv1.CapabilitiesRequest) (*adiv1.CapabilitiesResponse, error) {

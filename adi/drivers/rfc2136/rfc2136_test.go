@@ -128,6 +128,22 @@ func TestAnInvalidAccountIsRefused(t *testing.T) {
 	}
 }
 
+func TestDescribeWithEveryKey(t *testing.T) {
+	a := serve(t, zone).account(t)
+	a.Credentials["tsig_algorithm"] = "hmac-sha256"
+	conformance.Describe(t, client.InProcess(Driver("test")), a)
+}
+
+func TestTheDefaultPort(t *testing.T) {
+	opened, err := Driver("test").Open(t.Context(), map[string]any{"server": "127.0.0.1"}, map[string]string{"tsig_key_name": keyName, "tsig_secret": secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := opened.(*provider).address; got != "127.0.0.1:53" {
+		t.Errorf("got the address %s, want the port 53", got)
+	}
+}
+
 func TestEachAlgorithmSigns(t *testing.T) {
 	s := serve(t, zone)
 	for _, algorithm := range append(algorithms, "") {

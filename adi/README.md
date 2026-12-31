@@ -10,7 +10,8 @@ The interface between autark8s and a DNS provider. A driver is an executable, `a
 ## How it is shaped
 
 - **A driver is a thin layer over a provider's API.** The CLI decides what is autark8s's.
-- **A small core is required:** `version`, `capabilities`, `records-list` and `records-apply`. A delegation needs nothing more: it is NS records in the parent zone, written through the parent's driver.
+- **A small core is required:** `version`, `describe`, `capabilities`, `records-list` and `records-apply`. A delegation needs nothing more: it is NS records in the parent zone, written through the parent's driver.
+- **A driver names its own keys.** `describe` lists the settings and the credentials it takes, so a caller has no table of them. It is new in ADI 1.2: a caller reads `version` first, and an older driver goes on working for the rest.
 - **The rest is optional capabilities,** as CSI has for snapshots and volume expansion. The CLI reads `capabilities` first and never calls an operation the driver did not declare.
 - **One schema, two transports:**
   - **Exec** is how the CLI runs a driver. It is required of every driver, so any language can write one. Its JSON is the schema's proto3 mapping.
@@ -23,6 +24,7 @@ The interface between autark8s and a DNS provider. A driver is an executable, `a
 cd adi/drivers/azure
 go build -o /tmp/autark8s-dns-azure ./cmd/autark8s-dns-azure
 /tmp/autark8s-dns-azure version </dev/null
+/tmp/autark8s-dns-azure describe </dev/null
 echo '{"provider": {"settings": {}}}' | /tmp/autark8s-dns-azure capabilities
 /tmp/autark8s-dns-azure serve --socket /tmp/azure.sock
 ```
@@ -32,6 +34,25 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 ## Write a driver in Go
 
 1. Describe it as an `sdk.Driver`: its name, its capabilities for given settings, and `Open`, which makes an `sdk.Provider` from settings and credentials.
+   - **`Description`** is what `describe` answers. `sdk.Describe` makes it from the two structs that `Open` decodes into, so each key has one home:
+
+     ```go
+     type settings struct {
+     	Server string `json:"server" help:"Host name or address of the server"`
+     	Port   uint16 `json:"port" adi:"optional" help:"Port of the server; 53 when absent"`
+     }
+
+     type credentials struct {
+     	User string `json:"user" help:"Name of the account"`
+     	password // a way of signing in, the first one offered
+     	keyFile  // another
+     }
+     ```
+
+   - **A key is required** unless its tag `adi` says `optional`. A credential whose value can have several lines says `multiline`.
+   - **An embedded struct is a way of signing in.** An account uses exactly one of them.
+   - **A setting that is neither text nor a number** needs a `Description` written out, with a kind of the driver's own. A caller that does not know the kind can't ask for the setting.
+   - **Without a `Description`** the driver speaks ADI 1.0 and 1.1 only, and does not pass the conformance test.
 2. Implement `sdk.Provider`. Embed `sdk.Unimplemented` for the capabilities it lacks.
    - **`Apply`** gets each change checked and in the schema's form, deletes first. Read the set that exists and let `sdk.Decide` say what to write, on the condition that the set is still as it was read.
    - **`Grants`** lists each principal once, if it holds a zone grant at least equal to the one `Grant` makes, so `Grant` would succeed without making another. Set `Foreign` only if the driver made none of that principal's grants.
@@ -49,6 +70,8 @@ The SDK answers the `writers` operations with `unsupported`: no driver can imple
 - `client.Exec(path)` runs its executable;
 - `client.Dial(socket)` reaches its `serve`;
 - `client.InProcess(driver)` calls a Go driver in the test itself, where its provider is a fake.
+
+It also holds what `describe` says against the account it is given: each key the account has is described, and leaving one out is refused exactly when the key is required. It sees one account, so a driver with several ways of signing in calls `conformance.Describe` with an account for each of the others.
 
 It writes and deletes records in the zone it is given: use a zone nothing else depends on. A call that fails with a retryable unavailable is sent again, for up to 3 minutes.
 

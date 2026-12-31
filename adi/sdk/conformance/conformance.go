@@ -44,6 +44,7 @@ func Run(t *testing.T, setup Setup) {
 	s := suite{Setup: setup, Client: adiv1.NewDriverClient(patient{timed{setup.Driver, t}, t})}
 	declared := s.capabilities(t)
 	t.Run("version", s.version)
+	t.Run("describe", func(t *testing.T) { Describe(t, setup.Driver, setup.Provider) })
 	t.Run("records", func(t *testing.T) {
 		t.Run("every type keeps its values", s.recordTypes)
 		t.Run("a set's life", s.recordLife)

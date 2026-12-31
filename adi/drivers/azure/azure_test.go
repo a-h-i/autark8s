@@ -429,6 +429,19 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+func TestDescribeWithATokenFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := client.InProcess(newCloud(zone).driver())
+	conformance.Describe(t, d, federate(t, file))
+	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
+	if err != nil || got.GetCredentialGroups()[0].GetCredentials()[0].GetName() != "client_secret" {
+		t.Errorf("got %v, %v, want the client secret offered first", got, err)
+	}
+}
+
 // federate makes the account log in with a token file.
 func federate(t *testing.T, file string) *adiv1.Provider {
 	t.Helper()

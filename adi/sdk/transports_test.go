@@ -171,6 +171,7 @@ func TestTransportsAgree(t *testing.T) {
 			request proto.Message
 		}{
 			{"Version", &adiv1.VersionRequest{}},
+			{"Describe", &adiv1.DescribeRequest{}},
 			{"Capabilities", &adiv1.CapabilitiesRequest{Provider: p}},
 			{"RecordsApply", &adiv1.RecordsApplyRequest{Provider: p, Zone: zone, Changes: creates}},
 			{"RecordsApply", &adiv1.RecordsApplyRequest{Provider: p, Zone: zone, Changes: update}},
@@ -227,8 +228,8 @@ func TestTransportsAgree(t *testing.T) {
 			t.Errorf("%s is not called", method.MethodName)
 		}
 	}
-	if succeeded != 15 {
-		t.Errorf("%d calls succeeded, want 15", succeeded)
+	if succeeded != 16 {
+		t.Errorf("%d calls succeeded, want 16", succeeded)
 	}
 }
 
@@ -255,7 +256,14 @@ func TestExecOnTheWire(t *testing.T) {
 		want                   string
 	}{
 		{"an empty stdin is an empty request", "version", "", 0,
-			`{"driver": "fake", "driverVersion": "1.2.3", "protocols": ["1.0", "1.1"], "transports": ["exec", "grpc"]}`},
+			`{"driver": "fake", "driverVersion": "1.2.3", "protocols": ["1.0", "1.1", "1.2"], "transports": ["exec", "grpc"]}`},
+		{"what the driver takes, on an empty stdin", "describe", "", 0, `{
+			"settings": [
+				{"name": "state", "kind": "text", "required": true, "help": "File that holds the provider's state"},
+				{"name": "declares", "kind": "list", "required": false, "help": "Capabilities to declare; none when absent"},
+				{"name": "panics", "kind": "yes-no", "required": false, "help": "Whether records-list panics; no when absent"}],
+			"credentials": [{"name": "token", "required": true, "multiline": false, "help": "Token of the account"}],
+			"credentialGroups": []}`},
 		{"grant a writer", "writer-grant", `{` + p + `, "zone":"example.com", "principal":"principal-1"}`, 0, `{}`},
 		{"writer grant ownership", "writer-grant-list", `{` + p + `, "zone":"example.com"}`, 0,
 			`{"grants":[{"principal":"principal-1","foreign":false},{"principal":"principal-2","foreign":true}]}`},

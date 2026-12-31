@@ -21,11 +21,18 @@ import (
 )
 
 type credentials struct {
-	AccessKeyID     string `json:"access_key_id"`
-	SecretAccessKey string `json:"secret_access_key"`
-	RoleARN         string `json:"role_arn"`
-	// WebIdentityTokenFile is the path of an OIDC token that the role trusts.
-	WebIdentityTokenFile string `json:"web_identity_token_file"`
+	accessKey
+	webIdentity
+}
+
+type accessKey struct {
+	AccessKeyID     string `json:"access_key_id" help:"Access key ID of the IAM user"`
+	SecretAccessKey string `json:"secret_access_key" help:"Secret access key of the IAM user"`
+}
+
+type webIdentity struct {
+	RoleARN              string `json:"role_arn" help:"ARN of the IAM role to take"`
+	WebIdentityTokenFile string `json:"web_identity_token_file" help:"Path of a file with an OIDC token that the role trusts"`
 }
 
 // login gives the account's credentials. A role is taken on the first call to AWS, and again when its session ends.

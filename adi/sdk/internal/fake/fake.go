@@ -52,6 +52,14 @@ func Driver() sdk.Driver {
 	return sdk.Driver{
 		Name:    "fake",
 		Version: "1.2.3",
+		Description: &adiv1.DescribeResponse{
+			Settings: []*adiv1.Setting{
+				{Name: "state", Kind: sdk.Text, Required: true, Help: "File that holds the provider's state"},
+				{Name: "declares", Kind: "list", Help: "Capabilities to declare; none when absent"},
+				{Name: "panics", Kind: "yes-no", Help: "Whether records-list panics; no when absent"},
+			},
+			Credentials: []*adiv1.Credential{{Name: "token", Required: true, Help: "Token of the account"}},
+		},
 		Capabilities: func(settings map[string]any) ([]string, error) {
 			var s Settings
 			err := sdk.Decode(settings, &s)
@@ -61,6 +69,9 @@ func Driver() sdk.Driver {
 			var s Settings
 			if err := sdk.Decode(settings, &s); err != nil {
 				return nil, err
+			}
+			if s.State == "" || credentials["token"] == "" {
+				return nil, sdk.Errorf(sdk.InvalidArgument, "the setting state or the credential token is missing")
 			}
 			if credentials["token"] != Token {
 				return nil, sdk.Errorf(sdk.Unauthenticated, "the provider refused the token")

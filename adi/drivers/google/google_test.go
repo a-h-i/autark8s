@@ -770,6 +770,19 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+func TestDescribeWithAnExternalAccount(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := client.InProcess(newCloud(zone).driver())
+	conformance.Describe(t, d, federated(t, file, ""))
+	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
+	if err != nil || !got.GetCredentials()[0].GetMultiline() {
+		t.Errorf("got %v, %v, want credentials_json to take several lines", got, err)
+	}
+}
+
 func TestTheTokenFileIsReadOnEachLogin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCloud(zone)

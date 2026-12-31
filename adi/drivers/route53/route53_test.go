@@ -681,6 +681,31 @@ func federated(file string) *adiv1.Provider {
 	return &adiv1.Provider{Credentials: map[string]string{"role_arn": "arn:aws:iam::" + accountID + ":role/dns", "web_identity_token_file": file}}
 }
 
+func TestDescribeWithARoleAndARegion(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := federated(file)
+	p.Settings = &structpb.Struct{Fields: map[string]*structpb.Value{"region": structpb.NewStringValue("eu-central-1")}}
+	d := client.InProcess(newCloud(zone).driver())
+	conformance.Describe(t, d, p)
+	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
+	if err != nil || got.GetCredentialGroups()[0].GetCredentials()[0].GetName() != "access_key_id" {
+		t.Errorf("got %v, %v, want the access key offered first", got, err)
+	}
+}
+
+func TestTheDefaultRegion(t *testing.T) {
+	opened, err := newCloud(zone).driver().Open(t.Context(), nil, account().GetCredentials())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := opened.(*provider).dns.Options().Region; got != "us-east-1" {
+		t.Errorf("got the region %q, want us-east-1", got)
+	}
+}
+
 func TestTheWebIdentityTokenIsReadOnEachLogin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, file := newCloud(zone), filepath.Join(t.TempDir(), "token")

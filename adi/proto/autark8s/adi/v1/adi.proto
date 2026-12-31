@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ADI, the Autark8s DNS Interface, protocol version 1.1.
+// ADI, the Autark8s DNS Interface, protocol version 1.2.
 //
 // A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
 // driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
@@ -17,8 +17,8 @@
 //
 // - Running it twice leaves the same result as running it once.
 // - It succeeds only when the provider holds what was asked for. What a provider accepts and ignores is a failure.
-// - It ends within 60 seconds; version, capabilities and records-apply within 10. One that can't fails with unavailable;
-//   sending it again carries on.
+// - It ends within 60 seconds; version, describe, capabilities and records-apply within 10. One that can't fails with
+//   unavailable; sending it again carries on.
 // - Names are fully qualified, in lower case, with no trailing dot. A star is a whole label, the first one: a request
 //   with one elsewhere in a name fails with invalid-argument.
 // - A receiver ignores fields it does not know.
@@ -36,6 +36,8 @@ service Driver {
 
   // What the driver speaks. Needs no provider.
   rpc Version(VersionRequest) returns (VersionResponse);
+  // The settings and credentials the driver takes in a Provider. Needs no provider and reaches none. New in ADI 1.2.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
   // The optional operations the driver supports with these settings. Reaches no provider.
   rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
   // A zone's record sets, without the SOA and NS sets at its apex: those are the provider's.
@@ -164,6 +166,47 @@ message VersionResponse {
   repeated string protocols = 3;
   // `exec`, and `grpc` when the driver has it.
   repeated string transports = 4;
+}
+
+message DescribeRequest {}
+
+// A name is in it once, whichever list it is in.
+message DescribeResponse {
+  // In the order to ask for them, as the credentials are.
+  repeated Setting settings = 1;
+  // The credentials every account has. The rest are in credential_groups.
+  repeated Credential credentials = 2;
+  // The ways of signing in, the first the one to offer. An account has the credentials of exactly one group, and none of
+  // another's. Empty when there is nothing to choose.
+  repeated CredentialGroup credential_groups = 3;
+}
+
+// A key of Provider.settings.
+message Setting {
+  string name = 1;
+  // What its value is: `text` or `number`, or a word of the driver's own for anything else. A caller never guesses what
+  // a kind it does not know takes.
+  string kind = 2;
+  // Whether an account must have it. The help of one that is not required says what holds without it.
+  bool required = 3;
+  // One line for a person: what it is.
+  string help = 4;
+}
+
+// A key of Provider.credentials. Its value is always text, and always secret.
+message Credential {
+  string name = 1;
+  // Whether an account must have it: every account, or in a group every account that signs in that way.
+  bool required = 2;
+  // Whether the value can have several lines, such as a key file's text.
+  bool multiline = 3;
+  // One line for a person: what it is.
+  string help = 4;
+}
+
+// The credentials of one way of signing in.
+message CredentialGroup {
+  repeated Credential credentials = 1;
 }
 
 message CapabilitiesRequest {

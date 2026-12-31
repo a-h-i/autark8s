@@ -1,0 +1,6 @@
+component: Added
+body: |-
+  `autark8s-dns-rfc2136 describe </dev/null` prints them as JSON, with a line of help for each: `server`, the optional `port`, and the TSIG key's name, secret and optional algorithm. It needs no account and reaches no provider. The driver speaks ADI 1.2, and still 1.0 and 1.1.
+custom:
+  Title: |-
+    The driver lists the settings and credentials it takes.

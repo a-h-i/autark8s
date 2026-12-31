@@ -1,0 +1,6 @@
+component: Added
+body: |-
+  `autark8s-dns-azure describe </dev/null` prints them as JSON, with a line of help for each: `subscription_id` and `resource_group`, the credentials every account has, and the two ways to sign in: a client secret or a federated token file. It needs no account and reaches no provider. The driver speaks ADI 1.2, and still 1.0 and 1.1.
+custom:
+  Title: |-
+    The driver lists the settings and credentials it takes.

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ADI, the Autark8s DNS Interface, protocol version 1.1.
+// ADI, the Autark8s DNS Interface, protocol version 1.2.
 //
 // A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
 // driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
@@ -17,8 +17,8 @@
 //
 // - Running it twice leaves the same result as running it once.
 // - It succeeds only when the provider holds what was asked for. What a provider accepts and ignores is a failure.
-// - It ends within 60 seconds; version, capabilities and records-apply within 10. One that can't fails with unavailable;
-//   sending it again carries on.
+// - It ends within 60 seconds; version, describe, capabilities and records-apply within 10. One that can't fails with
+//   unavailable; sending it again carries on.
 // - Names are fully qualified, in lower case, with no trailing dot. A star is a whole label, the first one: a request
 //   with one elsewhere in a name fails with invalid-argument.
 // - A receiver ignores fields it does not know.
@@ -622,6 +622,297 @@ func (x *VersionResponse) GetTransports() []string {
 	return nil
 }
 
+type DescribeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DescribeRequest) Reset() {
+	*x = DescribeRequest{}
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeRequest) ProtoMessage() {}
+
+func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeRequest.ProtoReflect.Descriptor instead.
+func (*DescribeRequest) Descriptor() ([]byte, []int) {
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{9}
+}
+
+// A name is in it once, whichever list it is in.
+type DescribeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In the order to ask for them, as the credentials are.
+	Settings []*Setting `protobuf:"bytes,1,rep,name=settings,proto3" json:"settings,omitempty"`
+	// The credentials every account has. The rest are in credential_groups.
+	Credentials []*Credential `protobuf:"bytes,2,rep,name=credentials,proto3" json:"credentials,omitempty"`
+	// The ways of signing in, the first the one to offer. An account has the credentials of exactly one group, and none of
+	// another's. Empty when there is nothing to choose.
+	CredentialGroups []*CredentialGroup `protobuf:"bytes,3,rep,name=credential_groups,json=credentialGroups,proto3" json:"credential_groups,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *DescribeResponse) Reset() {
+	*x = DescribeResponse{}
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeResponse) ProtoMessage() {}
+
+func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeResponse.ProtoReflect.Descriptor instead.
+func (*DescribeResponse) Descriptor() ([]byte, []int) {
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DescribeResponse) GetSettings() []*Setting {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+func (x *DescribeResponse) GetCredentials() []*Credential {
+	if x != nil {
+		return x.Credentials
+	}
+	return nil
+}
+
+func (x *DescribeResponse) GetCredentialGroups() []*CredentialGroup {
+	if x != nil {
+		return x.CredentialGroups
+	}
+	return nil
+}
+
+// A key of Provider.settings.
+type Setting struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// What its value is: `text` or `number`, or a word of the driver's own for anything else. A caller never guesses what
+	// a kind it does not know takes.
+	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Whether an account must have it. The help of one that is not required says what holds without it.
+	Required bool `protobuf:"varint,3,opt,name=required,proto3" json:"required,omitempty"`
+	// One line for a person: what it is.
+	Help          string `protobuf:"bytes,4,opt,name=help,proto3" json:"help,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Setting) Reset() {
+	*x = Setting{}
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Setting) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Setting) ProtoMessage() {}
+
+func (x *Setting) ProtoReflect() protoreflect.Message {
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Setting.ProtoReflect.Descriptor instead.
+func (*Setting) Descriptor() ([]byte, []int) {
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Setting) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Setting) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Setting) GetRequired() bool {
+	if x != nil {
+		return x.Required
+	}
+	return false
+}
+
+func (x *Setting) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+// A key of Provider.credentials. Its value is always text, and always secret.
+type Credential struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Whether an account must have it: every account, or in a group every account that signs in that way.
+	Required bool `protobuf:"varint,2,opt,name=required,proto3" json:"required,omitempty"`
+	// Whether the value can have several lines, such as a key file's text.
+	Multiline bool `protobuf:"varint,3,opt,name=multiline,proto3" json:"multiline,omitempty"`
+	// One line for a person: what it is.
+	Help          string `protobuf:"bytes,4,opt,name=help,proto3" json:"help,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Credential) Reset() {
+	*x = Credential{}
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Credential) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Credential) ProtoMessage() {}
+
+func (x *Credential) ProtoReflect() protoreflect.Message {
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Credential.ProtoReflect.Descriptor instead.
+func (*Credential) Descriptor() ([]byte, []int) {
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Credential) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Credential) GetRequired() bool {
+	if x != nil {
+		return x.Required
+	}
+	return false
+}
+
+func (x *Credential) GetMultiline() bool {
+	if x != nil {
+		return x.Multiline
+	}
+	return false
+}
+
+func (x *Credential) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+// The credentials of one way of signing in.
+type CredentialGroup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Credentials   []*Credential          `protobuf:"bytes,1,rep,name=credentials,proto3" json:"credentials,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CredentialGroup) Reset() {
+	*x = CredentialGroup{}
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CredentialGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CredentialGroup) ProtoMessage() {}
+
+func (x *CredentialGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CredentialGroup.ProtoReflect.Descriptor instead.
+func (*CredentialGroup) Descriptor() ([]byte, []int) {
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CredentialGroup) GetCredentials() []*Credential {
+	if x != nil {
+		return x.Credentials
+	}
+	return nil
+}
+
 type CapabilitiesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Only the settings are read.
@@ -632,7 +923,7 @@ type CapabilitiesRequest struct {
 
 func (x *CapabilitiesRequest) Reset() {
 	*x = CapabilitiesRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[9]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -644,7 +935,7 @@ func (x *CapabilitiesRequest) String() string {
 func (*CapabilitiesRequest) ProtoMessage() {}
 
 func (x *CapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[9]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -657,7 +948,7 @@ func (x *CapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*CapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{9}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CapabilitiesRequest) GetProvider() *Provider {
@@ -678,7 +969,7 @@ type CapabilitiesResponse struct {
 
 func (x *CapabilitiesResponse) Reset() {
 	*x = CapabilitiesResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[10]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -690,7 +981,7 @@ func (x *CapabilitiesResponse) String() string {
 func (*CapabilitiesResponse) ProtoMessage() {}
 
 func (x *CapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[10]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -703,7 +994,7 @@ func (x *CapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*CapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{10}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CapabilitiesResponse) GetCapabilities() []string {
@@ -723,7 +1014,7 @@ type RecordsListRequest struct {
 
 func (x *RecordsListRequest) Reset() {
 	*x = RecordsListRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[11]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -735,7 +1026,7 @@ func (x *RecordsListRequest) String() string {
 func (*RecordsListRequest) ProtoMessage() {}
 
 func (x *RecordsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[11]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -748,7 +1039,7 @@ func (x *RecordsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordsListRequest.ProtoReflect.Descriptor instead.
 func (*RecordsListRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{11}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RecordsListRequest) GetProvider() *Provider {
@@ -774,7 +1065,7 @@ type RecordsListResponse struct {
 
 func (x *RecordsListResponse) Reset() {
 	*x = RecordsListResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -786,7 +1077,7 @@ func (x *RecordsListResponse) String() string {
 func (*RecordsListResponse) ProtoMessage() {}
 
 func (x *RecordsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[12]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -799,7 +1090,7 @@ func (x *RecordsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordsListResponse.ProtoReflect.Descriptor instead.
 func (*RecordsListResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{12}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RecordsListResponse) GetRecords() []*RecordSet {
@@ -821,7 +1112,7 @@ type RecordsApplyRequest struct {
 
 func (x *RecordsApplyRequest) Reset() {
 	*x = RecordsApplyRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -833,7 +1124,7 @@ func (x *RecordsApplyRequest) String() string {
 func (*RecordsApplyRequest) ProtoMessage() {}
 
 func (x *RecordsApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[13]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -846,7 +1137,7 @@ func (x *RecordsApplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordsApplyRequest.ProtoReflect.Descriptor instead.
 func (*RecordsApplyRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{13}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RecordsApplyRequest) GetProvider() *Provider {
@@ -878,7 +1169,7 @@ type RecordsApplyResponse struct {
 
 func (x *RecordsApplyResponse) Reset() {
 	*x = RecordsApplyResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[14]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -890,7 +1181,7 @@ func (x *RecordsApplyResponse) String() string {
 func (*RecordsApplyResponse) ProtoMessage() {}
 
 func (x *RecordsApplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[14]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -903,7 +1194,7 @@ func (x *RecordsApplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordsApplyResponse.ProtoReflect.Descriptor instead.
 func (*RecordsApplyResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{14}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{19}
 }
 
 type ZoneGetRequest struct {
@@ -916,7 +1207,7 @@ type ZoneGetRequest struct {
 
 func (x *ZoneGetRequest) Reset() {
 	*x = ZoneGetRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[15]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -928,7 +1219,7 @@ func (x *ZoneGetRequest) String() string {
 func (*ZoneGetRequest) ProtoMessage() {}
 
 func (x *ZoneGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[15]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -941,7 +1232,7 @@ func (x *ZoneGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneGetRequest.ProtoReflect.Descriptor instead.
 func (*ZoneGetRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{15}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ZoneGetRequest) GetProvider() *Provider {
@@ -967,7 +1258,7 @@ type ZoneGetResponse struct {
 
 func (x *ZoneGetResponse) Reset() {
 	*x = ZoneGetResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[16]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +1270,7 @@ func (x *ZoneGetResponse) String() string {
 func (*ZoneGetResponse) ProtoMessage() {}
 
 func (x *ZoneGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[16]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +1283,7 @@ func (x *ZoneGetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneGetResponse.ProtoReflect.Descriptor instead.
 func (*ZoneGetResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{16}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ZoneGetResponse) GetZone() *Zone {
@@ -1012,7 +1303,7 @@ type ZoneEnsureRequest struct {
 
 func (x *ZoneEnsureRequest) Reset() {
 	*x = ZoneEnsureRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[17]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1315,7 @@ func (x *ZoneEnsureRequest) String() string {
 func (*ZoneEnsureRequest) ProtoMessage() {}
 
 func (x *ZoneEnsureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[17]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1328,7 @@ func (x *ZoneEnsureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneEnsureRequest.ProtoReflect.Descriptor instead.
 func (*ZoneEnsureRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{17}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ZoneEnsureRequest) GetProvider() *Provider {
@@ -1065,7 +1356,7 @@ type ZoneEnsureResponse struct {
 
 func (x *ZoneEnsureResponse) Reset() {
 	*x = ZoneEnsureResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[18]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1077,7 +1368,7 @@ func (x *ZoneEnsureResponse) String() string {
 func (*ZoneEnsureResponse) ProtoMessage() {}
 
 func (x *ZoneEnsureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[18]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1090,7 +1381,7 @@ func (x *ZoneEnsureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneEnsureResponse.ProtoReflect.Descriptor instead.
 func (*ZoneEnsureResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{18}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ZoneEnsureResponse) GetZone() *Zone {
@@ -1117,7 +1408,7 @@ type ZoneDeleteRequest struct {
 
 func (x *ZoneDeleteRequest) Reset() {
 	*x = ZoneDeleteRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[19]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1129,7 +1420,7 @@ func (x *ZoneDeleteRequest) String() string {
 func (*ZoneDeleteRequest) ProtoMessage() {}
 
 func (x *ZoneDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[19]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1142,7 +1433,7 @@ func (x *ZoneDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneDeleteRequest.ProtoReflect.Descriptor instead.
 func (*ZoneDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{19}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ZoneDeleteRequest) GetProvider() *Provider {
@@ -1167,7 +1458,7 @@ type ZoneDeleteResponse struct {
 
 func (x *ZoneDeleteResponse) Reset() {
 	*x = ZoneDeleteResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[20]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1179,7 +1470,7 @@ func (x *ZoneDeleteResponse) String() string {
 func (*ZoneDeleteResponse) ProtoMessage() {}
 
 func (x *ZoneDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[20]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1192,7 +1483,7 @@ func (x *ZoneDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneDeleteResponse.ProtoReflect.Descriptor instead.
 func (*ZoneDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{20}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{25}
 }
 
 type WriterListRequest struct {
@@ -1205,7 +1496,7 @@ type WriterListRequest struct {
 
 func (x *WriterListRequest) Reset() {
 	*x = WriterListRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[21]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1217,7 +1508,7 @@ func (x *WriterListRequest) String() string {
 func (*WriterListRequest) ProtoMessage() {}
 
 func (x *WriterListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[21]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1230,7 +1521,7 @@ func (x *WriterListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterListRequest.ProtoReflect.Descriptor instead.
 func (*WriterListRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{21}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *WriterListRequest) GetProvider() *Provider {
@@ -1256,7 +1547,7 @@ type WriterListResponse struct {
 
 func (x *WriterListResponse) Reset() {
 	*x = WriterListResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[22]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1268,7 +1559,7 @@ func (x *WriterListResponse) String() string {
 func (*WriterListResponse) ProtoMessage() {}
 
 func (x *WriterListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[22]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1281,7 +1572,7 @@ func (x *WriterListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterListResponse.ProtoReflect.Descriptor instead.
 func (*WriterListResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{22}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *WriterListResponse) GetWriters() []*Writer {
@@ -1301,7 +1592,7 @@ type WriterEnsureRequest struct {
 
 func (x *WriterEnsureRequest) Reset() {
 	*x = WriterEnsureRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[23]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1313,7 +1604,7 @@ func (x *WriterEnsureRequest) String() string {
 func (*WriterEnsureRequest) ProtoMessage() {}
 
 func (x *WriterEnsureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[23]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1326,7 +1617,7 @@ func (x *WriterEnsureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterEnsureRequest.ProtoReflect.Descriptor instead.
 func (*WriterEnsureRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{23}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *WriterEnsureRequest) GetProvider() *Provider {
@@ -1354,7 +1645,7 @@ type WriterEnsureResponse struct {
 
 func (x *WriterEnsureResponse) Reset() {
 	*x = WriterEnsureResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[24]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1366,7 +1657,7 @@ func (x *WriterEnsureResponse) String() string {
 func (*WriterEnsureResponse) ProtoMessage() {}
 
 func (x *WriterEnsureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[24]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1379,7 +1670,7 @@ func (x *WriterEnsureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterEnsureResponse.ProtoReflect.Descriptor instead.
 func (*WriterEnsureResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{24}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *WriterEnsureResponse) GetWriter() *Writer {
@@ -1406,7 +1697,7 @@ type WriterDeleteRequest struct {
 
 func (x *WriterDeleteRequest) Reset() {
 	*x = WriterDeleteRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[25]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1418,7 +1709,7 @@ func (x *WriterDeleteRequest) String() string {
 func (*WriterDeleteRequest) ProtoMessage() {}
 
 func (x *WriterDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[25]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1431,7 +1722,7 @@ func (x *WriterDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterDeleteRequest.ProtoReflect.Descriptor instead.
 func (*WriterDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{25}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *WriterDeleteRequest) GetProvider() *Provider {
@@ -1456,7 +1747,7 @@ type WriterDeleteResponse struct {
 
 func (x *WriterDeleteResponse) Reset() {
 	*x = WriterDeleteResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[26]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1468,7 +1759,7 @@ func (x *WriterDeleteResponse) String() string {
 func (*WriterDeleteResponse) ProtoMessage() {}
 
 func (x *WriterDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[26]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1481,7 +1772,7 @@ func (x *WriterDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterDeleteResponse.ProtoReflect.Descriptor instead.
 func (*WriterDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{26}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{31}
 }
 
 type WriterGrantListRequest struct {
@@ -1494,7 +1785,7 @@ type WriterGrantListRequest struct {
 
 func (x *WriterGrantListRequest) Reset() {
 	*x = WriterGrantListRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[27]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1506,7 +1797,7 @@ func (x *WriterGrantListRequest) String() string {
 func (*WriterGrantListRequest) ProtoMessage() {}
 
 func (x *WriterGrantListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[27]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1519,7 +1810,7 @@ func (x *WriterGrantListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterGrantListRequest.ProtoReflect.Descriptor instead.
 func (*WriterGrantListRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{27}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *WriterGrantListRequest) GetProvider() *Provider {
@@ -1545,7 +1836,7 @@ type WriterGrantListResponse struct {
 
 func (x *WriterGrantListResponse) Reset() {
 	*x = WriterGrantListResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[28]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1557,7 +1848,7 @@ func (x *WriterGrantListResponse) String() string {
 func (*WriterGrantListResponse) ProtoMessage() {}
 
 func (x *WriterGrantListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[28]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1570,7 +1861,7 @@ func (x *WriterGrantListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterGrantListResponse.ProtoReflect.Descriptor instead.
 func (*WriterGrantListResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{28}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *WriterGrantListResponse) GetGrants() []*Grant {
@@ -1591,7 +1882,7 @@ type WriterGrantRequest struct {
 
 func (x *WriterGrantRequest) Reset() {
 	*x = WriterGrantRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[29]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1603,7 +1894,7 @@ func (x *WriterGrantRequest) String() string {
 func (*WriterGrantRequest) ProtoMessage() {}
 
 func (x *WriterGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[29]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1616,7 +1907,7 @@ func (x *WriterGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterGrantRequest.ProtoReflect.Descriptor instead.
 func (*WriterGrantRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{29}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *WriterGrantRequest) GetProvider() *Provider {
@@ -1648,7 +1939,7 @@ type WriterGrantResponse struct {
 
 func (x *WriterGrantResponse) Reset() {
 	*x = WriterGrantResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[30]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1660,7 +1951,7 @@ func (x *WriterGrantResponse) String() string {
 func (*WriterGrantResponse) ProtoMessage() {}
 
 func (x *WriterGrantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[30]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1673,7 +1964,7 @@ func (x *WriterGrantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterGrantResponse.ProtoReflect.Descriptor instead.
 func (*WriterGrantResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{30}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{35}
 }
 
 type WriterRevokeRequest struct {
@@ -1687,7 +1978,7 @@ type WriterRevokeRequest struct {
 
 func (x *WriterRevokeRequest) Reset() {
 	*x = WriterRevokeRequest{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[31]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1699,7 +1990,7 @@ func (x *WriterRevokeRequest) String() string {
 func (*WriterRevokeRequest) ProtoMessage() {}
 
 func (x *WriterRevokeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[31]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1712,7 +2003,7 @@ func (x *WriterRevokeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterRevokeRequest.ProtoReflect.Descriptor instead.
 func (*WriterRevokeRequest) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{31}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *WriterRevokeRequest) GetProvider() *Provider {
@@ -1744,7 +2035,7 @@ type WriterRevokeResponse struct {
 
 func (x *WriterRevokeResponse) Reset() {
 	*x = WriterRevokeResponse{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[32]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1756,7 +2047,7 @@ func (x *WriterRevokeResponse) String() string {
 func (*WriterRevokeResponse) ProtoMessage() {}
 
 func (x *WriterRevokeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[32]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1769,7 +2060,7 @@ func (x *WriterRevokeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterRevokeResponse.ProtoReflect.Descriptor instead.
 func (*WriterRevokeResponse) Descriptor() ([]byte, []int) {
-	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{32}
+	return file_autark8s_adi_v1_adi_proto_rawDescGZIP(), []int{37}
 }
 
 type Change_Update struct {
@@ -1784,7 +2075,7 @@ type Change_Update struct {
 
 func (x *Change_Update) Reset() {
 	*x = Change_Update{}
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[34]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1796,7 +2087,7 @@ func (x *Change_Update) String() string {
 func (*Change_Update) ProtoMessage() {}
 
 func (x *Change_Update) ProtoReflect() protoreflect.Message {
-	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[34]
+	mi := &file_autark8s_adi_v1_adi_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1870,7 +2161,25 @@ const file_autark8s_adi_v1_adi_proto_rawDesc = "" +
 	"\tprotocols\x18\x03 \x03(\tR\tprotocols\x12\x1e\n" +
 	"\n" +
 	"transports\x18\x04 \x03(\tR\n" +
-	"transports\"L\n" +
+	"transports\"\x11\n" +
+	"\x0fDescribeRequest\"\xd6\x01\n" +
+	"\x10DescribeResponse\x124\n" +
+	"\bsettings\x18\x01 \x03(\v2\x18.autark8s.adi.v1.SettingR\bsettings\x12=\n" +
+	"\vcredentials\x18\x02 \x03(\v2\x1b.autark8s.adi.v1.CredentialR\vcredentials\x12M\n" +
+	"\x11credential_groups\x18\x03 \x03(\v2 .autark8s.adi.v1.CredentialGroupR\x10credentialGroups\"a\n" +
+	"\aSetting\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
+	"\brequired\x18\x03 \x01(\bR\brequired\x12\x12\n" +
+	"\x04help\x18\x04 \x01(\tR\x04help\"n\n" +
+	"\n" +
+	"Credential\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\brequired\x18\x02 \x01(\bR\brequired\x12\x1c\n" +
+	"\tmultiline\x18\x03 \x01(\bR\tmultiline\x12\x12\n" +
+	"\x04help\x18\x04 \x01(\tR\x04help\"P\n" +
+	"\x0fCredentialGroup\x12=\n" +
+	"\vcredentials\x18\x01 \x03(\v2\x1b.autark8s.adi.v1.CredentialR\vcredentials\"L\n" +
 	"\x13CapabilitiesRequest\x125\n" +
 	"\bprovider\x18\x01 \x01(\v2\x19.autark8s.adi.v1.ProviderR\bprovider\":\n" +
 	"\x14CapabilitiesResponse\x12\"\n" +
@@ -1933,9 +2242,10 @@ const file_autark8s_adi_v1_adi_proto_rawDesc = "" +
 	"\bprovider\x18\x01 \x01(\v2\x19.autark8s.adi.v1.ProviderR\bprovider\x12\x12\n" +
 	"\x04zone\x18\x02 \x01(\tR\x04zone\x12\x1c\n" +
 	"\tprincipal\x18\x03 \x01(\tR\tprincipal\"\x16\n" +
-	"\x14WriterRevokeResponse2\x94\t\n" +
+	"\x14WriterRevokeResponse2\xe5\t\n" +
 	"\x06Driver\x12L\n" +
-	"\aVersion\x12\x1f.autark8s.adi.v1.VersionRequest\x1a .autark8s.adi.v1.VersionResponse\x12[\n" +
+	"\aVersion\x12\x1f.autark8s.adi.v1.VersionRequest\x1a .autark8s.adi.v1.VersionResponse\x12O\n" +
+	"\bDescribe\x12 .autark8s.adi.v1.DescribeRequest\x1a!.autark8s.adi.v1.DescribeResponse\x12[\n" +
 	"\fCapabilities\x12$.autark8s.adi.v1.CapabilitiesRequest\x1a%.autark8s.adi.v1.CapabilitiesResponse\x12X\n" +
 	"\vRecordsList\x12#.autark8s.adi.v1.RecordsListRequest\x1a$.autark8s.adi.v1.RecordsListResponse\x12[\n" +
 	"\fRecordsApply\x12$.autark8s.adi.v1.RecordsApplyRequest\x1a%.autark8s.adi.v1.RecordsApplyResponse\x12L\n" +
@@ -1964,7 +2274,7 @@ func file_autark8s_adi_v1_adi_proto_rawDescGZIP() []byte {
 	return file_autark8s_adi_v1_adi_proto_rawDescData
 }
 
-var file_autark8s_adi_v1_adi_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_autark8s_adi_v1_adi_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_autark8s_adi_v1_adi_proto_goTypes = []any{
 	(*Provider)(nil),                // 0: autark8s.adi.v1.Provider
 	(*Error)(nil),                   // 1: autark8s.adi.v1.Error
@@ -1975,94 +2285,105 @@ var file_autark8s_adi_v1_adi_proto_goTypes = []any{
 	(*Grant)(nil),                   // 6: autark8s.adi.v1.Grant
 	(*VersionRequest)(nil),          // 7: autark8s.adi.v1.VersionRequest
 	(*VersionResponse)(nil),         // 8: autark8s.adi.v1.VersionResponse
-	(*CapabilitiesRequest)(nil),     // 9: autark8s.adi.v1.CapabilitiesRequest
-	(*CapabilitiesResponse)(nil),    // 10: autark8s.adi.v1.CapabilitiesResponse
-	(*RecordsListRequest)(nil),      // 11: autark8s.adi.v1.RecordsListRequest
-	(*RecordsListResponse)(nil),     // 12: autark8s.adi.v1.RecordsListResponse
-	(*RecordsApplyRequest)(nil),     // 13: autark8s.adi.v1.RecordsApplyRequest
-	(*RecordsApplyResponse)(nil),    // 14: autark8s.adi.v1.RecordsApplyResponse
-	(*ZoneGetRequest)(nil),          // 15: autark8s.adi.v1.ZoneGetRequest
-	(*ZoneGetResponse)(nil),         // 16: autark8s.adi.v1.ZoneGetResponse
-	(*ZoneEnsureRequest)(nil),       // 17: autark8s.adi.v1.ZoneEnsureRequest
-	(*ZoneEnsureResponse)(nil),      // 18: autark8s.adi.v1.ZoneEnsureResponse
-	(*ZoneDeleteRequest)(nil),       // 19: autark8s.adi.v1.ZoneDeleteRequest
-	(*ZoneDeleteResponse)(nil),      // 20: autark8s.adi.v1.ZoneDeleteResponse
-	(*WriterListRequest)(nil),       // 21: autark8s.adi.v1.WriterListRequest
-	(*WriterListResponse)(nil),      // 22: autark8s.adi.v1.WriterListResponse
-	(*WriterEnsureRequest)(nil),     // 23: autark8s.adi.v1.WriterEnsureRequest
-	(*WriterEnsureResponse)(nil),    // 24: autark8s.adi.v1.WriterEnsureResponse
-	(*WriterDeleteRequest)(nil),     // 25: autark8s.adi.v1.WriterDeleteRequest
-	(*WriterDeleteResponse)(nil),    // 26: autark8s.adi.v1.WriterDeleteResponse
-	(*WriterGrantListRequest)(nil),  // 27: autark8s.adi.v1.WriterGrantListRequest
-	(*WriterGrantListResponse)(nil), // 28: autark8s.adi.v1.WriterGrantListResponse
-	(*WriterGrantRequest)(nil),      // 29: autark8s.adi.v1.WriterGrantRequest
-	(*WriterGrantResponse)(nil),     // 30: autark8s.adi.v1.WriterGrantResponse
-	(*WriterRevokeRequest)(nil),     // 31: autark8s.adi.v1.WriterRevokeRequest
-	(*WriterRevokeResponse)(nil),    // 32: autark8s.adi.v1.WriterRevokeResponse
-	nil,                             // 33: autark8s.adi.v1.Provider.CredentialsEntry
-	(*Change_Update)(nil),           // 34: autark8s.adi.v1.Change.Update
-	nil,                             // 35: autark8s.adi.v1.WriterEnsureResponse.CredentialsEntry
-	(*structpb.Struct)(nil),         // 36: google.protobuf.Struct
+	(*DescribeRequest)(nil),         // 9: autark8s.adi.v1.DescribeRequest
+	(*DescribeResponse)(nil),        // 10: autark8s.adi.v1.DescribeResponse
+	(*Setting)(nil),                 // 11: autark8s.adi.v1.Setting
+	(*Credential)(nil),              // 12: autark8s.adi.v1.Credential
+	(*CredentialGroup)(nil),         // 13: autark8s.adi.v1.CredentialGroup
+	(*CapabilitiesRequest)(nil),     // 14: autark8s.adi.v1.CapabilitiesRequest
+	(*CapabilitiesResponse)(nil),    // 15: autark8s.adi.v1.CapabilitiesResponse
+	(*RecordsListRequest)(nil),      // 16: autark8s.adi.v1.RecordsListRequest
+	(*RecordsListResponse)(nil),     // 17: autark8s.adi.v1.RecordsListResponse
+	(*RecordsApplyRequest)(nil),     // 18: autark8s.adi.v1.RecordsApplyRequest
+	(*RecordsApplyResponse)(nil),    // 19: autark8s.adi.v1.RecordsApplyResponse
+	(*ZoneGetRequest)(nil),          // 20: autark8s.adi.v1.ZoneGetRequest
+	(*ZoneGetResponse)(nil),         // 21: autark8s.adi.v1.ZoneGetResponse
+	(*ZoneEnsureRequest)(nil),       // 22: autark8s.adi.v1.ZoneEnsureRequest
+	(*ZoneEnsureResponse)(nil),      // 23: autark8s.adi.v1.ZoneEnsureResponse
+	(*ZoneDeleteRequest)(nil),       // 24: autark8s.adi.v1.ZoneDeleteRequest
+	(*ZoneDeleteResponse)(nil),      // 25: autark8s.adi.v1.ZoneDeleteResponse
+	(*WriterListRequest)(nil),       // 26: autark8s.adi.v1.WriterListRequest
+	(*WriterListResponse)(nil),      // 27: autark8s.adi.v1.WriterListResponse
+	(*WriterEnsureRequest)(nil),     // 28: autark8s.adi.v1.WriterEnsureRequest
+	(*WriterEnsureResponse)(nil),    // 29: autark8s.adi.v1.WriterEnsureResponse
+	(*WriterDeleteRequest)(nil),     // 30: autark8s.adi.v1.WriterDeleteRequest
+	(*WriterDeleteResponse)(nil),    // 31: autark8s.adi.v1.WriterDeleteResponse
+	(*WriterGrantListRequest)(nil),  // 32: autark8s.adi.v1.WriterGrantListRequest
+	(*WriterGrantListResponse)(nil), // 33: autark8s.adi.v1.WriterGrantListResponse
+	(*WriterGrantRequest)(nil),      // 34: autark8s.adi.v1.WriterGrantRequest
+	(*WriterGrantResponse)(nil),     // 35: autark8s.adi.v1.WriterGrantResponse
+	(*WriterRevokeRequest)(nil),     // 36: autark8s.adi.v1.WriterRevokeRequest
+	(*WriterRevokeResponse)(nil),    // 37: autark8s.adi.v1.WriterRevokeResponse
+	nil,                             // 38: autark8s.adi.v1.Provider.CredentialsEntry
+	(*Change_Update)(nil),           // 39: autark8s.adi.v1.Change.Update
+	nil,                             // 40: autark8s.adi.v1.WriterEnsureResponse.CredentialsEntry
+	(*structpb.Struct)(nil),         // 41: google.protobuf.Struct
 }
 var file_autark8s_adi_v1_adi_proto_depIdxs = []int32{
-	36, // 0: autark8s.adi.v1.Provider.settings:type_name -> google.protobuf.Struct
-	33, // 1: autark8s.adi.v1.Provider.credentials:type_name -> autark8s.adi.v1.Provider.CredentialsEntry
+	41, // 0: autark8s.adi.v1.Provider.settings:type_name -> google.protobuf.Struct
+	38, // 1: autark8s.adi.v1.Provider.credentials:type_name -> autark8s.adi.v1.Provider.CredentialsEntry
 	2,  // 2: autark8s.adi.v1.Change.create:type_name -> autark8s.adi.v1.RecordSet
-	34, // 3: autark8s.adi.v1.Change.update:type_name -> autark8s.adi.v1.Change.Update
+	39, // 3: autark8s.adi.v1.Change.update:type_name -> autark8s.adi.v1.Change.Update
 	2,  // 4: autark8s.adi.v1.Change.delete:type_name -> autark8s.adi.v1.RecordSet
-	0,  // 5: autark8s.adi.v1.CapabilitiesRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 6: autark8s.adi.v1.RecordsListRequest.provider:type_name -> autark8s.adi.v1.Provider
-	2,  // 7: autark8s.adi.v1.RecordsListResponse.records:type_name -> autark8s.adi.v1.RecordSet
-	0,  // 8: autark8s.adi.v1.RecordsApplyRequest.provider:type_name -> autark8s.adi.v1.Provider
-	3,  // 9: autark8s.adi.v1.RecordsApplyRequest.changes:type_name -> autark8s.adi.v1.Change
-	0,  // 10: autark8s.adi.v1.ZoneGetRequest.provider:type_name -> autark8s.adi.v1.Provider
-	4,  // 11: autark8s.adi.v1.ZoneGetResponse.zone:type_name -> autark8s.adi.v1.Zone
-	0,  // 12: autark8s.adi.v1.ZoneEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
-	4,  // 13: autark8s.adi.v1.ZoneEnsureResponse.zone:type_name -> autark8s.adi.v1.Zone
-	0,  // 14: autark8s.adi.v1.ZoneDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 15: autark8s.adi.v1.WriterListRequest.provider:type_name -> autark8s.adi.v1.Provider
-	5,  // 16: autark8s.adi.v1.WriterListResponse.writers:type_name -> autark8s.adi.v1.Writer
-	0,  // 17: autark8s.adi.v1.WriterEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
-	5,  // 18: autark8s.adi.v1.WriterEnsureResponse.writer:type_name -> autark8s.adi.v1.Writer
-	35, // 19: autark8s.adi.v1.WriterEnsureResponse.credentials:type_name -> autark8s.adi.v1.WriterEnsureResponse.CredentialsEntry
-	0,  // 20: autark8s.adi.v1.WriterDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 21: autark8s.adi.v1.WriterGrantListRequest.provider:type_name -> autark8s.adi.v1.Provider
-	6,  // 22: autark8s.adi.v1.WriterGrantListResponse.grants:type_name -> autark8s.adi.v1.Grant
-	0,  // 23: autark8s.adi.v1.WriterGrantRequest.provider:type_name -> autark8s.adi.v1.Provider
-	0,  // 24: autark8s.adi.v1.WriterRevokeRequest.provider:type_name -> autark8s.adi.v1.Provider
-	2,  // 25: autark8s.adi.v1.Change.Update.from:type_name -> autark8s.adi.v1.RecordSet
-	2,  // 26: autark8s.adi.v1.Change.Update.to:type_name -> autark8s.adi.v1.RecordSet
-	7,  // 27: autark8s.adi.v1.Driver.Version:input_type -> autark8s.adi.v1.VersionRequest
-	9,  // 28: autark8s.adi.v1.Driver.Capabilities:input_type -> autark8s.adi.v1.CapabilitiesRequest
-	11, // 29: autark8s.adi.v1.Driver.RecordsList:input_type -> autark8s.adi.v1.RecordsListRequest
-	13, // 30: autark8s.adi.v1.Driver.RecordsApply:input_type -> autark8s.adi.v1.RecordsApplyRequest
-	15, // 31: autark8s.adi.v1.Driver.ZoneGet:input_type -> autark8s.adi.v1.ZoneGetRequest
-	17, // 32: autark8s.adi.v1.Driver.ZoneEnsure:input_type -> autark8s.adi.v1.ZoneEnsureRequest
-	19, // 33: autark8s.adi.v1.Driver.ZoneDelete:input_type -> autark8s.adi.v1.ZoneDeleteRequest
-	21, // 34: autark8s.adi.v1.Driver.WriterList:input_type -> autark8s.adi.v1.WriterListRequest
-	23, // 35: autark8s.adi.v1.Driver.WriterEnsure:input_type -> autark8s.adi.v1.WriterEnsureRequest
-	25, // 36: autark8s.adi.v1.Driver.WriterDelete:input_type -> autark8s.adi.v1.WriterDeleteRequest
-	27, // 37: autark8s.adi.v1.Driver.WriterGrantList:input_type -> autark8s.adi.v1.WriterGrantListRequest
-	29, // 38: autark8s.adi.v1.Driver.WriterGrant:input_type -> autark8s.adi.v1.WriterGrantRequest
-	31, // 39: autark8s.adi.v1.Driver.WriterRevoke:input_type -> autark8s.adi.v1.WriterRevokeRequest
-	8,  // 40: autark8s.adi.v1.Driver.Version:output_type -> autark8s.adi.v1.VersionResponse
-	10, // 41: autark8s.adi.v1.Driver.Capabilities:output_type -> autark8s.adi.v1.CapabilitiesResponse
-	12, // 42: autark8s.adi.v1.Driver.RecordsList:output_type -> autark8s.adi.v1.RecordsListResponse
-	14, // 43: autark8s.adi.v1.Driver.RecordsApply:output_type -> autark8s.adi.v1.RecordsApplyResponse
-	16, // 44: autark8s.adi.v1.Driver.ZoneGet:output_type -> autark8s.adi.v1.ZoneGetResponse
-	18, // 45: autark8s.adi.v1.Driver.ZoneEnsure:output_type -> autark8s.adi.v1.ZoneEnsureResponse
-	20, // 46: autark8s.adi.v1.Driver.ZoneDelete:output_type -> autark8s.adi.v1.ZoneDeleteResponse
-	22, // 47: autark8s.adi.v1.Driver.WriterList:output_type -> autark8s.adi.v1.WriterListResponse
-	24, // 48: autark8s.adi.v1.Driver.WriterEnsure:output_type -> autark8s.adi.v1.WriterEnsureResponse
-	26, // 49: autark8s.adi.v1.Driver.WriterDelete:output_type -> autark8s.adi.v1.WriterDeleteResponse
-	28, // 50: autark8s.adi.v1.Driver.WriterGrantList:output_type -> autark8s.adi.v1.WriterGrantListResponse
-	30, // 51: autark8s.adi.v1.Driver.WriterGrant:output_type -> autark8s.adi.v1.WriterGrantResponse
-	32, // 52: autark8s.adi.v1.Driver.WriterRevoke:output_type -> autark8s.adi.v1.WriterRevokeResponse
-	40, // [40:53] is the sub-list for method output_type
-	27, // [27:40] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	11, // 5: autark8s.adi.v1.DescribeResponse.settings:type_name -> autark8s.adi.v1.Setting
+	12, // 6: autark8s.adi.v1.DescribeResponse.credentials:type_name -> autark8s.adi.v1.Credential
+	13, // 7: autark8s.adi.v1.DescribeResponse.credential_groups:type_name -> autark8s.adi.v1.CredentialGroup
+	12, // 8: autark8s.adi.v1.CredentialGroup.credentials:type_name -> autark8s.adi.v1.Credential
+	0,  // 9: autark8s.adi.v1.CapabilitiesRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 10: autark8s.adi.v1.RecordsListRequest.provider:type_name -> autark8s.adi.v1.Provider
+	2,  // 11: autark8s.adi.v1.RecordsListResponse.records:type_name -> autark8s.adi.v1.RecordSet
+	0,  // 12: autark8s.adi.v1.RecordsApplyRequest.provider:type_name -> autark8s.adi.v1.Provider
+	3,  // 13: autark8s.adi.v1.RecordsApplyRequest.changes:type_name -> autark8s.adi.v1.Change
+	0,  // 14: autark8s.adi.v1.ZoneGetRequest.provider:type_name -> autark8s.adi.v1.Provider
+	4,  // 15: autark8s.adi.v1.ZoneGetResponse.zone:type_name -> autark8s.adi.v1.Zone
+	0,  // 16: autark8s.adi.v1.ZoneEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
+	4,  // 17: autark8s.adi.v1.ZoneEnsureResponse.zone:type_name -> autark8s.adi.v1.Zone
+	0,  // 18: autark8s.adi.v1.ZoneDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 19: autark8s.adi.v1.WriterListRequest.provider:type_name -> autark8s.adi.v1.Provider
+	5,  // 20: autark8s.adi.v1.WriterListResponse.writers:type_name -> autark8s.adi.v1.Writer
+	0,  // 21: autark8s.adi.v1.WriterEnsureRequest.provider:type_name -> autark8s.adi.v1.Provider
+	5,  // 22: autark8s.adi.v1.WriterEnsureResponse.writer:type_name -> autark8s.adi.v1.Writer
+	40, // 23: autark8s.adi.v1.WriterEnsureResponse.credentials:type_name -> autark8s.adi.v1.WriterEnsureResponse.CredentialsEntry
+	0,  // 24: autark8s.adi.v1.WriterDeleteRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 25: autark8s.adi.v1.WriterGrantListRequest.provider:type_name -> autark8s.adi.v1.Provider
+	6,  // 26: autark8s.adi.v1.WriterGrantListResponse.grants:type_name -> autark8s.adi.v1.Grant
+	0,  // 27: autark8s.adi.v1.WriterGrantRequest.provider:type_name -> autark8s.adi.v1.Provider
+	0,  // 28: autark8s.adi.v1.WriterRevokeRequest.provider:type_name -> autark8s.adi.v1.Provider
+	2,  // 29: autark8s.adi.v1.Change.Update.from:type_name -> autark8s.adi.v1.RecordSet
+	2,  // 30: autark8s.adi.v1.Change.Update.to:type_name -> autark8s.adi.v1.RecordSet
+	7,  // 31: autark8s.adi.v1.Driver.Version:input_type -> autark8s.adi.v1.VersionRequest
+	9,  // 32: autark8s.adi.v1.Driver.Describe:input_type -> autark8s.adi.v1.DescribeRequest
+	14, // 33: autark8s.adi.v1.Driver.Capabilities:input_type -> autark8s.adi.v1.CapabilitiesRequest
+	16, // 34: autark8s.adi.v1.Driver.RecordsList:input_type -> autark8s.adi.v1.RecordsListRequest
+	18, // 35: autark8s.adi.v1.Driver.RecordsApply:input_type -> autark8s.adi.v1.RecordsApplyRequest
+	20, // 36: autark8s.adi.v1.Driver.ZoneGet:input_type -> autark8s.adi.v1.ZoneGetRequest
+	22, // 37: autark8s.adi.v1.Driver.ZoneEnsure:input_type -> autark8s.adi.v1.ZoneEnsureRequest
+	24, // 38: autark8s.adi.v1.Driver.ZoneDelete:input_type -> autark8s.adi.v1.ZoneDeleteRequest
+	26, // 39: autark8s.adi.v1.Driver.WriterList:input_type -> autark8s.adi.v1.WriterListRequest
+	28, // 40: autark8s.adi.v1.Driver.WriterEnsure:input_type -> autark8s.adi.v1.WriterEnsureRequest
+	30, // 41: autark8s.adi.v1.Driver.WriterDelete:input_type -> autark8s.adi.v1.WriterDeleteRequest
+	32, // 42: autark8s.adi.v1.Driver.WriterGrantList:input_type -> autark8s.adi.v1.WriterGrantListRequest
+	34, // 43: autark8s.adi.v1.Driver.WriterGrant:input_type -> autark8s.adi.v1.WriterGrantRequest
+	36, // 44: autark8s.adi.v1.Driver.WriterRevoke:input_type -> autark8s.adi.v1.WriterRevokeRequest
+	8,  // 45: autark8s.adi.v1.Driver.Version:output_type -> autark8s.adi.v1.VersionResponse
+	10, // 46: autark8s.adi.v1.Driver.Describe:output_type -> autark8s.adi.v1.DescribeResponse
+	15, // 47: autark8s.adi.v1.Driver.Capabilities:output_type -> autark8s.adi.v1.CapabilitiesResponse
+	17, // 48: autark8s.adi.v1.Driver.RecordsList:output_type -> autark8s.adi.v1.RecordsListResponse
+	19, // 49: autark8s.adi.v1.Driver.RecordsApply:output_type -> autark8s.adi.v1.RecordsApplyResponse
+	21, // 50: autark8s.adi.v1.Driver.ZoneGet:output_type -> autark8s.adi.v1.ZoneGetResponse
+	23, // 51: autark8s.adi.v1.Driver.ZoneEnsure:output_type -> autark8s.adi.v1.ZoneEnsureResponse
+	25, // 52: autark8s.adi.v1.Driver.ZoneDelete:output_type -> autark8s.adi.v1.ZoneDeleteResponse
+	27, // 53: autark8s.adi.v1.Driver.WriterList:output_type -> autark8s.adi.v1.WriterListResponse
+	29, // 54: autark8s.adi.v1.Driver.WriterEnsure:output_type -> autark8s.adi.v1.WriterEnsureResponse
+	31, // 55: autark8s.adi.v1.Driver.WriterDelete:output_type -> autark8s.adi.v1.WriterDeleteResponse
+	33, // 56: autark8s.adi.v1.Driver.WriterGrantList:output_type -> autark8s.adi.v1.WriterGrantListResponse
+	35, // 57: autark8s.adi.v1.Driver.WriterGrant:output_type -> autark8s.adi.v1.WriterGrantResponse
+	37, // 58: autark8s.adi.v1.Driver.WriterRevoke:output_type -> autark8s.adi.v1.WriterRevokeResponse
+	45, // [45:59] is the sub-list for method output_type
+	31, // [31:45] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_autark8s_adi_v1_adi_proto_init() }
@@ -2081,7 +2402,7 @@ func file_autark8s_adi_v1_adi_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_autark8s_adi_v1_adi_proto_rawDesc), len(file_autark8s_adi_v1_adi_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   36,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
