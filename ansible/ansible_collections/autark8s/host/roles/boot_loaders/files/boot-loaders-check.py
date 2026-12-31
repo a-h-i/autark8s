@@ -81,12 +81,13 @@ def probe(target):
 
 def expected_core():
     """The core image that grub2-install would make of the installed package for this /boot."""
-    drive = probe("drive")[0]
-    if drive.startswith("(hostdisk/"):
+    drive, abstraction = probe("drive")[0], probe("abstraction")
+    if not abstraction:
+        # On a plain drive the image names only the partition: a device.map can give the drive any name.
         drive = "(," + drive.rsplit(",", 1)[1]
     prefix = drive + call("grub2-mkrelpath", os.path.dirname(INSTALLED)).strip()
     tables = [f"part_{table}" for table in dict.fromkeys(probe("partmap"))]
-    modules = [*probe("fs"), *tables, *probe("abstraction"), "biosdisk"]
+    modules = [*probe("fs"), *tables, *abstraction, "biosdisk"]
     with tempfile.TemporaryDirectory() as folder:
         image = os.path.join(folder, "core.img")
         call("grub2-mkimage", "-d", PACKAGE, "-p", prefix, "-o", image, "-O", "i386-pc", "-C", "auto", *modules)

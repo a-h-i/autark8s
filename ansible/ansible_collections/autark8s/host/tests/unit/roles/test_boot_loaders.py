@@ -307,8 +307,9 @@ def test_an_expected_core_image_that_cannot_be_made_writes_nothing(host, capsys)
     )
 
 
-def test_the_core_image_of_a_host_with_one_drive_names_no_drive(host):
-    answers, asked = {"drive": "(hostdisk//dev/nvme0n1,gpt2)\n", "abstraction": "\n"}, []
+@pytest.mark.parametrize("name", ["(hostdisk//dev/nvme0n1,gpt2)", "(hd0,gpt2)"])
+def test_the_core_image_of_a_host_with_one_drive_names_no_drive(host, name):
+    answers, asked = {"drive": f"{name}\n", "abstraction": "\n"}, []
     call = host.check.call
 
     def one_drive(*argv):
