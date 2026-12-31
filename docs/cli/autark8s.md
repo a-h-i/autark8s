@@ -476,7 +476,7 @@ When the cluster has no writer at the zone's provider, the command makes it, as 
 
 It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, `--writer` when it can't grant one its zones, and what `cluster sync` would refuse of the cluster's DNS.
 
-It shows everything it would write before it asks. In a terminal it asks for what is missing; elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.
+It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.
 
 ```text
 autark8s cluster dns add <cluster> <zone> [flags]

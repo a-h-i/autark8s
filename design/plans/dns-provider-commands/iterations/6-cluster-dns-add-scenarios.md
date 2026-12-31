@@ -8,7 +8,7 @@ Iteration 6 of [the plan](../design.md#6-cluster-dns-add). In all of them the pr
 Scenario: a zone neither the project nor the cluster has
   Given the project states neither "apps.example.net" nor "example.net", and "demo" has no writer for "main"
   When the adopter adds "apps.example.net" to "demo" at a terminal, gives its parent, the writer's identity and its credentials
-  Then before the last question they see both zones, the app zone, the identity and the writer's file, and nothing is written yet,
+  Then before the last question they see both zones, the app zone, the identity, the writer's file and the files of its external-dns, and nothing is written yet,
     and after a yes the project states the zones and "demo" has the app zone and its writer, with no file left to sync
 ```
 
@@ -50,7 +50,7 @@ Scenario: a writer whose identity is not stated
   Then the identity is stated, and the credentials are the same
 ```
 
-**For the adopter:** they are not asked again for what a role or a granted key does not need, and a run that stopped half way is finished by the same command.
+**For the adopter:** they are not asked again for what a role or a granted key does not need, and a run that stopped half way is finished by the same command, with `--writer` when it had set an identity, as its error says.
 
 ```text
 Scenario: a provider the project does not have

@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // edit is one command's change of a cluster's own files, saved together with the files that follow from it. A command opens it,
@@ -31,6 +32,8 @@ type edit struct {
 	tools   *tool.Env
 	// settings is the project file when the command changes it too; save writes it before the cluster's files.
 	settings *model.Settings
+	// identity is the writer identity this run states, which running the command again does not ask for.
+	identity string
 }
 
 func openEdit(cmd *cobra.Command, cluster string) (*edit, error) {
@@ -112,13 +115,27 @@ func (e *edit) save(files entail.Plan) (bool, error) {
 		report.Changed(out, e.root, filepath.Join(e.root, project.File))
 	}
 	if err := e.write(env, files); err != nil {
-		if e.settings != nil {
-			err = fmt.Errorf("%w\n%s is changed already: run this command again to finish", err, project.File)
+		if advice := saveAdvice(e.settings != nil, e.identity); advice != "" {
+			err = fmt.Errorf("%w\n%s", err, advice)
 		}
 		return false, err
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	return true, nil
+}
+
+// saveAdvice is how to finish a change whose save failed; "" when there is nothing to add.
+func saveAdvice(projectChanged bool, identity string) string {
+	advice := "run this command again to finish"
+	if identity != "" {
+		advice = "run this command again with --writer " + topology.Printable(identity) + " to finish"
+	} else if !projectChanged {
+		return ""
+	}
+	if projectChanged {
+		return project.File + " is changed already: " + advice
+	}
+	return advice
 }
 
 // write makes the secrets the plan needs, and saves the cluster's files.

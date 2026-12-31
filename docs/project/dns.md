@@ -121,12 +121,12 @@ autark8s cluster dns add ci apps.example.com
 
 It adds the zone to the cluster's `dns.app_zones`, and to `dns.zones` when the project lacks it. A cluster with no writer at the zone's provider gets one, as [`cluster dns writer add`](#the-clusters-writer) makes it, so [install the driver](#the-drivers-and-their-credentials) first. It shows everything it would write, and asks.
 
-| You want to                                     | Do                                                                                                                               |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Have sync make the zone and delegate it         | `--parent <zone>`, such as `example.com`. A parent that `dns.zones` lacks is added at the same provider.                         |
-| Name the provider of a new zone                 | `--provider <name>`, needed when the project has several.                                                                        |
-| Add a zone the project states, or a second zone | Name the zone. Its provider and parent are read, and a writer file that is there is not asked about.                             |
-| Run it with no question asked                   | `--writer <identity> --credentials <path\|-> --apply`, or `--same-credentials`; a cluster with its writer needs `--apply` alone. |
+| You want to                                     | Do                                                                                                                                                                                                                                 |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Have sync make the zone and delegate it         | `--parent <zone>`, such as `example.com`. A parent that `dns.zones` lacks is added at the same provider.                                                                                                                           |
+| Name the provider of a new zone                 | `--provider <name>`, needed when the project has several.                                                                                                                                                                          |
+| Add a zone the project states, or a second zone | Name the zone. Its provider and parent are read, and a writer file that is there is not asked about.                                                                                                                               |
+| Run it with no question asked                   | `--writer <identity> --credentials <path\|-> --apply`, with `--same-credentials` in place of `--credentials` for the project's own; a cluster with its writer needs `--apply` alone. A new zone gets no parent without `--parent`. |
 
 It writes nothing when the provider is not under `dns.providers`, when the zone is stated with another provider or parent, and when `cluster sync` would refuse the cluster's DNS. Run `autark8s cluster sync <cluster>` next.
 

@@ -85,6 +85,16 @@ func TestClusterDNSAddWithAWriterThatIsThere(t *testing.T) {
 	p.holds(t, map[string]string{"key_id": secondID, "token": secondToken})
 }
 
+func TestClusterDNSAddWithApplyAsksNoParent(t *testing.T) {
+	p := newWriterProject(t)
+	p.hasWriterByHand(t)
+	out := p.mustZoneAdd(t, typed(), "ci", "apps.example.org", "--apply")
+	contains(t, out, "would add dns.zones.apps.example.org (provider: main) to autark8s.yaml")
+	if strings.Contains(out, "parent zone") {
+		t.Errorf("it asked for a parent:\n%s", out)
+	}
+}
+
 func TestClusterDNSAddDeclined(t *testing.T) {
 	p := newWriterProject(t)
 	before := projectTree(t, p.root)

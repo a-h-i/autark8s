@@ -18,6 +18,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // The acceptance tests of design/plans/dns-provider-commands/iterations/6-cluster-dns-add-scenarios.md, whose cluster "demo" is
@@ -160,6 +162,7 @@ func TestScenarioAZoneNeitherTheProjectNorTheClusterHas(t *testing.T) {
 		"would add apps.example.net to dns.app_zones in topology/clusters/ci.yaml",
 		"would set dns.writers.main to " + writerIdentity,
 		"would create " + writerFile,
+		"would create kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml",
 	}
 	p.atTerminal(t, []string{"y", "example.net", writerIdentity, "1", firstID, firstToken, "", "y"}, shown, "ci", "apps.example.net")
 	p.addsTheNewZones(t)
@@ -218,6 +221,25 @@ func TestScenarioAZoneAnotherClusterHas(t *testing.T) {
 	}
 	if appZones, _ := p.clusterDNS(t, "prod"); !slices.Equal(appZones, []string{"dev.example.com"}) {
 		t.Errorf("the app zones are %v", appZones)
+	}
+	p.savedCredentials(t, "prod", map[string]string{"key_id": secondID, "token": secondToken})
+}
+
+// savedCredentials checks what the cluster's saved writer for main holds.
+func (p writerProject) savedCredentials(t *testing.T, cluster string, want map[string]string) {
+	t.Helper()
+	raw, err := secrets.Open(t.Context(), tooltest.Env(t, p.root), "kubernetes/"+cluster+"/controllers/dns-main.sops.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secret struct {
+		StringData map[string]string `yaml:"stringData"`
+	}
+	if err := yaml.Unmarshal(raw, &secret); err != nil {
+		t.Fatal("the writer file is not YAML")
+	}
+	if !maps.Equal(secret.StringData, want) {
+		t.Errorf("the writer of %s holds other values or keys than were given", cluster)
 	}
 }
 

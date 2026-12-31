@@ -39,7 +39,7 @@ func dnsAddCommand() *cobra.Command {
 			"When the cluster has no writer at the zone's provider, the command makes it, as `autark8s cluster dns writer add` does: `--writer`, `--credentials` and `--same-credentials` are that command's. A writer file that is there is not asked about, and is replaced only when `--credentials` or `--same-credentials` is given.\n\n" +
 			"`--provider` is needed for a new zone when the project has several. A zone that the project states needs neither `--provider` nor `--parent`.\n\n" +
 			"It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, `--writer` when it can't grant one its zones, and what `cluster sync` would refuse of the cluster's DNS.\n\n" +
-			"It shows everything it would write before it asks. In a terminal it asks for what is missing; elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.",
+			"It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.",
 		Example: "  autark8s cluster dns add ci apps.example.com\n" +
 			"  autark8s cluster dns add ci apps.example.com --parent example.com --credentials writer.yaml\n" +
 			"  secret-tool lookup dns ci | autark8s cluster dns add ci apps.example.com --provider main --credentials - --apply\n" +
@@ -108,7 +108,7 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 			fmt.Fprintln(cmd.ErrOrStderr(), "nothing changed")
 			return err
 		}
-		if given.parent == "" && driver.Has(sdk.Zones) {
+		if given.parent == "" && driver.Has(sdk.Zones) && !e.session.ApplyGiven() {
 			ask := interact.Arg("parent", "parent zone to create and delegate it from; none if "+topology.Printable(zone)+" exists already", &given.parent)
 			if err := e.session.Offer(ask); err != nil {
 				return err
@@ -148,6 +148,9 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 		e.nameReused(provider, zone, *writer.kept, driver, given.writer.identity)
 	}
 	if writer.change != nil {
+		if writer.change.Is.Identity != writer.change.Was.Identity {
+			e.identity = writer.change.Is.Identity
+		}
 		showWriter(cmd, cluster, provider, *writer.change)
 	}
 	return e.saveZone(plan, writer.files)
