@@ -44,7 +44,8 @@ flowchart TB
 - **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order of the chain wherever the edges allow it.
-- **Middleware** is a chain of decorators around each step, and gatherers can be decorated too. Strategies, guards and plans are not: they are pure, and a wrapper would hide behaviour from their tests.
+- **Middleware** is the chain of decorators around each step, and each has one job: the trace, reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the trace and the time limit the same way.
+- **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
 - **`cluster upgrade` stays a command,** on the same gatherers (those it needs), Kubernetes sub-plan, builder and executor. It asks nothing about an upgrade being due: after a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
 - **`--check` and `--files-only`** stay outside the planner.
@@ -147,15 +148,25 @@ Each rule of today's version skew guard becomes a guard of its own, on the step 
 - **The report** says what was there before and after, from what was read.
 - **A test** gives a list of snapshots, which is a whole scenario with no cluster.
 - **A new snapshot shares what did not change** with the one before it, and holds only what was read again. That is safe because no part of a snapshot can be changed: its slices and maps are not handed out to be written.
-- **It is in memory for one run,** and never saved.
-- **It holds no secret,** since `--verbose` can print it.
+- **It is in memory for one run.** Only [`--trace`](#the-trace) writes it to a file, and sync never reads one back.
+- **It holds no secret,** since `--verbose` and `--trace` can print it.
+
+## The trace
+
+`--trace <file>` records a run, to find out later what happened and why:
+
+- **What it has,** in order and with times: every snapshot, the plan, each step's state, what each guard answered, each branch taken, and every command with its arguments, its exit code and how long it took.
+- **Every tool is started in one place** (`tool.Env.Command`), so no command can be missed.
+- **Never the environment, what a command gets on stdin, or the output of a command that decrypts.** Credentials go to tools those ways. A test runs a sync with known secrets and looks for them in the file.
+- **Only the operator can read the file.** It names hosts, addresses and domains, and sync says so when it writes one.
+- **It is written as the run goes,** so a sync that is killed leaves what it had.
 
 ## The phase of a machine
 
-What a machine needs next depends on where it stands: on the old version, with the new Talos installed and not started, cordoned, silent, or done. A phase is a type with behaviour, the state pattern: it says which steps the machine still needs.
+What a machine needs next depends on where it stands: on the old version, with the new Talos installed and not started, cordoned, silent, or done. These are a list of named phases, and one function gives the steps for each.
 
 - **A pure function reads the phase from the newest snapshot.** It is not stored, so a new sync carries on from what is there.
-- **A strategy asks each machine's phase for its steps,** and orders them.
+- **A strategy takes the steps of each machine's phase** and orders them.
 - **It comes with the Talos strategy.** A Kubernetes upgrade needs none, since `talosctl upgrade-k8s` visits the nodes itself and skips what is done.
 - **It leaves room for hosts:** probing a server is a gatherer, a host has phases of its own, and a playbook is a step whose `Preview` is its dry run. The first of it is [`host configure`](#hosts).
 
@@ -192,11 +203,11 @@ sequenceDiagram
     B-->>C: SyncPlan
     C->>E: preview
     E->>W: queries, such as talosctl's dry run
-    C-->>O: the graph and one question
+    C-->>O: the plan and one question
     O->>C: yes
     loop each step whose needs are met
       E->>W: read live state
-      E->>E: middleware and guards
+      E->>E: guards
       E->>W: run the command
       E->>W: verify
     end
@@ -210,8 +221,9 @@ sequenceDiagram
 
 | Sub-plan      | Waits for                                                                                          | Why                                                                                                                                                                                                         |
 | ------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Talos         | nothing                                                                                            | A new Kubernetes minor can need the newer Talos                                                                                                                                                             |
-| Kubernetes    | Talos                                                                                              |                                                                                                                                                                                                             |
+| etcd snapshot | nothing                                                                                            | Before anything that can cost etcd its state                                                                                                                                                                |
+| Talos         | the snapshot                                                                                       | A new Kubernetes minor can need the newer Talos                                                                                                                                                             |
+| Kubernetes    | the snapshot, Talos                                                                                | Where the version needs the newer Talos, `talosctl`'s dry run can only pass after it. It then runs just before the step, and the preview says so                                                            |
 | Hosts, before | nothing                                                                                            | `host configure`: the cluster's bridge and firewall on a host new to it, and its [API proxy](../../networking/api-proxy.md): the new control plane on its own host, and that host as a backup on the others |
 | DNS           | each action for itself, [below](#dns)                                                              | Its actions differ in what needs them                                                                                                                                                                       |
 | Files         | nothing                                                                                            | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                                 |
@@ -257,6 +269,13 @@ OpenTofu connects to libvirt on each host when it plans, and `host configure` in
 - **It pushes the branch that is checked out.** Flux follows `main` ([`flux-instance.yaml`](../../../kubernetes/cluster/flux-system/flux-instance.yaml)). From another branch, or where `main` takes only pull requests, the Flux step is held until `main` has the files, and sync says so.
 - **Nothing to commit or push means neither step.**
 
+### etcd
+
+- **A snapshot is a step before anything that can cost etcd its state:** a Talos upgrade, a Kubernetes upgrade, and a control plane that leaves. It is what [`cluster snapshot take`](../../etcd-snapshots.md) does, and leaves the same encrypted file, which the report names.
+- **A snapshot that fails holds what waits for it.**
+- **Scheduled snapshots need no step of their own.** Sync writes `etcd.backups` of the topology as files, as today, and the push then takes them to Flux.
+- **Restoring is never a step.** Which snapshot to go back to, and which control planes are gone, is the operator's to say, and state is lost with it. Where etcd has no quorum, sync names `cluster snapshot restore` as the way on.
+
 ### Bootstrap
 
 A cluster whose machines were just made has an API server and nothing else. What `cluster bootstrap` does to it is a sub-plan, with a step for each [phase](../../bootstrap.md#3-the-order-and-why):
@@ -298,15 +317,24 @@ The DNS strategy makes a sub-plan for each action, and gives each its own order:
 ## What the operator sees
 
 ```text
-ci: 4 changes
+ci: 7 changes
 
-[Kubernetes v1.36.8 -> v1.37.4] --ok------> [Machines: make ci-worker-2]
-  3 control planes, then 1 worker  |          DELETES volume data-1 of ci-worker-1
-                                   +-failed-> stop, Machines held
-[DNS: app zone example.com made, delegated from its parent]
-[Files: 3 written]
+ 1. etcd snapshot
+ 2. Talos v1.15.0 -> v1.15.1, one node at a time    after 1
+      RESTARTS cp-1, cp-2, cp-3, worker-1
+ 3. Kubernetes v1.37.4 -> v1.37.5                   after 2
+ 4. Files: 3 written
+ 5. Hosts: host configure host-4
+      ERASES sdb of host-4
+ 6. DNS: app zone example.com made and delegated
+ 7. Machines: make worker-2 on host-4               after 3, 5
+
+What needs a step that fails is held, and the rest goes on.
 ```
 
+- **A numbered list, in the order the steps run,** with what each one waits for. A branch is shown below its step, as `if it fails:`.
+- **An app zone is one line,** though its actions are steps of their own.
+- **What erases, wipes or restarts** is said again just above the question.
 - **Always named:** what deletes data or restarts a node, shorter retention, TopoLVM or the trust bundle going away, a control plane whose loss can break quorum, and each DNS change. An OpenTofu change that sync does not know is printed as it is.
 - **The runbooks that tell the operator to read the plan** move to `--verbose` in the same iteration.
 - **`--verbose`** adds OpenTofu's whole plan and `talosctl`'s dry run. Without it, the steps of each node are folded into one box.
@@ -346,12 +374,12 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 ## The iterations
 
-0. **A sketch that is thrown away:** the Talos upgrade written against these types, before they are built. It shows whether middleware, branches and phases are needed as described, and gives Talos its row of edges.
+0. **A sketch that is thrown away:** done. What it showed is in this page.
 1. **The core,** with today's behaviour and output, in two pull requests: `cluster upgrade` alone, which is the smallest, and then `cluster sync` with every step waiting for the one before it, as today.
-2. **The new dry run:** the graph and `--verbose`.
+2. **The new dry run:** the numbered list, `--verbose` and `--trace`.
 3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
-4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version.
-5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live.
+4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
+5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
 7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, proven live. `cluster bootstrap` moves to the same steps.
 8. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.

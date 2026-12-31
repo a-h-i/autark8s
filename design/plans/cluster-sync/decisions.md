@@ -25,6 +25,15 @@
 - **Proposed (the line lead, 2026-12-31):** the middleware of a step is a decorator, and gatherers get the same for a time limit and `--verbose`.
 - **Rejected:** decorating strategies, guards or plans. Behaviour would hide in a wrapper that a test of the pure function does not see.
 
+### The dry run is a numbered list
+
+- **Decided (the maintainer, 2026-12-31):** the steps in the order they run, each with what it waits for.
+- **Rejected:** an ASCII graph. With hosts, DNS, machines and the bootstrap in it, most joins no longer fit the drawing.
+
+### etcd is saved before what can cost it its state, and never restored by a sync
+
+- **Proposed (the line lead, 2026-12-31):** a snapshot is a step before an upgrade and before a control plane leaves. A restore stays a command of its own.
+
 ### Steps that do not depend on a failed one go on
 
 - **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
@@ -86,8 +95,9 @@
 ### A timeline of facts, and states where behaviour differs
 
 - **Decided (the maintainer, 2026-12-31):** a run keeps its facts as a timeline of snapshots. A snapshot shares its unchanged parts with the one before it.
-- **Proposed (the line lead, 2026-12-31):** the state pattern is used for the phase of a machine. A step has a small set of named states and one function between them.
-- **Why:** probing servers and running playbooks would add machines, phases and kinds of step. What a machine in a phase needs next differs more with each. Waiting, running and failing stay the same for every step.
+- **Decided (the maintainer, 2026-12-31):** `--trace` writes the timeline to a file, with the commands that ran, for debugging.
+- **Proposed (the line lead, 2026-12-31):** the phases of a machine are a list with one function. A sketch of the Talos upgrade written both ways planned the same steps, and six phases needed only two kinds of step.
+- **Reopen the state pattern** when machines, phases and kinds of step grow, such as with probing servers and running playbooks.
 - **Rejected:** states of the store, which is data and behaves the same whatever it holds, and an object for each state of a step, which would share with the middleware the job of driving it.
 
 ## Gathering
