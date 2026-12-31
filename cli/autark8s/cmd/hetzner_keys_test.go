@@ -172,3 +172,15 @@ func TestHetznerKeysCreationStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestHetznerKeysHidesTheAccountInAKeysName(t *testing.T) {
+	for _, name := range []string{"key of fixture-user", base64.StdEncoding.EncodeToString([]byte("fixture-user:fixture-pass"))} {
+		f := keyProject(t, makeRobotKey(t, "ada", "ed25519", 256))
+		other := makeRobotKey(t, "other", "ed25519", 256)
+		other.name = name
+		f.stored = append(f.admins, other)
+		if out := f.keys(false, true, "GET"); !strings.Contains(out, `Robot-only: "[redacted]" `+other.fp) {
+			t.Errorf("the name %q is not hidden: %s", name, out)
+		}
+	}
+}
