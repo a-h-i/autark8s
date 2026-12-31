@@ -23,10 +23,12 @@
 
 - **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
 - **Rejected:** stopping the whole sync, as it does today.
+- **DNS is not independent of the machines:** they are bootstrapped through the API's name, so they wait for it. DNS and the files still go on when an upgrade fails.
 
 ### `cluster upgrade` stays, on the same parts
 
 - **Decided (the maintainer, 2026-12-31):** it is a command that runs the Kubernetes strategy, with a subset of the gatherers and the same builder.
+- **Proposed (the line lead, 2026-12-31):** it shares the step and not the question whether an upgrade is due. After a stop nothing is due by the machine configs, and this command is the way on because it visits every node anyway.
 
 ### The core and the new dry run come before Talos
 

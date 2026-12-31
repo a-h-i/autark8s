@@ -38,15 +38,53 @@ flowchart TB
 
 ## The parts
 
-- **Gather** runs queries only, at once, with a limited number of workers over standard channels. Every answer is kept with its own error. A node that does not answer is a fact, since recovering a cluster runs through sync. A fault in the project's files stops sync before anything else is asked.
-- **A strategy** is a pure function from the facts to a plan of its own type, or to nothing. All of them run: Kubernetes, DNS, files, machines, and later Talos.
-- **The builder** joins their plans into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
-- **A guard** is a pure function that lets a step go on or refuses it with the way on. The version skew policy is one. The same guard judges the gathered facts before the question, and live ones before the step.
-- **The executor** runs the steps one at a time, in a fixed order that follows the graph.
-- **Middleware** is a chain of decorators around each step. It reads live state, then lets the step run, waits, tries again, stops it, or takes a branch.
-- **Gatherers are decorated too:** a time limit, and the lines of `--verbose`, wrap any gatherer and are written once.
-- **Strategies, guards and plans are not decorated.** They are pure, and what a wrapper would add to one belongs in it or in a guard, where it is seen.
-- **`cluster upgrade` stays a command.** It runs the Kubernetes strategy alone, with the same gatherers (those it needs), builder and executor.
+- **Gather** runs queries, at once where one does not need another's answer ([the order](#what-is-gathered)). Every answer is kept with its own error.
+- **A strategy** is a pure function from the facts to a decision, which is a value, or to nothing. Kubernetes and Talos decide this way. `dns`, `entail` and `tofu` already read and decide in one call, so their plans are gathered as they are, and a small adapter turns each into a step.
+- **The builder** joins the steps into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
+- **A guard** is a pure function that lets a step go on, or refuses it with the way on. Before the question it judges the facts as the steps before it would leave them: a machine config on the newer version is no fault when the upgrade comes first. Just before the step it judges live facts.
+- **The executor** runs the steps one at a time, in the order Kubernetes, DNS, files, machines.
+- **Middleware** is a chain of decorators around each step, and gatherers can be decorated too. Strategies, guards and plans are not: they are pure, and a wrapper would hide behaviour from their tests.
+- **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
+- **`cluster upgrade` stays a command** and shares the Kubernetes step, the builder, the executor and the gatherers it needs. It does not ask whether an upgrade is due: after a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
+- **`--check` and `--files-only`** stay outside the planner.
+
+One part decides at each moment:
+
+| Moment             | Who decides                                      |
+| ------------------ | ------------------------------------------------ |
+| Which steps exist  | the strategies and adapters, before the question |
+| Whether one starts | its guards                                       |
+| How it ended       | the step                                         |
+| What comes next    | the executor, from the graph and how it ended    |
+
+`syncplan` knows no facts, and a decision holds no function, so both can be written and tested simply:
+
+```go
+package syncplan
+
+type Step struct {
+	ID, Title string
+	Needs     []string
+	Preview   func(context.Context) error // before the question
+	Guard     func(context.Context) error // observes, then asks the guards
+	Run       func(context.Context) error
+	Verify    func(context.Context) (State, error)
+}
+```
+
+`clustersync` has the one place where a decision gets these functions.
+
+## What is gathered
+
+| Round | Reads                                                                                                                              | When it fails                                       |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 1     | the project's files; then the DNS, the rendered files (they need the DNS drivers' answers), the Kubernetes CA, and OpenTofu's plan | sync ends before the question                       |
+| 2     | the version of each node that OpenTofu's plan does not make                                                                        | a silent node is a fact: recovery runs through sync |
+| 3     | etcd's quorum, when an upgrade is due; TopoLVM's volumes, when the files remove it                                                 | said, and judged as today                           |
+
+- **Two queries change something:** `tofu init` can rewrite the lock file in the project, which sync names, and `talosctl`'s dry run pulls images to the nodes.
+- **Each read and step has its own time limit. OpenTofu has none:** a deadline kills the tool, and a killed apply left a volume outside the state ([findings](../cluster-versions/findings.md)).
+- **Facts hold no secret.** The DNS plan holds drivers with their credentials, so the fact is a summary of it, and the plan itself stays with its step.
 
 ## A step
 
@@ -57,11 +95,12 @@ A step has one command and the queries around it:
 | `Preview` | query   | before the question     | `talosctl`'s dry run                                  |
 | `Observe` | query   | just before the command | the nodes' versions and etcd's health, for the guards |
 | `Run`     | command | after the guards        | `talosctl upgrade-k8s`                                |
-| `Verify`  | query   | after the command       | every node is `Ready` on the file's version           |
+| `Verify`  | query   | after the command       | the version of each kubelet                           |
 
-- **The step brings its queries, and middleware calls them.** So middleware knows no nodes and serves every kind of step.
-- **A query changes nothing in the project, the cluster or at a provider.** The one exception is `talosctl`'s dry run, which pulls the images to the nodes.
-- **A command returns only whether it failed.** What it did is read by `Verify`, or by the next sync.
+- **Every step has one guard in common: the project's files are as they were gathered.** Without it, a volume that was put back in the topology during an upgrade would still be deleted.
+- **A `Preview` that fails ends the sync before the question,** as today, with the way on.
+- **A command returns its error and an account of what it did,** which only the report uses.
+- **`Verify` fails on what fails today,** a kubelet on another version. A node that is not `Ready`, or a read that failed, is a warning on a step that is done.
 
 ### The states of a step
 
@@ -69,17 +108,17 @@ A step has one command and the queries around it:
 stateDiagram-v2
   [*] --> Waiting
   Waiting --> Running: needs met
-  Waiting --> Held: a need failed, or a guard refused
-  Waiting --> Skipped: its branch was not taken
-  Running --> Done: verified
+  Waiting --> Held: a need is not done, or a guard refused
+  Waiting --> NotStarted: Ctrl-C
+  Running --> Done: the command ended well, and verified
   Running --> Failed
   Running --> Unknown: interrupted or timed out
-  Unknown --> Done: verified
-  Unknown --> Failed: verified
 ```
 
-- **They are the same for every kind of step,** so one pure function gives the next state, and the executor drives it.
-- **`Unknown` is its own state,** since a cluster can finish what was interrupted. Only `Verify` settles it. A step it can't settle stays `Unknown` in the report.
+- **They are the same for every kind of step,** so one pure function gives the next state.
+- **Only a command that ended well can be `Done`.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check can't tell. `Verify` then informs the report, and the way on is `cluster upgrade`, then `cluster sync`.
+- **`Unknown` holds what waits for it,** as `Failed` does.
+- **After Ctrl-C, `Verify` and cleanups get a short time of their own,** since the run's is over.
 - **The sync has no state of its own.** Its result follows from its steps.
 
 ## The timeline of facts
@@ -106,7 +145,7 @@ What a machine needs next depends on where it stands: on the old version, with t
 
 - **Only what was shown is run.** A branch is declared in the plan and shown with it. Middleware never adds a step.
 - **A command is not undone.** A cleanup, such as making a node schedulable again, is a step of its own. It also runs after Ctrl-C.
-- **Every step can be run again.** A sync that stopped is carried on by a new one, which gathers again.
+- **Every step can be run again.** A new sync gathers again and carries on. After an upgrade that stopped, `cluster upgrade` comes first.
 - **When a step fails, those that depend on it are held and the others go on.** Sync then exits 1, and names what is done, what is held and the way on.
 
 ## One run
@@ -122,12 +161,11 @@ sequenceDiagram
   O->>C: autark8s cluster sync ci
   C->>G: gather
   par at once
-    G->>W: node versions
-  and
     G->>W: DNS records
   and
     G->>W: OpenTofu's plan
   end
+  G->>W: versions of the nodes the plan does not make
   G-->>B: Facts
   alt a guard refuses
     B-->>O: every refusal, each with its way on, exit 1
@@ -151,12 +189,15 @@ sequenceDiagram
 
 ## What waits for what
 
-| Step       | Waits for  | Why                                                                                                                                          |
-| ---------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kubernetes | nothing    |                                                                                                                                              |
-| Machines   | Kubernetes | A node made on the newer version can't join an older API server                                                                              |
-| DNS        | nothing    | Its records come from the hosts' addresses in the topology. It is there [before `cluster bootstrap`](../../dns.md), which is another command |
-| Files      | nothing    | They are written in the project, and Flux applies them once they are pushed                                                                  |
+| Step       | Waits for          | Why                                                                                                                                                                                                             |
+| ---------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kubernetes | nothing            |                                                                                                                                                                                                                 |
+| DNS        | nothing            | Its records come from the hosts' addresses in the topology                                                                                                                                                      |
+| Files      | nothing            | They are written in the project                                                                                                                                                                                 |
+| Machines   | Kubernetes and DNS | A node made on the newer version can't join an older API server. OpenTofu bootstraps the cluster through the API's name ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), and waits 20 minutes for it |
+
+- **One table in `clustersync` holds these edges.** A new strategy adds its row there. Talos gets its row in the sketch that comes first.
+- **While the machines are held, sync says not to push the files yet.** Flux would apply them before the nodes they need exist.
 
 ## What the operator sees
 
@@ -170,7 +211,8 @@ ci: 4 changes
 [Files: 3 written]
 ```
 
-- **Always named:** what deletes data or restarts a node. An OpenTofu change that sync does not know is printed as it is.
+- **Always named:** what deletes data or restarts a node, shorter retention, TopoLVM or the trust bundle going away, a control plane whose loss can break quorum, and each DNS change. An OpenTofu change that sync does not know is printed as it is.
+- **The runbooks that tell the operator to read the plan** move to `--verbose` in the same iteration.
 - **`--verbose`** adds OpenTofu's whole plan and `talosctl`'s dry run. Without it, the steps of each node are folded into one box.
 
 ## A Talos node, a first sketch
@@ -196,6 +238,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 - **The target of an upgrade,** an annotation under `autark8s.org/`, comes with the Talos strategy. It explains a node that a blocked drain left on the old Talos with the new one set to start at the next reboot, and a cluster on two versions. A Kubernetes upgrade needs none.
 - **`talosctl` marks its own cordon** with `talos.dev/client-cordoned` ([Talos 1.15](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/constants/constants.go#L1069)). While `talosctl` cordons, sync reads that one and adds none. A node cordoned without it is the operator's, and sync leaves its cordon alone.
 - **Set before sync touches the node, and cleared when the node is done.**
+- **A target that is not what the node runs is always said,** also when the file was set back: any reboot can still start the new Talos. The way on is to finish, or `talosctl rollback`. Sync does not clear it because the node matches the file.
 - **A marker is a hint.** Sync compares it with what the node runs, which wins. It can't read one while the Kubernetes API is down, and one on a lost node says nothing about whether the node comes back.
 - **One package has the constants,** and only it sets, reads and clears them.
 
@@ -207,8 +250,9 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 ## The iterations
 
-1. **The core:** facts, strategies, graph and executor, with today's behaviour and output, for `cluster sync` and `cluster upgrade`. When it is too large to review, gathering comes first and the graph second.
+0. **A sketch that is thrown away:** the Talos upgrade written against these types, before they are built. It shows whether middleware, branches and phases are needed as described, and gives Talos its row of edges.
+1. **The core,** with today's behaviour and output, in two pull requests: `cluster upgrade` alone, which is the smallest, and then `cluster sync` with every step waiting for the one before it, as today.
 2. **The new dry run:** the graph and `--verbose`.
-3. **Independent steps go on** after one fails.
-4. **Talos as a strategy,** with the first branches: a drain that is blocked, and a node that does not come back. It brings the phases of a node and the annotation with the target version. Its behaviour is designed in [the cluster versions plan](../cluster-versions/design.md).
+3. **Independent steps go on** after one fails: the edges become those of the table above.
+4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version.
 5. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.
