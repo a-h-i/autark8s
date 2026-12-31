@@ -60,7 +60,7 @@ func Driver() sdk.Driver {
 				{Name: "panics", DataType: sdk.Number, Help: "1 to make records-list panic; 0 when absent"},
 			},
 			CredentialTypes: []*adiv1.CredentialType{
-				{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", DataType: sdk.String, Required: true, Help: "Token of the account"}}},
+				{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", Required: true, Help: "Token of the account"}}},
 			},
 		},
 		Capabilities: func(settings map[string]any) ([]string, error) {

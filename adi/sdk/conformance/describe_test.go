@@ -23,10 +23,10 @@ func described() *adiv1.DescribeResponse {
 		},
 		CredentialTypes: []*adiv1.CredentialType{
 			{Name: "secret", Fields: []*adiv1.CredentialField{
-				{Name: "user", DataType: "string", Required: true, Help: "x"}, {Name: "secret", DataType: "string", Required: true, Help: "x"},
+				{Name: "user", Required: true, Help: "x"}, {Name: "secret", Required: true, Help: "x"},
 			}},
 			{Name: "key file", Fields: []*adiv1.CredentialField{
-				{Name: "user", DataType: "string", Required: true, Help: "x"}, {Name: "file", DataType: "string", Required: true, Help: "x"}, {Name: "hint", DataType: "string", Help: "x"},
+				{Name: "user", Required: true, Help: "x"}, {Name: "file", Required: true, Help: "x"}, {Name: "hint", Help: "x"},
 			}},
 		},
 	}
@@ -52,11 +52,6 @@ func TestADescriptionThatIsMalformed(t *testing.T) {
 			[]string{`host has the data type "", want one of ["string" "number" "multiline-text"]`}},
 		"a setting of another data type": {func(d *adiv1.DescribeResponse) { d.Settings[0].DataType = "yes-no" },
 			[]string{`host has the data type "yes-no", want one of ["string" "number" "multiline-text"]`}},
-		"a field without a data type": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[1].DataType = "" },
-			[]string{`secret has the data type "", want one of ["string" "multiline-text"]`}},
-		"a field that is a number": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[1].DataType = "number" },
-			[]string{`secret has the data type "number", want one of ["string" "multiline-text"]`}},
-		"a multiline field": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[1].DataType = "multiline-text" }, nil},
 		"no help":           {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[0].Help = " " }, []string{"user lacks one line of help"}},
 		"help of two lines": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[0].Help = "a\nb" }, []string{"user lacks one line of help"}},
 		"a field with a setting's name": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Fields[2].Name = "host" },

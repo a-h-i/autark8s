@@ -43,15 +43,15 @@ func TestDescribeGivesWhatDecodeReads(t *testing.T) {
 		},
 		CredentialTypes: []*adiv1.CredentialType{
 			{Name: "secret", Fields: []*adiv1.CredentialField{
-				{Name: "user", DataType: "string", Required: true, Help: "The user"},
-				{Name: "secret", DataType: "string", Required: true, Help: "The secret"},
-				{Name: "key", DataType: "multiline-text", Help: "The key"},
+				{Name: "user", Required: true, Help: "The user"},
+				{Name: "secret", Required: true, Help: "The secret"},
+				{Name: "key", Multiline: true, Help: "The key"},
 			}},
 			{Name: "key file", Fields: []*adiv1.CredentialField{
-				{Name: "user", DataType: "string", Required: true, Help: "The user"},
-				{Name: "key", DataType: "multiline-text", Help: "The key"},
-				{Name: "file", DataType: "string", Required: true, Help: "The file"},
-				{Name: "hint", DataType: "string", Help: "The hint"},
+				{Name: "user", Required: true, Help: "The user"},
+				{Name: "key", Multiline: true, Help: "The key"},
+				{Name: "file", Required: true, Help: "The file"},
+				{Name: "hint", Help: "The hint"},
 			}},
 		},
 	}
@@ -66,7 +66,7 @@ func TestDescribeGivesWhatDecodeReads(t *testing.T) {
 
 func TestDescribeWithoutAnEmbeddedStructGivesOneType(t *testing.T) {
 	want := &adiv1.DescribeResponse{CredentialTypes: []*adiv1.CredentialType{
-		{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", DataType: "string", Required: true, Help: "x"}}},
+		{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", Required: true, Help: "x"}}},
 	}}
 	if got := Describe(struct{}{}, login{}, "password"); !proto.Equal(got, want) {
 		t.Errorf("got  %v\nwant %v", got, want)
@@ -74,8 +74,8 @@ func TestDescribeWithoutAnEmbeddedStructGivesOneType(t *testing.T) {
 }
 
 func TestATypesNameGoesWithItsStruct(t *testing.T) {
-	password := &adiv1.CredentialType{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", DataType: "string", Required: true, Help: "x"}}}
-	token := &adiv1.CredentialType{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", DataType: "string", Required: true, Help: "x"}}}
+	password := &adiv1.CredentialType{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", Required: true, Help: "x"}}}
+	token := &adiv1.CredentialType{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", Required: true, Help: "x"}}}
 	for name, tc := range map[string]struct {
 		credentials any
 		want        []*adiv1.CredentialType
@@ -125,7 +125,7 @@ func TestDescribeRefusesWhatItCannotDescribe(t *testing.T) {
 		}{}, none{}, nil, "can't be multiline"},
 		"a credential that is a number": {none{}, struct {
 			Pin int `json:"pin" help:"x"`
-		}{}, nil, "can't be a number"},
+		}{}, nil, "can only be a string"},
 		"no name": {struct {
 			Host string `help:"x"`
 		}{}, none{}, nil, "lacks the tag json or help"},

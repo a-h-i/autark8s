@@ -272,7 +272,7 @@ func TestExecOnTheWire(t *testing.T) {
 				{"name": "declares", "dataType": "string", "required": false, "help": "Capabilities to declare, with spaces between them; none when absent"},
 				{"name": "panics", "dataType": "number", "required": false, "help": "1 to make records-list panic; 0 when absent"}],
 			"credentialTypes": [{"name": "token", "fields": [
-				{"name": "token", "dataType": "string", "required": true, "help": "Token of the account"}]}]}`},
+				{"name": "token", "required": true, "multiline": false, "help": "Token of the account"}]}]}`},
 		{"grant a writer", "writer-grant", `{` + p + `, "zone":"example.com", "principal":"principal-1"}`, 0, `{}`},
 		{"writer grant ownership", "writer-grant-list", `{` + p + `, "zone":"example.com"}`, 0,
 			`{"grants":[{"principal":"principal-1","foreign":false},{"principal":"principal-2","foreign":true}]}`},

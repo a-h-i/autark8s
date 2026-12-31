@@ -12,7 +12,7 @@ import (
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 )
 
-// The data types of a setting. A credential's field has String or MultilineText.
+// The data types of a setting.
 const (
 	String        = "string"
 	Number        = "number"
@@ -93,11 +93,10 @@ func credentialFields(credentials reflect.Type, own int) []*adiv1.CredentialFiel
 
 func credentialField(field reflect.StructField) *adiv1.CredentialField {
 	k := readKey(field)
-	t := dataType(field, k)
-	if t == Number {
-		panic(k.name + " is a credential's field, which can't be a number")
+	if dataType(field, k) == Number {
+		panic(k.name + " is a credential's field, which can only be a string")
 	}
-	return &adiv1.CredentialField{Name: k.name, DataType: t, Required: k.required, Help: k.help}
+	return &adiv1.CredentialField{Name: k.name, Required: k.required, Multiline: k.multiline, Help: k.help}
 }
 
 // mustDecode panics unless Decode takes every key of a description into the structs it was made from.

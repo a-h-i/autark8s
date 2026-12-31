@@ -26,11 +26,11 @@
 
 - **Replaces** a list of shared credentials beside groups of the others. The cost is that a field several types have, such as Azure's `tenant_id`, is in each.
 
-### A key has one of three data types
+### A setting has one of three data types
 
-- **Decided (the maintainer, 2026-12-31):** settings and credential fields have a `data_type`, in place of a setting's `kind` and a field's `multiline`.
+- **Decided (the maintainer, 2026-12-31):** a setting has a `data_type`, in place of `kind`: `string`, `number` or `multiline-text`. A credential field has none: it is always a string, and keeps `multiline`.
 
-  > data_type: string|number|multiline-text. Use it for fields as well instead of the multiline true|false
+  > Ok let's do the data_type as described for settings.kind replacement. Lets make field omit a datatype and documented to be string only and keep the multiline true|false
 
 - **Rejected:** a word of the driver's own for anything else. The cost is that a driver can't describe a list, a nested setting or a yes-or-no one.
 
@@ -76,4 +76,3 @@
 6. **`--same-credentials` always warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file: Google's does so inside its JSON.
 7. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
 8. **No type's fields, required or optional, contain all the required fields of another type.** A given credential is of the type whose required fields are all there, and without this rule one could fit two. Refusing only equal sets of required fields leaves that open. The conformance test checks it.
-9. **A credential field is never a `number`.** Credentials are kept as strings, in a Kubernetes Secret and in a flat sops file, and `Provider.credentials` holds only strings.

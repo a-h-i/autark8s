@@ -779,7 +779,7 @@ func TestDescribeWithAnExternalAccount(t *testing.T) {
 	conformance.Describe(t, d, federated(t, file, ""))
 	conformance.Omissions(t, d, federated(t, file, ""))
 	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
-	if err != nil || got.GetCredentialTypes()[0].GetFields()[0].GetDataType() != "multiline-text" {
+	if err != nil || !got.GetCredentialTypes()[0].GetFields()[0].GetMultiline() {
 		t.Errorf("got %v, %v, want credentials_json to take several lines", got, err)
 	}
 }

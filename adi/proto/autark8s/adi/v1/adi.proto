@@ -206,14 +206,13 @@ message CredentialType {
   repeated CredentialField fields = 2;
 }
 
-// A key of Provider.credentials. Its value is always a string, and always secret.
+// A key of Provider.credentials. Its value is always a string, so it has no data type, and always secret.
 message CredentialField {
   string name = 1;
-  // What its value is: `string`, or `multiline-text` when it can have several lines, such as a key file's text. Never
-  // `number`: a credential is kept as text.
-  string data_type = 2;
   // Whether a credential of this type must have it. The help of one that is not required says what holds without it.
-  bool required = 3;
+  bool required = 2;
+  // Whether the value can have several lines, such as a key file's text.
+  bool multiline = 3;
   // One line for a person: what it is.
   string help = 4;
 }

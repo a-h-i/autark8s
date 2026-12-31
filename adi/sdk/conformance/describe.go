@@ -81,7 +81,7 @@ func omissionFault(refused bool, err error) string {
 // malformed gives what is wrong with a description by itself.
 func malformed(description *adiv1.DescribeResponse) []string {
 	var faults []string
-	check := func(seen map[string]bool, name, help, dataType string, allowed ...string) {
+	check := func(seen map[string]bool, name, help string) {
 		switch {
 		case name == "":
 			faults = append(faults, "a key has no name")
@@ -92,13 +92,14 @@ func malformed(description *adiv1.DescribeResponse) []string {
 		if strings.TrimSpace(help) == "" || strings.Contains(help, "\n") {
 			faults = append(faults, name+" lacks one line of help")
 		}
-		if !slices.Contains(allowed, dataType) {
-			faults = append(faults, fmt.Sprintf("%s has the data type %q, want one of %q", name, dataType, allowed))
-		}
 	}
 	settings := map[string]bool{}
+	dataTypes := []string{sdk.String, sdk.Number, sdk.MultilineText}
 	for _, setting := range description.GetSettings() {
-		check(settings, setting.GetName(), setting.GetHelp(), setting.GetDataType(), sdk.String, sdk.Number, sdk.MultilineText)
+		check(settings, setting.GetName(), setting.GetHelp())
+		if !slices.Contains(dataTypes, setting.GetDataType()) {
+			faults = append(faults, fmt.Sprintf("%s has the data type %q, want one of %q", setting.GetName(), setting.GetDataType(), dataTypes))
+		}
 	}
 	types := description.GetCredentialTypes()
 	if len(types) == 0 {
@@ -116,7 +117,7 @@ func malformed(description *adiv1.DescribeResponse) []string {
 		names[name] = true
 		seen := maps.Clone(settings)
 		for _, field := range credentialType.GetFields() {
-			check(seen, field.GetName(), field.GetHelp(), field.GetDataType(), sdk.String, sdk.MultilineText)
+			check(seen, field.GetName(), field.GetHelp())
 		}
 		if len(required(credentialType)) == 0 {
 			faults = append(faults, fmt.Sprintf("the credential type %q has no required field", name))
