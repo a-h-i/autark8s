@@ -8,9 +8,12 @@
 #   replace_old <tree>   scenarios 1 to 3 of `autark8s host replace-drive`: a look changes nothing, a good drive without its boot
 #                        loader is refused until the procedure's step put it back, and the old drive is taken out, once while it
 #                        is there and once after it was pulled from the running host. Leaves the old drive out of every array.
+#   replace_foreign      after replace_old: the old drive becomes one that was in another server, with half of that server's mirror
+#                        on it, and is plugged in again. The kernel makes an array of the half that never starts.
 #   replace_new <tree>   scenarios 5, 6 and 9, after replace_old: that drive, with what was on it, is erased and filled with --new.
-#                        The power is cut while the root is copied, and the same command ends it. Leaves both drives whole, so
-#                        that vm_boot_alone (vm.sh) then shows that the repaired and the new boot loader start the host.
+#                        The power is cut while the root is copied, and the same command ends it, also with a write error noted.
+#                        Leaves both drives whole, so that vm_boot_alone (vm.sh) then shows that the repaired and the new boot
+#                        loader start the host.
 
 vm_with_ssh() {
   local options bin=$HOST_VM_STATE/bin
@@ -47,6 +50,16 @@ replace_layout() {
 replace_fill_again() {
   vm_ssh "udevadm settle; while read -r md number; do mdadm /dev/\$md --add \"\$(readlink -f $replace_old_drive-part\$number)\"; done; for m in /dev/md[0-9]*; do mdadm --wait \$m || true; done" <<<"$replace_members" >&2
   [[ $(vm_arrays) == "$replace_arrays" ]] || vm_die "the arrays are not whole again: $(vm_ssh cat /proc/mdstat)"
+}
+
+# replace_pull: the old drive goes from the running host.
+replace_pull() {
+  vm_ssh "d=\$(basename \$(readlink -f $replace_old_drive)); p=\$(readlink -f /sys/block/\$d); while [ ! -e \"\$p/vendor\" ] || [ ! -e \"\$p/remove\" ]; do p=\${p%/*}; [ -n \"\$p\" ] || exit 1; done; echo 1 >\$p/remove; ! [ -e /sys/block/\$d ]"
+}
+
+# replace_plug: it is back, and udev has handled what is on it.
+replace_plug() {
+  vm_ssh "echo 1 >/sys/bus/pci/rescan; for i in \$(seq 30); do udevadm settle; [ ! -e $replace_old_drive ] || exit 0; sleep 1; done; exit 1"
 }
 
 replace_old() {
@@ -88,10 +101,27 @@ replace_old() {
   replace_fill_again
 
   vm_say "replace-drive, scenario 2: $old is pulled from the running host"
-  vm_ssh "d=\$(basename \$(readlink -f $replace_old_drive)); p=\$(readlink -f /sys/block/\$d); while [ ! -e \"\$p/vendor\" ] || [ ! -e \"\$p/remove\" ]; do p=\${p%/*}; [ -n \"\$p\" ] || exit 1; done; echo 1 >\$p/remove; ! [ -e /sys/block/\$d ]"
+  replace_pull
   replace_run passes "Have swapped:  $old, which is already gone from the server" --old "$old" --apply
   [[ $(vm_arrays) == "${replace_arrays//0 system/1 system}" ]] || vm_die "not every array forgot its member: $(vm_ssh cat /proc/mdstat)"
-  vm_ssh 'echo 1 >/sys/bus/pci/rescan'
+  replace_plug || vm_die "$old did not come back"
+}
+
+replace_foreign() {
+  local drive=$replace_old_drive
+  vm_say "making ${drive##*/} a drive of another server, with half of its mirror"
+  vm_ssh "set -e
+    printf 'label: gpt\nsize=1GiB, type=raid\nsize=1GiB, type=raid\n' | sfdisk --quiet --wipe always --wipe-partitions always $drive
+    udevadm settle
+    mdadm --create /dev/md/foreign --run --homehost=another-server --level=1 --raid-devices=2 --metadata=1.2 --assume-clean $drive-part1 $drive-part2
+    udevadm settle
+    mdadm --stop /dev/md/foreign
+    mdadm --zero-superblock $drive-part2
+    sync $drive" >&2
+  replace_pull
+  replace_plug || vm_die "${drive##*/} did not come back"
+  [[ $(vm_ssh "cat /sys/block/md*/md/dev-\$(basename \$(readlink -f $drive-part1))/../array_state") == inactive ]] \
+    || vm_die "the half of another server's mirror is not in an array that never started: $(vm_ssh cat /proc/mdstat)"
 }
 
 # replace_outside: the good drive outside its arrays: its partition table, and what comes before its second partition.
@@ -139,12 +169,13 @@ replace_new() {
   [[ $(vm_arrays) == "$replace_arrays" ]] || vm_die "the arrays are not whole after --new: $(vm_ssh cat /proc/mdstat)"
   replace_run passes "nothing is left to do" --new "$new" --apply
 
-  vm_say "replace-drive, scenario 9: with only the root still being copied, it waits before it says that the server may be rebooted"
-  replace_root "echo 2000 >/proc/sys/dev/raid/speed_limit_max; mdadm /dev/\$m --fail /dev/\$p --remove /dev/\$p; mdadm --zero-superblock /dev/\$p; mdadm /dev/\$m --add /dev/\$p; udevadm settle" >&2
+  vm_say "replace-drive, scenario 9: with only the root still being copied, to a drive with a write error noted, it waits before it says that the server may be rebooted"
+  replace_root "echo 2000 >/proc/sys/dev/raid/speed_limit_max; mdadm /dev/\$m --fail /dev/\$p --remove /dev/\$p; mdadm --zero-superblock /dev/\$p; mdadm /dev/\$m --add /dev/\$p; udevadm settle; echo write_error >/sys/block/\$m/md/dev-\$p/state" >&2
   replace_run passes "is whole on both drives" --new "$new"
   vm_ssh 'echo 200000 >/proc/sys/dev/raid/speed_limit_max'
   replace_run passes "$HOST_VM_NAME can start from either drive, and may be rebooted." --new "$new" --apply
   replace_ended
+  [[ $(replace_root "cat /sys/block/\$m/md/dev-\$p/state") == *write_error* ]] || vm_die "the write error was not noted while --new waited"
   [[ $(replace_outside) == "$before" ]] || vm_die "host replace-drive --new changed the good drive outside its arrays"
   vm_with_ssh tree_host "$tree" prove mirror "$HOST_VM_NAME" >&2 || vm_die "the mirror is not whole after host replace-drive --new"
 }
