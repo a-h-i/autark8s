@@ -14,7 +14,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
-	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -89,8 +88,8 @@ func set(cmd *cobra.Command, zone, provider string) error {
 	}
 	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
 	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)
-	if err := warnResent(cmd, root, change); err != nil {
-		return err
+	if line := report.Resent(change.Resent); line != "" {
+		fmt.Fprintln(out, line)
 	}
 	yes, err := interact.New(cmd).Confirm("write this to "+project.File+"?", "nothing changed")
 	if err != nil || !yes {
@@ -104,18 +103,6 @@ func set(cmd *cobra.Command, zone, provider string) error {
 		fmt.Fprintf(out, "next: `autark8s cluster sync %s`\n", cluster)
 	}
 	return nil
-}
-
-// warnResent names the passwords that a moved ingest address will be sent.
-func warnResent(cmd *cobra.Command, root string, change model.InfraChange) error {
-	if change.IngestMovedTo == "" {
-		return nil
-	}
-	resent, err := entail.ResentTo(root, change.Ingest, change.IngestMovedTo)
-	if line := report.Resent(resent); line != "" {
-		fmt.Fprintln(cmd.OutOrStdout(), line)
-	}
-	return err
 }
 
 // show prints the change of one setting, if it changes.

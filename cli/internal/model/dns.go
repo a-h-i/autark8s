@@ -20,9 +20,8 @@ type InfraChange struct {
 	WasZone, Zone         string
 	WasProvider, Provider string
 	Clusters              []string
-	// Ingest and IngestMovedTo are the ingest and its new address, when the zone moves it.
-	Ingest        project.Ingest
-	IngestMovedTo string
+	// Resent is what the ingest's address is sent, when the zone moves it.
+	Resent Resent
 }
 
 // Changes says whether the change changes anything.
@@ -76,7 +75,7 @@ func (s *Settings) SetInfra(zone, provider string) (InfraChange, error) {
 	return change, err
 }
 
-// movedIngest notes the address of an ingest that is named by its cluster under the zone.
+// movedIngest notes what is resent when the zone moves the address of an ingest that is named by its cluster.
 func (s *Settings) movedIngest(change *InfraChange) error {
 	ingest, err := project.ParseIngest(s.root)
 	if err != nil {
@@ -85,8 +84,11 @@ func (s *Settings) movedIngest(change *InfraChange) error {
 	if ingest.Cluster == "" || ingest.URL != "" {
 		return nil
 	}
-	change.Ingest = ingest
-	change.IngestMovedTo, err = ingest.Address(change.Zone)
+	address, err := ingest.Address(change.Zone)
+	if err != nil {
+		return err
+	}
+	change.Resent, err = s.project.ResentTo(ingest, address)
 	return err
 }
 
