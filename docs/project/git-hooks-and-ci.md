@@ -10,7 +10,9 @@ Generate a `pre-push` hook that runs `mise run check` (both `autark8s check` and
 mise generate git-pre-commit --task=check --hook=pre-push --write
 ```
 
-Drop `--write` to print the script without installing it. With `--write`, `mise` saves an executable script to `.git/hooks/pre-push` (or `core.hooksPath` when set):
+The hook checks files in the working tree, not the commits being pushed. Commit or set aside every change first: a secret that is plain text in a commit and encrypted only in the working tree passes `sops-encrypted`.
+
+Drop `--write` to print the script without installing it. With `--write`, `mise` saves an executable script to `.git/hooks/pre-push` (or `core.hooksPath` when set; that folder must exist first):
 
 ```sh
 #!/bin/sh
@@ -23,7 +25,7 @@ exec mise run check
 If a hook with that name already exists, `mise` moves it to `<hook>.old` and prints `Moving existing hook to "pre-push.old"`. Running `--write` again overwrites the previous `<hook>.old`.
 
 - **Skip once:** `git push --no-verify`.
-- **Remove:** delete `.git/hooks/pre-push`, and rename `.git/hooks/pre-push.old` back if you want the previous hook.
+- **Remove:** delete `pre-push` from that folder, and rename `pre-push.old` back if you want the previous hook.
 - **Non-root config:** if `mise.toml` is in a subdirectory, pass `-- -C <subdir>` after `--write`.
 
 ## Formatting on pre-commit
@@ -50,7 +52,7 @@ This writes `.git/hooks/pre-commit` with `exec mise run format`. Because `format
 
 ### Fail the commit on unstaged changes after formatting
 
-To make the hook fail when `format` changes a tracked file, add a `pre-commit` task to `mise.toml`:
+To make the hook fail when `format` changes a tracked file, first run `mise run format` once and commit the result (`format` reformats four starter dashboards: `dashboards/ci/runners.json`, `dashboards/clusters/capacity.json`, `dashboards/hosts/capacity.json`, and `dashboards/hosts/disk-io.json`). Then add a `pre-commit` task to `mise.toml`:
 
 ```toml
 [tasks.pre-commit]
@@ -69,8 +71,8 @@ mise generate git-pre-commit --write
 
 - It catches formatting changes `format` just wrote and any other unstaged edits to tracked files.
 - It does not re-stage changes for you; review `git diff`, stage the files you want, and commit again.
-- It ignores untracked files.
-- Skip once with `git commit --no-verify`. Remove by deleting `.git/hooks/pre-commit`.
+- `format` also rewrites untracked files, but they do not fail the commit.
+- Skip once with `git commit --no-verify`. Remove by deleting `pre-commit` from the hooks folder (`.git/hooks`, or `core.hooksPath` when set).
 
 ## Sample GitHub Actions workflow
 
@@ -106,14 +108,22 @@ jobs:
       - run: mise run check
 ```
 
+For a cluster pinned to a `ghcr.io` release with a `verify` block, add `GITHUB_TOKEN` to the `mise run check` step so `autark8s check` does not hit GitHub's anonymous request limit (`jdx/mise-action@v5` exports `MISE_GITHUB_TOKEN`, which the CLI does not read):
+
+```yaml
+- run: mise run check
+  env:
+    GITHUB_TOKEN: ${{ github.token }}
+```
+
 What `mise run check` needs in CI:
 
 - **No age key and no cluster.** `sops-encrypted` uses `yq` to verify that every `*.sops.yaml` / `*.sops.yml` file (except `.sops.yaml`) has a top-level `sops.mac` and that values SOPS should encrypt are `ENC[...]` strings without decrypting them. `autark8s admin check` inspects only the public SSH and age keys in `autark8s.yaml`.
-- **Outbound network access for Flux clusters.** Each cluster on Flux is checked against the platform release digest it pins, verified with `cosign` when the entry file has a `verify` block and pulled once with `flux pull artifact` into `$XDG_CACHE_HOME/autark8s/kubernetes` (`~/.cache/autark8s/kubernetes` by default).
+- **Outbound network access for Flux clusters and schemas.** Each cluster on Flux is checked against the platform release digest it pins, verified with `cosign` when the entry file has a `verify` block (which also asks `api.github.com` for the commit a `ghcr.io` release tag names) and pulled once with `flux pull artifact` into `$XDG_CACHE_HOME/autark8s/kubernetes` (`~/.cache/autark8s/kubernetes` by default). The `kustomize` and `lb-pools` checks also download Kubernetes and CRD schemas from `raw.githubusercontent.com` into `.cache/kubeconform` (or `$KUBECONFORM_CACHE`).
 - **Outbound network access for OpenTofu providers.** `tofu-validate` runs `tofu init -backend=false -input=false -lockfile=readonly` and `tofu validate` in each `tofu/clusters/*/` root, caching providers in `$TF_PLUGIN_CACHE_DIR` or `.cache/tofu-providers`.
-- **Optional formatting check.** Starter projects have no check-only format task. To fail CI on unformatted files, add a step or task that runs `mise run format` followed by `git diff --exit-code`.
+- **Optional formatting check.** Starter projects have no check-only format task. To fail CI on unformatted files, run `mise run format` once and commit the result first (it reformats four starter dashboards: `dashboards/ci/runners.json`, `dashboards/clusters/capacity.json`, `dashboards/hosts/capacity.json`, and `dashboards/hosts/disk-io.json`), then add a step or task that runs `mise run format` followed by `git diff --exit-code`.
 
-Review the triggers, branch names, and pinned action versions before committing the workflow.
+Review the triggers and branch names before committing the workflow, and pin each action to a commit SHA: `@v7` and `@v5` are tags that can move.
 
 ## Where to go next
 
