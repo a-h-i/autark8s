@@ -440,6 +440,9 @@ func TestHetznerVSwitchSyncRepairsSubnetsThatBreakARule(t *testing.T) {
 			out := f.invoke(true, true, nil, applyBlue)
 
 			keyReport(t, out, "new subnet 192.0.2.0/29")
+			if strings.Contains(out, "warning:") {
+				t.Errorf("a warning about subnets that are replaced:\n%s", out)
+			}
 			checkBlue(t, emptyBlue+"subnets: ["+switchSubnet(0)+"]\n")
 			if strings.Contains(out, "\nnext") {
 				t.Errorf("a value broke the line:\n%s", out)
@@ -462,4 +465,12 @@ func TestHetznerVSwitchStatusKeepsOneLineForEachSubnet(t *testing.T) {
 	f.network(42, 4012, "", `{"ip":"192.0.2.0","mask":29,"gateway":"bad\nnext"}`)
 
 	keyReport(t, f.invoke(true, false, nil, statusBlue), `192\.0\.2\.0/29 gateway bad\?next`)
+}
+
+func TestHetznerVSwitchSyncStillWarnsOfAFaultItDoesNotReplace(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.network(42, 4012, "", switchSubnet(0))
+	writeFile(t, switchFile, emptyBlue+"subnets: [{ip: 192.0.2.0, mask: 29, gateway: 192.0.9.1}]\nsubnet: typo\n")
+
+	keyReport(t, f.invoke(true, true, nil, applyBlue), "warning: .*blue.yaml", "new subnet 192.0.2.0/29")
 }

@@ -227,7 +227,7 @@ func warn(out io.Writer, p *model.Project) {
 
 func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer, apply bool) error {
 	p := model.Open(root)
-	v, err := p.VSwitch(name)
+	v, err := p.VSwitchToSync(name)
 	if err != nil {
 		return err
 	}

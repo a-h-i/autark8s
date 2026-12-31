@@ -69,6 +69,16 @@ type reads map[string][]byte
 
 // VSwitch reads the vSwitch's file, and refuses a wrong name and what is not one YAML document; Close releases it.
 func (p *Project) VSwitch(name string) (*VSwitch, error) {
+	return p.vswitch(name, "provider_id", "vlan", "subnets")
+}
+
+// VSwitchToSync is VSwitch for a caller that replaces the subnets, whose faults it therefore does not warn of.
+func (p *Project) VSwitchToSync(name string) (*VSwitch, error) {
+	return p.vswitch(name, "provider_id", "vlan")
+}
+
+// vswitch takes the vSwitch's file and records the faults in the named parts.
+func (p *Project) vswitch(name string, parts ...string) (*VSwitch, error) {
 	if err := topology.CheckName(topology.VSwitchKind, name); err != nil {
 		return nil, err
 	}
@@ -81,7 +91,7 @@ func (p *Project) VSwitch(name string) (*VSwitch, error) {
 		file.Close()
 		return nil, err
 	}
-	p.unused(v.rel, topology.CheckParts(v.rel, file.Content(), "provider_id", "vlan", "subnets"))
+	p.unused(v.rel, topology.CheckParts(v.rel, file.Content(), parts...))
 	return v, nil
 }
 
