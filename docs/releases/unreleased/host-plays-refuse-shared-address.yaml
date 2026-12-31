@@ -1,0 +1,9 @@
+component: Changed
+kind: host
+body: |-
+  `autark8s host install`, `configure`, `update`, `reboot`, `wipe` and `replace-drive` stop before Ansible runs when a host they act on has the `address` of another host, so that a mistyped address can't send them to the wrong server. They also stop when two VMs of a cluster on such a host have one `ip_last_octet`. A repeat that touches none of the named hosts gives one warning line. With an inventory of your own in `ANSIBLE_INVENTORY` they check neither.
+custom:
+  Title: |-
+    The host commands refuse an address that two hosts have.
+  Action: |-
+    Run `autark8s check --only topology-schema` and correct what it lists.

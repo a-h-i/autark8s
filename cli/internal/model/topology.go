@@ -59,8 +59,9 @@ func (p *Project) Unchanged() error {
 	return errors.Join(changed...)
 }
 
-// Topology reads every topology file, and refuses a fault in one and one between them.
-func (p *Project) Topology() (*Topology, error) {
+// Topology reads every topology file for a command that acts on the hosts acted. It refuses a fault in a file, one between the files,
+// and an address or ip_last_octet used twice where it touches those hosts; elsewhere such a repeat is a warning.
+func (p *Project) Topology(acted []string) (*Topology, error) {
 	names, err := p.listing()
 	if err != nil {
 		return nil, err
@@ -68,6 +69,7 @@ func (p *Project) Topology() (*Topology, error) {
 	p.listed = names
 	hosts := names["hosts"]
 	t := &Topology{Hosts: map[string]map[string]any{}}
+	var addresses []topology.Host
 	for _, name := range hosts {
 		h, err := p.Host(name)
 		if err != nil {
@@ -76,6 +78,11 @@ func (p *Project) Topology() (*Topology, error) {
 		if t.Hosts[name], err = topology.Validate(h.rel, h.now); err != nil {
 			return nil, err
 		}
+		address, err := topology.ParseHostAddress(h.rel, h.now)
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, address)
 	}
 	for _, name := range names["clusters"] {
 		c, err := p.WholeCluster(name)
@@ -91,7 +98,41 @@ func (p *Project) Topology() (*Topology, error) {
 	if t.VSwitches, err = p.wholeVSwitches(names["vswitches"]); err != nil {
 		return nil, err
 	}
-	return t, errors.Join(topology.CheckAcross(hosts, t.Clusters, t.VSwitches)...)
+	faults := topology.CheckAcross(hosts, t.Clusters, t.VSwitches)
+	faults = append(faults, p.sharedAddresses(addresses, acted)...)
+	faults = append(faults, p.repeatedOctets(t.Clusters, acted)...)
+	return t, errors.Join(faults...)
+}
+
+// sharedAddresses refuses each shared address that one of the hosts acted has, and records the others as unused.
+func (p *Project) sharedAddresses(hosts []topology.Host, acted []string) []error {
+	var refused []error
+	for _, fault := range topology.CheckHostAddresses(hosts) {
+		var shared *topology.SharedAddress
+		if errors.As(fault, &shared) && !slices.Contains(acted, shared.Host) && !slices.Contains(acted, shared.Other) {
+			p.unused(filepath.ToSlash(topology.HostFile("", shared.Host)), fault)
+			continue
+		}
+		refused = append(refused, fmt.Errorf("%w in %s", fault, filepath.ToSlash(topology.HostFile("", shared.Other))))
+	}
+	return refused
+}
+
+// repeatedOctets refuses each repeated ip_last_octet of a cluster that lists one of the hosts acted, and records the others as unused.
+func (p *Project) repeatedOctets(clusters []topology.Cluster, acted []string) []error {
+	var refused []error
+	for _, c := range clusters {
+		path := filepath.ToSlash(topology.ClusterFile("", c.Name))
+		used := slices.ContainsFunc(c.Hosts, func(host string) bool { return slices.Contains(acted, host) })
+		for _, fault := range topology.CheckOctets(path, c) {
+			if used {
+				refused = append(refused, fault)
+				continue
+			}
+			p.unused(path, fault)
+		}
+	}
+	return refused
 }
 
 // Faults gives every fault in the settings and topology files at the paths rels, relative to the project, and every one between those

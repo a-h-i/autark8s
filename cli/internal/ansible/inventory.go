@@ -30,7 +30,7 @@ func inventory(p *model.Project, selected []string) ([]byte, error) {
 	if err := checkNames(names, selected); err != nil {
 		return nil, err
 	}
-	topo, err := p.Topology()
+	topo, err := p.Topology(selected)
 	if err != nil {
 		return nil, err
 	}

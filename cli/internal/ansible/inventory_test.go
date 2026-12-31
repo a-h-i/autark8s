@@ -7,6 +7,7 @@ package ansible
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,11 +23,17 @@ import (
 
 const hostFields = "region: west\naddress: 192.0.2.1\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1}\n"
 
+// hostAt is hostFields with an address of its own, by the last number.
+func hostAt(last int) string {
+	return strings.Replace(hostFields, "192.0.2.1", fmt.Sprintf("192.0.2.%d", last), 1)
+}
+
 func TestInventoryOrderAndScalarTypes(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "autark8s.yaml"), "dns: {default: {cluster: {primary: 1.1.1.1, secondary: 1.0.0.1}}}\nadmins: {z: {ssh_key: ssh-ed25519 AAAAfirst}, b: {}, a: {ssh_key: ssh-ed25519 AAAAsecond}}\n", 0600)
-	for name, id := range map[string]string{"a-c": "0o17", "ab": "0x10", "a2": "1e3", "a10": "'001'", "yes": "'yes'"} {
-		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\nprovider_id: "+id+"\n"+hostFields, 0600)
+	for last, host := range [][2]string{{"a-c", "0o17"}, {"ab", "0x10"}, {"a2", "1e3"}, {"a10", "'001'"}, {"yes", "'yes'"}} {
+		name, id := host[0], host[1]
+		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\nprovider_id: "+id+"\n"+hostAt(last+1), 0600)
 	}
 	raw, err := inventory(model.Open(root), []string{"ab"})
 	if err != nil {
@@ -75,8 +82,8 @@ func TestInventoryIsUnsafeAsAWhole(t *testing.T) {
 	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: ssh-ed25519 AAAA}}\ndns: {infra: {zone: example.org}, default: {host: {primary: 192.0.2.8, secondary: 192.0.2.9}}}\n", 0600)
 	storage := "storage: {system: {on: nvme-1, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs}, volume_groups: {vms: {on: nvme-1, encrypted: true}}}\n"
 	hardware := "hardware: {memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}, drives: [{id: nvme-1, model: m, type: nvme, capacity_gib: 20}]}"
-	for _, name := range []string{"a", "b"} {
-		host := "name: " + name + "\nprovider_id: server\n" + strings.Replace(hostFields, "hardware: {memory_mib: 1}", hardware, 1) + storage
+	for i, name := range []string{"a", "b"} {
+		host := "name: " + name + "\nprovider_id: server\n" + strings.Replace(hostAt(i+1), "hardware: {memory_mib: 1}", hardware, 1) + storage
 		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), host, 0600)
 	}
 	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
@@ -164,8 +171,8 @@ func TestInventoryRereadsAndRefusesIncompleteInputs(t *testing.T) {
 func TestClusterMembershipAndDuplicateNodes(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
-	for _, name := range []string{"a", "ab", "a-c"} {
-		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\n"+strings.Replace(hostFields, "memory_mib: 1", "memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}", 1), 0600)
+	for i, name := range []string{"a", "ab", "a-c"} {
+		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\n"+strings.Replace(hostAt(i+1), "memory_mib: 1", "memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}", 1), 0600)
 	}
 	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [ab, a-c]\nnode_pools:\n"
 	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
@@ -212,7 +219,7 @@ func TestInventoryGivesEachHostTheIDsOfItsDrives(t *testing.T) {
 	write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
 	const drives = "hardware: {memory_mib: 1, drives: [{id: nvme-2, model: m, type: nvme, capacity_gib: 20}, {id: ata-1, model: n, type: hdd, capacity_gib: 30}]}"
 	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+strings.Replace(hostFields, "hardware: {memory_mib: 1}", drives, 1), 0600)
-	write(t, filepath.Join(root, "topology/hosts/b.yaml"), "name: b\n"+hostFields, 0600)
+	write(t, filepath.Join(root, "topology/hosts/b.yaml"), "name: b\n"+hostAt(2), 0600)
 	raw, err := inventory(model.Open(root), []string{"a"})
 	if err != nil {
 		t.Fatal(err)
