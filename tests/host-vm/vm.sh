@@ -130,19 +130,22 @@ vm_prepare() {
   VM_API_PORT=$(vm_free_port)
 }
 
-# No drive has a bootindex: UEFI firmware keeps the boot order the install leaves in its variables.
+# With UEFI no drive has a bootindex: the firmware keeps the boot order the install leaves in its variables.
+# With BIOS the system drives come first: SeaBIOS gives up when the first drive in its order can't be booted.
 # graphics=off has SeaBIOS print on the serial console, and GRUB through it.
 # Each NVMe drive has a PCIe port of its own: Ubuntu's SeaBIOS starts none that sits on the root bus.
 vm_launch() {
-  local firmware=() ports=() word
+  local firmware=() ports=() drives=() word
   for word in "${vm_drives[@]}"; do
+    [[ $HOST_VM_FIRMWARE != bios || ! $word =~ ,drive=system([0-9]+), ]] || word+=,bootindex=${BASH_REMATCH[1]}
+    drives+=("$word")
     [[ ! $word =~ ,bus=(port-[a-z0-9]+), ]] || ports+=(-device "pcie-root-port,id=${BASH_REMATCH[1]},chassis=$((${#ports[@]} / 2 + 1))")
   done
   [[ $HOST_VM_FIRMWARE == bios ]] || firmware=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$VM_OVMF_CODE"
     -drive "if=pflash,format=raw,unit=1,file=$HOST_VM_STATE/vars.fd")
   qemu-system-x86_64 -name "host-vm-$HOST_VM_NAME" -machine q35,accel=kvm,graphics=off -cpu host -smp 2 -m 4096 \
     -display none -nodefaults -no-user-config "${firmware[@]}" \
-    "${ports[@]}" "${vm_drives[@]}" \
+    "${ports[@]}" "${drives[@]}" \
     -netdev "user,id=uplink,hostfwd=tcp:127.0.0.1:$VM_PORT-:22,hostfwd=tcp:127.0.0.1:$VM_API_PORT-:6443" \
     -device "virtio-net-pci,netdev=uplink,mac=$HOST_VM_MAC" \
     -chardev "file,id=console,path=$HOST_VM_STATE/console.log,append=on" -serial chardev:console \
