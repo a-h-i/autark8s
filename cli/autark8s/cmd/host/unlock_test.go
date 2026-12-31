@@ -164,7 +164,7 @@ func TestUnlockNeedsNoPasswordForTheIngest(t *testing.T) {
 func TestUnlockWarnsOfAFaultItDoesNotUse(t *testing.T) {
 	root, _ := unlockProject(t)
 	out, err := runHost(t, "--project", root, "host", "unlock", "host-a")
-	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, fmt.Sprintf(hostFileWarning, "host-a")) {
+	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, fmt.Sprintf(hostFileWarning, "host-a.yaml, topology/hosts/host-b")) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }

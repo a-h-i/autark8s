@@ -150,7 +150,10 @@ The `host` and `hetzner host` commands take a host from the facade (`cli/interna
 
 - **Each command refuses a fault in the fields it uses,** in the words of the `topology-schema` check, and warns about the rest. `unlock` uses `address`. `prove mirror` and `replace-drive` use `address` and `storage`. `pull` uses `address` and `cpus`. `hetzner host` and `host add --hetzner` use `region`, `address` and `provider_id`.
 - **A play refuses a fault anywhere under `topology/`,** `replace-drive`'s included.
-- **A repeated `address` or `ip_last_octet` refuses a play only where it touches a host the play acts on:** one of the hosts with that address, or a host of the cluster with that octet. Elsewhere it gives the warning line. The inventory holds every host, so refusing it anywhere would stop work on hosts that have no part in it.
+- **A repeated `address` or `ip_last_octet` refuses a play only where the play uses it,** and elsewhere gives the warning line. The inventory holds every host, so refusing it anywhere would stop work on hosts that have no part in it.
+  - An `address` is used when it is that of a host the play acts on. `configure` also writes the addresses of those hosts' API peers to them, so it uses those too.
+  - An `ip_last_octet` is used when the play acts on a host of that cluster.
+- **A command that reaches a host by its file's `address` refuses one that another host has,** before it connects or decrypts anything: `unlock`, `pull` and `prove mirror`. They read the other host files for their addresses, so a fault in one gives the warning line. `replace-drive` connects through the inventory, so the play's refusal covers it.
 - **`passphrase` asks only that the host file exists.** It uses no fact from it.
 - **`pull` and `remove` are repairs,** so a field at the top of the file that the schema does not know does not stop them.
 - **`pull` compares data.** A `hardware` block that states what the server has is left as it is, however it is laid out. It does not judge the block it replaces, but does judge the new one. A file without the block is refused: `pull` updates hardware and does not add it.

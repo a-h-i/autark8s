@@ -59,9 +59,10 @@ func (p *Project) Unchanged() error {
 	return errors.Join(changed...)
 }
 
-// Topology reads every topology file for a command that acts on the hosts acted. It refuses a fault in a file, one between the files,
-// and an address or ip_last_octet used twice where it touches those hosts; elsewhere such a repeat is a warning.
-func (p *Project) Topology(acted []string) (*Topology, error) {
+// Topology reads every topology file for a command that acts on the hosts acted, and, with writesPeers, writes their API peers'
+// addresses to them. It refuses a fault in a file, one between the files, and an address or ip_last_octet used twice where the command
+// uses it; elsewhere such a repeat is a warning.
+func (p *Project) Topology(acted []string, writesPeers bool) (*Topology, error) {
 	names, err := p.listing()
 	if err != nil {
 		return nil, err
@@ -99,17 +100,31 @@ func (p *Project) Topology(acted []string) (*Topology, error) {
 		return nil, err
 	}
 	faults := topology.CheckAcross(hosts, t.Clusters, t.VSwitches)
-	faults = append(faults, p.sharedAddresses(addresses, acted)...)
+	faults = append(faults, p.sharedAddresses(addresses, addressed(t.Clusters, acted, writesPeers))...)
 	faults = append(faults, p.repeatedOctets(t.Clusters, acted)...)
 	return t, errors.Join(faults...)
 }
 
-// sharedAddresses refuses each shared address that one of the hosts acted has, and records the others as unused.
-func (p *Project) sharedAddresses(hosts []topology.Host, acted []string) []error {
+// addressed is the hosts whose addresses the command uses.
+func addressed(clusters []topology.Cluster, acted []string, writesPeers bool) []string {
+	used := slices.Clone(acted)
+	if !writesPeers {
+		return used
+	}
+	for _, c := range clusters {
+		for _, host := range acted {
+			used = append(used, topology.APIPeers(c, host)...)
+		}
+	}
+	return used
+}
+
+// sharedAddresses refuses each shared address that one of the hosts used has, and records the others as unused.
+func (p *Project) sharedAddresses(hosts []topology.Host, used []string) []error {
 	var refused []error
 	for _, fault := range topology.CheckHostAddresses(hosts) {
 		var shared *topology.SharedAddress
-		if errors.As(fault, &shared) && !slices.Contains(acted, shared.Host) && !slices.Contains(acted, shared.Other) {
+		if errors.As(fault, &shared) && !slices.Contains(used, shared.Host) && !slices.Contains(used, shared.Other) {
 			p.unused(filepath.ToSlash(topology.HostFile("", shared.Host)), fault)
 			continue
 		}

@@ -20,12 +20,13 @@ import (
 
 // Host is a host's topology file, held to be changed and saved.
 type Host struct {
-	name string
-	path string
-	rel  string   // the path relative to the project
-	was  []byte   // the text as it was read
-	now  []byte   // and as it is to be
-	used []string // the top-level fields that were read or replaced
+	project *Project
+	name    string
+	path    string
+	rel     string   // the path relative to the project
+	was     []byte   // the text as it was read
+	now     []byte   // and as it is to be
+	used    []string // the top-level fields that were read or replaced
 }
 
 // Host reads the host's topology file, once, and refuses a wrong name and what is not one YAML document.
@@ -37,7 +38,7 @@ func (p *Project) Host(name string) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{name: name, path: topology.HostFile(p.root, name), rel: filepath.ToSlash(topology.HostFile("", name)), was: raw, now: raw}
+	h := &Host{project: p, name: name, path: topology.HostFile(p.root, name), rel: filepath.ToSlash(topology.HostFile("", name)), was: raw, now: raw}
 	if _, err := topology.HostParts(h.rel, raw); err != nil {
 		return nil, err
 	}
@@ -58,6 +59,33 @@ func (h *Host) Topology() []byte { return h.now }
 func (h *Host) Read(fields ...string) (topology.Host, error) {
 	h.use(fields...)
 	return topology.HostParts(h.rel, h.now, fields...)
+}
+
+// ReadToReach is Read for a host about to be reached: it also refuses an address that another host has.
+func (h *Host) ReadToReach(fields ...string) (topology.Host, error) {
+	stated, err := h.Read(fields...)
+	if err != nil {
+		return topology.Host{}, err
+	}
+	names, err := h.project.Hosts()
+	if err != nil {
+		return topology.Host{}, err
+	}
+	var addresses []topology.Host
+	for _, name := range names {
+		other, err := h.project.Host(name)
+		if err != nil {
+			h.project.unused(filepath.ToSlash(topology.HostFile("", name)), err)
+			continue
+		}
+		address, err := topology.ParseHostAddress(other.rel, other.now)
+		if err != nil {
+			h.project.unused(other.rel, err)
+			continue
+		}
+		addresses = append(addresses, address)
+	}
+	return stated, errors.Join(h.project.sharedAddresses(addresses, []string{h.name})...)
 }
 
 func (h *Host) use(fields ...string) {

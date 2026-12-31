@@ -35,11 +35,11 @@ func TestInventoryOrderAndScalarTypes(t *testing.T) {
 		name, id := host[0], host[1]
 		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\nprovider_id: "+id+"\n"+hostAt(last+1), 0600)
 	}
-	raw, err := inventory(model.Open(root), []string{"ab"})
+	raw, err := inventory(model.Open(root), []string{"ab"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := inventory(model.Open(root), []string{"yes"})
+	again, err := inventory(model.Open(root), []string{"yes"}, false)
 	if err != nil || !bytes.Equal(raw, again) {
 		t.Fatal("inventory changes with limit", err)
 	}
@@ -90,7 +90,7 @@ func TestInventoryIsUnsafeAsAWhole(t *testing.T) {
 	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a, b]\nnode_pools:\n"
 	cluster += "  cp: {role: controlplane, nodes: {one: {host: a, ip_last_octet: 10, " + node + "}, two: {host: b, ip_last_octet: 11, " + node + "}}}\n"
 	write(t, filepath.Join(root, "topology/clusters/blue.yaml"), cluster, 0600)
-	raw, err := inventory(model.Open(root), []string{"a"})
+	raw, err := inventory(model.Open(root), []string{"a"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,13 +118,13 @@ func TestAFaultInAnAdminsKeyIsRefusedWithoutTheKey(t *testing.T) {
 	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+hostFields, 0600)
 	for _, key := range []string{"''", "' '", "[]", "[private-marker]", "{private-marker: x}", "17"} {
 		write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: ssh-ed25519 AAAA}, grace: {ssh_key: "+key+"}}\n", 0600)
-		raw, err := inventory(model.Open(root), []string{"a"})
+		raw, err := inventory(model.Open(root), []string{"a"}, false)
 		if err == nil || !strings.Contains(err.Error(), "/admins/grace/ssh_key") || strings.Contains(err.Error(), "private-marker") || raw != nil {
 			t.Errorf("ssh_key %s: got %v", key, err)
 		}
 	}
 	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {\"grace\\nand more\": {ssh_key: []}}\n", 0600)
-	if _, err := inventory(model.Open(root), []string{"a"}); err == nil || !strings.Contains(err.Error(), "/admins") || strings.Contains(err.Error(), "and more") {
+	if _, err := inventory(model.Open(root), []string{"a"}, false); err == nil || !strings.Contains(err.Error(), "/admins") || strings.Contains(err.Error(), "and more") {
 		t.Errorf("an admin's name of two lines: got %v", err)
 	}
 }
@@ -137,12 +137,12 @@ func TestInventoryRereadsAndRefusesIncompleteInputs(t *testing.T) {
 	write(t, host, "name: a\n"+hostFields, 0600)
 	check := func(want string) {
 		t.Helper()
-		raw, err := inventory(model.Open(root), []string{"a"})
+		raw, err := inventory(model.Open(root), []string{"a"}, false)
 		if err == nil || !strings.Contains(err.Error(), want) || len(raw) != 0 {
 			t.Errorf("expected %q, got %v", want, err)
 		}
 	}
-	raw, err := inventory(model.Open(root), []string{"a"})
+	raw, err := inventory(model.Open(root), []string{"a"}, false)
 	if err != nil || !bytes.Contains(raw, []byte("https://observability.example.org")) {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestInventoryRereadsAndRefusesIncompleteInputs(t *testing.T) {
 	write(t, settings, "observability: {ingest: {}}", 0600)
 	check("observability.ingest")
 	write(t, settings, "admins: {}\ndns: private-marker\n", 0600)
-	raw, err = inventory(model.Open(root), []string{"a"})
+	raw, err = inventory(model.Open(root), []string{"a"}, false)
 	if err == nil || !strings.Contains(err.Error(), "autark8s.yaml") || strings.Contains(err.Error(), "private-marker") || len(raw) != 0 {
 		t.Errorf("got %v", err)
 	}
@@ -180,11 +180,11 @@ func TestClusterMembershipAndDuplicateNodes(t *testing.T) {
 	cluster += "  second: {role: worker, nodes: {n: {host: a-c, ip_last_octet: 11, " + node + "}}}\n"
 	file := filepath.Join(root, "topology/clusters/blue.yaml")
 	write(t, file, cluster, 0600)
-	if _, err := inventory(model.Open(root), []string{"a"}); err == nil || !strings.Contains(err.Error(), "blue") || !strings.Contains(err.Error(), "duplicate node n") {
+	if _, err := inventory(model.Open(root), []string{"a"}, false); err == nil || !strings.Contains(err.Error(), "blue") || !strings.Contains(err.Error(), "duplicate node n") {
 		t.Fatal(err)
 	}
 	write(t, file, strings.Replace(cluster, "n: {host: a-c", "m: {host: a-c", 1), 0600)
-	raw, err := inventory(model.Open(root), []string{"a"})
+	raw, err := inventory(model.Open(root), []string{"a"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestClusterMembershipAndDuplicateNodes(t *testing.T) {
 	for _, sw := range []string{"one", "two"} {
 		write(t, filepath.Join(root, "topology/vswitches", sw+".yaml"), "name: "+sw+"\nvlan: 4000\nclusters: {blue: {addresses: []}}\n", 0600)
 	}
-	if _, err := inventory(model.Open(root), []string{"a"}); err == nil || !strings.Contains(err.Error(), "more than one vSwitch") {
+	if _, err := inventory(model.Open(root), []string{"a"}, false); err == nil || !strings.Contains(err.Error(), "more than one vSwitch") {
 		t.Fatal(err)
 	}
 }
@@ -220,7 +220,7 @@ func TestInventoryGivesEachHostTheIDsOfItsDrives(t *testing.T) {
 	const drives = "hardware: {memory_mib: 1, drives: [{id: nvme-2, model: m, type: nvme, capacity_gib: 20}, {id: ata-1, model: n, type: hdd, capacity_gib: 30}]}"
 	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+strings.Replace(hostFields, "hardware: {memory_mib: 1}", drives, 1), 0600)
 	write(t, filepath.Join(root, "topology/hosts/b.yaml"), "name: b\n"+hostAt(2), 0600)
-	raw, err := inventory(model.Open(root), []string{"a"})
+	raw, err := inventory(model.Open(root), []string{"a"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestAVSwitchWithoutAVLANStopsTheInventoryOfTheClusterOnIt(t *testing.T) {
 	write(t, filepath.Join(root, "topology/clusters/blue.yaml"), "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a]\nnode_pools:\n"+
 		"  cp: {role: controlplane, nodes: {n: {host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10}}}\n", 0600)
 	write(t, filepath.Join(root, "topology/vswitches/sw.yaml"), "name: sw\nclusters: {blue: {addresses: []}}\n", 0600)
-	raw, err := inventory(model.Open(root), []string{"a"})
+	raw, err := inventory(model.Open(root), []string{"a"}, false)
 	if want := "topology/clusters/blue.yaml: vswitches/sw.yaml has no vlan"; err == nil || err.Error() != want || raw != nil {
 		t.Errorf("got %v, want %s", err, want)
 	}
@@ -306,7 +306,7 @@ func TestInventoryRefusesATopologyFolderItCannotList(t *testing.T) {
 			if err := spoil(dir); err != nil {
 				t.Fatal(err)
 			}
-			if raw, err := inventory(model.Open(root), []string{"a"}); err == nil || raw != nil || !strings.Contains(err.Error(), "topology/"+kind) {
+			if raw, err := inventory(model.Open(root), []string{"a"}, false); err == nil || raw != nil || !strings.Contains(err.Error(), "topology/"+kind) {
 				t.Errorf("%s, %s: got %v", kind, name, err)
 			}
 		}

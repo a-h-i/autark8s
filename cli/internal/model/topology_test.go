@@ -12,7 +12,7 @@ import (
 // topologyWarning reads the topology for a command that acts on the hosts, and gives what it warns of and refuses.
 func topologyWarning(root string, acted ...string) (warning, refusal string) {
 	p := Open(root)
-	if _, err := p.Topology(acted); err != nil {
+	if _, err := p.Topology(acted, false); err != nil {
 		return "", err.Error()
 	}
 	return p.Elsewhere(), ""
@@ -47,6 +47,66 @@ func TestAnOctetOfTwoVMsIsRefusedForAHostOfTheClusterAndElsewhereAWarning(t *tes
 	for acted, want := range map[string][2]string{"a": {"", refusal}, "c": {warning, ""}} {
 		if warned, refused := topologyWarning(root, acted); warned != want[0] || refused != want[1] {
 			t.Errorf("acting on %s: warned %q and refused %q, want %q and %q", acted, warned, refused, want[0], want[1])
+		}
+	}
+}
+
+func TestAPeersSharedAddressIsRefusedOnlyWhereThePeersAreWritten(t *testing.T) {
+	root := t.TempDir()
+	for name, address := range map[string]string{"a": "192.0.2.1", "c": "192.0.2.3", "d": "192.0.2.3", "w": "192.0.2.4"} {
+		text := strings.Replace(soundHost, "192.0.2.1", address, 1)
+		writeFile(t, root, "topology/hosts/"+name+".yaml", strings.Replace(text, "name: a\n", "name: "+name+"\n", 1))
+	}
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
+	blue := strings.Replace(cluster("blue"), "hosts: [a]", "hosts: [a, c, w]", 1) +
+		"  others: {role: controlplane, nodes: {second: {host: c, ip_last_octet: 11, " + node + "}}}\n" +
+		"  workers: {role: worker, nodes: {third: {host: w, ip_last_octet: 12, " + node + "}}}\n"
+	writeFile(t, root, "topology/clusters/blue.yaml", blue)
+	const refusal = "topology/hosts/d.yaml: address 192.0.2.3 is also that of the host c in topology/hosts/c.yaml"
+	for _, c := range []struct {
+		acted       string
+		writesPeers bool
+		refused     string
+	}{
+		{"a", true, refusal},
+		{"a", false, ""},
+		// A host without a control plane has no peers.
+		{"w", true, ""},
+	} {
+		_, err := Open(root).Topology([]string{c.acted}, c.writesPeers)
+		refused := ""
+		if err != nil {
+			refused = err.Error()
+		}
+		if refused != c.refused {
+			t.Errorf("acting on %s, writing peers %t: refused %q, want %q", c.acted, c.writesPeers, refused, c.refused)
+		}
+	}
+}
+
+func TestAHostAboutToBeReachedIsRefusedForItsSharedAddressAlone(t *testing.T) {
+	root := t.TempDir()
+	for name, address := range map[string]string{"a": "192.0.2.1", "b": "192.0.2.1", "c": "192.0.2.3"} {
+		text := strings.Replace(soundHost, "192.0.2.1", address, 1)
+		writeFile(t, root, "topology/hosts/"+name+".yaml", strings.Replace(text, "name: a\n", "name: "+name+"\n", 1))
+	}
+	writeFile(t, root, "topology/hosts/broken.yaml", "name: broken\n---\nname: other\n")
+	const refusal = "topology/hosts/b.yaml: address 192.0.2.1 is also that of the host a in topology/hosts/a.yaml"
+	const warning = "warning: this command does not use what is wrong in topology/hosts/broken.yaml, topology/hosts/b.yaml: run `autark8s check`"
+	for name, want := range map[string][2]string{"a": {"", refusal}, "b": {"", refusal}, "c": {warning, ""}} {
+		p := Open(root)
+		h, err := p.Host(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		warned, refused := "", ""
+		if _, err := h.ReadToReach("address"); err != nil {
+			refused = err.Error()
+		} else {
+			warned = p.Elsewhere()
+		}
+		if warned != want[0] || refused != want[1] {
+			t.Errorf("reaching %s: warned %q and refused %q, want %q and %q", name, warned, refused, want[0], want[1])
 		}
 	}
 }
