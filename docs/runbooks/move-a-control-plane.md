@@ -84,8 +84,12 @@ Nothing changes in this step.
    ```
 
    - **You should see** both checks pass. Commit.
+   - **If `host-capacity` fails,** `<new>` doesn't fit, and it says where and by how much. Don't make `<new>` smaller than `<old>`: a smaller control plane may not keep the cluster running. Choose a `<new-host>` with room (`autark8s host capacity` shows each host's), connected as above. With none, leave `<old>` where it is: undo your edit and run `autark8s cluster sync <cluster> --files-only` again.
 
-2. **Set up the new host's API proxy.** The command shows the storage plan and its changes, then asks. Answer yes only when the plan's `actions` are empty, and only to HAProxy, installed or changed, with `<new>` as its server and the other control planes' hosts as backups. A host new to the cluster also gets the cluster's bridge.
+2. **Set up the new host's API proxy.** The command shows the storage plan and its changes, then asks. Answer yes only when the plan's `actions` are empty, and the changes are these and no others:
+   - HAProxy's config written, with `<new>` as its server and the other control planes' hosts as backups, and HAProxy started or reloaded.
+   - On a host that ran no control plane of any cluster until now, also: HAProxy's SELinux port labels added, ports 6443 and 50000 let through in the firewall's table and, in a project with an ingest, HAProxy's scrape added to Alloy's config and Alloy reloaded.
+   - On a host new to the cluster, also the cluster's bridge.
 
    ```sh
    autark8s host configure <new-host> -- --diff
@@ -97,7 +101,7 @@ Nothing changes in this step.
    autark8s host configure <host> -- --diff
    ```
 
-   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<new-host>` added to HAProxy as a backup.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<new-host>` added as a backup in HAProxy's config, and HAProxy reloaded: a `backup` line for it in the cluster's `kubernetes_...` and `talos_...` backends, and its address in each `use_backend ..._here` line. Where the cluster's control planes were on `<host>` alone until now, those lines are new, and so is a `..._here` backend for each API, which lists `<host>`'s own control planes.
 
 4. **Make the VM.** The command shows the DNS changes and the plan, then asks. Answer yes only when the lines are these:
 
@@ -249,7 +253,8 @@ Nothing changes in this step.
    autark8s host configure <old-host> -- --diff
    ```
 
-   - **Answer yes only when** the storage plan's `actions` are empty, and the only changes are the proxy's: HAProxy stopped, and its config and port labels removed. Where another cluster has a control plane there, HAProxy stays.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the changes are these and no others: HAProxy stopped and its config removed, ports 6443 and 50000 no longer let through in the firewall's table and, in a project with an ingest, HAProxy's scrape gone from Alloy's config and Alloy reloaded. The run also removes HAProxy's SELinux port labels, which the changes shown before the question leave out.
+   - **Where another cluster has a control plane there,** HAProxy stays, and the only change is instead this cluster's parts leaving its config, and HAProxy reloaded.
 
 5. **Tell the other proxies.** Run this for each host that runs a control plane now:
 
@@ -257,7 +262,7 @@ Nothing changes in this step.
    autark8s host configure <host> -- --diff
    ```
 
-   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<old-host>` leaving HAProxy's backups.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<old-host>` leaving the backups in HAProxy's config, and HAProxy reloaded: its `backup` lines gone, and its address gone from each `use_backend ..._here` line. Where `<host>` is now the only host with the cluster's control planes, those lines and both `..._here` backends go.
 
 ## 5. Check that the move is done
 
