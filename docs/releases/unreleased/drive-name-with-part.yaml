@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  A drive whose name under `/dev/disk/by-id` contains `-part`, such as a serial that starts with `part`, was passed over by `autark8s host add --read-hardware` and `autark8s host pull`, which wrote another of its names, or none. They now write that name.
+custom:
+  Title: |-
+    A drive with `-part` in its name is read by that name.
+  Action: |-
+    if `autark8s host pull` renames such a drive in the `hardware` block, use the new name for it in `storage` too.

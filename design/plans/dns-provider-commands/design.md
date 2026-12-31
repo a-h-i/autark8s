@@ -95,19 +95,19 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 
 ## Iterations
 
-Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`) and 6 (`cluster dns add`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
+Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`), 6 (`cluster dns add`) and 9 (`cluster add`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
-| #   | Iteration                                                                    | Size   | After                                                | Can run beside |
-| --- | ---------------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
-| 4   | `dns provider add`, with the domain                                          | large  | 5                                                    | 6              |
-| 5   | `dns zone add`, and `dns infra set --parent`                                 | small  | [#2157](https://github.com/a-h-i/autark8s/pull/2157) |                |
-| 6   | `cluster dns add`                                                            | medium | 5                                                    | 4              |
-| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove`         | medium | 6                                                    | 9              |
-| 8   | The four `list` commands                                                     | small  | 7                                                    | 9              |
-| 9   | `cluster add` fills in `--api-hostname`; it and `cluster sync` name commands | small  | 4, 6                                                 | 7, 8           |
-| 10  | `docs/project/dns.md` rewritten around the journeys                          | small  | 8, 9                                                 |                |
+| #   | Iteration                                                            | Size   | After                                                | Can run beside |
+| --- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
+| 4   | `dns provider add`, with the domain                                  | large  | 5                                                    | 6              |
+| 5   | `dns zone add`, and `dns infra set --parent`                         | small  | [#2157](https://github.com/a-h-i/autark8s/pull/2157) |                |
+| 6   | `cluster dns add`                                                    | medium | 5                                                    | 4              |
+| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove` | medium | 6                                                    | 9b             |
+| 8   | The four `list` commands                                             | small  | 7                                                    | 9b             |
+| 9b  | `cluster sync` names the command for a missing writer                | small  |                                                      | 7, 8           |
+| 10  | `docs/project/dns.md` rewritten around the journeys                  | small  | 8, 9b                                                |                |
 
-**v0.3.0 waits for all of them** ([the decision](decisions.md#v030-waits-for-every-iteration)). Side by side they are five steps: 5, 4 with 6, 7 with 9, 8, then 10. 4 and 6 wait for 5: the first for the domain's parent, the second for `AddZone`.
+**v0.3.0 waits for all of them** ([the decision](decisions.md#v030-waits-for-every-iteration)). Side by side they are five steps: 5, 4 with 6, 7 with 9b, 8, then 10. 4 and 6 wait for 5: the first for the domain's parent, the second for `AddZone`.
 
 **No remove verb has to come early.** Before a commit, git takes back what an `add` wrote. After it, the edits by hand are today's, and sync refuses the likely mistakes by name: a `dns.writers` entry with no zone, and a listed writer file that is gone. A zone made at a provider is not deleted by any verb.
 
@@ -140,7 +140,8 @@ Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what 
 
 - **7. The remove verbs:** a zone leaves a cluster and the project, and the command says what stays at the provider. `cluster dns remove` names `cluster dns writer remove`, so both are in one pull request. An identity is taken out with its writer, then the writer is added again without one. Watch: with no provider left, `entail` drops the `external-dns` namespace while a kept writer file is still listed there. It keeps the namespace for the TSIG file only ([findings](findings.md#in-the-cli)).
 - **8. The `list` commands:** what the project and its clusters have, with no secret decrypted and no provider reached.
-- **9. The notices:** `cluster add` and `cluster sync` name the command to type next, not the file that is missing.
+- **9. `cluster add`:** built. What it says is in [its help](../../../docs/cli/autark8s.md), and what it was accepted against in [its scenarios](iterations/9-cluster-add-default-hostname-scenarios.md).
+- **9b. The notices of `cluster sync`:** the exact `cluster dns writer add` command for a missing writer, not the file that is missing, and the `info:` line for an unset `dns.writers` ([journeys](journeys.md#what-cluster-add-and-cluster-sync-should-do-and-say)). The refusal for a missing zone of the domain is on `main` ([#2156](https://github.com/a-h-i/autark8s/pull/2156), [#2157](https://github.com/a-h-i/autark8s/pull/2157)).
 - **10. The page:** journeys first, the files by hand after, for a driver that can't describe itself. It also says what the CLI does not: a Route 53 IAM user holds about 7 zones, and a Google zone that existed before needs `roles/dns.reader` on the project.
 
 **Left out:** removing a provider, ACME issuers (#1676), raising a driver's pin in `autark8s update`, deleting anything at a provider.

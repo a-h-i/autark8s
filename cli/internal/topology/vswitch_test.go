@@ -35,9 +35,9 @@ func TestABlockIsReadFromACIDRAndABareAddressIsOneAddress(t *testing.T) {
 		{text: "192.0.2.9/30", cidr: "192.0.2.9/30"},
 		{text: "192.0.2.2", cidr: "192.0.2.2/32"},
 		{text: "2001:db8::1", cidr: "2001:db8::1/128"},
-		{text: "192.0.2", want: `address "192.0.2": write it as <address>/<prefix>`},
-		{text: "192.0.2.2/33", want: `address "192.0.2.2/33": write it as <address>/<prefix>`},
-		{text: "fe80::1%eth0", want: `address "fe80::1%eth0": write it as <address>/<prefix>`},
+		{text: "192.0.2", want: `address "192.0.2" is not an IPv4 address or block`},
+		{text: "192.0.2.2/33", want: `address "192.0.2.2/33" is not an IPv4 address or block`},
+		{text: "fe80::1%eth0", want: `address "fe80::1%eth0" is not an IPv4 address or block`},
 	} {
 		got, err := ParseBlock(c.text)
 		switch {
