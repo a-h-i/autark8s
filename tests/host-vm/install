@@ -22,6 +22,9 @@
 #     playbook runs, udev's database must say what the disks hold
 #     (tests/host-vm/check-probed), the host reboots, and its boot must end well;
 #   - on a mirror with BIOS, autark8s-prove-mirror must pass.
+# uefi, bios and bios-mirror install with a data drive that holds an empty filesystem labelled
+# OEMDRV: the installer must not look for driver updates on it, and must still read the driver
+# disk its arguments name.
 # uefi-mirror installs twice: first from Debian (tests/host-vm/standin-debian),
 # then, over that host as the storage playbook left it, from AlmaLinux's
 # installer, which is what every other install starts from.
@@ -208,7 +211,10 @@ for variant in "${variants[@]}"; do
     install_host alma
     after_install second
   else
+    install_oemdrv=true
     install_host alma
+    install_oemdrv=false
+    install_check_oemdrv
     after_install first
   fi
   [[ $variant != bios-mirror ]] || prove_mirror

@@ -73,7 +73,7 @@ A server whose only console is a serial port ([a screen or a serial port](../con
     -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
   ```
 
-- `install_installer_args` is added to the installer's kernel line, for this install only. `install_system_args` is added to the new system's, which keeps it.
+- `install_installer_args` is added to the installer's kernel line, for this install only. An `inst.dd=` that names a driver disk by the label `OEMDRV` is refused: the install reads no drive by that label. Name the disk by its `/dev/disk/by-id/` path; the installer then trusts whatever is on it. `install_system_args` is added to the new system's, which keeps it.
 - A value with a space is passed as JSON, as `install_system_args` is above: in the `key=value` form, Ansible splits it at the space and keeps only the first argument.
 - The last `console=` is where the kernel and the boot's prompts go; the others get the kernel's messages too.
 

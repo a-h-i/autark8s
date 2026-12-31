@@ -6,7 +6,7 @@
 
 1. The install connects to the running system over SSH.
 2. It downloads the installer's kernel and its initramfs from the AlmaLinux tree (`install_tree`), and checks them against the checksums the tree publishes.
-3. It packs the kickstart, the installer's instructions written from the host file, into that initramfs.
+3. It packs the kickstart, the installer's instructions written from the host file, into that initramfs. With it goes a hook that runs after the installer's own and removes the rules by which the installer reads a driver disk from any drive labelled `OEMDRV`: whoever wrote to a drive of the server can set that label. A rule it cannot remove stops the installer, which powers the server off before anything is erased.
 4. It loads both with `kexec -l`, then jumps with `kexec -e`. The running system stops at once, as if the power had gone, and the installer starts with the server's address.
 5. The installer erases the drives and installs the host. Nothing was erased before the jump.
 

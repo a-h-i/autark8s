@@ -8,7 +8,9 @@
   ansible.builtin.set_fact:
     install_kickstart_problems: >-
       {{ (['no admin has an SSH key in autark8s.yaml'] if install_admin_keys | length == 0 else [])
-      + (['an admin SSH key in autark8s.yaml holds a double quote'] if install_admin_keys | select('search', '"') | list | length > 0 else []) }}
+      + (['an admin SSH key in autark8s.yaml holds a double quote'] if install_admin_keys | select('search', '"') | list | length > 0 else [])
+      + (['install_installer_args names a driver disk by the label OEMDRV, which anyone who wrote to a drive can set: name it by its ID']
+      if install_installer_args is search('OEMDRV') else []) }}
 
 - name: Write the installer's kernel arguments
   ansible.builtin.set_fact:
