@@ -565,6 +565,9 @@ func formatSOPSExcerpt(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if len(file.Docs()) > 1 {
+		return "", fmt.Errorf("expected one YAML document")
+	}
 	root := file.Docs()[0]
 	if len(root.Keys()) == 0 {
 		return "", fmt.Errorf("expected a YAML mapping")
