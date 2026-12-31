@@ -6,7 +6,7 @@
 """Hand a review board the work of one scope, and record the run on its dashboard.
 
   scripts/board work <board> <scope>
-  scripts/board record <board> <scope> --run <url> [--seen <n>...] [--part <name>]
+  scripts/board record <board> <scope> --run <url> [--seen <n|commit>...] [--part <name>]
                        [--read <what>] [--waiting <n>=<on what>...] [--stopped <why>]
 
 A board is a prompt: what it looks for and what it may change. A scope is what
@@ -15,11 +15,13 @@ one run reads. The boards and their scopes are in .agents/review-boards/boards.j
 `work` prints the scope's work as JSON and changes nothing. A scope's kind,
 which is its name unless the file gives one, decides what it gets:
 
-- merged: the pull requests merged into main that the board has not read, oldest
-  first, up to the scope's limit, under `take`. One read is one that carries the
-  board's `seen` label. `skip` lists the ones before the last taken that the
-  board does not read: a skipped author's, or one whose files it all leaves out.
-  `changed_files` above the number of `files` means the list is cut short.
+- merged: what reached main after the board's bookmark and it has not read,
+  oldest first, up to the scope's limit, under `take`: the merged pull requests
+  behind the commits, a stack's too, and a commit that has none, as itself.
+  `skip` lists the ones before the last taken that the board does not read: a
+  skipped author's, or one whose files it all leaves out. The board's own are not
+  listed. `changed_files` above the number of `files` means the list is cut short.
+  With no bookmark yet, it starts at the scope's `since`.
 - rotate: the next part after the one the last run read. A scope's `parts` is
   its list, or the name of the board whose list it shares. Its first run starts
   at the part its `first` names. A part's `except` lists what in its paths is
@@ -49,8 +51,9 @@ open before it reaches its limit of open ones.
 
 `record` records the run, and is the only thing that writes:
 
-- merged: puts the `seen` label on each --seen pull request, and on the ones
-  `work` lists under `skip`.
+- merged: moves the bookmark over the oldest commits that have nothing left to
+  read, and keeps what --seen names beyond it. --seen takes a number, or the
+  commit of one without, as `work` gave it; anything else is not counted.
 - rotate: moves on to --part, which must be the part `work` gave.
 - every scope: rewrites the body of the board's dashboard issue. --run is the
   link to the run's comment there. --read says what the run read, where the kind
@@ -61,8 +64,8 @@ open before it reaches its limit of open ones.
 
 The dashboard's body is written by this script only. Its state is the JSON in
 the comment at its end, which only an account that may edit the issue can change.
-Two runs that record at the same moment can lose one record: schedule a board's
-scopes apart.
+Two runs that record at the same moment can lose one record, and what it read
+is then read again: schedule a board's scopes apart.
 
 Needs `git`, and `gh`, logged in. BOARDS_FILE names another boards file, and
 TRUSTED_ACCOUNTS another accounts file.
@@ -79,6 +82,19 @@ import subprocess
 import sys
 import tempfile
 
+HISTORY = """
+query($owner: String!, $name: String!, $since: GitTimestamp, $cursor: String) {
+  repository(owner: $owner, name: $name) { ref(qualifiedName: "refs/heads/main") { target { ... on Commit {
+    history(first: 50, since: $since, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { oid associatedPullRequests(first: 5) { nodes {
+        number title state changedFiles author { __typename login }
+        labels(first: 30) { nodes { name } } files(first: 100) { nodes { path } }
+      } } }
+    }
+  } } } }
+}
+"""
 BOARDS = pathlib.Path(__file__).resolve().parent.parent / ".agents/review-boards/boards.json"
 ACCOUNTS = BOARDS.parent.parent / "trusted-accounts.json"
 STATE = re.compile(r"<!-- board-state\n(.*?)\n-->", re.S)
@@ -170,28 +186,83 @@ def branches(scope):
     return sorted(name for name in names if fnmatch.fnmatch(name, scope["pattern"]))
 
 
-def unread(board, scope):
-    """The merged pull requests the board has not read: the ones to take, to skip, how many are queued, and whether more exist."""
-    search = f"merged:>={scope['since']} -label:{board['seen']} -label:{board['label']} sort:created-asc"
-    fields = "number,title,mergedAt,mergeCommit,files,changedFiles,author"
-    limit = ["--limit", str(MOST), "--json", fields]
-    found = json.loads(gh("pr", "list", "--state", "merged", "--base", "main", "--search", search, *limit))
-    take, skip, queued = [], [], 0
-    for item in sorted(found, key=lambda item: item["mergedAt"]):
-        paths = [file["path"] for file in item["files"]]
-        left_out = item["author"]["login"] in scope["skip_authors"] or (
-            item["changedFiles"] <= len(paths)
-            and all(any(fnmatch.fnmatch(path, pattern) for pattern in scope["skip_paths"]) for path in paths)
-        )
-        if len(take) == scope["limit"]:
-            queued += not left_out
-        elif left_out:
-            skip.append(item["number"])
-        else:
-            title = title_by(item["author"]["login"], "pr", item["title"])
-            kept = {"number": item["number"], "title": title, "commit": item["mergeCommit"]["oid"]}
-            take.append({**kept, "changed_files": item["changedFiles"], "files": paths})
-    return take, skip, queued, len(found) >= MOST
+def commits_after(bookmark, since):
+    """The commits of main after the bookmark, or since `since` when there is none, oldest first."""
+    fields = ["-f", f"query={HISTORY}", "-F", "owner={owner}", "-F", "name={repo}"]
+    if not bookmark:
+        fields += ["-f", f"since={since}"]
+    found, cursor = [], []
+    while True:
+        answer = json.loads(gh("api", "graphql", *fields, *cursor))
+        page = answer["data"]["repository"]["ref"]["target"]["history"]
+        for commit in page["nodes"]:
+            if commit["oid"] == bookmark:
+                return found[::-1]
+            found.append(commit)
+        if not page["pageInfo"]["hasNextPage"]:
+            break
+        cursor = ["-f", f"cursor={page['pageInfo']['endCursor']}"]
+    if bookmark:
+        sys.exit(f"board: the bookmark {bookmark} is not on main")
+    return found[::-1]
+
+
+def unread(board, scope, bookmark):
+    """What is to take, to skip and queued, and each commit after the bookmark as (oid, keys, keys it can't be passed without).
+
+    A key is a pull request's number, or the oid of a commit that has none.
+    """
+    read, listed_keys = set(bookmark.get("read", [])), set()
+    take, skip, queued, commits = [], [], set(), []
+    for commit in commits_after(bookmark.get("commit"), scope["since"]):
+        oid = commit["oid"]
+        merged = [item for item in commit["associatedPullRequests"]["nodes"] if item["state"] == "MERGED"]
+        keys, needed = set(), set()
+        for item in merged or [None]:
+            key = item["number"] if item else oid
+            keys.add(key)
+            if item:
+                if board["label"] in {label["name"] for label in item["labels"]["nodes"]}:
+                    continue
+                author = item["author"] or {"__typename": "User", "login": "ghost"}
+                login = f"app/{author['login']}" if author["__typename"] == "Bot" else author["login"]
+                paths = [file["path"] for file in item["files"]["nodes"]]
+                if login in scope["skip_authors"] or (
+                    item["changedFiles"] <= len(paths)
+                    and all(any(fnmatch.fnmatch(path, pattern) for pattern in scope["skip_paths"]) for path in paths)
+                ):
+                    if key in read | listed_keys:
+                        continue
+                    if len(take) < scope["limit"]:
+                        skip.append(key)
+                        listed_keys.add(key)
+                    else:
+                        needed.add(key)
+                    continue
+            needed.add(key)
+            if key in read | listed_keys:
+                continue
+            if len(take) == scope["limit"]:
+                queued.add(key)
+                continue
+            listed_keys.add(key)
+            if item:
+                kept = {"number": key, "title": title_by(login, "pr", item["title"]), "commit": oid}
+                take.append({**kept, "changed_files": item["changedFiles"], "files": paths})
+            else:
+                take.append({"commit": oid})
+        commits.append((oid, keys, needed))
+    return take, skip, len(queued), commits
+
+
+def moved(bookmark, commits, read):
+    """The bookmark after the oldest commits with nothing left to read, and what is read beyond it."""
+    done = 0
+    while done < len(commits) and commits[done][2] <= read:
+        done += 1
+    ahead = set().union(*(keys for _, keys, _ in commits[done:]))
+    commit = commits[done - 1][0] if done else bookmark.get("commit")
+    return {"commit": commit, "read": sorted(read & ahead, key=str)}
 
 
 def tracked(root, paths, left_out=()):
@@ -299,7 +370,8 @@ def work(board, name, scope, _):
     out = {"board": board["title"], "scope": name, "dashboard": board["dashboard"]}
     out["may_open"] = max(0, board["open_pull_requests"] - len(pull_requests))
     if kind == "merged":
-        out["take"], out["skip"], out["queued"], out["more"] = unread(board, scope)
+        bookmark = read_state(board).get("bookmark", {})
+        out["take"], out["skip"], out["queued"], _ = unread(board, scope, bookmark)
     elif kind == "rotate":
         root = output_of("git", "rev-parse", "--show-toplevel").strip()
         rest = rest_of(root, scope)
@@ -327,12 +399,17 @@ def record(board, name, scope, args):
     state = read_state(board)
     state["waiting"] = still_waiting(state["waiting"], dict(pair.split("=", 1) for pair in args.waiting))
     if kind == "merged":
-        take, skip, queued, more = unread(board, scope)
-        for number in [*args.seen, *skip]:
-            gh("pr", "edit", str(number), "--add-label", board["seen"])
-        left = queued + sum(item["number"] not in args.seen for item in take)
-        run["read"] = ", ".join(f"#{number}" for number in args.seen) or "nothing"
-        run["queued"] = f"{left} pull requests{' or more' if more else ''}"
+        bookmark = state.get("bookmark", {})
+        take, _, queued, commits = unread(board, scope, bookmark)
+        keys = [item.get("number", item["commit"]) for item in take]
+        given = {str(key): key for key in keys}
+        for other in sorted(set(args.seen) - set(given)):
+            print(f"board: {other} was not given by work: not counted", file=sys.stderr)
+        seen = [given[one] for one in dict.fromkeys(args.seen) if one in given]
+        read = set(bookmark.get("read", [])) | set(seen)
+        state["bookmark"] = moved(bookmark, commits, read)
+        run["read"] = ", ".join(f"#{key}" if isinstance(key, int) else key[:10] for key in seen) or "nothing"
+        run["queued"] = f"{queued + len(take) - len(seen)} pull requests"
     elif kind == "rotate":
         root = output_of("git", "rev-parse", "--show-toplevel").strip()
         scope = with_rest(scope, rest_of(root, scope))
@@ -362,7 +439,7 @@ def main():
     parser.add_argument("board")
     parser.add_argument("scope")
     parser.add_argument("--run")
-    parser.add_argument("--seen", type=int, nargs="*", action="extend", default=[])
+    parser.add_argument("--seen", nargs="*", action="extend", default=[])
     parser.add_argument("--part")
     parser.add_argument("--read")
     parser.add_argument("--waiting", action="append", default=[], metavar="N=ON")

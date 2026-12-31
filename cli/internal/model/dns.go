@@ -45,7 +45,7 @@ func (s *Settings) SetInfra(zone, provider string) (InfraChange, error) {
 		change.Zone = zone
 	}
 	if provider != "" {
-		if err := s.hasProvider(provider); err != nil {
+		if err := s.hasProvider("dns.infra.provider", provider); err != nil {
 			return change, err
 		}
 		change.Provider = provider
@@ -92,7 +92,17 @@ func (s *Settings) movedIngest(change *InfraChange) error {
 	return err
 }
 
-func (s *Settings) hasProvider(name string) error {
+// DNS is what the settings state of the project's DNS, with the changes that are not saved yet.
+func (s *Settings) DNS() (project.DNS, error) {
+	dns, err := project.ParseDNS(s.root)
+	if err != nil {
+		return dns, err
+	}
+	return dns, s.uses("dns")
+}
+
+// hasProvider refuses a name that is not under dns.providers; what says where it was given.
+func (s *Settings) hasProvider(what, name string) error {
 	has := s.DNSProviders()
 	if slices.Contains(has, name) {
 		return nil
@@ -104,7 +114,7 @@ func (s *Settings) hasProvider(name string) error {
 		}
 		known = "the project has " + strings.Join(has, ", ")
 	}
-	return fmt.Errorf("%s: dns.infra.provider: %q is not in dns.providers: %s", project.File, name, known)
+	return fmt.Errorf("%s: %s: %q is not in dns.providers: %s", project.File, what, name, known)
 }
 
 // checkInfra checks the API name, writers and own zone name of every cluster, naming each that fails, and gives the clusters' names.
