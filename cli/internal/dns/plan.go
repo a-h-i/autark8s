@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
 // ttl is the TTL of every set autark8s writes.
@@ -263,7 +264,7 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) (batch, []string
 		}
 		have, haveMarker := find(listed, set.Name, set.Type), find(listed, markerSet.Name, "TXT")
 		if haveMarker != nil && markerOwner(haveMarker.Values) != w.owner {
-			return changes, nil, fmt.Errorf("%s %s in %s is marked as %s's, not %s's", set.Name, set.Type, zone, ownerName(markerOwner(haveMarker.Values)), ownerName(w.owner))
+			return changes, nil, fmt.Errorf("%s %s in %s is marked as %s's, not %s's", set.Name, set.Type, zone, printable.Text(ownerName(markerOwner(haveMarker.Values))), ownerName(w.owner))
 		}
 		if cname := find(listed, set.Name, "CNAME"); cname != nil && set.Type != "CNAME" {
 			return changes, nil, fmt.Errorf("%s in %s is a CNAME: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, zone)
@@ -274,10 +275,10 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) (batch, []string
 			lines = append(lines, fmt.Sprintf("write %s in %s", w.Record, zone))
 		case !slices.Equal(sorted(have.Values), sorted(set.Values)):
 			if haveMarker == nil {
-				return changes, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: it holds %s, and autark8s wants %s; mark it, or delete it, or stop stating what needs it", set.Name, set.Type, zone, strings.Join(have.Values, ", "), strings.Join(set.Values, ", "))
+				return changes, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: it holds %s, and autark8s wants %s; mark it, or delete it, or stop stating what needs it", set.Name, set.Type, zone, held(have), strings.Join(set.Values, ", "))
 			}
 			changes.sets = append(changes.sets, &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: have, To: set}}})
-			lines = append(lines, fmt.Sprintf("change %s in %s, from %s", w.Record, zone, strings.Join(have.Values, ", ")))
+			lines = append(lines, fmt.Sprintf("change %s in %s, from %s", w.Record, zone, held(have)))
 		case haveMarker == nil:
 			// An unmarked set equal to the wanted one is marked as the cluster's, and is the cluster's from then on.
 			lines = append(lines, fmt.Sprintf("mark %s in %s as %s's: it exists, unmarked", w.Record, zone, ownerName(w.owner)))
@@ -302,9 +303,9 @@ func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zone
 		}
 		if have := find(listed, name, kind); have != nil {
 			c.changes.sets = append(c.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: have}})
-			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s", name, kind, strings.Join(have.Values, ", "), zone))
+			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s", printable.Text(name), printable.Text(kind), held(have), zone))
 		} else {
-			c.lines = append(c.lines, fmt.Sprintf("delete the marker of %s %s, which is gone, from %s", name, kind, zone))
+			c.lines = append(c.lines, fmt.Sprintf("delete the marker of %s %s, which is gone, from %s", printable.Text(name), printable.Text(kind), zone))
 		}
 		c.changes.markers = append(c.changes.markers, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 	}
@@ -318,6 +319,9 @@ func marker(w owned) (*adiv1.RecordSet, error) {
 	}
 	return &adiv1.RecordSet{Name: name, Type: "TXT", Ttl: ttl, Values: []string{markerValue(w.owner)}}, nil
 }
+
+// held is the values a provider holds for a set, as a terminal can show them.
+func held(set *adiv1.RecordSet) string { return printable.Text(strings.Join(set.Values, ", ")) }
 
 func find(sets []*adiv1.RecordSet, name, kind string) *adiv1.RecordSet {
 	for _, s := range sets {
