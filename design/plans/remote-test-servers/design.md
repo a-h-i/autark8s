@@ -46,7 +46,7 @@ Between phase 1 runs, the box also tries a bare-metal Talos install ([#135](http
 The overlay's design is a plan of its own: Q2 is answered yes. This plan fixes only what the lab must be able to prove, so the two do not settle each other.
 
 - **No layer 2 between hosts.** A multi-host cluster works with hosts that can only reach each other routed. The provider's vSwitch is one way to give them layer 2; the overlay is another.
-- **The cluster's node network stays.** The nodes keep the addresses and the native routing they have today. The host needs no address on that network; its API proxy reaches control planes at their way-out addresses.
+- **The cluster's node network stays.** The nodes keep the addresses and the native routing they have today. A host needs an address on that network only when it rents public IPs for the cluster; its API proxy reaches control planes at their way-out addresses.
 - **The MTU is measured on the real path.** The overlay adds overhead, and the provider's path may allow less than 1500. The lab records the largest MTU that passes, and whether path discovery carries the rest.
 - **The API proxy fails over between hosts** when one host's control planes are down.
 - **The overlay is encrypted, and a host can join or leave it.** The mechanism, the keys and the operator are the overlay plan's to decide.

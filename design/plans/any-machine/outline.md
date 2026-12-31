@@ -15,7 +15,7 @@ Agreed by the maintainer on 2026-12-30:
 3. **Services behave as in Kubernetes:** `Cluster`, `Local`, and NodePort on the machines' own addresses, behind the firewall.
 4. **The client's address can be kept** in at least one mode on every kind of cluster.
 5. **Users don't place or move IPs.** Adding or removing a machine changes no Service.
-6. **When a machine dies, the rest keeps serving.** A Service with one IP may go dark with its machine; a second IP on another machine is the way out.
+6. **When a machine dies, the rest keeps serving.** A Service with one IP may go dark with its machine; a second IP on another machine is the way out, as long as most of the control planes are still up. That takes three machines with a control plane each.
 7. **Clusters on a vSwitch keep what they have.** The network below them may change.
 
 ## Outside this plan

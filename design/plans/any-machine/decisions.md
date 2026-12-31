@@ -19,7 +19,7 @@
 ### Every cluster ends up on it, those on a vSwitch last
 
 - **Decided (the maintainer, 2026-12-31):** one network for all. A vSwitch keeps its public IPs.
-- **Why:** two kinds of network would be run and tested for good. A trial moved a running cluster with no failed request in the first three steps.
+- **Why:** two kinds of network would be run and tested for good. A trial moved a running cluster with no failed new request in the first three steps.
 - **Rejected:** leaving clusters on a vSwitch as they are.
 
 ### On the host for VMs, in Talos for bare metal
@@ -34,6 +34,7 @@
 - **Decided (the maintainer, 2026-12-31):** Cilium's encryption and its strict modes go once a cluster is on the mesh.
 - **Why:** encrypting twice took more than half of the speed in the trial, and the mesh covers more.
 - **Accepted:** a node that was broken into can read or change its own cluster's traffic that has no TLS ([the keys](design.md#6-the-keys)).
+- **What limits it on bare metal:** Cilium's strict ingress is what refuses a forged pod or Geneve packet there, and it exists only with Cilium's encryption on. The plan keeps both on such clusters until something else refuses those packets. Whether that stands is [question D](questions.md#for-the-maintainer).
 - **Rejected:** keeping both.
 
 ### No rolling restart of Talos nodes
@@ -60,6 +61,7 @@
 
 - **Decided (the maintainer, 2026-12-30).** Who needs more lists a second IP, on another machine.
 - **Why:** the provider sends the IP to that machine only.
+- **What it takes:** most of the control planes still up. Without the API no node may announce an IP, so a second one on two hosts doesn't survive the host that holds the majority.
 
 ### `Local` on an IP rented with bare metal
 

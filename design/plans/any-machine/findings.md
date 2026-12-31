@@ -8,13 +8,21 @@ The facts the design rests on. Three trials ran on 2026-12-30, on throwaway VMs 
 
 **Read them as:** what works and in which order, not how fast. All machines shared one busy processor, and no real network was involved. Cilium ran with the platform's base values, encryption and strict modes on, unless a line says otherwise.
 
+**Where the labs differed from the platform:**
+
+- A policy allowed all traffic, so default deny and the world deny were never in the path.
+- The three bare-metal control planes had no taint. They ran the apps and announced IPs.
+- The bare-metal nodes reached the API at a public address, not at the control planes' node addresses. Their gateway addresses were kept out of the choice of node and `etcd` address by hand.
+- The simulated hosts had `rp_filter` off, and not the platform's firewall.
+
 ## Paths (trial 2)
 
-Measured by a visitor outside the cluster, 5 requests per cell, over which machine rents the IP, which node announces it, where the pod runs, and TCP and UDP.
+Measured by a visitor outside the cluster, 10 requests per cell, over which machine rents the IP, which node announces it, where the pod runs, and TCP and UDP.
 
-- **Mixed cluster:** 148 of 160 cells answered. **Bare metal only:** 60 of 72. Every failure was `Local` on an IP rented with bare metal, with the pod elsewhere.
+- **Mixed cluster:** 148 of 160 cells answered in full. **Bare metal only:** 60 of 72. The other 12 were each time `Local` on an IP rented with bare metal, with the pod elsewhere.
+- **With direct server return, the mixed cluster also lost single UDP packets:** in each of two runs, three cells got 9 answers of 10. The cause is not known.
 - **The cause of the gap:** Cilium sees the packet on the provider's card first and refuses it there (`bpf/lib/nodeport.h`, `bpf/lib/lb.h:2524`). With that card out of Cilium the packet came in, and the reply left with the pod's private address.
-- **The client's address:** kept under `Local`, and under `Cluster` with direct server return in every mix. Under plain `Cluster`, only with the pod on the announcing node.
+- **The client's address:** kept under `Local`, and under `Cluster` with direct server return in every mix. Under plain `Cluster`, only with the pod on the node that takes the packet first: the announcing node, or the bare-metal machine that rents the IP.
 - **Spread:** 300 connections to a `Cluster` Service went 64 to 86 to each machine. Under `Local`, all 300 went to the announcing node's.
 - **NodePort:** `Cluster` answers on every node, `Local` on the pod's.
 - **Direct server return and UDP:** a client that uses one source port for two public IPs of the same pod gets its answer from the wrong IP. That is direct server return, not the segment.
@@ -29,7 +37,7 @@ Measured by a visitor outside the cluster, 5 requests per cell, over which machi
 - **A third machine joined a running cluster of two:** 1,488 of 1,488 requests passed. The peers' lists changed in 18 s with `terminationGracePeriodSeconds: 1`, in 53 s without. No reboot.
 - **`arp_ignore`:** without `net.ipv4.conf.all.arp_ignore=1`, a third of the paths failed after some starts and none after others. The trial also set `arp_announce=2`.
 - **Cilium's `devices` is a prefix match.** The segment's link was named `enpseg` to fit `enp+`. A card named `eno1` has to be added.
-- **NodePorts answered from the internet** with Talos's firewall on block, because Cilium takes them first. `nodePort.addresses` limits the addresses they answer on ([values.yaml](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml#L2610-L2620)); read, not run. Whether it also covers a `hostPort` is not known.
+- **NodePorts answered from the internet** with Talos's firewall on block, because Cilium takes them first. `nodePort.addresses` limits the addresses they answer on ([values.yaml](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml#L2610-L2620)); read, not run. By the source it also covers a `hostPort`, but not one that names a `hostIP` ([bpf_reconciler.go](https://github.com/cilium/cilium/blob/v1.20.6/pkg/loadbalancer/reconciler/bpf_reconciler.go#L1091-L1120)).
 - **What Talos's firewall has to let in:** the mesh's port from the peers, the VXLAN from the mesh, and Geneve from the node network for direct server return.
 
 - **Bare-metal control planes with public IPs** sent pods' replies to the segment outside Cilium's encryption, as Cilium leaves control planes out: 360 packets showed a pod's address. Only the mesh encrypts those.
@@ -83,6 +91,12 @@ About ten new requests a second on each path (two public IPs, pods both ways bet
 
 ## Read in the source or the docs, not run
 
+- **Strict ingress is what drops a forged pod packet.** Cilium takes the sender's identity from the source address. Strict ingress drops a pod's identity that came in unencrypted, and any Geneve that Cilium didn't decrypt. It exists only with WireGuard on, and lets a node's address through ([bpf_host.c](https://github.com/cilium/cilium/blob/v1.20.6/bpf/bpf_host.c#L580-L652), [bpf_overlay.c](https://github.com/cilium/cilium/blob/v1.20.6/bpf/bpf_overlay.c#L511-L519)). Without it, the sender in a Geneve packet is whoever the packet says.
+- **The kernel takes VXLAN from any card.** Its socket isn't bound to the link below, and the segment is chosen by the number in the packet ([vxlan_core.c](https://github.com/gregkh/linux/blob/v7.3.10/drivers/net/vxlan/vxlan_core.c#L100-L139)). Talos's `NetworkRuleConfig` matches a port and a source, not a card.
+- **Talos 1.15 can limit what a card accepts by destination,** with `NetworkLinkIngressConfig` ([link_ingress.go](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/config/types/network/link_ingress.go)). A forged source passes it.
+- **An announcement policy that names no link announces on every card Cilium manages** ([l2announcer.go](https://github.com/cilium/cilium/blob/v1.20.6/pkg/l2announcer/l2announcer.go#L582-L587)).
+- **A node that can't renew its lease stops announcing,** after 5 s by default ([l2-announcements.rst](https://github.com/cilium/cilium/blob/v1.20.6/Documentation/network/l2-announcements.rst)). An IP rented with bare metal under `Cluster` should not need the lease, as the machine takes the packet itself; that is inferred.
+- **Without encryption a pod gets the node's full MTU,** and Cilium leaves no room for Geneve ([mtu.go](https://github.com/cilium/cilium/blob/v1.20.6/pkg/mtu/mtu.go#L128-L133)).
 - **An announcement is held per Service:** one node has it, for all the Service's addresses ([l2announcer.go](https://github.com/cilium/cilium/blob/v1.20.6/pkg/l2announcer/l2announcer.go#L910-L914)).
 - **A Service gets one IPv4 address by itself, and several when it lists them** in `lbipam.cilium.io/ips` ([lb-ipam.rst](https://github.com/cilium/cilium/blob/v1.20.6/Documentation/network/lb-ipam.rst)).
 - **Cilium doesn't encrypt node traffic to and from control planes** ([encryption-wireguard.rst](https://github.com/cilium/cilium/blob/v1.20.6/Documentation/security/network/encryption-wireguard.rst)). The docs name no order for switching encryption off on a running cluster.
@@ -91,11 +105,13 @@ About ten new requests a second on each path (two public IPs, pods both ways bet
 
 ## Not tried
 
-- **Forged packets and forged ARP answers.** A safety check stopped that part of trial 3. What the design says about them comes from Cilium's source.
+- **Forged packets and forged ARP answers.** A safety check stopped that part of trial 3. What the design says about them comes from the source of Cilium, Talos and the kernel.
 - Real servers, a provider's network, a real vSwitch and its limit on MACs, IPv6, a peer behind NAT, path MTU messages from the internet, long runs.
 - Several clusters on one host, and whether one reaches another's segment.
 - A vSwitch and machines outside it in one cluster.
 - Direct server return with Cilium's encryption off.
 - More than two workers in a move, and more than ten requests a second on a path.
-- The hosts' own firewall rules, and a cluster that loses the host of its only control plane.
+- The hosts' own firewall rules, `rp_filter` on, and a cluster that loses the host of its only control plane.
+- Default deny, tainted bare-metal control planes with a separate worker, and a start with the first peer down.
+- An IP that the provider asks for on the wire.
 - One or two of six open `Cluster` connections were reset in three watches of trial 3, with no restart under way. The cause is not known.
