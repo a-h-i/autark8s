@@ -11,6 +11,12 @@ spec:
       app.kubernetes.io/instance: grafana
   egress:
     - toFQDNs:
+        - matchName: ${OIDC_HOST}
+      toPorts:
+        - ports:
+            - port: ${quote:="}${OIDC_HOST_PORT:=443}${quote:="}
+              protocol: TCP
+    - toFQDNs:
         - matchName: grafana.com
         - matchName: storage.googleapis.com
         - matchName: github.com
@@ -18,10 +24,4 @@ spec:
       toPorts:
         - ports:
             - port: "443"
-              protocol: TCP
-    - toFQDNs:
-        - matchName: ${OIDC_HOST}
-      toPorts:
-        - ports:
-            - port: ${quote:="}${OIDC_HOST_PORT:=443}${quote:="}
               protocol: TCP
