@@ -5,6 +5,7 @@
 package update
 
 import (
+	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
 	"regexp"
 	"strings"
 	"testing"
@@ -28,11 +29,11 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 		}
 		return rest
 	}
-	crypto := FromGitHub(t, "community.crypto")
+	crypto := updatetest.FromGitHub(t, "community.crypto")
 	cryptoURL := regexp.MustCompile(`https://\S+`).FindString(crypto)
-	cryptoPin := strings.TrimSpace(pinnedCommit.FindString(crypto))
+	cryptoPin := strings.TrimSpace(updatetest.PinnedCommit.FindString(crypto))
 	commit, version, _ := strings.Cut(strings.TrimPrefix(cryptoPin, "version: "), " # ")
-	generalVersion := regexp.MustCompile(`# (\S+)\n$`).FindStringSubmatch(FromGitHub(t, "community.general"))[1]
+	generalVersion := regexp.MustCompile(`# (\S+)\n$`).FindStringSubmatch(updatetest.FromGitHub(t, "community.general"))[1]
 	noVersion := strings.Replace(crypto, " # "+version, " # ours", 1)
 
 	for _, tc := range []struct {
@@ -43,7 +44,7 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 		{
 			name:    "older versions, and the missing sixth",
 			entries: galaxy("0.0.1", five...),
-			want:    FromGitHub(t, append(five, inventoryFiltering)...),
+			want:    updatetest.FromGitHub(t, append(five, inventoryFiltering)...),
 			install: listInstall,
 		},
 		{
@@ -51,16 +52,16 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			entries: "  # Ours first.\n" + galaxy("0.0.1", "community.sops") +
 				"  - name: 'community.crypto' # keys\n    type: galaxy\n    version: \"0.0.1\" # as tested\n  # The rest.\n" +
 				galaxy("0.0.1", "ansible.posix", "community.general", "community.libvirt", inventoryFiltering) + "# The end.\n",
-			want: "  # Ours first.\n" + FromGitHub(t, "community.sops") +
+			want: "  # Ours first.\n" + updatetest.FromGitHub(t, "community.sops") +
 				"  - name: '" + cryptoURL + "' # keys\n    type: git\n    version: \"" + commit + "\" # " + version + " # as tested\n  # The rest.\n" +
-				FromGitHub(t, "ansible.posix", "community.general", "community.libvirt") +
-				strings.TrimPrefix(FromGitHub(t, inventoryFiltering), regexp.MustCompile(`^  #.*\n`).FindString(FromGitHub(t, inventoryFiltering))) + "# The end.\n",
+				updatetest.FromGitHub(t, "ansible.posix", "community.general", "community.libvirt") +
+				strings.TrimPrefix(updatetest.FromGitHub(t, inventoryFiltering), regexp.MustCompile(`^  #.*\n`).FindString(updatetest.FromGitHub(t, inventoryFiltering))) + "# The end.\n",
 			install: listInstall,
 		},
 		{
 			name:    "a newer version stays",
 			entries: galaxy("0.0.1", "ansible.posix") + galaxy("999.0.0", "community.general") + galaxy("0.0.1", "community.crypto", "community.libvirt", "community.sops"),
-			want:    FromGitHub(t, "ansible.posix") + galaxy("999.0.0", "community.general") + FromGitHub(t, "community.crypto", "community.libvirt", "community.sops", inventoryFiltering),
+			want:    updatetest.FromGitHub(t, "ansible.posix") + galaxy("999.0.0", "community.general") + updatetest.FromGitHub(t, "community.crypto", "community.libvirt", "community.sops", inventoryFiltering),
 			left: []string{
 				"left community.general in ansible/requirements.yml as it is: 999.0.0 is newer than " + generalVersion + ", which a new project takes from GitHub",
 				taskLeft("community.general", ""),
@@ -84,56 +85,56 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 		},
 		{
 			name:    "a commit behind moves with the version beside it",
-			entries: FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: "+noCommit+" # v0.0.1, as tested", 1),
-			want:    FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: "+commit+" # v"+version+", as tested", 1),
+			entries: updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: "+updatetest.NoCommit+" # v0.0.1, as tested", 1),
+			want:    updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: "+commit+" # v"+version+", as tested", 1),
 			install: listInstall,
 		},
 		{
 			name:    "a commit without a version stays",
-			entries: FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + noVersion,
-			want:    FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + noVersion,
+			entries: updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + noVersion,
+			want:    updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + noVersion,
 			left:    []string{"left community.crypto in ansible/requirements.yml as it is: no comment beside its commit starts with a version to compare"},
 			install: listInstall,
 		},
 		{
 			name:    "a branch stays",
-			entries: FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
-			want:    FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
+			entries: updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
+			want:    updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
 			left:    []string{"left community.crypto in ansible/requirements.yml as it is: its version is not a commit"},
 			install: listInstall,
 		},
 		{
 			name:    "the sixth is not added to a list that did not move",
-			entries: FromGitHub(t, five...),
-			want:    FromGitHub(t, five...),
+			entries: updatetest.FromGitHub(t, five...),
+			want:    updatetest.FromGitHub(t, five...),
 			left:    []string{taskLeft(inventoryFiltering, "")},
 			install: galaxyInstall,
 		},
 		{
 			name:    "a collection the project removed stays out",
 			entries: galaxy("0.0.1", without("community.sops")...),
-			want:    FromGitHub(t, append(without("community.sops"), inventoryFiltering)...),
+			want:    updatetest.FromGitHub(t, append(without("community.sops"), inventoryFiltering)...),
 			left:    []string{taskLeft("community.sops", "")},
 			install: galaxyInstall,
 		},
 		{
 			name:    "the project's own collection may need others",
 			entries: galaxy("0.0.1", five...) + galaxy("1.0.0", "example.own"),
-			want:    FromGitHub(t, append(five, inventoryFiltering)...) + galaxy("1.0.0", "example.own"),
+			want:    updatetest.FromGitHub(t, append(five, inventoryFiltering)...) + galaxy("1.0.0", "example.own"),
 			left:    []string{taskLeft("", "example.own")},
 			install: galaxyInstall,
 		},
 		{
 			name:    "a changed task",
 			entries: galaxy("0.0.1", five...),
-			want:    FromGitHub(t, append(five, inventoryFiltering)...),
+			want:    updatetest.FromGitHub(t, append(five, inventoryFiltering)...),
 			left:    []string{taskLeft("", "")},
 			install: "ansible-galaxy collection install --force -r ansible/requirements.yml -p ansible/collections",
 		},
 		{
 			name:    "the project's own sources are named by line, not by a URL with credentials",
 			entries: galaxy("0.0.1", five...) + "  - name: https://user:secret@example.com/own.git\n    type: git\n    version: main\n  - https://user:secret@example.com/own.tar.gz\n  - example.own:1.0.0\n",
-			want: FromGitHub(t, append(five, inventoryFiltering)...) +
+			want: updatetest.FromGitHub(t, append(five, inventoryFiltering)...) +
 				"  - name: https://user:secret@example.com/own.git\n    type: git\n    version: main\n  - https://user:secret@example.com/own.tar.gz\n  - example.own:1.0.0\n",
 			left:    []string{taskLeft("", "the entry on line 23, the entry on line 26, example.own")},
 			install: galaxyInstall,
@@ -141,21 +142,21 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 		{
 			name:    "a flag of another command is not the install's",
 			entries: galaxy("0.0.1", five...),
-			want:    FromGitHub(t, append(five, inventoryFiltering)...),
+			want:    updatetest.FromGitHub(t, append(five, inventoryFiltering)...),
 			left:    []string{taskLeft("", "")},
 			install: "echo -n installing && " + galaxyInstall + " && echo --no-deps",
 		},
 		{
 			name:    "a changed task that installs the list alone",
 			entries: galaxy("0.0.1", five...),
-			want:    FromGitHub(t, append(five, inventoryFiltering)...),
+			want:    updatetest.FromGitHub(t, append(five, inventoryFiltering)...),
 			install: "echo installing && ansible-galaxy collection install --force -n -r ansible/requirements.yml",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			list := ListAt("v0.2.0", tc.entries)
-			want := ListAt("v0.2.0", tc.want)
+			list := updatetest.ListAt("v0.2.0", tc.entries)
+			want := updatetest.ListAt("v0.2.0", tc.want)
 			mise := legacyText(t, "legacy-mise.toml.tmpl")
 			wantMise := edit(t, mise, galaxyInstall, tc.install)
 			if tc.install != listInstall {

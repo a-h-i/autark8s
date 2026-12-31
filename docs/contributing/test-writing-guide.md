@@ -34,7 +34,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
   | A change to                             | Adds or extends                                                                    |
   | --------------------------------------- | ---------------------------------------------------------------------------------- |
-  | Go code                                 | The package's `*_test.go` ([§5](#5-go-tests))                                      |
+  | Go code                                 | The package's `*_test.go`, or a suite in `cli/tests/` ([§5](#5-go-tests))          |
   | A script                                | Its script test ([§4](#4-script-tests))                                            |
   | A filter plugin of the host collection  | `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests))          |
   | An action plugin of the host collection | Its interface test in `tests/unit/plugins/action/` ([§6](#6-python-unit-tests))    |
@@ -198,11 +198,26 @@ The forms that work with both:
 
 The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage. The CLI's tests also run under Go's race detector each night (`mise run unit:cli-race`), so a test of code that goroutines share calls it from more than one.
 
+### Unit or integration, in the CLI
+
+|           | Unit test                             | Integration test                                                                                                              |
+| --------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Checks    | What one package computes             | A command, or a flow across packages                                                                                          |
+| May use   | Files it writes in a temporary folder | A whole project, stub programs, the real tools                                                                                |
+| Lives     | Beside the code                       | In its area's suite: `cli/tests/ingest/`, `cli/tests/hostremove/` or `cli/tests/update/`                                      |
+| Runs with | `mise run unit:cli`                   | `mise run integration:signals-ingest`, `integration:host-remove` or `integration:update`, all with `mise run 'integration:*'` |
+
+- **A test that runs a command, starts a stub program or drives a project through several packages is an integration test.** A unit test may run `git` on local files, such as a repository it makes; it runs no built CLI, no stub program and no other tool. The other areas' integration tests are still beside the code they test, and run with the unit tests.
+- **A new suite** is a folder in `cli/tests/`, a task in `mise-tasks/integration/`, a name in the matrix of the `integration` job of [check.yaml](../../.github/workflows/check.yaml), and a folder that `unit:cli` leaves out.
+- **Coverage is reported apart** ([testing.md](testing.md#2-where-they-run)). Only the unit tests have a minimum.
+
+### Writing one
+
 - **A unit test may test a package's internals directly,** helpers included, to verify their behaviour. A test of what a command or step does goes through the package's interface, so it survives a refactor.
 - **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.
 - **A helper or a fake that a second package needs moves to a `<package>test` package** ([§3](#3-fakes-and-shared-helpers)). It is not written again.
 - **A test writes a program it will run with `tooltest.WriteProgram`,** never `os.WriteFile`. A process forked by a test running beside it can hold the file open for writing, and running it then fails with `text file busy` ([golang/go#22315](https://github.com/golang/go/issues/22315)). `tooltest.Stub` writes through it.
-- **A branch on the operating system is tested for each one,** by passing the system in. A pull request runs the tests on Linux only; the `macos` job runs only the CLI's tests in `cli/autark8s/` and `cli/internal/`, daily on `main` and by hand.
+- **A branch on the operating system is tested for each one,** by passing the system in. A pull request runs the tests on Linux only; the `macos` job runs only the tests of the CLI's packages with code for macOS, daily on `main` and by hand. A package that gets such code is added to [its list](../../.github/workflows/macos.yaml).
 - **A test that changes the environment, the working folder or a package variable can't run in parallel.** Passing the value in as an argument keeps it parallel. Neither is the rule: take the argument where the function already has a place for it, and the variable where an argument would split a function only for its test.
 
 ## 6. Python unit tests
