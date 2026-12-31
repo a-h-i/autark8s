@@ -217,7 +217,7 @@ func readStacks(root string) ([]lgtmStack, error) {
 	for _, cluster := range all {
 		folder := entail.LGTMFolder(cluster)
 		s := lgtmStack{cluster: cluster, reached: slices.Contains(reached, cluster), broken: map[string][]storepatch.Operation{}, before: kept{}, own: kept{}}
-		if s.patches, err = storepatch.Read(root, cluster, path.Join(folder, entail.Folder)); err != nil {
+		if s.patches, err = storepatch.Read(root, path.Join(folder, entail.Folder), path.Join("kubernetes", cluster, "apps")); err != nil {
 			return nil, err
 		}
 		s.lay()

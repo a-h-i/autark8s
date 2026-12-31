@@ -46,6 +46,7 @@ func syncCommand() *cobra.Command {
 			"A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/" + entail.CredentialFile + "`, from sync when it has no password: the user is the cluster's name and the password is random. " +
 			"Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. " +
 			"For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
+			"The cluster that `observability.ingest` names gets LGTM from sync. Sync writes the starter files of its folders, `apps/lgtm/` and `configs/platform-monitoring/lgtm/`, where there is none, and never over a file of yours. It lists them once the cluster has `infra:envoy-gateway`, every file the folder's kustomization names is there with its values, and no other cluster of the project lists an LGTM. Until then it lists nothing and says what is missing. Nothing takes an LGTM out. " +
 			"It also writes how long every LGTM of the project keeps its telemetry, from `observability.retention` in `autark8s.yaml` and `telemetry.retention` in each cluster's topology file, and names each period that becomes shorter: older data is deleted for good once Flux applies it. " +
 			"While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. " +
 			"When the ingest's address is new, sync names every credential that will be sent there. " +
@@ -93,17 +94,20 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			files, err := entail.For(used, c.Bridge())
+			if check {
+				files, err := entail.For(used, c.Bridge())
+				if err != nil {
+					return err
+				}
+				warn(cmd, p)
+				nameStack(cmd, files)
+				return checkFiles(cluster, files)
+			}
+			files, err := entail.ForSync(cmd.Context(), env, used, c.Bridge())
 			if err != nil {
 				return err
 			}
 			warn(cmd, p)
-			if check {
-				return checkFiles(cluster, files)
-			}
-			if err := files.WithIngestList(cmd.Context(), env); err != nil {
-				return err
-			}
 			if filesOnly {
 				return writeFiles(cmd, env, cluster, files)
 			}
@@ -155,6 +159,7 @@ func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.P
 // nothing.
 func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	nameUnwritten(cmd, cluster, files)
+	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
 	if files.RemovesTopoLVM {
 		nameRemoval(cmd, cluster)
@@ -163,6 +168,13 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
 	nameSnapshots(cmd, cluster, files.Snapshots, true)
 	nameTenants(cmd, files)
+}
+
+// nameStack says what the LGTM of the ingest's cluster waits for, or that the files add it.
+func nameStack(cmd *cobra.Command, files entail.Plan) {
+	for _, line := range report.Stack(files.Stack, files.Tenants) {
+		fmt.Fprintln(cmd.OutOrStdout(), "lgtm: "+line)
+	}
 }
 
 // nameTenants says which tenants leave the ingest, and what its Slack file leaves to do.
@@ -265,6 +277,7 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
+	nameStack(s.cmd, s.files)
 	nameAlloy(s.cmd, s.cluster, s.files)
 	nameTenants(s.cmd, s.files)
 	// This run needs an admin's key, so a list it does not open is worth a line.

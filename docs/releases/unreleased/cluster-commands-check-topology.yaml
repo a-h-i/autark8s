@@ -3,14 +3,14 @@ kind: cli
 body: |-
   Some `autark8s cluster` commands now refuse a cluster's topology file with a fault that `autark8s check` lists, where they carried on before:
 
-  - `signal add`, `signal remove`, `patch add` and `component add <cluster> app:lgtm` refuse a fault anywhere in the file. With `data_disk` written for `data_disks`, `signal add` and `signal remove` planned to take the cluster's storage classes out.
-  - `kubeconfig`, `talosconfig`, `bootstrap`, `upgrade`, `signal list` and `component add` of another component refuse a fault in the settings they use, and give one warning line for a fault elsewhere in the file. `component add` also refuses a setting at the top of the file that autark8s does not know, such as `telemetri`. `upgrade` refuses a `kubernetes_version` without its `v`, such as `1.37.4`, which it accepted before: write `kubernetes_version: v1.37.4`.
+  - `signal add`, `signal remove` and `patch add` refuse a fault anywhere in the file. With `data_disk` written for `data_disks`, `signal add` and `signal remove` planned to take the cluster's storage classes out.
+  - `kubeconfig`, `talosconfig`, `bootstrap`, `upgrade`, `signal list` and `component add` refuse a fault in the settings they use, and give one warning line for a fault elsewhere in the file. `component add` also refuses a setting at the top of the file that autark8s does not know, such as `telemetri`. `upgrade` refuses a `kubernetes_version` without its `v`, such as `1.37.4`, which it accepted before: write `kubernetes_version: v1.37.4`.
   - All of them refuse a file with more than one YAML document.
 
   Some also check `autark8s.yaml`:
 
   - `signal list` refuses a section that autark8s does not know, such as `certficates`, an ingest that is not valid, and a setting in `observability` that is unknown or of the wrong form; it does not check that a period is a day or more. It gives a warning for a fault in another section.
-  - `signal add`, `signal remove` and `component add <cluster> app:lgtm` refuse both, and a fault in `certificates`, `dns`, `repo` or `trust` too, since the files they write are made from these.
+  - `signal add` and `signal remove` refuse both, and a fault in `certificates`, `dns`, `repo` or `trust` too, since the files they write are made from these.
 
   `signal add`, `signal remove`, `patch add` and `component add` refuse when the topology file, or a file of the cluster's layers that they add to, changed since they read it, and when two of these that they would change are links to one.
 

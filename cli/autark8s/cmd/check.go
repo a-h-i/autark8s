@@ -73,7 +73,7 @@ func checkCommand() *cobra.Command {
 				}
 			}
 			if slices.ContainsFunc(results, func(r check.Result) bool { return r.Name == "cluster-files" }) {
-				for _, line := range report.RetentionNotes(env.Root()) {
+				for _, line := range append(report.StackNotes(env.Root()), report.RetentionNotes(env.Root())...) {
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}
