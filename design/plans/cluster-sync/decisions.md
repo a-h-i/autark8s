@@ -44,6 +44,13 @@
 - **Proposed (the line lead, 2026-12-31):** a guard that names `host configure` comes first, and the step in a later iteration.
 - **Rejected:** a play with only the bridge, the firewall and the proxy. It is a second way to set up a host, which can drift from the first.
 
+### Bootstrapping a cluster is part of a sync
+
+- **Decided (the maintainer, 2026-12-31):** `cluster sync` has a sub-plan for the bootstrap.
+- **Why:** with the hosts, the DNS and the machines in the plan, it is the last part of making a cluster outside it.
+- **Proposed (the line lead, 2026-12-31):** the Flux step waits until the cluster's files are pushed, and `cluster bootstrap` stays as a command on the same steps.
+- **Rejected:** a sync that commits and pushes by itself. What reaches the project's `main` is the operator's to decide.
+
 ### `cluster upgrade` stays, on the same parts
 
 - **Decided (the maintainer, 2026-12-31):** it is a command that runs the Kubernetes strategy, with a subset of the gatherers and the same builder.
