@@ -12,7 +12,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
 
-   - To go back a patch on purpose, lower the version and run [`cluster upgrade`](#upgrading-without-a-sync): a sync never goes back a version.
+   - To go back a patch on purpose, lower the version and run [`cluster upgrade`](#upgrading-without-a-sync): a sync never runs an upgrade to an older version.
 
 2. **Sync,** in the project's root:
 
@@ -56,7 +56,7 @@ It says so before it asks, or refuses the plan:
 - **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. A node made again on the newer version can't join an older API server, so follow [When it stops](#when-it-stops).
 - **Etcd has lost its quorum:** recover it first.
 - **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, upgrade, and go on from there.
-- **A node is newer than the file:** no sync goes back a version. A plan that makes and changes no node is refused, in a dry run too. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, run `autark8s cluster upgrade <cluster>`.
+- **A node is newer than the file:** sync runs no upgrade to an older version. A plan that makes and changes no node is refused, in a dry run too: so is one of only DNS, files or host changes, and one that only starts a lost VM on its old disk. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, with no node lost, run `autark8s cluster upgrade <cluster>`.
 - **A node was taken out of the file and Kubernetes still lists it:** the dry run fails, and sync says to run `kubectl delete node <name>` if the node is gone for good.
 
 The rules are in [what sync does with a version](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version).

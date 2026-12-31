@@ -357,6 +357,13 @@ func TestSyncStartsALostNodeWhoseDiskIsThereOnAnyVersion(t *testing.T) {
 	}
 }
 
+func TestSyncOffersNoWayBackBesideALostNode(t *testing.T) {
+	vm := planned{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"create"}, false}
+	p := on(t, "v1.37.3", "v1.37.4", vm)
+	p.silence(wk1)
+	p.refused(t, newerRefused("v1.37.4", "v1.37.3", "To keep what runs, set kubernetes_version to v1.37.4 (the newest the nodes run), then sync again."))
+}
+
 func TestAFailedDryRunNamesANodeTheFileDoesNotListAndTheNextSyncUpgrades(t *testing.T) {
 	p := behindAMinor(t)
 	p.plans(t, machineChange(cp3, false, "delete"))
@@ -576,7 +583,7 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 
 // newerRefused is the refusal of a plan that makes and changes no node while a node is newer than the file.
 func newerRefused(runs, file, way string) string {
-	return "ci runs Kubernetes " + runs + " and its file says " + file + ". No sync goes back a version. " + way
+	return "ci runs Kubernetes " + runs + " and its file says " + file + ". This plan changes no node, so it would not take them back. " + way
 }
 
 // patchBack is the way on for a file a patch behind, where the newest the nodes run is newest.

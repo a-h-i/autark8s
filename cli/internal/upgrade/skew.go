@@ -147,7 +147,7 @@ func (s Skew) due() bool {
 	return semver.MajorMinor(all[0]) != semver.MajorMinor(s.File)
 }
 
-// newer says whether a node runs a newer version than the file's, which no sync goes back from.
+// newer says whether a node runs a newer version than the file's.
 func (s Skew) newer() bool {
 	all := versions(s.Nodes, "")
 	return len(all) > 0 && semver.Compare(all[len(all)-1], s.File) > 0
@@ -271,9 +271,12 @@ func (s Skew) refuseGoingBack() error {
 	newest := runs[len(runs)-1]
 	way, _ := s.wayOn("", ", then sync again.")
 	if semver.MajorMinor(newest) == semver.MajorMinor(s.File) {
-		way = fmt.Sprintf("To keep what runs, %s, then sync again. To go back to %s, run `autark8s cluster upgrade %s`.", s.setNewest(), s.File, s.Cluster)
+		way = fmt.Sprintf("To keep what runs, %s, then sync again.", s.setNewest())
+		if len(s.Lost) == 0 {
+			way += fmt.Sprintf(" To go back to %s, run `autark8s cluster upgrade %s`.", s.File, s.Cluster)
+		}
 	}
-	return fmt.Errorf("%s runs Kubernetes %s and its file says %s. No sync goes back a version. %s", s.Cluster, list(runs), s.File, way)
+	return fmt.Errorf("%s runs Kubernetes %s and its file says %s. This plan changes no node, so it would not take them back. %s", s.Cluster, list(runs), s.File, way)
 }
 
 // setNewest is the change of the file that names what the newest node runs.

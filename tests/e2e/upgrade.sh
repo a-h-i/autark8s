@@ -216,8 +216,8 @@ e2e_judge_upgrade_skew() {
   V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$cluster"
   echo "$out"
   ((status == 1)) || e2e_fail skew "a version behind the nodes with nothing else changed must be refused"
-  grep -qF "small runs Kubernetes $E2E_FROM and its file says v1.36.8. No sync goes back a version." <<<"$out" \
-    || e2e_fail skew "the refusal must say that no sync goes back"
+  grep -qF "small runs Kubernetes $E2E_FROM and its file says v1.36.8. This plan changes no node, so it would not take them back." <<<"$out" \
+    || e2e_fail skew "the refusal must say that the plan takes no node back"
   grep -qF "set kubernetes_version to $E2E_FROM (the newest the nodes run), then sync again." <<<"$out" \
     || e2e_fail skew "the refusal must name the way on"
   e2e_upgrade_run_at skew "$E2E_FROM"
