@@ -14,6 +14,26 @@
 - **Why:** it also covers a driver of one's own.
 - **Rejected:** a table in the CLI, and key names typed by the adopter. The cost accepted is a new ADI operation and a release of all four drivers before v0.3.0.
 
+### A driver's answer is settings and credential types
+
+- **Decided (the maintainer, 2026-12-31):** `describe` answers `settings` and `credential_types`. A credential type has a name and the complete list of its fields, and every driver has at least one type.
+
+  > The names credentials and credentialGroups don't make a lot of sense
+
+  > what we are kinda talking about is config + credential types
+
+  > Yes: settings and credential_types
+
+- **Replaces** a list of shared credentials beside groups of the others. The cost is that a field several types have, such as Azure's `tenant_id`, is in each.
+
+### A setting has one of three data types
+
+- **Decided (the maintainer, 2026-12-31):** a setting has a `data_type`, in place of `kind`: `string`, `number` or `multiline-text`. A credential field has none: it is always a string, and keeps `multiline`.
+
+  > Ok let's do the data_type as described for settings.kind replacement. Lets make field omit a datatype and documented to be string only and keep the multiline true|false
+
+- **Rejected:** a word of the driver's own for anything else. The cost is that a driver can't describe a list, a nested setting or a yes-or-no one.
+
 ### Credentials come from a hidden prompt, a file or stdin
 
 - **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. The command warns to delete a file it was given. autark8s itself writes no plain file.
@@ -49,9 +69,10 @@
 ## Calls made without the maintainer
 
 1. **The command is `autark8s dns infra set`,** after the setting it writes.
-2. **The driver lists its ways of signing in as groups of credentials.** Route 53 takes a key or a role, and Azure a secret or a token file, so "required or optional" alone can't say what to ask for.
+2. **The driver lists more than one type of credential.** Route 53 takes a key or a role, and Azure a secret or a token file, so "required or optional" alone can't say what to ask for.
 3. **mise edits `mise.toml`,** by `mise config set`. The facade and the YAML layer hold YAML only, and mise keeps the comments.
 4. **The pin is the driver's newest release,** written as `<major>.<minor>`. So the CLI holds no driver version either.
 5. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool, and `doctor` would take it for a whole one.
 6. **`--same-credentials` always warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file: Google's does so inside its JSON.
 7. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
+8. **No type's fields, required or optional, contain all the required fields of another type.** A given credential is of the type whose required fields are all there, and without this rule one could fit two. Refusing only equal sets of required fields leaves that open. The conformance test checks it.

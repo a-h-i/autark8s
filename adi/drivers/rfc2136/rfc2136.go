@@ -5,8 +5,7 @@
 // Package rfc2136 is the ADI driver for a DNS server that takes dynamic updates (RFC 2136) and gives zone transfers,
 // both signed with a TSIG key.
 //
-// Settings: server, a host name or an address, and port, 53 when absent. Credentials: tsig_key_name, tsig_secret in
-// base64, and tsig_algorithm, hmac-sha512 when absent. The server must let the key transfer and update the zone.
+// The server must let the key transfer and update the zone.
 package rfc2136
 
 import (
@@ -24,14 +23,14 @@ import (
 )
 
 type settings struct {
-	Server string `json:"server"`
-	Port   uint16 `json:"port"`
+	Server string `json:"server" help:"Host name or address of the primary DNS server"`
+	Port   uint16 `json:"port" adi:"optional" help:"Port of the server; 53 when absent"`
 }
 
 type credentials struct {
-	KeyName   string `json:"tsig_key_name"`
-	Algorithm string `json:"tsig_algorithm"`
-	Secret    string `json:"tsig_secret"`
+	KeyName   string `json:"tsig_key_name" help:"Name of the TSIG key on the server"`
+	Secret    string `json:"tsig_secret" help:"Secret of the TSIG key, in base64"`
+	Algorithm string `json:"tsig_algorithm" adi:"optional" help:"hmac-sha256, hmac-sha384 or hmac-sha512; hmac-sha512 when absent"`
 }
 
 const (
@@ -46,6 +45,7 @@ func Driver(version string) sdk.Driver {
 	return sdk.Driver{
 		Name:         "rfc2136",
 		Version:      version,
+		Description:  sdk.Describe(settings{}, credentials{}, "TSIG key"),
 		Capabilities: func(map[string]any) ([]string, error) { return nil, nil },
 		Open:         open,
 	}

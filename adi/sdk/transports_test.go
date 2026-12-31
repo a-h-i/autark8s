@@ -47,7 +47,7 @@ const (
 )
 
 // account makes a fake provider that holds one zone, and the driver's settings and credentials for it.
-func account(t *testing.T, declares ...any) (provider *adiv1.Provider, state string) {
+func account(t *testing.T, declares ...string) (provider *adiv1.Provider, state string) {
 	t.Helper()
 	state = filepath.Join(t.TempDir(), "state.json")
 	held := fake.NewZone(zone)
@@ -55,7 +55,7 @@ func account(t *testing.T, declares ...any) (provider *adiv1.Provider, state str
 	if err := fake.Write(state, fake.State{Zones: map[string]*fake.Zone{zone: held}}); err != nil {
 		t.Fatal(err)
 	}
-	settings, err := structpb.NewStruct(map[string]any{"state": state, "declares": declares})
+	settings, err := structpb.NewStruct(map[string]any{"state": state, "declares": strings.Join(declares, " ")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ var transports = map[string]func(*testing.T) grpc.ClientConnInterface{
 
 func TestTheFakeDriverConforms(t *testing.T) {
 	for transport, connect := range transports {
-		for name, declares := range map[string][]any{
+		for name, declares := range map[string][]string{
 			"the required core":    {},
 			"every capability":     {sdk.Zones, sdk.WriterGrants, sdk.AtomicBatch},
 			"a part of the others": {sdk.Zones},
@@ -143,6 +143,15 @@ func TestTheFakeDriverConforms(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func TestTheFakeDriverNeedsWhatItSays(t *testing.T) {
+	for transport, connect := range transports {
+		t.Run(transport, func(t *testing.T) {
+			provider, _ := account(t, sdk.Zones)
+			conformance.Omissions(t, connect(t), provider)
+		})
 	}
 }
 
@@ -171,6 +180,7 @@ func TestTransportsAgree(t *testing.T) {
 			request proto.Message
 		}{
 			{"Version", &adiv1.VersionRequest{}},
+			{"Describe", &adiv1.DescribeRequest{}},
 			{"Capabilities", &adiv1.CapabilitiesRequest{Provider: p}},
 			{"RecordsApply", &adiv1.RecordsApplyRequest{Provider: p, Zone: zone, Changes: creates}},
 			{"RecordsApply", &adiv1.RecordsApplyRequest{Provider: p, Zone: zone, Changes: update}},
@@ -227,8 +237,8 @@ func TestTransportsAgree(t *testing.T) {
 			t.Errorf("%s is not called", method.MethodName)
 		}
 	}
-	if succeeded != 15 {
-		t.Errorf("%d calls succeeded, want 15", succeeded)
+	if succeeded != 16 {
+		t.Errorf("%d calls succeeded, want 16", succeeded)
 	}
 }
 
@@ -248,14 +258,21 @@ func exchange(t *testing.T, stdin string, args ...string) (stdout, stderr string
 
 func TestExecOnTheWire(t *testing.T) {
 	_, state := account(t)
-	p := `"provider": {"settings": {"state": "` + state + `", "declares": ["writer-grants"]}, "credentials": {"token": "` + fake.Token + `"}}`
+	p := `"provider": {"settings": {"state": "` + state + `", "declares": "writer-grants"}, "credentials": {"token": "` + fake.Token + `"}}`
 	for _, tc := range []struct {
 		name, operation, stdin string
 		code                   int
 		want                   string
 	}{
 		{"an empty stdin is an empty request", "version", "", 0,
-			`{"driver": "fake", "driverVersion": "1.2.3", "protocols": ["1.0", "1.1"], "transports": ["exec", "grpc"]}`},
+			`{"driver": "fake", "driverVersion": "1.2.3", "protocols": ["1.0", "1.1", "1.2"], "transports": ["exec", "grpc"]}`},
+		{"what the driver takes, on an empty stdin", "describe", "", 0, `{
+			"settings": [
+				{"name": "state", "dataType": "string", "required": true, "help": "File that holds the provider's state"},
+				{"name": "declares", "dataType": "string", "required": false, "help": "Capabilities to declare, with spaces between them; none when absent"},
+				{"name": "panics", "dataType": "number", "required": false, "help": "1 to make records-list panic; 0 when absent"}],
+			"credentialTypes": [{"name": "token", "fields": [
+				{"name": "token", "required": true, "multiline": false, "help": "Token of the account"}]}]}`},
 		{"grant a writer", "writer-grant", `{` + p + `, "zone":"example.com", "principal":"principal-1"}`, 0, `{}`},
 		{"writer grant ownership", "writer-grant-list", `{` + p + `, "zone":"example.com"}`, 0,
 			`{"grants":[{"principal":"principal-1","foreign":false},{"principal":"principal-2","foreign":true}]}`},
@@ -407,7 +424,7 @@ func TestAPanicIsAnInternalErrorOfItsCallAlone(t *testing.T) {
 		t.Run(transport, func(t *testing.T) {
 			healthy, _ := account(t)
 			broken := proto.CloneOf(healthy)
-			broken.Settings.Fields["panics"] = structpb.NewBoolValue(true)
+			broken.Settings.Fields["panics"] = structpb.NewNumberValue(1)
 			driver := adiv1.NewDriverClient(connect(t))
 			_, err := driver.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: broken, Zone: zone})
 			var failure *sdk.Error
