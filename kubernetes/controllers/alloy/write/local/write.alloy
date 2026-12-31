@@ -18,6 +18,8 @@ loki.write "default" {
     url = "http://loki.lgtm.svc.cluster.local:3100/loki/api/v1/push"
     // 0 is no limit: a batch waits for Loki however long it is down.
     max_backoff_retries = 0
+    min_backoff_period  = "500ms"
+    max_backoff_period  = "5m"
     tenant_id           = sys.env("CLUSTER_NAME")
   }
   external_labels = {

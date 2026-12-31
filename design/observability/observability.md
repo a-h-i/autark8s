@@ -102,6 +102,7 @@ Where the ingest is a cluster of the project, both sides of a password are files
 ### When the ingest doesn't answer
 
 - **Logs are retried without a limit,** by a cluster's Alloy, the ingest's own cluster included, and by a host's. The audit log is among them, and an upgrade of the ingest's cluster can outlast Alloy's default of 10 attempts, about 6 minutes, after which it drops the batch.
+- **The periods between retries are stated, not inherited:** from `500ms` up to `5m`. They are Alloy's defaults today, and a change of a default upstream doesn't change ours.
 - **The files are the buffer.** Alloy's queue is small and in memory. Once it is full Alloy stops reading, and goes on from there afterwards. So a restart of Alloy loses the queue, and what the node or host itself discards meanwhile is lost, such as a file rotated twice ([measured](../research/alloy.md#a-writer-that-is-refused)).
 - **All logs of a node or a host wait together,** as they share one writer.
 - **A tenant over its limit of active streams stops a writer.** Loki answers 429, which Alloy retries, so all logs of the node or host wait until the tenant is under the limit ([measured](../research/alloy.md#a-writer-that-is-refused)). That is chosen over a limit on retries, which drops the refused batch and lets the rest go on: an outage is likelier than 5,000 streams, and `AlloyLogsStopped` watches for logs that stop.

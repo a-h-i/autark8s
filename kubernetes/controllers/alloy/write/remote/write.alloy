@@ -21,6 +21,8 @@ loki.write "default" {
     url = sys.env("ALLOY_INGEST_URL") + "/loki/api/v1/push"
     // 0 is no limit: a batch waits for the ingest however long it is down.
     max_backoff_retries = 0
+    min_backoff_period  = "500ms"
+    max_backoff_period  = "5m"
     basic_auth {
       username = sys.env("ALLOY_INGEST_USERNAME")
       password = sys.env("ALLOY_INGEST_PASSWORD")
