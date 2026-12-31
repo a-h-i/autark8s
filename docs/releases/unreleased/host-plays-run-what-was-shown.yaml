@@ -1,7 +1,7 @@
 component: Changed
 kind: host
 body: |-
-  `autark8s host install`, `configure`, `update` and `reboot` read the project again for the real run, so an edit made between the dry run and your yes was applied without having been shown. Now they refuse when a file they used has changed since the dry run, name it, and change nothing. That holds for `autark8s.yaml`, the files under `topology/`, those of `trust.roots`, and the files of variables in `ansible/inventory/group_vars` and `host_vars`. Run the command again to see a new dry run. `autark8s host replace-drive` compares the same before its first write.
+  `autark8s host install`, `configure`, `update` and `reboot` read the project again for the real run, so an edit made between the dry run and your yes was applied without having been shown. Now they refuse when a file they used has changed since the dry run, name it, and change nothing. That holds for `autark8s.yaml`, the files under `topology/`, those of `trust.roots`, and everything in `ansible/inventory/group_vars` and `host_vars`. Run the command again to see a new dry run. `autark8s host replace-drive` compares the same before its first write.
 
   An edit made while a play runs is not caught, as Ansible reads the variables itself.
 

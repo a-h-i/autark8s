@@ -229,7 +229,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	if v.neverAsks || changesNothing {
 		return play(true, dryArgs)
 	}
-	unchanged := held.Watch()
+	unchanged := watch(session, held)
 	if err := play(true, dryArgs); err != nil {
 		return err
 	}
@@ -241,6 +241,14 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		return err
 	}
 	return play(false, extra)
+}
+
+// watch is the comparison to make after the person's yes, or nil where there can be none.
+func watch(session *interact.Session, held ansible.Held) (unchanged func() error) {
+	if !session.CanConfirm() {
+		return nil
+	}
+	return held.Watch()
 }
 
 // playbookValueFlags are ansible-playbook's short flags that take a value, which may follow in the same argument.

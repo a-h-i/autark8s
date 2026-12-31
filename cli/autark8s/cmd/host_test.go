@@ -549,6 +549,9 @@ func TestARealRunIsRefusedWhenTheProjectChangedAfterTheDryRun(t *testing.T) {
 		"a vSwitch":               {"echo '# edited' >>topology/vswitches/v.yaml", "topology/vswitches/v.yaml changed"},
 		"a variable of the hosts": {"echo 'x: 2' >ansible/inventory/group_vars/hosts/mine.yml", "ansible/inventory/group_vars/hosts/mine.yml changed"},
 		"a new file of variables": {"mkdir -p ansible/inventory/host_vars && echo 'x: 1' >ansible/inventory/host_vars/a.yml", "ansible/inventory/host_vars/a.yml changed"},
+		// Ansible loads the folder all in place of all.yml, also when it is empty.
+		"an empty folder that goes":  {"rmdir ansible/inventory/group_vars/all", "ansible/inventory/group_vars/all changed"},
+		"an empty folder that comes": {"mkdir ansible/inventory/group_vars/hosts/all", "ansible/inventory/group_vars/hosts/all changed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, runs := hostProject(t, "a", "b")
@@ -556,6 +559,10 @@ func TestARealRunIsRefusedWhenTheProjectChangedAfterTheDryRun(t *testing.T) {
 			writeFile(t, filepath.Join(root, "autark8s.yaml"), "trust: {roots: [trust/ca.pem]}\n")
 			writeFile(t, filepath.Join(root, "topology", "vswitches", "v.yaml"), "name: v\nvlan: 4000\nclusters: {}\n")
 			writeFile(t, filepath.Join(root, "ansible", "inventory", "group_vars", "hosts", "mine.yml"), "x: 1\n")
+			writeFile(t, filepath.Join(root, "ansible", "inventory", "group_vars", "all.yml"), "x: 1\n")
+			if err := os.Mkdir(filepath.Join(root, "ansible", "inventory", "group_vars", "all"), 0o700); err != nil {
+				t.Fatal(err)
+			}
 			aDryRunThatEdits(t, runs, c.edit)
 			out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a")
 			if err == nil || !strings.Contains(err.Error(), c.says) || !strings.HasSuffix(err.Error(), "nothing was changed: run this again") {
@@ -573,7 +580,7 @@ func TestARealRunIsRefusedWhenTheProjectChangedAfterTheDryRun(t *testing.T) {
 
 func TestARealRunGoesOnAfterAnEditOfWhatNoPlayUses(t *testing.T) {
 	root, runs := hostProject(t, "a")
-	aDryRunThatEdits(t, runs, "mkdir -p ansible/inventory/group_vars && touch README.md ansible/inventory/group_vars/.hosts.yml.swp ansible/inventory/group_vars/hosts.yml~")
+	aDryRunThatEdits(t, runs, "mkdir -p ansible && touch README.md ansible/README.md")
 	if out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "update", "a"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

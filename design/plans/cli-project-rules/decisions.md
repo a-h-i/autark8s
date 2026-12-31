@@ -59,6 +59,7 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
 ### A host play is refused when the project changed after its dry run
 
 - **Decided (the maintainer, 2026-12-31):** "Refuse and ask to run again; the real run only uses what the dry run showed". The plays read the project once, and after the person's yes the command compares the project with what the dry run read.
+- **Variable folders (the lead, 2026-12-31):** anything changed under `group_vars` or `host_vars` refuses, a note included.
 - **Limit (the lead, 2026-12-31):** an edit made after that comparison, while the play runs, is not caught. It is an edit by hand during a running command ([#1899](https://github.com/a-h-i/autark8s/issues/1899)).
 - **Rejected:** a private copy of `group_vars` and `host_vars` for both runs, built only for that limit.
 - **Rejected:** reading the project again for the real run, which could erase drives by a host file that no dry run showed.

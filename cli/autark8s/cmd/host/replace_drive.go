@@ -173,7 +173,7 @@ func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Sessio
 		return err
 	}
 	vars := map[string]any{"replace_drive_old": old, "replace_drive_proof": proof}
-	unchanged := r.held.Watch()
+	unchanged := watch(session, r.held)
 	plan, err := r.play(ctx, true, vars)
 	if err != nil {
 		return err
@@ -200,7 +200,7 @@ func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Sessio
 // fill shows what filling the new drive does, does it on the person's yes, and stays until the system is copied.
 func (r *driveReplacement) fill(ctx context.Context, session *interact.Session, fresh string) error {
 	vars := map[string]any{"replace_drive_new": fresh}
-	unchanged := r.held.Watch()
+	unchanged := watch(session, r.held)
 	plan, err := r.play(ctx, true, vars)
 	if err != nil {
 		return err
