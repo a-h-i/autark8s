@@ -6,6 +6,7 @@
 
 import json
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -107,7 +108,9 @@ def test_invalid_arguments_are_refused_before_work(module, args, check, tmp_path
 
 
 def test_prepare_renders_passphrase_in_memory_and_returns_only_public_key(tmp_path, monkeypatch):
-    write_template(tmp_path)
+    write_template(
+        tmp_path, "passphrase={{ install_ks_passphrase }}\nhost={{ inventory_hostname }}\n" + PLACEHOLDER + "\n"
+    )
     sent = []
 
     def ssh(argv, **kwargs):
@@ -115,15 +118,16 @@ def test_prepare_renders_passphrase_in_memory_and_returns_only_public_key(tmp_pa
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
     monkeypatch.setattr(install_prepare.subprocess, "run", ssh)
-    result = action(install_prepare, PREPARE, tmp_path).run(task_vars={"luks_passphrase": "secret-marker"})
+    result = action(install_prepare, PREPARE, tmp_path).run(
+        task_vars={"luks_passphrase": "secret-marker", "inventory_hostname": "host-1"}
+    )
     assert set(result) == {"changed", "key"}
     assert result["changed"] is True
     assert result["key"].startswith("ssh-ed25519 ")
     assert len(sent) == 1
     assert sent[0][1]["timeout"] == install_prepare.RUN_TIMEOUT
-    assert sent[0][1]["capture_output"] is True
-    assert sent[0][1]["check"] is False
     assert b"passphrase=secret-marker" in sent[0][1]["input"]
+    assert b"host=host-1" in sent[0][1]["input"]
     assert PLACEHOLDER.encode() not in sent[0][1]["input"]
     assert "secret-marker" not in repr(result)
 
@@ -158,9 +162,6 @@ def test_jump_returns_the_real_verdict_from_offline_ssh(tmp_path, monkeypatch):
         calls.append((argv, kwargs))
         assert kwargs["timeout"] == install_jump.RUN_TIMEOUT
         assert kwargs["stdin"] == subprocess.DEVNULL
-        assert kwargs["capture_output"] is True
-        assert kwargs["text"] is True
-        assert kwargs["check"] is False
         command = argv[-1]
         if command == BOOT_ID:
             return subprocess.CompletedProcess(argv, 0, "boot-1\n", "")
@@ -176,7 +177,7 @@ def test_jump_returns_the_real_verdict_from_offline_ssh(tmp_path, monkeypatch):
     assert [argv[-1] for argv, _ in calls] == [BOOT_ID, KEXEC, "true"]
 
 
-def test_jump_ssh_timeout_becomes_a_host_failure(tmp_path, monkeypatch):
+def test_jump_ssh_timeouts_after_firing_are_silent_and_clean_nothing_up(tmp_path, monkeypatch):
     clock = Clock()
     calls = []
 
@@ -206,8 +207,6 @@ def test_prepare_ssh_timeout_is_reported_without_leaking_the_archive(tmp_path, m
     def timeout(argv, **kwargs):
         calls.append((argv, kwargs))
         assert kwargs["timeout"] == install_prepare.RUN_TIMEOUT
-        assert kwargs["capture_output"] is True
-        assert kwargs["check"] is False
         assert b"passphrase=secret-marker" in kwargs["input"]
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
 
@@ -217,6 +216,22 @@ def test_prepare_ssh_timeout_is_reported_without_leaking_the_archive(tmp_path, m
     assert len(calls) == 1
     assert f"ssh did not finish in {install_prepare.RUN_TIMEOUT} seconds" in str(failed.value)
     assert "secret-marker" not in str(failed.value)
+
+
+@pytest.mark.parametrize(
+    "module,stdin,expected_out", [(install_prepare, b"archive-probe", "archive-probe"), (install_jump, None, "empty")]
+)
+def test_ssh_runners_capture_non_utf8_output_from_a_failed_local_process(module, stdin, expected_out, tmp_path):
+    script = tmp_path / "output.py"
+    script.write_text(
+        "import sys\n"
+        "sys.stdout.buffer.write(sys.stdin.buffer.read() or b'empty')\n"
+        "sys.stderr.buffer.write(b'lost \\xff')\n"
+        "sys.exit(255)\n"
+    )
+    argv = [sys.executable, str(script)]
+    result = module._run(argv, stdin) if stdin is not None else module._run(argv)
+    assert result == (255, expected_out, "lost \ufffd")
 
 
 def test_wipe_labels_progress_and_returns_the_host_result(tmp_path, monkeypatch):
