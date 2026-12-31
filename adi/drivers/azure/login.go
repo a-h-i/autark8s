@@ -19,10 +19,10 @@ import (
 )
 
 type credentials struct {
-	TenantID string `json:"tenant_id" help:"Tenant ID of the service principal"`
-	ClientID string `json:"client_id" help:"Application (client) ID of the service principal"`
-	secretLogin
-	federatedLogin
+	TenantID       string `json:"tenant_id" help:"Tenant ID of the service principal"`
+	ClientID       string `json:"client_id" help:"Application (client) ID of the service principal"`
+	secretLogin    `type:"client secret"`
+	federatedLogin `type:"federated token"`
 }
 
 type secretLogin struct {

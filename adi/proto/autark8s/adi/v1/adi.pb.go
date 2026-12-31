@@ -661,7 +661,8 @@ func (*DescribeRequest) Descriptor() ([]byte, []int) {
 
 type DescribeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// In the order to ask for them, as a credential type's fields are. No setting has the name of a credential's field.
+	// In the order to ask for them, as a credential type's fields are. No two have the same name, and none has the name of
+	// a credential's field.
 	Settings []*Setting `protobuf:"bytes,1,rep,name=settings,proto3" json:"settings,omitempty"`
 	// The types of credential the driver takes, at least one, in the order to offer them. An account has one credential,
 	// of one type.
@@ -794,9 +795,11 @@ func (x *Setting) GetHelp() string {
 // One type of credential, such as an access key or a role.
 type CredentialType struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// A few words for a person to choose by, such as `access key`. No two types of a driver have the same.
+	// A few words for a person to choose by, such as `access key`: one line, not blank. No two types of a driver have the
+	// same.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// All that a credential of this type holds, at least one of them required. A field that several types have is in each.
+	// All that a credential of this type holds, at least one of them required. No two have the same name. A field
+	// that several types have is in each.
 	Fields        []*CredentialField `protobuf:"bytes,2,rep,name=fields,proto3" json:"fields,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -21,8 +21,8 @@ import (
 )
 
 type credentials struct {
-	accessKey
-	webIdentity
+	accessKey   `type:"access key"`
+	webIdentity `type:"role"`
 }
 
 type accessKey struct {

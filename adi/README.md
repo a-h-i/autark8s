@@ -44,19 +44,19 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 
      type credentials struct {
          User string `json:"user" help:"Name of the account"`
-         password // a credential type, the first one offered
-         keyFile  // another
+         password `type:"password"` // a credential type, the first one offered
+         keyFile  `type:"key file"` // another
      }
 
-     sdk.Describe(settings{}, credentials{}, "password", "key file")
+     sdk.Describe(settings{}, credentials{})
      ```
 
    - **A key is required** unless its tag `adi` says `optional`. A credential's field whose value can have several lines says `multiline`.
    - **An embedded struct is a credential type,** in the order to offer them. The fields outside the embedded structs are in every type: `user` above is in both. With no embedded struct, the credentials are one type.
-   - **Each type has a name,** a few words for a person to choose by. They are the last arguments, in the order of the structs. The driver panics when it starts if one is missing.
+   - **Each type has a name,** a few words for a person to choose by. An embedded struct has it in its tag `type`. Credentials with no embedded struct have it as the last argument: `sdk.Describe(settings{}, credentials{}, "TSIG key")`. The driver panics when it starts if a name is missing.
    - **A credential is of the type whose required fields are all there.** So each type needs a required field, and no type's fields, required or optional, may contain all the required fields of another: a credential of the one would also fit the other. The conformance test checks both.
    - **In the JSON the types are `credentialTypes`,** each with its `name` and `fields`. The schema calls them `credential_types`.
-   - **`sdk.Describe` takes flat structs only:** exported fields that are strings or numbers, each with its key alone in the tag `json`, and in the credentials embedded structs of such fields, with no tag. The driver panics when it starts on a field of another type, on a missing tag, and on a tag with which `Decode` refuses the key as described, such as `json:"port,string"`.
+   - **`sdk.Describe` takes flat structs only:** exported fields that are strings or numbers, each with its key alone in the tag `json`, and in the credentials embedded structs of such fields, with the tag `type` alone. The driver panics when it starts on a field of another type, on a missing tag, and on a tag with which `Decode` refuses the key as described, such as `json:"port,string"`.
    - **A driver that needs more,** such as a setting that is neither text nor a number, writes its `Description` out, with a kind of its own. A caller that does not know the kind can't ask for the setting.
    - **Without a `Description`** the driver speaks ADI 1.0 and 1.1 only, and does not pass the conformance test.
 2. Implement `sdk.Provider`. Embed `sdk.Unimplemented` for the capabilities it lacks.

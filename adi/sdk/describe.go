@@ -23,14 +23,14 @@ const (
 // Each field has its name in the tag json and its line of help in the tag help. It is required unless the tag adi has
 // the word optional. A credential's field whose value can have several lines has the word multiline there.
 //
-// A struct embedded in credentials is one credential type, which also has the fields outside the embedded structs.
-// Without an embedded struct, credentials is the one type. The names of the types come last, in the structs' order,
-// which is the order to offer them in.
+// A struct embedded in credentials is one credential type, named by the tag type of its field. It also has the fields
+// outside the embedded structs. The structs' order is the order to offer the types in. Without an embedded struct,
+// credentials is the one type, and its name is the last argument.
 //
-// It takes flat structs: exported strings and numbers, and in credentials embedded structs of strings with no tag of
-// their own. It panics on any other field, on a type without a name, and on tags with which Decode would refuse a key it
-// describes. A driver that needs more writes its Description out.
-func Describe(settings, credentials any, typeNames ...string) *adiv1.DescribeResponse {
+// It takes flat structs: exported strings and numbers, and in credentials embedded structs of strings with no other tag.
+// It panics on any other field, on a type without a name, and on tags with which Decode would refuse a key it describes.
+// A driver that needs more writes its Description out.
+func Describe(settings, credentials any, typeName ...string) *adiv1.DescribeResponse {
 	description := &adiv1.DescribeResponse{}
 	given := reflect.TypeOf(settings)
 	for i := range given.NumField() {
@@ -42,23 +42,14 @@ func Describe(settings, credentials any, typeNames ...string) *adiv1.DescribeRes
 		description.Settings = append(description.Settings, &adiv1.Setting{Name: k.name, Kind: kind(field), Required: k.required, Help: k.help})
 	}
 	taken := reflect.TypeOf(credentials)
-	description.CredentialTypes = credentialTypes(taken)
-	if len(typeNames) != len(description.CredentialTypes) {
-		panic(fmt.Sprintf("the credentials have %d types, and %d names are given", len(description.CredentialTypes), len(typeNames)))
-	}
-	for i, name := range typeNames {
-		if name == "" {
-			panic(fmt.Sprintf("the name of credential type %d is empty", i+1))
-		}
-		description.CredentialTypes[i].Name = name
-	}
+	description.CredentialTypes = credentialTypes(taken, typeName)
 	mustDecode(description, given, taken)
 	return description
 }
 
-// credentialTypes gives the types a credentials struct holds, without their names.
-func credentialTypes(credentials reflect.Type) []*adiv1.CredentialType {
-	var embedded []int
+// credentialTypes gives the types a credentials struct holds. The names given are for a struct with no embedded one.
+func credentialTypes(credentials reflect.Type, names []string) []*adiv1.CredentialType {
+	var types []*adiv1.CredentialType
 	for i := range credentials.NumField() {
 		field := credentials.Field(i)
 		if !field.Anonymous {
@@ -67,16 +58,22 @@ func credentialTypes(credentials reflect.Type) []*adiv1.CredentialType {
 		if field.Type.Kind() != reflect.Struct {
 			panic(field.Name + " is embedded, and not a struct")
 		}
-		embedded = append(embedded, i)
+		name := field.Tag.Get("type")
+		if strings.TrimSpace(name) == "" {
+			panic(field.Name + " is embedded, and lacks the tag type with its name")
+		}
+		types = append(types, &adiv1.CredentialType{Name: name, Fields: credentialFields(credentials, i)})
 	}
-	if len(embedded) == 0 {
-		return []*adiv1.CredentialType{{Fields: credentialFields(credentials, -1)}}
+	if len(types) > 0 {
+		if len(names) > 0 {
+			panic("a name is given, and the embedded structs have their own")
+		}
+		return types
 	}
-	var types []*adiv1.CredentialType
-	for _, i := range embedded {
-		types = append(types, &adiv1.CredentialType{Fields: credentialFields(credentials, i)})
+	if len(names) != 1 || strings.TrimSpace(names[0]) == "" {
+		panic(fmt.Sprintf("the credentials are one type, which needs one name, and the names given are %q", names))
 	}
-	return types
+	return []*adiv1.CredentialType{{Name: names[0], Fields: credentialFields(credentials, -1)}}
 }
 
 // credentialFields gives the fields of the type whose embedded struct is at an index, in the struct's order.

@@ -23,10 +23,10 @@ func TestDescribeGivesWhatDecodeReads(t *testing.T) {
 		Hint string `json:"hint" adi:"optional" help:"The hint"`
 	}
 	type credentials struct {
-		User string `json:"user" help:"The user"`
-		secretLogin
-		Key string `json:"key" adi:"optional,multiline" help:"The key"`
-		fileLogin
+		User        string `json:"user" help:"The user"`
+		secretLogin `type:"secret"`
+		Key         string `json:"key" adi:"optional,multiline" help:"The key"`
+		fileLogin   `type:"key file"`
 	}
 	type settings struct {
 		Host  string  `json:"host" help:"The host"`
@@ -53,7 +53,7 @@ func TestDescribeGivesWhatDecodeReads(t *testing.T) {
 			}},
 		},
 	}
-	if got := Describe(settings{}, credentials{}, "secret", "key file"); !proto.Equal(got, want) {
+	if got := Describe(settings{}, credentials{}); !proto.Equal(got, want) {
 		t.Errorf("got  %v\nwant %v", got, want)
 	}
 	var into credentials
@@ -71,13 +71,33 @@ func TestDescribeWithoutAnEmbeddedStructGivesOneType(t *testing.T) {
 	}
 }
 
-type login struct {
-	User string `json:"user" help:"x"`
+func TestATypesNameGoesWithItsStruct(t *testing.T) {
+	password := &adiv1.CredentialType{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", Required: true, Help: "x"}}}
+	token := &adiv1.CredentialType{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", Required: true, Help: "x"}}}
+	for name, tc := range map[string]struct {
+		credentials any
+		want        []*adiv1.CredentialType
+	}{
+		"one order": {struct {
+			login      `type:"password"`
+			tokenLogin `type:"token"`
+		}{}, []*adiv1.CredentialType{password, token}},
+		"the reverse": {struct {
+			tokenLogin `type:"token"`
+			login      `type:"password"`
+		}{}, []*adiv1.CredentialType{token, password}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := &adiv1.DescribeResponse{CredentialTypes: tc.want}
+			if got := Describe(struct{}{}, tc.credentials); !proto.Equal(got, want) {
+				t.Errorf("got  %v\nwant %v", got, want)
+			}
+		})
+	}
 }
 
-type twoLogins struct {
-	login
-	tokenLogin
+type login struct {
+	User string `json:"user" help:"x"`
 }
 
 type tokenLogin struct {
@@ -114,8 +134,8 @@ func TestDescribeRefusesWhatItCannotDescribe(t *testing.T) {
 			Host string `json:"host" adi:"optionl" help:"x"`
 		}{}, none{}, nil, `unknown word "optionl"`},
 		"an embedded struct with a name": {none{}, struct {
-			login `json:"login"`
-		}{}, nil, `unknown field "user"`},
+			login `type:"password" json:"login"`
+		}{}, []string{}, `unknown field "user"`},
 		"an embedded pointer": {none{}, struct{ *login }{}, nil, "not a struct"},
 		"a number as a string": {struct {
 			Port int `json:"port,string" help:"x"`
@@ -123,11 +143,17 @@ func TestDescribeRefusesWhatItCannotDescribe(t *testing.T) {
 		"a field that JSON ignores": {struct {
 			Host string `json:"-" help:"x"`
 		}{}, none{}, nil, `unknown field "-"`},
-		"an unexported field":     {reflect.Zero(unexported).Interface(), none{}, nil, `unknown field "host"`},
-		"no name of the type":     {none{}, login{}, []string{}, "1 types, and 0 names"},
-		"a name too many":         {none{}, login{}, []string{"a", "b"}, "1 types, and 2 names"},
-		"an empty name of a type": {none{}, login{}, []string{""}, "credential type 1 is empty"},
-		"a type without its name": {none{}, twoLogins{}, []string{"a"}, "2 types, and 1 names"},
+		"an unexported field":           {reflect.Zero(unexported).Interface(), none{}, nil, `unknown field "host"`},
+		"a flat type without a name":    {none{}, login{}, []string{}, "needs one name"},
+		"a flat type with two names":    {none{}, login{}, []string{"a", "b"}, "needs one name"},
+		"a flat type with a blank name": {none{}, login{}, []string{" "}, "needs one name"},
+		"an embedded struct without a name": {none{}, struct {
+			login `type:"password"`
+			tokenLogin
+		}{}, []string{}, "tokenLogin is embedded, and lacks the tag type"},
+		"a name beside an embedded struct's": {none{}, struct {
+			login `type:"password"`
+		}{}, nil, "have their own"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {

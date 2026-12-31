@@ -172,7 +172,8 @@ message VersionResponse {
 message DescribeRequest {}
 
 message DescribeResponse {
-  // In the order to ask for them, as a credential type's fields are. No setting has the name of a credential's field.
+  // In the order to ask for them, as a credential type's fields are. No two have the same name, and none has the name of
+  // a credential's field.
   repeated Setting settings = 1;
   // The types of credential the driver takes, at least one, in the order to offer them. An account has one credential,
   // of one type.
@@ -197,9 +198,11 @@ message Setting {
 
 // One type of credential, such as an access key or a role.
 message CredentialType {
-  // A few words for a person to choose by, such as `access key`. No two types of a driver have the same.
+  // A few words for a person to choose by, such as `access key`: one line, not blank. No two types of a driver have the
+  // same.
   string name = 1;
-  // All that a credential of this type holds, at least one of them required. A field that several types have is in each.
+  // All that a credential of this type holds, at least one of them required. No two have the same name. A field
+  // that several types have is in each.
   repeated CredentialField fields = 2;
 }
 
