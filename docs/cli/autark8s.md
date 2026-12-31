@@ -1293,7 +1293,7 @@ Adds `<name>` to `dns.providers` in `autark8s.yaml`, writes the project's creden
 
 `--driver` is one that autark8s publishes, azure, google, rfc2136, route53, or one of your own, which `mise.toml` pins already and which needs `--image`. mise installs the driver, and the driver says which settings and credentials it takes. In a terminal the command asks for them, and does not show the credentials as you type. Elsewhere give each setting with `--setting`, and the credentials with `--credentials`, as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. Never put a credential in `--setting`: the shell keeps it.
 
-For the first provider it also sets the project's domain, which a terminal is asked about. `--infra-zone` and `--infra-parent` set it to that provider's; `--set-infra` alone keeps the zone that is stated. `autark8s dns infra set` changes it later.
+`--infra-zone` and `--infra-parent` also have the provider serve the project's domain, and `--set-infra` alone does that for the zone that is stated. Without them, a terminal asks about the domain while no provider serves it, and a script leaves it as it is. `autark8s dns infra set` changes it later.
 
 It refuses a credentials file that another provider uses, a driver too old to say what it takes, `--infra-parent` when the driver can't make zones, and a driver that can't do what a cluster uses the provider for. It does not ask the provider whether the credentials work.
 

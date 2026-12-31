@@ -52,7 +52,7 @@ func providerAddCommand() *cobra.Command {
 		Long: "Adds `<name>` to `dns.providers` in `" + project.File + "`, writes the project's credentials for it to `dns/<name>.sops.yaml`, encrypted, and pins its driver in `mise.toml` and `mise.lock`. A provider that is there is replaced whole, settings and credentials: what you leave out is dropped.\n\n" +
 			"`--driver` is one that autark8s publishes, " + strings.Join(entail.PlatformDrivers(), ", ") + ", or one of your own, which `mise.toml` pins already and which needs `--image`. mise installs the driver, and the driver says which settings and credentials it takes. " +
 			"In a terminal the command asks for them, and does not show the credentials as you type. Elsewhere give each setting with `--setting`, and the credentials with `--credentials`, as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. Never put a credential in `--setting`: the shell keeps it.\n\n" +
-			"For the first provider it also sets the project's domain, which a terminal is asked about. `--infra-zone` and `--infra-parent` set it to that provider's; `--set-infra` alone keeps the zone that is stated. `autark8s dns infra set` changes it later.\n\n" +
+			"`--infra-zone` and `--infra-parent` also have the provider serve the project's domain, and `--set-infra` alone does that for the zone that is stated. Without them, a terminal asks about the domain while no provider serves it, and a script leaves it as it is. `autark8s dns infra set` changes it later.\n\n" +
 			"It refuses a credentials file that another provider uses, a driver too old to say what it takes, `--infra-parent` when the driver can't make zones, and a driver that can't do what a cluster uses the provider for. It does not ask the provider whether the credentials work.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example: "  autark8s dns provider add main --driver route53\n" +
@@ -223,11 +223,11 @@ func (a *providerAdd) try(d domain) error {
 // askWhatItTakes gets the settings and the credentials the driver takes. Without a terminal one error names all that is missing.
 func (a *providerAdd) askWhatItTakes(driver *dns.Driver, given map[string]string) (values map[string]string, files []string, err error) {
 	ctx, out := a.cmd.Context(), a.cmd.OutOrStdout()
-	accepted, err := driver.Accepts(ctx)
+	takes, err := driver.Settings(ctx) // first: its refusal of an old driver is the one about a provider
 	if err != nil {
 		return nil, nil, err
 	}
-	takes, err := driver.Settings(ctx)
+	accepted, err := driver.Accepts(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -382,8 +382,10 @@ func (a *providerAdd) write(env tool.Env, installed dns.Installed, driver *dns.D
 	if err != nil {
 		return err
 	}
-	for name, text := range installed.Files {
-		a.files.Put(filepath.Join(a.root, name), text)
+	for _, name := range []string{"mise.lock", "mise.toml"} { // the pin last: with it, a run takes the driver as installed and locked
+		if text, ok := installed.Files[name]; ok {
+			a.files.Put(filepath.Join(a.root, name), text)
+		}
 	}
 
 	report.Elsewhere(a.cmd.ErrOrStderr(), a.project)
@@ -392,6 +394,9 @@ func (a *providerAdd) write(env tool.Env, installed dns.Installed, driver *dns.D
 	a.files.Put(filepath.Join(a.root, a.provider.Credentials), sealed)
 	showInfra(a.cmd, infra)
 	a.showDomain(infra)
+	if err := a.warnParent(driver); err != nil {
+		return err
+	}
 
 	yes, err := a.session.Confirm("make these changes?", "nothing changed")
 	if err != nil || !yes {
@@ -436,7 +441,7 @@ func (a *providerAdd) showProvider(change model.ProviderChange) {
 	}
 	fmt.Fprintf(out, "would %s %s\n", action, a.provider.Credentials)
 	if was := change.Was.Credentials; change.Replaced && was != a.provider.Credentials {
-		fmt.Fprintf(out, "info: %s stays, and nothing uses it any more: delete it if you don't need it\n", was)
+		fmt.Fprintf(out, "info: %s uses %s now, and %s is still there\n", a.name, a.provider.Credentials, printable.Text(was))
 	}
 	if !change.Replaced {
 		fmt.Fprintf(out, "would add %s to %s\n", key, project.File)
@@ -477,6 +482,18 @@ func (a *providerAdd) showDomain(infra model.InfraChange) {
 	case a.domain.set && infra.Parent == "":
 		fmt.Fprintf(out, "info: make sure %s exists at %s and is delegated before the first cluster sync\n", infra.Zone, a.name)
 	}
+}
+
+// warnParent says that the domain's parent has no use, when this provider serves the domain and its driver can't make zones.
+func (a *providerAdd) warnParent(driver *dns.Driver) error {
+	stated, err := a.settings.DNS()
+	if err != nil {
+		return err
+	}
+	if infra := stated.Infra; infra.Provider == a.name && infra.Parent != "" && !driver.Has(sdk.Zones) {
+		fmt.Fprintf(a.cmd.ErrOrStderr(), "warning: %s can't make zones, so cluster sync will not make %s at %s or delegate it from %s: make the zone and its delegation by hand\n", dns.Executable(driver.Name), infra.Zone, a.name, infra.Parent)
+	}
+	return nil
 }
 
 // next names what to run after the change: a sync of each cluster whose files follow from it, or the first use of the provider.

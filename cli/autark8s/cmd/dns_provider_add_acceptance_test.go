@@ -307,14 +307,14 @@ func TestScenarioADriverOfOnesOwn(t *testing.T) {
 	p := newProviderProject(t)
 	args := []string{"main", "--driver", "acme", "--setting", "account=one", "--credentials", "-"}
 	p.refused(t, pipedCredentials, append(args, "--image", image), "autark8s-dns-acme", "mise.toml")
-	dnstest.Install(t, "acme")
-	dnstest.Describes(t, "acme")
+	installsDrivers(t, "acme")
+	p.write(t, "mise.toml", strings.Replace(p.read(t, "mise.toml"), "[tool_alias]\n", "[tool_alias]\nautark8s-dns-acme = \"github:acme/drivers\"\n", 1)+"\n[tools.autark8s-dns-acme]\nversion = \"0.3.0\"\n")
 	p.refused(t, pipedCredentials, args, "--image")
-	pins := p.read(t, "mise.toml")
+	pins, lock := p.read(t, "mise.toml"), p.read(t, "mise.lock")
 	out := p.script(t, pipedCredentials, append(args, "--image", image, "--apply")...)
 	contains(t, out, string(os.PathSeparator)+"autark8s-dns-acme")
 	p.states(t, "main", project.DNSProvider{Driver: "acme", Credentials: "dns/main.sops.yaml", Image: image, Settings: map[string]any{"account": "one"}})
-	if p.read(t, "mise.toml") != pins {
-		t.Error("mise.toml changed")
+	if p.read(t, "mise.toml") != pins || p.read(t, "mise.lock") != lock {
+		t.Error("the project's own pin or its lock changed")
 	}
 }

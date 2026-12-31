@@ -31,7 +31,7 @@ type Settings struct {
 
 // Settings asks the driver which settings it takes. It refuses a driver too old to say so, and a type of setting it does not know.
 func (d *Driver) Settings(ctx context.Context) (Settings, error) {
-	answer, err := d.describe(ctx)
+	answer, err := d.describe(ctx, providerByHand)
 	if err != nil {
 		return Settings{}, err
 	}

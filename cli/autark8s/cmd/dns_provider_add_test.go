@@ -131,7 +131,7 @@ func TestProviderAddNamesWhatAnotherDriverLeavesToDo(t *testing.T) {
 	demoCluster(t, p.root, "api_hostname: k8s.demo.infra.example.com\n")
 	p.write(t, "kubernetes/demo/controllers/dns-main.sops.yaml", "made: by-hand\n")
 	out := p.script(t, pipedCredentials, append(args, "main", "--driver", "azure")...)
-	contains(t, out, "driver to azure, in place of route53", "dns/old.sops.yaml stays",
+	contains(t, out, "driver to azure, in place of route53", "main uses dns/main.sops.yaml now, and dns/old.sops.yaml is still there",
 		"autark8s cluster dns writer add demo main", "autark8s cluster sync demo")
 }
 
@@ -147,4 +147,36 @@ func TestProviderAddShowsTheDomainsZoneThatMovesWithTheDomain(t *testing.T) {
 	if got := p.dns(t); got.Infra.Provider != "other" || got.Zones["infra.example.com"].Provider != "other" {
 		t.Errorf("the project states %+v", got)
 	}
+}
+
+func TestProviderAddWarnsThatADomainsParentHasNoUseWithADriverThatCannotMakeZones(t *testing.T) {
+	const warning = "warning: autark8s-dns-route53 can't make zones, so cluster sync will not make infra.example.com at main or delegate it from example.com: make the zone and its delegation by hand"
+	p := newProviderProject(t)
+	args := []string{"main", "--driver", "route53", "--setting", "account=one", "--credentials", "-", "--apply"}
+	if out := p.script(t, pipedCredentials, append(args, "--infra-parent", "example.com")...); strings.Contains(out, "warning:") {
+		t.Errorf("it warns of a driver that can make zones:\n%s", out)
+	}
+	dnstest.Capabilities(t, "route53")
+	contains(t, p.script(t, pipedCredentials, args...), warning)
+	if got := p.dns(t).Infra.Parent; got != "example.com" {
+		t.Errorf("the domain's parent is %q", got)
+	}
+}
+
+func TestProviderAddWritesTheLockBeforeThePin(t *testing.T) {
+	out := newProviderProject(t).script(t, pipedCredentials, "main", "--driver", "route53", "--setting", "account=one", "--credentials", "-", "--apply")
+	contains(t, out, "changed mise.lock\nchanged mise.toml\n")
+}
+
+func TestProviderAddSendsAnOldDriversUserToTheProviderByHand(t *testing.T) {
+	p := newProviderProject(t)
+	dnstest.Install(t, "old")
+	p.refused(t, pipedCredentials, []string{"main", "--driver", "old", "--image", "registry.example.com/old", "--credentials", "-"}, "too old", "/project/dns/#a-provider-by-hand")
+}
+
+func TestProviderAddTakesADriverOfOnesOwnThatIsOnlyOnThePath(t *testing.T) {
+	p := newProviderProject(t)
+	dnstest.Install(t, "acme")
+	dnstest.Describes(t, "acme")
+	p.script(t, pipedCredentials, "main", "--driver", "acme", "--image", "registry.example.com/acme", "--setting", "account=one", "--credentials", "-", "--apply")
 }

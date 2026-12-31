@@ -140,6 +140,7 @@ From a script, every answer is a flag. Without `--apply` it checks everything an
 | Use a driver of your own                           | Pin and install it as `autark8s-dns-<driver>` first, then give `--driver <driver> --image <repository>`. The command leaves its pin alone.                                  |
 
 - **It refuses** a credentials file that another provider uses, `--infra-parent` when the driver can't make zones, and a new driver that can't do what a cluster uses the provider for.
+- **It warns** when the project already states `dns.infra.parent` and the new driver of your domain's provider can't make zones: sync then makes neither the domain's zone nor its delegation, so make them by hand.
 - **It doesn't try the credentials at the provider.** A wrong one shows in the dry run of `autark8s cluster sync`.
 - **When it fails while it writes,** it names the files it wrote. Run the same command again.
 
