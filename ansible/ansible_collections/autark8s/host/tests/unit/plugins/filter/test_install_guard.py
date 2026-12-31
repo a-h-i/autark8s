@@ -438,8 +438,71 @@ def test_the_hosts_address_on_another_nic_is_refused():
     addr[0]["addr_info"][0]["local"] = "198.51.100.11"
     addr.append({"ifname": "eno2", "address": "aa:bb:cc:dd:ee:02", "addr_info": [{"local": HOST, "prefixlen": 26}]})
     assert errors(observed(nics="/sys/class/net/eno1\n/sys/class/net/eno2\n", addr=addr)) == [
-        f"G3 hardware: eno1 doesn't hold the host's address {HOST}"
+        f"G3 hardware: eno1 doesn't hold the host's address {HOST}; eno2 does, which isn't a bridge with eno1 in it"
     ]
+
+
+def device(name, kind=None, master=None, address="02:00:00:00:00:07", holds=None):
+    d = {"ifname": name, "address": address, "addr_info": [{"local": holds, "prefixlen": 26}] if holds else []}
+    return {**d, **({"linkinfo": {"info_kind": kind}} if kind else {}), **({"master": master} if master else {})}
+
+
+def on(holder, *others):
+    """An observation of a server whose address and default route are on the device `holder`."""
+    route = [{"dev": holder["ifname"], "gateway": "198.51.100.1"}]
+    return observed(addr=[holder, *others], route=route)
+
+
+def test_the_hosts_address_on_a_bridge_with_the_card_in_it_is_the_cards():
+    vm = device("tap0", "tun", "vmbr0", "02:00:00:00:00:01")
+    result = guard(on(device("vmbr0", "bridge", holds=HOST), device("eno1", master="vmbr0", address=MAC), vm))
+    assert result["errors"] == []
+    assert result["facts"]["uplink"] == guard()["facts"]["uplink"]
+
+
+@pytest.mark.parametrize(
+    "holder, others",
+    [
+        (("vmbr0", "bridge"), [device("eno1", master="vmbr1", address=MAC)]),
+        (("vmbr0", "bridge"), [device("eno1", address=MAC)]),
+        (("vmbr0", "bridge"), [device("eno1", master="bond0", address=MAC), device("bond0", "bond", "vmbr0")]),
+        (("vmbr0", "bridge"), [device("eno1", address=MAC), device("eno1.5", "vlan", "vmbr0", MAC)]),
+        (("bond0", "bond"), [device("eno1", master="bond0", address=MAC)]),
+        (("eno1.5", "vlan"), [device("eno1", address=MAC)]),
+    ],
+    ids=["another bridge", "no bridge", "a bond in the bridge", "a VLAN in the bridge", "a bond", "a VLAN"],
+)
+def test_the_hosts_address_on_a_device_the_installer_would_not_make_is_refused(holder, others):
+    name, kind = holder
+    assert errors(on(device(name, kind, holds=HOST), *others)) == [
+        f"G3 hardware: eno1 doesn't hold the host's address {HOST}; {name} does, which isn't a bridge with eno1 in it"
+    ]
+
+
+def test_a_default_route_beside_the_bridge_is_refused():
+    observation = observed(addr=[device("vmbr0", "bridge", holds=HOST), device("eno1", master="vmbr0", address=MAC)])
+    assert errors(observation) == ["G3 hardware: no default route goes through vmbr0"]
+
+
+def test_the_bridge_of_a_cluster_on_the_card_is_not_taken_for_the_hosts():
+    cluster = [device("vlan4000", "vlan", "br-vlan4000", MAC), device("br-vlan4000", "bridge", holds="203.0.113.9")]
+    result = guard(observed(addr=[device("eno1", address=MAC, holds=HOST), *cluster]))
+    assert (result["errors"], result["facts"]) == ([], guard()["facts"])
+
+
+def test_a_gateway_other_than_the_host_files_is_a_note_and_the_servers_is_used():
+    result = guard(host=declared(uplink_gateway="198.51.100.62"))
+    assert result["ok"] is True
+    assert result["facts"]["uplink"]["gateway"] == "198.51.100.1"
+    assert (
+        "the host file's gateway is 198.51.100.62, and the server's is 198.51.100.1: "
+        "this can be the wrong server, or one that moved. The installer uses the server's"
+    ) in result["notes"]
+
+
+@pytest.mark.parametrize("gateway", ["198.51.100.1", None])
+def test_the_same_gateway_or_none_in_the_host_file_is_no_note(gateway):
+    assert guard(host=declared(uplink_gateway=gateway))["notes"] == guard()["notes"]
 
 
 def test_the_host_files_mac_matches_in_any_case():
