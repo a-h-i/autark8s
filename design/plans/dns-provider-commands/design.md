@@ -35,17 +35,17 @@ flowchart LR
 
 One method for each change to the project, whichever command makes it. "Callers" are the commands of the tree.
 
-| On         | Method                        | Does                                                                                     | Callers                                     |
-| ---------- | ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `Settings` | `DNS()`                       | the project's DNS, parsed and judged, with changes not saved yet                         | every `add` command, the lists              |
-| `Settings` | `SetProvider(name, provider)` | states a provider, or replaces it whole                                                  | `dns provider add`                          |
-| `Settings` | `SetInfra(zone, provider)`    | exists                                                                                   | `dns infra set`, `dns provider add`         |
-| `Settings` | `AddZone(name, zone)`         | states a zone, and its parent when that is missing                                       | `dns zone add`, `cluster dns add`           |
-| `Settings` | `RemoveZone(name)`            | takes a zone out                                                                         | `dns zone remove`                           |
-| `Cluster`  | `AddAppZone`, `RemoveAppZone` | changes `dns.app_zones`; the last zone at a provider takes its `dns.writers` entry along | `cluster dns add`, `remove`                 |
-| `Cluster`  | `SetWriter(provider, writer)` | the identity, the encrypted Secret or both; what is empty stays as it is                 | `cluster dns writer add`, `cluster dns add` |
-| `Cluster`  | `RemoveWriter(provider)`      | takes out the entry, the file and its line in `kustomization.yaml`                       | `cluster dns writer remove`                 |
-| `Project`  | `DNSUse()`                    | for each cluster, the zones it writes, by provider, with the writer                      | the four `list` commands, `dns zone remove` |
+| On         | Method                             | Does                                                                                       | Callers                                     |
+| ---------- | ---------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `Settings` | `DNS()`                            | the project's DNS, parsed and judged, with changes not saved yet                           | every `add` command, the lists              |
+| `Settings` | `SetProvider(name, provider)`      | states a provider, or replaces it whole                                                    | `dns provider add`                          |
+| `Settings` | `SetInfra(zone, provider, parent)` | exists; `parent` is new. It states a parent zone that `dns.zones` lacks, as `AddZone` does | `dns infra set`, `dns provider add`         |
+| `Settings` | `AddZone(name, zone)`              | states a zone, and its parent when that is missing                                         | `dns zone add`, `cluster dns add`           |
+| `Settings` | `RemoveZone(name)`                 | takes a zone out                                                                           | `dns zone remove`                           |
+| `Cluster`  | `AddAppZone`, `RemoveAppZone`      | changes `dns.app_zones`; the last zone at a provider takes its `dns.writers` entry along   | `cluster dns add`, `remove`                 |
+| `Cluster`  | `SetWriter(provider, writer)`      | the identity, the encrypted Secret or both; what is empty stays as it is                   | `cluster dns writer add`, `cluster dns add` |
+| `Cluster`  | `RemoveWriter(provider)`           | takes out the entry, the file and its line in `kustomization.yaml`                         | `cluster dns writer remove`                 |
+| `Project`  | `DNSUse()`                         | for each cluster, the zones it writes, by provider, with the writer                        | the four `list` commands, `dns zone remove` |
 
 Each change returns what it was and what it is, as `InfraChange` and `SignalChange` do, and the command prints that.
 
@@ -55,19 +55,20 @@ Each change returns what it was and what it is, as `InfraChange` and `SignalChan
 
 ### Where each rule lives
 
-| Rule                                                                                                      | Home                                 | State                                                              |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------ |
-| Names, a zone's provider exists, a parent is stated and above its zone                                    | `project.DNS`                        | exists                                                             |
-| Two providers for one name, a zone between two of another provider                                        | `project` and `internal/dns`         | exists                                                             |
-| A `parent` needs a driver that makes zones; a writer's identity needs one that grants                     | `internal/dns`                       | exists; `dns zone add`, which has no cluster, calls the same check |
-| `dns.infra` fits every cluster                                                                            | `Settings.SetInfra`                  | exists                                                             |
-| The only provider is the default; a missing one names `dns provider add`                                  | `Settings.AddZone`                   | new                                                                |
-| A zone that is stated with another provider or parent is refused, naming what is stated                   | `Settings.AddZone`                   | new                                                                |
-| A provider that is replaced still fits every cluster that uses it: zones made by sync, identities granted | `internal/dns`, run for each of them | new                                                                |
-| A credentials file that another provider uses is not replaced                                             | `Settings.SetProvider`               | new                                                                |
-| A zone that a cluster or a child zone uses is not removed                                                 | `Settings.RemoveZone`                | new                                                                |
-| Which settings and credentials a driver takes, their types, and what is missing                           | `internal/dns`, from `describe`      | new                                                                |
-| A credential is written only encrypted                                                                    | `internal/secrets`                   | stronger                                                           |
+| Rule                                                                                                      | Home                                 | State                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------- |
+| Names, a zone's provider exists, a parent is stated and above its zone                                    | `project.DNS`                        | exists                                                                                 |
+| Two providers for one name, a zone between two of another provider                                        | `project` and `internal/dns`         | exists                                                                                 |
+| A `parent` needs a driver that makes zones; a writer's identity needs one that grants                     | `internal/dns`                       | exists; `dns zone add` and `dns infra set`, which have no cluster, call the same check |
+| `dns.infra.parent` is above the domain, also when the domain changes                                      | `project.DNS`                        | new, with [#2157](https://github.com/a-h-i/autark8s/pull/2157)                         |
+| `dns.infra` fits every cluster                                                                            | `Settings.SetInfra`                  | exists                                                                                 |
+| The only provider is the default; a missing one names `dns provider add`                                  | `Settings.AddZone`                   | new                                                                                    |
+| A zone that is stated with another provider or parent is refused, naming what is stated                   | `Settings.AddZone`                   | new                                                                                    |
+| A provider that is replaced still fits every cluster that uses it: zones made by sync, identities granted | `internal/dns`, run for each of them | new                                                                                    |
+| A credentials file that another provider uses is not replaced                                             | `Settings.SetProvider`               | new                                                                                    |
+| A zone that a cluster, a child zone or `dns.infra.parent` uses is not removed                             | `Settings.RemoveZone`                | new                                                                                    |
+| Which settings and credentials a driver takes, their types, and what is missing                           | `internal/dns`, from `describe`      | new                                                                                    |
+| A credential is written only encrypted                                                                    | `internal/secrets`                   | stronger                                                                               |
 
 The rules that need a driver stay in `internal/dns`, which imports the facade; the facade can't import it back. `dns.For` already runs them on a cluster with unsaved changes, so `cluster dns add` gets them without a second copy.
 
@@ -102,24 +103,24 @@ One input, for `dns provider add`, `cluster dns writer add` and `cluster dns add
 - **A dry run, a no, Ctrl-C or a failure before step 4 writes** puts `mise.toml` and `mise.lock` back, each only if it is still as the command wrote it. One that changed is left, and named. The driver stays in mise's own folder. After the first write nothing is undone, and the command says to run it again.
 - **A built-in driver's pin follows from its name:** the alias to the repository autark8s is pinned from, `version_prefix` `adi/drivers/<driver>/v`, `matching_regex` `^autark8s-dns-<driver>-`, and as `version` the newest release's `<major>.<minor>`. A pin that is there is used as it is.
 - **A driver of one's own** is pinned by the adopter first and given with `--image`. The command says which file it runs, and leaves `mise.toml` alone.
-- **The domain:** `--infra-zone` and `--set-infra`, or a prompt when the project has no `dns.infra.provider`. Without a terminal and without the flags, `dns.infra` stays as it is and the command names `dns infra set`.
+- **The domain:** `--infra-zone`, `--infra-parent` and `--set-infra`, or a prompt when the project has no `dns.infra.provider`. Without a terminal and without the flags, `dns.infra` stays as it is and the command names `dns infra set`.
 
 ## Iterations
 
 Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)) and 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
-| #   | Iteration                                                                    | Size   | After | Can run beside |
-| --- | ---------------------------------------------------------------------------- | ------ | ----- | -------------- |
-| 3   | `cluster dns writer add`                                                     | large  |       | 5              |
-| 4   | `dns provider add`, with the domain                                          | large  | 3     | 5, 6           |
-| 5   | `dns zone add`                                                               | small  |       | 3, 4           |
-| 6   | `cluster dns add`                                                            | medium | 3, 5  | 4              |
-| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove`         | medium | 6     | 9              |
-| 8   | The four `list` commands                                                     | small  | 7     | 9              |
-| 9   | `cluster add` fills in `--api-hostname`; it and `cluster sync` name commands | small  | 4, 6  | 7, 8           |
-| 10  | `docs/project/dns.md` rewritten around the journeys                          | small  | 8, 9  |                |
+| #   | Iteration                                                                    | Size   | After                                                | Can run beside |
+| --- | ---------------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
+| 3   | `cluster dns writer add`                                                     | large  |                                                      | 5              |
+| 4   | `dns provider add`, with the domain                                          | large  | 3, 5                                                 | 6              |
+| 5   | `dns zone add`, and `dns infra set --parent`                                 | small  | [#2157](https://github.com/a-h-i/autark8s/pull/2157) | 3              |
+| 6   | `cluster dns add`                                                            | medium | 3, 5                                                 | 4              |
+| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove`         | medium | 6                                                    | 9              |
+| 8   | The four `list` commands                                                     | small  | 7                                                    | 9              |
+| 9   | `cluster add` fills in `--api-hostname`; it and `cluster sync` name commands | small  | 4, 6                                                 | 7, 8           |
+| 10  | `docs/project/dns.md` rewritten around the journeys                          | small  | 8, 9                                                 |                |
 
-**v0.3.0 waits for all of them** ([the decision](decisions.md#v030-waits-for-every-iteration)). Side by side they are five steps: 3 with 5, 4 with 6, 7 with 9, 8, then 10. The longest chain is 3, 6, 7, 8, 10, so 3 is the one to start first. 4 waits for 3, since they share the credentials input.
+**v0.3.0 waits for all of them** ([the decision](decisions.md#v030-waits-for-every-iteration)). Side by side they are five steps: 3 with 5, 4 with 6, 7 with 9, 8, then 10. The longest chain is 3, 6, 7, 8, 10, so 3 is the one to start first. 4 waits for 3, since they share the credentials input, and for 5, which brings the domain's parent.
 
 **No remove verb has to come early.** Before a commit, git takes back what an `add` wrote. After it, the edits by hand are today's, and sync refuses the likely mistakes by name: a `dns.writers` entry with no zone, and a listed writer file that is gone. A zone made at a provider is not deleted by any verb.
 
@@ -144,12 +145,12 @@ Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/20
   - The environment read before the install does not have the driver on its `PATH`.
   - A provider that exists is replaced whole: an optional value left out is dropped, and the preview shows it. Its settings and image are in the files of each cluster that uses it, so the command ends with the clusters to sync. With another driver it also names the writers to give again, whose files hold the old driver's names.
 
-### 5. `dns zone add`
+### 5. `dns zone add`, and `dns infra set --parent`
 
-- **Outcome:** a zone is stated by a command, the domain's own zone with a parent included.
-- **Holds:** `AddZone`.
-- **Shown by:** a zone with a missing parent: both are in the preview, and `cluster sync` makes the zone.
-- **Watch:** sync makes the domain's zone from its `parent` only once [#2157](https://github.com/a-h-i/autark8s/pull/2157) is merged.
+- **Outcome:** an app zone is stated by a command, and so is the parent that sync makes the domain's zone from.
+- **Holds:** `AddZone`, and the parent in `SetInfra`, which iteration 4 uses for `--infra-parent`.
+- **Shown by:** a zone, and then the domain, with a parent the project lacks: the preview has both entries, and `cluster sync` makes the zone.
+- **Watch:** `dns.infra.parent` comes with [#2157](https://github.com/a-h-i/autark8s/pull/2157), so `--parent` on `dns infra set` waits for its merge. `dns.zones` is for app zones and their parents, and the domain needs no entry there.
 
 ### 6. `cluster dns add`
 
@@ -172,7 +173,7 @@ Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/20
 1. **The four driver releases.** The notes are merged ([#2161](https://github.com/a-h-i/autark8s/pull/2161)): azure, google and route53 0.3.0, rfc2136 0.2.0. Each driver's `adi-live-<driver>` run on the commit is green. **Owner only:** the four signed tags.
 2. **A day passes.** mise does not take a younger release, so until then `dns provider add` would pin the old driver and refuse it. The tags can go before any iteration is built.
 3. **The reference project's driver pin and lock are raised,** and iteration 4 is walked by hand on the published drivers.
-4. **[#2156](https://github.com/a-h-i/autark8s/pull/2156) and [#2157](https://github.com/a-h-i/autark8s/pull/2157) are built apart from this plan.** No build waits for them, but the domain's zone with a `parent` needs the second.
+4. **[#2156](https://github.com/a-h-i/autark8s/pull/2156) and [#2157](https://github.com/a-h-i/autark8s/pull/2157) are built apart from this plan.** Iteration 5 waits for the second, which brings `dns.infra.parent`.
 
 ## Proof
 
