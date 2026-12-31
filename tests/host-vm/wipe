@@ -12,8 +12,9 @@
 #   - `autark8s host replace-drive` takes a drive out, and fills one that was in another server, with a power cut in the middle
 #     (tests/host-vm/replace.sh).
 #   - Before the wipe, the host boots with one of its two system drives gone, then with
-#     the other one gone (vm_boot_alone in tests/host-vm/vm.sh). With both back, the dry run
-#     of `autark8s host configure` must accept it.
+#     the other one gone, each time with UEFI and with BIOS (vm_boot_alone in tests/host-vm/vm.sh). With both back, it starts
+#     with BIOS, where `autark8s host prove mirror` must pass, and with UEFI again, where the dry run of
+#     `autark8s host configure` must accept it.
 #   - Known text is written where no encryption hides it, and every disk image, read
 #     from outside, must fail the check that a wiped one passes.
 #   - The preview must name every drive and the VM, and the host must run on.
@@ -142,6 +143,9 @@ replace_old "$state/tree-head"
 replace_foreign
 replace_new "$state/tree-head"
 vm_boot_alone "$state/tree-head"
+vm_boot_other "$state/tree-head"
+vm_with_ssh tree_host "$state/tree-head" prove mirror "$HOST_VM_NAME" >&2 || vm_die "autark8s host prove mirror did not pass on the host started with BIOS"
+vm_boot_other "$state/tree-head"
 vm_say "host configure's dry run, after those boots"
 tree_play "$state/tree-head" host "$state/host-again.log" || {
   tail -n 40 "$state/host-again.log" >&2

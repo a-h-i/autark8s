@@ -78,7 +78,6 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
     echo "$output" | tail -n 30; return 1
   }
   grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_SERVER/ks.cfg"
-  grep -qx 'array_numbers=(1 2 3)' "$STUB_SERVER/ks.cfg"
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]
   [[ "$output" != *"Say what the install repaired"*"install: "* ]]

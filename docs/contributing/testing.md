@@ -63,7 +63,8 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 - **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them in CI. By hand, `tests/e2e/run cluster` applies the small cluster's platform manifests through Flux on Talos VMs, and the ADI bridge's live test applies its own in kind.
 - **A wipe of real drives.** The VM test reads a wiped disk from outside. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
-  - The BIOS scenarios have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
+  - The BIOS scenarios install on virtio drives, so no install that runs on BIOS has an NVMe drive. A host installed with UEFI on NVMe drives is started with BIOS.
+  - Whether a real server's UEFI finds `EFI/BOOT/BOOTX64.EFI`, which a host installed with BIOS relies on at its first start with UEFI, and Secure Boot.
   - An install over a running host is shown on a UEFI mirror only.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
   - A member of `/boot`'s array that the install adds back is shown on BIOS, where the test takes it out while the packages install. A member of the root's or the EFI partition's array, and an install that refuses, are run on stubs only.

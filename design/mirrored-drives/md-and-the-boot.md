@@ -12,6 +12,8 @@ The HDD host and the NVMe host were installed with Hetzner's `installimage`, bef
 
 ## What our own install leaves
 
+- **Each drive has both boot loaders,** and a host starts from either drive in either mode, whichever it was installed in. V (VM, 2026-12-31: `tests/host-vm/install bios-mirror` and `tests/host-vm/wipe`).
+- **A host installed with BIOS gets a boot entry at its first start with UEFI.** The firmware starts `EFI/BOOT/BOOTX64.EFI`, and an `AlmaLinux` entry for that drive's EFI partition is there afterwards. V (VM with one drive, 2026-12-31: `efibootmgr`). Shim's fallback loader writes it. I
 - **The root's array and a volume group's have a write-intent bitmap; `/boot` and the EFI partition have none.** An unclean shutdown can make those two sync again in full: `system.boot_gib` for `/boot`, and 256 MiB for `esp` on UEFI. A root that our own install made up to 2026-12-29 has none either, and it isn't added there ([why](replace-drive.md#with-a-bitmap-and-without)). V (VM: `/proc/mdstat`); V (code): `kickstart-pre.sh`, `tasks/ops/create_array.yml`, `host.schema.json`.
 - **An EFI partition's member reads as two things:** `wipefs` finds `linux_raid_member` and `vfat` on it, where `lsblk` shows one. The storage planner accepts exactly that pair on a member of the `/boot/efi` array, and refuses any other disagreement between the two tools. V (HDD host and VM).
 - **`/etc/mdadm.conf` holds two kinds of `ARRAY` line:** Anaconda's for the arrays the install made, by UUID, and the storage role's for the volume groups' between its markers. The initramfs holds a copy. V (VM: `lsinitrd -f etc/mdadm.conf`).
@@ -81,6 +83,9 @@ What a host installed before our own installer has, on BIOS. UEFI was not looked
 
 - **`grub2-install --target=i386-pc` run while the arrays rebuilt printed, twice, ``grub2-install: warning: Couldn't find physical volume `(null)'. Some modules may be missing from core image..``,** then `Installation finished. No error reported.` The core image it wrote was byte for byte the one on the other drive. Run after every array was `[UU]`, it printed no warning. V (as built).
 - **A core image's first sector names the rest of it:** its bytes 500 to 507 hold the sector the rest starts at on that drive, and bytes 508 and 509 the number of sectors that follow. Embedded in a BIOS boot partition it is twice the size of `core.img`, the second half being error-correction codes, and the partition is zero after it. With the partition at sector 2048 and at sector 4096, the first sectors differ and every sector after them is the same. V (as built: `grub2-bios-setup` of grub2 2.12 into image files on a workstation, read with `od` and `sha256sum`; and on mirrored hosts with grub2-pc 2.12-56.el10: the partition at sector 2048, the rest named at 2049, 157 sectors, the same on the two drives of a host); V (code): https://cgit.git.savannah.gnu.org/cgit/grub.git/plain/grub-core/boot/i386/pc/diskboot.S?h=grub-2.12 (`blocklist_default_start`, `blocklist_default_len`), https://raw.githubusercontent.com/rhboot/grub2/grub-2.12/util/setup.c (`save_blocklists`, `maxsec`, `grub_reed_solomon_add_redundancy`)
+
+- **`grub2-install --target=i386-pc` works on a host started with UEFI,** and on a drive with sectors of 4096 bytes. The BIOS boot partition at sector 34 takes the core image. V (VM, 2026-12-31: grub2-pc 2.12-56.el10_3.1, a loop device of each sector size).
+- **What `grub2-install` puts in `/boot/grub2/i386-pc` is the package's:** its modules, lists and `boot.img` equal those in `/usr/lib/grub/i386-pc` byte for byte. It doesn't copy `kernel.img`, `diskboot.img` and `lzma_decompress.img`, of which it makes `core.img`. A second run writes the same `core.img`. V (the same VM).
 
 ## How long it takes
 

@@ -11,9 +11,22 @@ A host with an encrypted root boots in two stages ([an encrypted root, and its u
 
 A host whose system is on a mirror (`storage.system.on` names an array) boots the same way:
 
-- The boot loader is on every drive of the mirror, so the firmware boots from either.
+- The boot loaders are on every drive of the mirror, so the firmware boots from either.
 - The initramfs assembles the arrays the command line names with `rd.md.uuid=`, then asks for the root's passphrase.
 - With a drive whose members were removed from the arrays first (`mdadm --fail --remove`), it doesn't wait: the root's array starts a few seconds into the boot. Only a member the arrays still expect and that is missing, such as a drive that died between a shutdown and the boot, makes it wait, up to two thirds of `rd.retry`, before it starts the root's array degraded. In a VM the passphrase prompt came 131 seconds into such a boot.
+
+**BIOS or UEFI:** a host that `autark8s host install` set up with v0.3 or later starts with either, from each system drive. A firmware switched from one to the other, or the drives moved to another server, still start it. A host from an earlier release, or from Hetzner's `installimage`, has one boot loader and starts only in the mode it was installed in. Nothing converts it but a new install.
+
+### What `prove mirror` says of the boot loaders
+
+`autark8s host prove mirror <host>` looks at the boot loader of the mode the host runs in, and on a host with both at the other one too:
+
+- **It fails when one is missing,** and names the drive and the boot loader. [Write the BIOS boot loader or the boot entry again](../procedures/replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays).
+- **It fails when a file is missing from the EFI partition,** and names the file. `dnf reinstall shim-x64 grub2-efi-x64` on the host puts them all back, `EFI/BOOT/BOOTX64.EFI` too.
+- **It fails when the drives have different BIOS boot loaders.** One that is older than GRUB's files in `/boot` may not start.
+- **It warns when the BIOS boot loader is the same on every drive and older than the installed package.** The host still starts with it, without the package's fixes. Writing it again on each drive brings it up to date.
+- **On a host that runs with BIOS it says nothing of boot entries,** which can't be read there. It checks that `EFI/BOOT/BOOTX64.EFI` is on the EFI partition, the file UEFI falls back to.
+- **After a host installed with BIOS has started with UEFI,** it fails for a drive without a boot entry. The host starts, and [the entry is made by hand](../procedures/replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays).
 
 ## Which stage is it in
 
@@ -150,7 +163,7 @@ What you can do depends on what the provider gives besides SSH.
 
 ## Write the boot loader from a rescue system
 
-For a BIOS host whose GRUB is missing from a drive the firmware starts from, such as a console that stops at `GRUB`. Run on mirrored hosts in a VM, with an encrypted root and without, from AlmaLinux's installer. In the rescue system, as root:
+For a host started with BIOS whose GRUB is missing from a drive the firmware starts from, such as a console that stops at `GRUB`. Run on mirrored hosts in a VM, with an encrypted root and without, from AlmaLinux's installer. In the rescue system, as root:
 
 ```sh
 mdadm --assemble --scan

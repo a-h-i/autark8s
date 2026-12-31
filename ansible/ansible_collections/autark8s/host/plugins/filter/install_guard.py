@@ -449,7 +449,7 @@ class Guard:
         boot, root, size = system.get("boot_gib"), system.get("root_gib"), self.disks[dev].get("size")
         if not all(isinstance(v, int) and not isinstance(v, bool) for v in (boot, root, size)):
             return []
-        need = 1 + (1 if self.firmware == "bios" else 256) + (boot + root) * 1024 + 1
+        need = 1 + 256 + (boot + root) * 1024 + 1
         if size // 2**20 >= need:
             return []
         return [
