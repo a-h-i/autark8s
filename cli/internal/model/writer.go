@@ -55,6 +55,37 @@ func (c *Cluster) WrittenProviders() ([]string, error) {
 	return dns.WrittenProviders(stated.DNS.AppZones), err
 }
 
+// AddAppZone puts the zone after those of dns.app_zones, unless it is there, and says whether it did.
+func (c *Cluster) AddAppZone(name string) (bool, error) {
+	stated, err := c.Read("dns")
+	if err != nil || slices.Contains(stated.DNS.AppZones, name) {
+		return false, err
+	}
+	return true, c.edit(func(root *yamledit.Node) { root.Append(name, "dns", "app_zones") }, "dns")
+}
+
+// ClustersNaming are the other clusters that name the zone in dns.app_zones; one whose file can't be read is left out.
+func (c *Cluster) ClustersNaming(zone string) ([]string, error) {
+	names, err := c.project.Clusters()
+	if err != nil {
+		return nil, err
+	}
+	var naming []string
+	for _, name := range names {
+		if name == c.name {
+			continue
+		}
+		other, err := c.project.Cluster(name)
+		if err != nil {
+			continue
+		}
+		if stated, err := other.Read("dns"); err == nil && slices.Contains(stated.DNS.AppZones, zone) {
+			naming = append(naming, name)
+		}
+	}
+	return naming, nil
+}
+
 // Writer is what the cluster has of its writer at the provider. It refuses a provider that the project lacks, and one the cluster
 // writes no zone at.
 func (c *Cluster) Writer(provider string) (StatedWriter, error) {

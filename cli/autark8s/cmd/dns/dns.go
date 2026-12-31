@@ -108,7 +108,7 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 		return nil
 	}
 	if change.ParentAdded {
-		showParent(cmd, change.Parent, change.Provider)
+		report.ParentAdded(out, change.Parent, change.Provider)
 	}
 	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
 	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)

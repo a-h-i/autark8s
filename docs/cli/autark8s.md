@@ -459,7 +459,59 @@ Say how a cluster writes its DNS
 **SEE ALSO**
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster dns add](#autark8s-cluster-dns-add)	 - Give a cluster's apps names in a zone
 * [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
+
+## autark8s cluster dns add
+
+Give a cluster's apps names in a zone
+
+**Synopsis**
+
+Adds `<zone>` to `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A zone that `dns.zones` in `autark8s.yaml` lacks is added there too, as `autark8s dns zone add` does, with its `--parent` when you give one; comments and layout of the changed files may change.
+
+When the cluster has no writer at the zone's provider, the command makes it, as `autark8s cluster dns writer add` does: `--writer`, `--credentials` and `--same-credentials` are that command's. A writer file that is there is not asked about, and is replaced only when `--credentials` or `--same-credentials` is given.
+
+`--provider` is needed for a new zone when the project has several. A zone that the project states needs neither `--provider` nor `--parent`.
+
+It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, `--writer` when it can't grant one its zones, and what `cluster sync` would refuse of the cluster's DNS.
+
+It shows everything it would write before it asks. In a terminal it asks for what is missing; elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.
+
+```text
+autark8s cluster dns add <cluster> <zone> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster dns add ci apps.example.com
+  autark8s cluster dns add ci apps.example.com --parent example.com --credentials writer.yaml
+  secret-tool lookup dns ci | autark8s cluster dns add ci apps.example.com --provider main --credentials - --apply
+  autark8s cluster dns add ci staging.example.com --apply
+```
+
+**Options**
+
+```text
+      --apply                make the change without asking; outside a terminal the change is made only with it
+      --credentials string   the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them
+  -h, --help                 help for add
+      --parent string        the zone above a new zone that sync delegates it from, such as example.com
+      --provider string      the entry of dns.providers that serves a new zone; needed when the project has several
+      --same-credentials     copy the project's own credentials for the provider
+      --writer string        the identity that sync grants the cluster's zones to, in the form the driver takes
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
 
 ## autark8s cluster dns writer
 

@@ -6,6 +6,7 @@ package cluster
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -27,6 +29,8 @@ type edit struct {
 	project *model.Project
 	cluster *model.Cluster
 	tools   *tool.Env
+	// settings is the project file when the command changes it too; save writes it before the cluster's files.
+	settings *model.Settings
 }
 
 func openEdit(cmd *cobra.Command, cluster string) (*edit, error) {
@@ -83,7 +87,7 @@ func (e *edit) show(files entail.Plan) {
 // save writes the change and the files that follow once the person agrees, and says whether it did.
 func (e *edit) save(files entail.Plan) (bool, error) {
 	out := e.cmd.OutOrStdout()
-	if !e.cluster.Files().Dirty() && len(files.Changes) == 0 {
+	if e.settings == nil && !e.cluster.Files().Dirty() && len(files.Changes) == 0 {
 		fmt.Fprintln(out, "nothing changed")
 		return false, nil
 	}
@@ -101,16 +105,31 @@ func (e *edit) save(files entail.Plan) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	made, err := files.WriteSecrets(e.cmd.Context(), env)
-	report.Changes(out, made)
-	if err != nil {
-		return false, err
+	if e.settings != nil {
+		if err := e.settings.Save(); err != nil {
+			return false, err
+		}
+		report.Changed(out, e.root, filepath.Join(e.root, project.File))
 	}
-	saved, err := e.cluster.Save()
-	report.Saved(out, e.root, saved)
-	if err != nil {
+	if err := e.write(env, files); err != nil {
+		if e.settings != nil {
+			err = fmt.Errorf("%w\n%s is changed already: run this command again to finish", err, project.File)
+		}
 		return false, err
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	return true, nil
+}
+
+// write makes the secrets the plan needs, and saves the cluster's files.
+func (e *edit) write(env tool.Env, files entail.Plan) error {
+	out := e.cmd.OutOrStdout()
+	made, err := files.WriteSecrets(e.cmd.Context(), env)
+	report.Changes(out, made)
+	if err != nil {
+		return err
+	}
+	saved, err := e.cluster.Save()
+	report.Saved(out, e.root, saved)
+	return err
 }

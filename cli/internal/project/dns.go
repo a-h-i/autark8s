@@ -164,7 +164,7 @@ func (d DNS) check() error {
 		return fmt.Errorf("dns.acme_email was moved to certificates.issuers.%s.acme.email: run `autark8s update`, or move it to certificates.issuers.%s if already on this release", LetsEncryptDNS01, LetsEncryptDNS01)
 	}
 	if d.Infra.Zone != "" {
-		if err := checkZoneName(d.Infra.Zone); err != nil {
+		if err := CheckZoneName(d.Infra.Zone); err != nil {
 			return fmt.Errorf("dns.infra.zone: %w", err)
 		}
 	}
@@ -181,7 +181,7 @@ func (d DNS) check() error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Zones)) {
 		z := d.Zones[name]
-		if err := checkZoneName(name); err != nil {
+		if err := CheckZoneName(name); err != nil {
 			return fmt.Errorf("dns.zones: %w", err)
 		}
 		if err := d.checkProvider("dns.zones."+name+".provider", z.Provider); err != nil {
@@ -237,8 +237,8 @@ func (d DNS) checkProvider(key, name string) error {
 	return nil
 }
 
-// checkZoneName refuses a name that is not lower-case labels with no trailing dot.
-func checkZoneName(name string) error {
+// CheckZoneName refuses a name that is not lower-case labels with no trailing dot.
+func CheckZoneName(name string) error {
 	labels := strings.Split(name, ".")
 	if len(name) > 253 || len(labels) < 2 {
 		return fmt.Errorf("%q is not a zone's name, such as infra.example.com", name)

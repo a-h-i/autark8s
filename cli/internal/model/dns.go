@@ -51,24 +51,34 @@ func (s *Settings) DNSProviders() []string {
 	return slices.Sorted(slices.Values(s.root.Get("dns", "providers").Keys()))
 }
 
+// ZoneProvider is the provider a new zone gets: the one given, which the project must have, or else its only one, which only says.
+func (s *Settings) ZoneProvider(zone, given string) (provider string, only bool, err error) {
+	providers := s.DNSProviders()
+	switch {
+	case len(providers) == 0:
+		return "", false, fmt.Errorf("%s: the project has no DNS provider: run `autark8s dns provider add <name> --driver <driver>` first", project.File)
+	case given == "" && len(providers) > 1:
+		return "", false, fmt.Errorf("%s: the project has several DNS providers, %s: say which one serves %s", project.File, printable(providers), topology.Printable(zone))
+	case given == "":
+		return providers[0], true, nil
+	case !slices.Contains(providers, given):
+		shown := topology.Printable(given)
+		return "", false, fmt.Errorf("dns provider %q does not exist: run `autark8s dns provider add %s --driver <driver>` first", shown, shown)
+	}
+	return given, false, nil
+}
+
 // AddZone states a zone, and its parent when dns.zones lacks it. A zone without a provider takes the project's only one.
 func (s *Settings) AddZone(name string, zone project.DNSZone) (ZoneChange, error) {
 	change := ZoneChange{Name: name, Zone: zone}
 	if err := s.known(); err != nil {
 		return change, err
 	}
-	providers := s.DNSProviders()
-	switch {
-	case len(providers) == 0:
-		return change, fmt.Errorf("%s: the project has no DNS provider: run `autark8s dns provider add <name> --driver <driver>` first", project.File)
-	case zone.Provider == "" && len(providers) > 1:
-		return change, fmt.Errorf("%s: the project has several DNS providers, %s: say which one serves %s", project.File, printable(providers), topology.Printable(name))
-	case zone.Provider == "":
-		change.Zone.Provider, change.OnlyProvider = providers[0], true
-	case !slices.Contains(providers, zone.Provider):
-		given := topology.Printable(zone.Provider)
-		return change, fmt.Errorf("dns provider %q does not exist: run `autark8s dns provider add %s --driver <driver>` first", given, given)
+	provider, only, err := s.ZoneProvider(name, zone.Provider)
+	if err != nil {
+		return change, err
 	}
+	change.Zone.Provider, change.OnlyProvider = provider, only
 	dns, err := s.DNS()
 	if err != nil {
 		return change, err

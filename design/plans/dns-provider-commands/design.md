@@ -95,7 +95,7 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 
 ## Iterations
 
-Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) and 3 (`cluster dns writer add`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
+Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) 3 (`cluster dns writer add`) and 6 (`cluster dns add`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
 | #   | Iteration                                                                    | Size   | After                                                | Can run beside |
 | --- | ---------------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
@@ -134,10 +134,7 @@ Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what 
 
 ### 6. `cluster dns add`
 
-- **Outcome:** a cluster gets an app zone, and what it lacks for it, with one command.
-- **Holds:** `AddAppZone`, and the parts of 3 and 5 joined.
-- **Shown by:** journeys 3 to 6.
-- **Watch:** a writer that exists is not asked for again. `--credentials` replaces it. A project without the provider is refused before any question, with the `dns provider add` command.
+Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what it was accepted against in [its scenarios](iterations/6-cluster-dns-add-scenarios.md).
 
 ### 7 to 10
 
