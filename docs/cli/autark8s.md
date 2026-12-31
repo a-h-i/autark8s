@@ -2407,6 +2407,8 @@ Every VM on the host needs a decision: `--move <cluster>/<vm>=<host>`, or `--des
 
 It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.
 
+A host without VMs that still answers is removed all the same, with a warning: wipe a retired server first, since `host wipe` does not work once its file is gone.
+
 It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.
 
 A run that was cut short is finished by the same command. It builds nothing: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/ has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
