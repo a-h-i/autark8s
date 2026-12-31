@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s vswitch add` takes `--subnet <network>/<mask>=<gateway>`, repeatable, for the public subnets of a new vSwitch. `autark8s vswitch address add <vswitch> <cluster> <address>...` and `autark8s vswitch address remove` give a cluster on a vSwitch public address blocks and take them away, so no edit by hand is needed ([Putting a cluster on a vSwitch](https://github.com/a-h-i/autark8s/blob/main/docs/procedures/put-a-cluster-on-a-vswitch.md)). Gateways and reserved addresses are checked at the plan of `cluster sync`, as before.
+
+  `autark8s hetzner vswitch sync` now words its refusal of an address outside the refreshed subnets as `<cluster> address <address>/<prefix> is not an aligned IPv4 block inside a subnet of the vSwitch`.
+custom:
+  Title: |-
+    `autark8s` adds a vSwitch's subnets and a cluster's public addresses.

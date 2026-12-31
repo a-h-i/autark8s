@@ -30,7 +30,7 @@ func clusterAddCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "add <vswitch> <cluster>...",
 		Short: "Put clusters on a vSwitch",
-		Long: "Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which you add by hand. It changes no server and nothing at a provider. " +
+		Long: "Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which `autark8s vswitch address add` adds. It changes no server and nothing at a provider. " +
 			"A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.\n\n" +
 			"The file is written anew: its spacing, comments and order may change.",
 		Example:           "  autark8s vswitch cluster add ingress staging",
