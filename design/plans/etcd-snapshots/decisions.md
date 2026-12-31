@@ -2,10 +2,6 @@
 
 ## The order
 
-### The schedule is built beside iteration 1
-
-- **Decided (maintainer, 2026-12-31):** iteration 3 no longer waits, since the facade is merged.
-
 ### The restore command comes right after `take` and `decrypt`
 
 - **Decided (maintainer, 2026-12-31):** `cluster snapshot restore` is iteration 2, not a candidate for the walk of the runbooks.

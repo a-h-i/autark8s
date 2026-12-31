@@ -44,7 +44,7 @@ What is wanted and why is in [outline.md](outline.md), and what was decided in [
 
 ## The iterations
 
-Each is one pull request. Iterations 1 to 3 update their own runbooks and release notes.
+Each is one pull request. Iterations 2 and 3 update their own runbooks and release notes.
 
 1. **Take, decrypt and verify a local file:** built (#2091).
 2. **Restore a local file.**
