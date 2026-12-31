@@ -71,7 +71,7 @@ kubectl -n etcd-backup create job --from=cronjob/etcd-backup <name> &&
 ```
 
 - Expected: `condition met`. `already exists` means that the name was used before, and no snapshot was taken: choose another.
-- **If it times out, you have no snapshot:** don't start the work you wanted it for. `kubectl -n etcd-backup logs job/<name>` says why, or, when it has no log, the events that `kubectl -n etcd-backup describe pods -l job-name=<name>` shows.
+- **If it times out, the snapshot is not confirmed:** the job may run for up to an hour. Don't start the work you wanted it for. `kubectl -n etcd-backup logs job/<name>` says what it does, or, when it has no log, look at [its events](#when-the-snapshots-stop).
 
 ## Who can open one
 
@@ -91,7 +91,14 @@ kubectl -n etcd-backup get cronjob,jobs,pods
 kubectl -n etcd-backup logs -l app.kubernetes.io/name=etcd-backup --tail=20
 ```
 
-- **A failed job without a pod or a log** never got going, and its pod was deleted after an hour. [Run the job by hand](#before-risky-work), and while it waits, read the events in a second shell: `kubectl -n etcd-backup describe pods -l app.kubernetes.io/name=etcd-backup`.
+- **For a job without a pod or a log,** [run it by hand](#before-risky-work), and while it waits, read the events in a second shell. The job's also show a pod that was refused:
+
+  ```sh
+  eval "$(autark8s cluster kubeconfig <cluster>)"
+  kubectl -n etcd-backup describe job <name>
+  kubectl -n etcd-backup describe pods -l job-name=<name>
+  ```
+
 - **When the last runs succeeded and none is overdue,** the snapshots are fine and the cluster's metrics don't arrive: see [Observability](../capabilities/observability.md).
 
 After the fix, run the job by hand. If the last scheduled run had failed, one that succeeds by hand ends the alert. If none had been started, the alert ends once the schedule runs again.
