@@ -19,7 +19,7 @@ Risks during the rebuild:
 
 - **One drive until step 9 ends:** if the good drive fails too, the data is lost.
 - **Rebuild time:** on HDDs, `/boot`, the root, and a 20 GiB volume group together take a few minutes; a volume group taking the rest of two 6 TB drives takes 9 to 14 hours (112 MB/s at start, 175 MB/s at 28%). The pools stay usable meanwhile, and a reboot only pauses the rebuild.
-- **On BIOS, don't reboot between step 5 and the end of step 8.** Step 5 copies GRUB's boot code to the new drive, and only step 8 gives it the rest. A firmware that tries the new drive first stops at `GRUB` and never goes on to the good drive.
+- **On BIOS, don't reboot between step 5 and the end of step 8.** Only step 8 gives the new drive its boot loader. A firmware that tries that drive first may stop there and never go on to the good drive.
 - **If a reboot leaves the host down:** pick the good drive in the firmware's boot menu. Without a console, [write the boot loader from a rescue system](../troubleshooting/host-boot-and-unlock.md#write-the-boot-loader-from-a-rescue-system). With neither, only a reinstall is left.
 
 While a big array rebuilds, an `autark8s host configure` run is slow, not hung ([host-storage.md](../troubleshooting/host-storage.md#a-system-on-a-mirror)). What the playbook does, step by step: [host](../reference/playbooks/host.md).
@@ -251,12 +251,12 @@ new_ok && echo ok
 The checks run here again, in front of the command. In a new shell `new_ok` doesn't exist, and the command doesn't run.
 
 ```sh
-new_ok && TABLE=$(mktemp) && sgdisk --backup="$TABLE" "$GOOD" && sgdisk --load-backup="$TABLE" --randomize-guids "$NEW"
+new_ok && TABLE=$(sfdisk --dump "$GOOD") && echo "$TABLE" | sed -E '/^(label-id|device|last-lba):/d; s/, *uuid=[^,]*//' | sfdisk "$NEW"
 ```
 
-- **`--backup=` reads the last argument,** `$GOOD`, into a file. **`--load-backup=` overwrites the last argument,** `$NEW`, from that file. With the two drives swapped, the second command destroys the good drive's partition table, and the host's only copy of its data with it.
-- `--randomize-guids` gives the new drive GUIDs of its own. Two drives with the same ones confuse the kernel and GRUB, and the storage plan refuses to change either.
-- Both print `The operation has completed successfully.` The second may print before it `Creating new GPT entries in memory.` and `Warning: The kernel is still using the old partition table.`, the warning over three lines: the check below shows the kernel has the new one. On a bigger `$NEW` it also prints `Warning! Current disk size doesn't match that of the backup!`, which is expected.
+- **The first `sfdisk` only reads `$GOOD`. The second overwrites `$NEW`.** With the two drives swapped, it destroys the good drive's partition table, and the host's only copy of its data with it.
+- `sed` takes the good drive's GUIDs out, so `sfdisk` gives the new drive GUIDs of its own. Two drives with the same ones confuse the kernel and GRUB, and the storage plan refuses to change either.
+- It prints `The partition table has been altered.` near its end.
 
 Check the copy, in the table and in the kernel:
 
@@ -269,19 +269,10 @@ new_same && echo same
 - **After an interruption,** such as a lost connection, name the drives again (steps 2 and 4), run the check above, and go by what it prints. Erase nothing on `$NEW` before it prints `same`, except as a line below says:
   - **`same`:** the copy is complete. Go on below.
   - **"has no partitions":** the copy didn't run. Run it. If `new_ok` stops it with "holds partitions", do as for "has other partitions".
-  - **"has other partitions than":** `new_stop && wipefs -a "$NEW"`, then the copy again.
-  - **"has a GUID of",** as `sgdisk --replicate` leaves them: `new_stop && sgdisk --randomize-guids "$NEW"`, then the check again.
+  - **"has other partitions than",** or **"has a GUID of",** as `sgdisk --replicate` leaves them: `new_stop && wipefs -a "$NEW"`, then the copy again.
   - **"the kernel has other partitions":** what the kernel calls a partition of `$NEW` may be another place on it. `new_stop && blockdev --rereadpt "$NEW"`, then the check again. If that prints `Device or resource busy`, `lsblk "/dev/$NK"` shows what holds the drive, such as an old volume group, which `vgchange -an <volume group>` stops. If nothing helps, stop here: a reboot reads the table again, and the start of this page says what it risks before step 8.
   - **"the partition table of … can't be read":** `$GOOD` is wrong or failing. Write nothing. Go back to step 1.
 - `new_stop` stops the arrays that `new_clear` stops, and ends with the same `STOP:` lines, listed below. After step 6 has begun it stops nothing: go on with step 6.
-
-If `$NEW` is bigger than `$GOOD`, put the backup table at its end, also after an interruption:
-
-```sh
-new_same && [ "$(blockdev --getsize64 "/dev/$NK")" -gt "$(blockdev --getsize64 "/dev/$GK")" ] && sgdisk --move-second-header "$NEW"
-```
-
-- It prints `The operation has completed successfully.` It prints nothing when the drives are the same size. Running it twice changes nothing.
 
 Clear what the new drive's partitions held before. On a used drive whose old partitions sat at the same places, the copied table brings their contents back, and the kernel may have assembled old members into arrays:
 
