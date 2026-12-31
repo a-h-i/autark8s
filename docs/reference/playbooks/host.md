@@ -35,7 +35,7 @@ flowchart TB
   r6["resolvers"]:::step
   r7["ssh"]:::step
   r8["storage (not a dry run)"]:::step
-  r9["bios_loader"]:::step
+  r9["boot_loaders"]:::step
   r10["libvirt"]:::step
   r11["network"]:::step
   r12["nftables"]:::step
@@ -322,24 +322,40 @@ flowchart TB
   n2 --> n3
 ```
 
-## bios_loader
+## boot_loaders
 
-From `roles/bios_loader/tasks/main.yml`.
+From `roles/boot_loaders/tasks/main.yml`.
 
-Keeps the BIOS boot loader of each system drive at the installed GRUB package, also on a host that runs with UEFI.
-Only on a host that the install gave both boot loaders: its system drives have a BIOS boot partition before the first megabyte.
+Keeps the boot loaders of BIOS and UEFI at the installed packages, whichever the host runs with.
+Only on a host that the install gave both: its system drives have a BIOS boot partition before the first megabyte.
 
 ```mermaid
 flowchart TB
-  n1["Ask whether the system drives have the partition of the BIOS boot loader"]:::step
-  subgraph p2 ["Set up the service of a host with both boot loaders"]
-    n3["Install the script that writes the BIOS boot loader where it is old"]:::step
-    n4["Install its unit"]:::step
-    n5["Run it at each boot"]:::step
+  n1["Compare the boot loaders with the installed packages"]:::step
+  n2{{"Check that the system drives could be found"}}:::refuse
+  subgraph p3 ["Keep the boot loaders of a host with both"]
+    n4["Install the programs that check the boot loaders and repair the one of BIOS"]:::step
+    n5["Install the unit that runs them at each boot"]:::step
+    n6["Run it at each boot"]:::step
+    n7[/"Say which boot loaders are not current, and that --apply repairs them"/]:::inform
+    n8["Put the files of UEFI's boot loader back from their packages"]:::step
+    subgraph p9 ["Repair the boot loader of BIOS where it is not current, and check them all again"]
+      n10["Run the unit"]:::step
+    end
+    subgraph p11 ["If a task fails"]
+      n12["Read what the unit said"]:::step
+      n13{{"Fail with what the unit said"}}:::refuse
+    end
   end
-  n1 --> n3
-  n3 --> n4
+  n1 --> n2
+  n2 --> n4
   n4 --> n5
+  n5 --> n6
+  n6 --> n7
+  n7 --> n8
+  n8 -->|"not a dry run"| n10
+  n10 -.->|"a task fails"| n12
+  n12 --> n13
 ```
 
 ## libvirt

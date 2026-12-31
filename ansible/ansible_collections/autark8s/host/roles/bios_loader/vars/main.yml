@@ -1,3 +1,0 @@
----
-# Whether the install gave the host both boot loaders.
-bios_loader_with_both: "{{ 'yes' in bios_loader_wanted.stdout_lines }}"

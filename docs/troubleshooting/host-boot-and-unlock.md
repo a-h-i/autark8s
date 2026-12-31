@@ -28,16 +28,19 @@ A host whose system is on a mirror (`storage.system.on` names an array) boots th
 - **On a host that runs with BIOS it says nothing of boot entries,** which can't be read there. It checks that `EFI/BOOT/BOOTX64.EFI` is on the EFI partition, the file UEFI falls back to.
 - **After a host installed with BIOS has started with UEFI,** it fails for a drive without a boot entry. The host starts, and [the entry is made by hand](../procedures/replace-a-mirrored-drive-by-hand.md#the-boot-loader-on-the-drive-that-stays).
 
-### `autark8s-bios-loader.service` has failed
+### `autark8s-boot-loaders.service` has failed
 
-The service keeps the BIOS boot loader of each system drive at the installed GRUB package, on a host with both boot loaders. It runs at each boot and in `autark8s host update`, and writes only where something differs. When it fails, the unit is a failed one, and `host update` ends with an error.
+On a host with both boot loaders, the service compares them with the installed packages at each boot and in `autark8s host update`. It writes the one for BIOS on the drives where it is old or missing. When something is still wrong after that, the unit is a failed one, and `host update` ends with an error.
 
 ```sh
-ssh root@<ip> 'journalctl -u autark8s-bios-loader.service'          # names the drive it could not write
-ssh root@<ip> 'systemctl start autark8s-bios-loader.service'        # tries again
+ssh root@<ip> '/usr/local/libexec/autark8s-boot-loaders-check'      # the state of every part, on each drive; changes nothing
+ssh root@<ip> 'journalctl -u autark8s-boot-loaders.service'         # what was written, and GRUB's own error
+ssh root@<ip> 'systemctl start autark8s-boot-loaders.service'       # tries again
 ```
 
-- **With BIOS, the server may not start from a drive that is named.** It starts from the other one when the journal says `wrote the BIOS boot loader on` that one. UEFI is not affected.
+- **`uefi` is `old` or `missing`:** `autark8s host configure <host> --apply` puts the files back from their packages. The service only reports them, as that needs the network.
+- **`bios-boot-code` or `bios-core-image` is `old` or `missing`:** with BIOS, the server may not start from the drive that is named. It starts from the other one when that one's parts are `current`. UEFI is not affected.
+- **`bios-boot-partition` is `missing`:** the drive has no room for the BIOS boot loader. [Partition it again](../procedures/replace-a-mirrored-drive-by-hand.md) as the other drive is.
 - **When it fails again,** look at the drive's health ([a drive that fails](host-storage.md)). Replace a drive that can't be written with [`host replace-drive`](../procedures/replace-a-mirrored-drive.md), which writes both boot loaders on the new one.
 
 ## Which stage is it in

@@ -1,0 +1,188 @@
+#!/usr/bin/python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Compares the boot loaders of BIOS and UEFI with the installed packages, and prints what it finds as JSON. Changes nothing.
+
+Each part has a state: current, old, missing or unreadable. The host is healthy when every part is current.
+The system drives are the ones under /boot. both_loaders says whether one of them has the BIOS boot partition where
+autark8s's install puts it, before the first megabyte; it is null when that can't be told.
+"""
+
+import glob
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+
+BY_ID = "/dev/disk/by-id/"
+BOOT = "/boot"
+EFI = "/boot/efi/"
+# i386-pc is GRUB's name for BIOS.
+PACKAGE = "/usr/lib/grub/i386-pc"
+INSTALLED = "/boot/grub2/i386-pc"
+BIOS_BOOT = "21686148-6449-6e6f-744e-656564454649"
+# The bytes that grub2-install fills in. Boot code: the disk's parameters, where the core image starts, the drive, and the partition table.
+BOOT_CODE_FILLED = [(3, 90), (92, 101), (102, 104), (440, 512)]
+FAILURES = (OSError, ValueError, IndexError, subprocess.CalledProcessError)
+# Core image: where the rest of it is, and how long its redundancy is.
+CORE_FILLED = [(500, 512), (528, 532)]
+
+
+def call(*argv):
+    """What the command prints; raises when it fails."""
+    return subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+
+
+def reason(error):
+    """Why a part is unreadable, in the words of the command that failed."""
+    return (getattr(error, "stderr", None) or str(error)).strip()
+
+
+def read(path, size=-1, start=0):
+    with open(path, "rb") as file:
+        file.seek(start)
+        return file.read(size)
+
+
+def system_drives():
+    source = call("findmnt", "-nvo", "SOURCE", "--target", BOOT).strip()
+    rows = [line.split() for line in call("lsblk", "-snrpo", "NAME,TYPE", source).splitlines()]
+    return sorted({row[0] for row in rows if row[1:] == ["disk"]})
+
+
+def bios_partition_start(device):
+    """The sector, of 512 bytes, at which the drive's BIOS boot partition starts, or None when it has none before the first megabyte."""
+    for line in call("lsblk", "-nrpo", "NAME,PARTTYPE,START", device).splitlines():
+        _name, kind, start = line.split(" ")
+        if kind.lower() == BIOS_BOOT and int(start) < 2048:
+            return int(start)
+    return None
+
+
+def drive_id(device):
+    """The name the drive has in a host file, or else the kernel's."""
+    for link in sorted(glob.glob(BY_ID + "*")):
+        name = os.path.basename(link)
+        if os.path.realpath(link) == device and not name.startswith(("wwn-", "nvme-eui.", "nvme-nvme.")):
+            return name
+    return device
+
+
+def probe(target):
+    return call("grub2-probe", "--target", target, os.path.dirname(INSTALLED)).split()
+
+
+def expected_core():
+    """The core image that grub2-install would make of the installed package for this /boot."""
+    drive = probe("drive")[0]
+    if drive.startswith("(hostdisk/"):
+        drive = "(," + drive.rsplit(",", 1)[1]
+    prefix = drive + call("grub2-mkrelpath", os.path.dirname(INSTALLED)).strip()
+    tables = [f"part_{table}" for table in dict.fromkeys(probe("partmap"))]
+    modules = [*probe("fs"), *tables, *probe("abstraction"), "biosdisk"]
+    with tempfile.TemporaryDirectory() as folder:
+        image = os.path.join(folder, "core.img")
+        call("grub2-mkimage", "-d", PACKAGE, "-p", prefix, "-o", image, "-O", "i386-pc", "-C", "auto", *modules)
+        return read(image)
+
+
+def without(data, filled):
+    data = bytearray(data)
+    for start, end in filled:
+        data[start:end] = bytes(end - start)
+    return bytes(data)
+
+
+def files_state(pairs):
+    """The state of files, given as (path, whether it is the package's), and the ones that are not current."""
+    states = {}
+    for path, is_current in pairs:
+        try:
+            states[path] = "current" if is_current(path) else "old"
+        except FileNotFoundError:
+            states[path] = "missing"
+        except OSError:
+            states[path] = "unreadable"
+    found = [state for state in ("unreadable", "missing", "old") if state in states.values()]
+    return found[0] if found else "current", sorted(path for path, state in states.items() if state != "current")
+
+
+def uefi():
+    """The files of the packages on the EFI partition, except the ones that are configuration."""
+    try:
+        listed = call(
+            "rpm", "-q", "--qf", "[%{FILENAMES}|%{FILEDIGESTS}|%{FILEFLAGS:fflags}\\n]", "shim-x64", "grub2-efi-x64"
+        )
+    except FAILURES as error:
+        return {"part": "uefi", "state": "unreadable", "files": [], "reason": reason(error)}
+    rows = [line.split("|") for line in listed.splitlines()]
+    digests = {path: digest for path, digest, flags in rows if path.startswith(EFI) and digest and not flags}
+    state, files = files_state(
+        (path, lambda path, digest=digest: hashlib.sha256(read(path)).hexdigest() == digest)
+        for path, digest in digests.items()
+    )
+    return {"part": "uefi", "state": state if digests else "unreadable", "files": files}
+
+
+def bios_files():
+    """What GRUB loads from /boot, and the boot code that it writes from there."""
+    names = [os.path.basename(path) for path in glob.glob(PACKAGE + "/*.mod")] + ["boot.img"]
+    state, files = files_state(
+        (f"{INSTALLED}/{name}", lambda path, name=name: read(path) == read(f"{PACKAGE}/{name}")) for name in names
+    )
+    return {"part": "bios-files", "state": state if len(names) > 1 else "unreadable", "files": files}
+
+
+def boot_code_state(device, start):
+    actual = read(device, 512)
+    if b"GRUB" not in actual[:440]:
+        return "missing"
+    if int.from_bytes(actual[92:100], "little") != start:
+        return "old"
+    same = without(actual, BOOT_CODE_FILLED) == without(read(PACKAGE + "/boot.img"), BOOT_CODE_FILLED)
+    return "current" if same else "old"
+
+
+def core_state(device, start, core):
+    # Through the drive, as grub2-install writes it: the partition's own cache could be older.
+    actual = read(device, len(core), start * 512)
+    if not any(actual):
+        return "missing"
+    return "current" if without(actual, CORE_FILLED) == without(core, CORE_FILLED) else "old"
+
+
+def drive_part(part, device, state_of):
+    found = {"part": part, "drive": drive_id(device), "device": device}
+    try:
+        return {**found, "state": state_of()}
+    except FAILURES as error:
+        return {**found, "state": "unreadable", "reason": reason(error)}
+
+
+def report():
+    parts = [uefi(), bios_files()]
+    starts = {}
+    try:
+        starts = {device: bios_partition_start(device) for device in system_drives()}
+        if not starts:
+            raise OSError(f"no drive is under {BOOT}")
+    except FAILURES as error:
+        parts.append({"part": "drives", "state": "unreadable", "reason": reason(error)})
+    for device, start in starts.items():
+        if start is None:
+            parts.append(drive_part("bios-boot-partition", device, lambda: "missing"))
+            continue
+        parts.append(drive_part("bios-boot-code", device, lambda d=device, s=start: boot_code_state(d, s)))
+        parts.append(drive_part("bios-core-image", device, lambda d=device, s=start: core_state(d, s, expected_core())))
+    return {
+        "healthy": all(part["state"] == "current" for part in parts),
+        "both_loaders": any(start is not None for start in starts.values()) if starts else None,
+        "parts": parts,
+    }
+
+
+if __name__ == "__main__":
+    print(json.dumps(report(), indent=2))

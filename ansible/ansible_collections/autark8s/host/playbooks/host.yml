@@ -33,7 +33,7 @@
     # The first play showed its dry run.
     - role: storage
       when: not ansible_check_mode
-    - bios_loader
+    - boot_loaders
     - libvirt
     - network
     - nftables

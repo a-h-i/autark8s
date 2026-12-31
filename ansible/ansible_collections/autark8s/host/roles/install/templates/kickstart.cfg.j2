@@ -93,8 +93,6 @@ done
 # Anaconda wrote the boot loader of BIOS: GRUB's configuration for UEFI, whose loaders the packages brought.
 gen_grub_cfgstub /boot/grub2 /boot/efi/EFI/almalinux
 {% endif %}
-# The bios_loader role compares these with the package's: the core image is made of them, and grub2-install does not copy them.
-cp /usr/lib/grub/i386-pc/{kernel,diskboot,lzma_decompress}.img /boot/grub2/i386-pc/
 %end
 
 %onerror

@@ -109,6 +109,9 @@ installed() {
   install_host alma
   vm_say "checking what the install left"
   install_check
+  local loaders
+  loaders=$(vm_ssh python3 - <"$root/ansible/ansible_collections/autark8s/host/roles/boot_loaders/files/boot-loaders-check.py") || vm_die "can't check the boot loaders"
+  [[ $loaders == *'"healthy": true'* ]] || vm_die "the install did not leave both boot loaders as their packages have them: $loaders"
   local storage_files=$root/ansible/ansible_collections/autark8s/host/roles/storage/files
   vm_ssh 'cat /etc/dracut.conf.d/90-autark8s-unlock.conf' | cmp -s - "$storage_files/dracut-unlock.conf" \
     && vm_ssh 'cat /etc/NetworkManager/conf.d/90-autark8s.conf' | cmp -s - "$storage_files/networkmanager-unlock.conf" \
@@ -137,9 +140,10 @@ grub_ages() {
   vm_ssh "set -e
     rm -rf /tmp/old-grub && cp -r /usr/lib/grub/i386-pc /tmp/old-grub
     sed -i 's/Welcome to GRUB!/Welcome to grub!/' /tmp/old-grub/kernel.img
+    sed -i 's/Hello World/Hello world/' /tmp/old-grub/hello.mod
     ! cmp -s /usr/lib/grub/i386-pc/kernel.img /tmp/old-grub/kernel.img
-    for drive in ${drives[*]}; do grub2-install --target=i386-pc --directory=/tmp/old-grub \$drive; done
-    cp /tmp/old-grub/*.img /boot/grub2/i386-pc/" >&2 || vm_die "can't put another GRUB on the system drives"
+    ! cmp -s /usr/lib/grub/i386-pc/hello.mod /tmp/old-grub/hello.mod
+    for drive in ${drives[*]}; do grub2-install --target=i386-pc --directory=/tmp/old-grub \$drive; done" >&2 || vm_die "can't put another GRUB on the system drives"
 }
 
 system_drives() {
@@ -149,43 +153,46 @@ system_drives() {
   done
 }
 
-# grub_written <lines>: what the service wrote since the host started, one drive on a line.
+# grub_written <lines>: what the service wrote since the host started, one thing on a line, in any order.
 grub_written() {
   local said
-  said=$(vm_ssh journalctl --unit autark8s-bios-loader.service --boot --output cat | grep '^wrote ' || true)
-  [[ $said == "$1" ]] || vm_die "autark8s-bios-loader.service wrote '$said', not '$1'"
+  said=$(vm_ssh journalctl --unit autark8s-boot-loaders.service --boot --output cat | grep '^wrote ' | sort || true)
+  [[ $said == "$(sort <<<"$1")" ]] || vm_die "autark8s-boot-loaders.service wrote '$said', not '$1'"
 }
 
 # grub_updates: an older GRUB on the drives is replaced by the installed one after a restart, and by host update, which names a drive it can't write.
 grub_updates() {
-  local both one two log=$HOST_VM_STATE/update.log
+  local files both one two log=$HOST_VM_STATE/update.log
   one=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}") two=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[1]}")
-  both="wrote the BIOS boot loader on $one"$'\n'"wrote the BIOS boot loader on $two"
-  vm_ssh systemctl start autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service failed on the host as installed"
+  files="wrote GRUB's files for BIOS in /boot"
+  both="$files"$'\n'"wrote the BIOS boot loader on $one"$'\n'"wrote the BIOS boot loader on $two"
+  vm_ssh systemctl start autark8s-boot-loaders.service || vm_die "autark8s-boot-loaders.service failed on the host as installed"
   grub_written ""
   grub_ages
   prove_grub old
   vm_say "a restart brings the installed GRUB to the BIOS boot loader of both drives"
   vm_reboot "$HOST_VM_STATE/tree-head"
   grub_written "$both"
-  vm_ssh systemctl start autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service failed where every drive is current"
+  vm_ssh systemctl start autark8s-boot-loaders.service || vm_die "autark8s-boot-loaders.service failed where every drive is current"
   grub_written "$both"
   prove_grub current
 
   grub_ages
-  vm_say "host update, with a drive whose BIOS boot loader can't be written"
+  vm_ssh rm /boot/efi/EFI/BOOT/BOOTX64.EFI || vm_die "can't remove a file of UEFI's boot loader"
+  vm_say "host update, with a drive whose BIOS boot loader can't be written and a file of UEFI's gone"
   vm_ssh "blockdev --setro /dev/disk/by-id/$one" >&2 || vm_die "can't make $one read-only"
   ! tree_play "$HOST_VM_STATE/tree-head" update "$log" --apply || vm_die "host update passed, and $one could not be written ($log)"
-  grep -q "could not write the BIOS boot loader on $one:" "$log" || vm_die "host update did not name $one ($log)"
-  vm_ssh systemctl is-failed --quiet autark8s-bios-loader.service || vm_die "autark8s-bios-loader.service is not a failed unit"
-  grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"
+  grep -q "still not healthy: bios-core-image is old: $one" "$log" || vm_die "host update did not name $one ($log)"
+  vm_ssh systemctl is-failed --quiet autark8s-boot-loaders.service || vm_die "autark8s-boot-loaders.service is not a failed unit"
+  vm_ssh test -s /boot/efi/EFI/BOOT/BOOTX64.EFI || vm_die "host update did not put back the file of UEFI's boot loader"
+  grub_written "$both"$'\n'"$files"$'\n'"wrote the BIOS boot loader on $two"
   vm_say "host update again, with both drives writable"
   vm_ssh "blockdev --setrw /dev/disk/by-id/$one" >&2 || vm_die "can't make $one writable"
   tree_play "$HOST_VM_STATE/tree-head" update "$log" --apply || {
     tail -n 40 "$log" >&2
     vm_die "host update failed ($log)"
   }
-  grub_written "$both"$'\n'"wrote the BIOS boot loader on $two"$'\n'"$both"
+  grub_written "$both"$'\n'"$files"$'\n'"wrote the BIOS boot loader on $two"$'\n'"wrote the BIOS boot loader on $one"
   prove_grub current
 }
 
