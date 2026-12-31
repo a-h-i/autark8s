@@ -56,6 +56,11 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
 - **Why:** `check` itself gives a line only for a YAML error, and the field for the rest.
 - **Rejected:** a line for every problem. The position of every value would have to be carried through the schema check.
 
+### A host play's real run uses only what its dry run showed
+
+- **Decided (the maintainer, 2026-12-31):** "Refuse and ask to run again; the real run only uses what the dry run showed". The plays read the project once, and the real run compares with what the dry run read.
+- **Rejected:** reading the project again for the real run, which could erase drives by a host file that no dry run showed.
+
 ## `cluster add` and its secrets
 
 ### The derived files are planned after the secrets and the writes

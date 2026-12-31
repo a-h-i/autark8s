@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
 )
 
 // hostProject records playbook arguments for the requested project hosts.
@@ -363,42 +364,26 @@ func TestAPlayWarnsOnceOfAFaultInTheSettingsItDoesNotUse(t *testing.T) {
 	}
 }
 
-func TestInstallRebuildsInventoryBeforeRotation(t *testing.T) {
-	for _, change := range []string{"192.0.2.2", "invalid"} {
-		t.Run(change, func(t *testing.T) {
-			root, runs := hostProject(t, "a")
-			path := filepath.Join(root, "topology/hosts/a.yaml")
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, filepath.Join(root, "changed"), strings.Replace(string(raw), "192.0.2.1", change, 1))
-			stubTool(t, "ansible-playbook", `#!/bin/sh
+func TestTheRealInstallHasTheInventoryOfTheDryRunAndTheNewPassphrase(t *testing.T) {
+	root, _ := hostProject(t, "a")
+	seen := t.TempDir()
+	stubTool(t, "ansible-playbook", `#!/bin/sh
 set -eu
-echo "$*" >>"`+runs+`"
 case "$*" in
-	*--check*) cp "$AUTARK8S_PROJECT/changed" "$AUTARK8S_PROJECT/topology/hosts/a.yaml";;
-	*) test -f "$ANSIBLE_INVENTORY/host_vars/a.sops.yaml"
-	cat "$ANSIBLE_INVENTORY/hosts.yaml" >"$AUTARK8S_PROJECT/applied";;
+	*--check*) run=dry;;
+	*) run=real; test -f "$ANSIBLE_INVENTORY/host_vars/a.sops.yaml";;
 esac
+cat "$ANSIBLE_INVENTORY/hosts.yaml" >"`+seen+`/$run"
 `)
-			_, err = runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a")
-			if change == "invalid" {
-				if err == nil || !strings.Contains(err.Error(), "address") || len(playbookRuns(t, runs)) != 1 {
-					t.Errorf("invalid apply: %v", err)
-				}
-				if _, err := os.Stat(filepath.Join(root, "ansible/inventory/host_vars/a.sops.yaml")); !os.IsNotExist(err) {
-					t.Error("rotation preceded validation")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if applied, err := os.ReadFile(filepath.Join(root, "applied")); err != nil || !strings.Contains(string(applied), change) {
-				t.Errorf("apply used stale inventory: %v", err)
-			}
-		})
+	if out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	dry, err := os.ReadFile(filepath.Join(seen, "dry"))
+	if err != nil || !strings.Contains(string(dry), "192.0.2.1") {
+		t.Fatalf("the dry run had %q, %v", dry, err)
+	}
+	if real, err := os.ReadFile(filepath.Join(seen, "real")); err != nil || !bytes.Equal(real, dry) {
+		t.Errorf("the real run had %q, %v; want that of the dry run", real, err)
 	}
 }
 
@@ -545,5 +530,73 @@ func TestHostInstallNamesThePassphrasesItReplacedBeforeTheLastFailed(t *testing.
 	}
 	if _, err := os.Stat(runs); err == nil {
 		t.Errorf("ran %q", playbookRuns(t, runs))
+	}
+}
+
+// aDryRunThatEdits stands in for ansible-playbook: its dry run ends with an edit of the project, and each run is recorded.
+func aDryRunThatEdits(t *testing.T, runs, edit string) {
+	t.Helper()
+	stubTool(t, "ansible-playbook", "#!/bin/sh\necho \"$*\" >>"+runs+"\ncase \"$*\" in *--check*) cd \"$AUTARK8S_PROJECT\" && "+edit+" ;; esac\n")
+}
+
+func TestARealRunIsRefusedWhenTheProjectChangedAfterTheDryRun(t *testing.T) {
+	for name, c := range map[string]struct{ edit, says string }{
+		"the host's file":         {"echo '# edited' >>topology/hosts/a.yaml", "topology/hosts/a.yaml changed"},
+		"another host's file":     {"rm topology/hosts/b.yaml", "topology/hosts/b.yaml changed"},
+		"a new cluster":           {"mkdir -p topology/clusters && echo 'name: ci' >topology/clusters/ci.yaml", "topology/clusters has other files"},
+		"the settings":            {"echo '# edited' >>autark8s.yaml", "autark8s.yaml changed"},
+		"a trusted root":          {"echo >>trust/ca.pem", "trust/ca.pem changed"},
+		"a vSwitch":               {"echo '# edited' >>topology/vswitches/v.yaml", "topology/vswitches/v.yaml changed"},
+		"a variable of the hosts": {"echo 'x: 2' >ansible/inventory/group_vars/hosts/mine.yml", "ansible/inventory/group_vars/hosts/mine.yml changed"},
+		"a new file of variables": {"mkdir -p ansible/inventory/host_vars && echo 'x: 1' >ansible/inventory/host_vars/a.yml", "ansible/inventory/host_vars/a.yml changed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, runs := hostProject(t, "a", "b")
+			writeFile(t, filepath.Join(root, "trust", "ca.pem"), trustrootstest.Certificate(t, "root"))
+			writeFile(t, filepath.Join(root, "autark8s.yaml"), "trust: {roots: [trust/ca.pem]}\n")
+			writeFile(t, filepath.Join(root, "topology", "vswitches", "v.yaml"), "name: v\nvlan: 4000\nclusters: {}\n")
+			writeFile(t, filepath.Join(root, "ansible", "inventory", "group_vars", "hosts", "mine.yml"), "x: 1\n")
+			aDryRunThatEdits(t, runs, c.edit)
+			out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a")
+			if err == nil || !strings.Contains(err.Error(), c.says) || !strings.HasSuffix(err.Error(), "nothing was changed: run this again") {
+				t.Errorf("got %v, want a refusal that says %q\n%s", err, c.says, out)
+			}
+			if ran := playbookRuns(t, runs); len(ran) != 1 {
+				t.Errorf("ran %q, want the dry run alone", ran)
+			}
+			if _, err := os.Stat(filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml")); err == nil {
+				t.Error("it made a passphrase")
+			}
+		})
+	}
+}
+
+func TestARealRunGoesOnAfterAnEditOfWhatNoPlayUses(t *testing.T) {
+	root, runs := hostProject(t, "a")
+	aDryRunThatEdits(t, runs, "mkdir -p ansible/inventory/group_vars && touch README.md ansible/inventory/group_vars/.hosts.yml.swp ansible/inventory/group_vars/hosts.yml~")
+	if out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "update", "a"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 2 {
+		t.Errorf("ran %q, want the dry run and the real one", ran)
+	}
+}
+
+func TestAnInstallWithAnInventoryOfThePersonsOwnKeepsAPassphraseTheDryRunDidNotShow(t *testing.T) {
+	root, runs := hostProject(t, "a")
+	custom := filepath.Join(t.TempDir(), "inventory")
+	writeFile(t, custom, "[hosts]\na\n")
+	t.Setenv("ANSIBLE_INVENTORY", custom)
+	aDryRunThatEdits(t, runs, "mkdir -p ansible/inventory/host_vars && echo 'luks_passphrase: ENC[theirs]' >ansible/inventory/host_vars/a.sops.yaml")
+	out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a")
+	if err == nil || !strings.Contains(err.Error(), "ansible/inventory/host_vars/a.sops.yaml") {
+		t.Errorf("got %v\n%s", err, out)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"))
+	if err != nil || string(raw) != "luks_passphrase: ENC[theirs]\n" {
+		t.Errorf("the file is %q, %v", raw, err)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 1 {
+		t.Errorf("ran %q, want the dry run alone", ran)
 	}
 }

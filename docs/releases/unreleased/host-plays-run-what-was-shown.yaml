@@ -1,0 +1,9 @@
+component: Changed
+kind: host
+body: |-
+  `autark8s host install`, `configure`, `update` and `reboot` read the project again for the real run, so an edit made between the dry run and your yes was applied without having been shown. Now they refuse when a file they used has changed since the dry run, name it, and change nothing. That holds for `autark8s.yaml`, the files under `topology/`, those of `trust.roots`, and `ansible/inventory/group_vars` and `host_vars`. Run the command again to see a new dry run.
+
+  With an inventory of your own in `ANSIBLE_INVENTORY` nothing is compared, but `host install` replaces no passphrase that was written after the dry run.
+custom:
+  Title: |-
+    The host commands do only what their dry run showed.

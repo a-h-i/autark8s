@@ -63,13 +63,13 @@ func replaceDriveCommand() *cobra.Command {
 				return err
 			}
 			// A fault is refused before the host is asked anything.
-			inventory, err := ansible.Inventory(env, p, args)
+			held, err := ansible.Hold(env, p, args)
 			if err != nil {
 				return err
 			}
 			report.Elsewhere(cmd.ErrOrStderr(), p)
 			session := interact.New(cmd)
-			replacement := driveReplacement{env: env, host: host, inventory: inventory, out: cmd.OutOrStdout(), errOut: cmd.ErrOrStderr()}
+			replacement := driveReplacement{env: env, host: host, held: held, out: cmd.OutOrStdout(), errOut: cmd.ErrOrStderr()}
 			if cmd.Flags().Changed("old") {
 				return replacement.takeOut(cmd.Context(), session, old)
 			}
@@ -94,8 +94,8 @@ func replaceDriveCommand() *cobra.Command {
 type driveReplacement struct {
 	env  tool.Env
 	host topology.Host
-	// inventory is for the first play, which leaves it nil: each one after makes its own.
-	inventory   []byte
+	// held is what every play uses of the project.
+	held        ansible.Held
 	out, errOut io.Writer
 }
 
@@ -185,6 +185,9 @@ func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Sessio
 		if err != nil || !yes {
 			return err
 		}
+		if err := r.held.Unchanged(); err != nil {
+			return err
+		}
 		vars["replace_drive_shown"] = plan.TakeOut
 		if _, err := r.play(ctx, false, vars); err != nil {
 			return err
@@ -215,6 +218,9 @@ func (r *driveReplacement) fill(ctx context.Context, session *interact.Session, 
 			return err
 		}
 		if plan, err = r.waitForComparison(ctx, plan, vars, &proof); err != nil {
+			return err
+		}
+		if err := r.held.Unchanged(); err != nil {
 			return err
 		}
 		if plan, err = r.fillRounds(ctx, *plan.Fill, proof, vars); err != nil {
@@ -353,14 +359,7 @@ func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[stri
 		return drivePlan{}, err
 	}
 	hosts := []string{r.host.Name}
-	inventory := r.inventory
-	r.inventory = nil
-	if inventory == nil {
-		if inventory, err = ansible.Inventory(r.env, model.Open(r.env.Root()), hosts); err != nil {
-			return drivePlan{}, err
-		}
-	}
-	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: inventory, Check: check, Args: []string{"-e", string(extra)}}
+	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Args: []string{"-e", string(extra)}}
 	env := r.env
 	if env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
 		// A host that loses its power in the middle of a task closes no connection.
