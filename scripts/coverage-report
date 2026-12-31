@@ -167,9 +167,10 @@ def integration(head, base, against):
     out = [
         "## Line coverage of the CLI's integration tests",
         "",
-        "Each suite's tests in `cli/tests/` run alone, and are measured on the CLI's packages. A line counts when a test ran "
-        "it in the test's own process. The total leaves out the programs' own packages, which no test can load. In the last row a "
-        "line counts when any suite ran it. There is no minimum.",
+        "Each suite's tests in `cli/tests/` run alone. A suite's figure counts the CLI's packages except the programs and the "
+        "test helpers that the suite doesn't use, so totals differ between suites. The CLI's unit figure counts those too. The "
+        "last row counts the lines of every suite together. A line is covered only when it ran in the test's own process. There "
+        "is no minimum.",
         "",
         f"| Suite | Coverage | Against {against} | Lines covered |",
         "| --- | ---: | ---: | ---: |",
