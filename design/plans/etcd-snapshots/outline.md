@@ -1,19 +1,18 @@
 # Outline
 
-Status: approved 2026-12-30, with the restore command added 2026-12-31
+Status: approved 2026-12-30, with the restore command added and the upload from `take` left out 2026-12-31
 
 - **Why:** a snapshot of a cluster's etcd exists only if someone remembered to take it, often on the host that can be lost. A restore goes back no further than that.
 - **What changes:** every cluster with a bucket has a recent snapshot off its hosts, with nobody remembering, and a restore leaves no client of the cluster behind on state that is gone.
 - **How we'll know:** after the release, a real cluster has a week of scheduled snapshots, and one of them has been restored.
 - **Demo moment:** a cluster loses its only control plane, and comes back from last night's snapshot.
-- **First version,** in five iterations; the first four each change their own procedures and runbooks:
+- **First version,** in four iterations; the first three each change their own procedures and runbooks:
   1. `autark8s cluster snapshot take`, `decrypt` and `verify`, to and from a local file.
   2. `autark8s cluster snapshot restore`, which raises etcd's revision and says whether etcd took it.
-  3. `etcd.backups` in the cluster's topology file, and `take` uploads to the bucket.
-  4. The schedule, through [talos-backup](https://github.com/siderolabs/talos-backup), with an alert when snapshots stop.
-  5. A walk of the runbooks as an adopter, and the changes to the commands it shows a need for.
-- **When:** for v0.3, as part of day-2 operations. There is no rush: iterations 3 to 5 wait for the CLI's facade ([design.md](design.md)).
-- **Not doing:** streaming, and a retention of our own (the bucket's lifecycle rules decide). `restore` wipes nothing and makes no VM: the runbooks keep those steps.
+  3. `etcd.backups` in the cluster's topology file, and the schedule from it, through [talos-backup](https://github.com/siderolabs/talos-backup), with an alert when snapshots stop.
+  4. A walk of the runbooks as an adopter, and the changes to the commands it shows a need for.
+- **When:** for v0.3, as part of day-2 operations. There is no rush: iterations 3 and 4 wait for the CLI's facade ([design.md](design.md)).
+- **Not doing:** streaming, an upload from `take`, and a retention of our own (the bucket's lifecycle rules decide). `restore` wipes nothing and makes no VM: the runbooks keep those steps.
 - **It fails if** the schedule stops unnoticed, or a snapshot can't be restored.
 - **Costly to change later:** the names `etcd.backups` and `cluster snapshot take | decrypt | verify | restore`, and the file format, `<cluster>-<time>.snap.zst.age`.
 - **Assuming:**

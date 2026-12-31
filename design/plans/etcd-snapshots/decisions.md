@@ -2,7 +2,7 @@
 
 ## The order
 
-### The bucket and the schedule wait for the CLI's facade
+### The schedule waits for the CLI's facade
 
 - **Decided (maintainer, 2026-12-30; lifted for iterations 1 and 2 on 2026-12-31):** nothing else is specified or built until [#1834](https://github.com/a-h-i/autark8s/issues/1834) is complete.
 - **Why:** the facade changes how every command reads, checks and writes a project's files. The first two iterations write none, and what they read from it is merged.
@@ -26,7 +26,7 @@
 
 ### The revision is raised by `restore`, to the current time
 
-- **Decided (maintainer, 2026-12-31):** the restore raises it, not `take` or `decrypt`. That it goes to the time in milliseconds is proposed with the design.
+- **Decided (maintainer, 2026-12-31):** the restore raises it, not `take` or `decrypt`. It goes to the node's time in milliseconds.
 - **Why:** a raised file is good for one restore ([findings](findings.md#raising-the-revision)), and a snapshot that is kept stays as etcd wrote it.
 - **Rejected:** a fixed step, which fails at the second restore; and a counter, which would have to survive the loss that the restore is for.
 - **Goes away** if Talos raises the revision itself ([asked for](https://github.com/siderolabs/talos/issues/15440)).
@@ -35,6 +35,12 @@
 
 - **Decided (maintainer, 2026-12-31):** the restarts of the kubelet and Cilium leave the pages with the command, and only once the maintainer approves it.
 - **Why:** several control planes have not been run.
+
+### `take` does not upload
+
+- **Decided (maintainer, 2026-12-31):** only the schedule uploads.
+- **Why:** only the schedule takes away the need to remember, and `talos-backup` uploads by itself. The CLI then needs no S3 client and not the bucket's credential.
+- **Rejected:** an upload from `take`, for a snapshot off the hosts before risky work: the scheduled job can be run by hand.
 
 ### The tests cover how we call the tools
 

@@ -1,10 +1,10 @@
 # Design
 
-Status: draft, 2026-12-31. The general plan was approved 2026-12-30; the restore command and the new order wait for the maintainer's yes to this page.
+Status: approved 2026-12-31
 
 What is wanted and why is in [outline.md](outline.md), and what was decided in [decisions.md](decisions.md).
 
-**Iterations 1 and 2 can start.** They use only what the facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) has already: `Settings`, `Cluster` and the credentials of `cli/internal/access`. **3 to 5 are on hold** until #1834 is complete. Then the code is read again and this page corrected before iteration 3 gets its scenarios.
+**Iterations 1 and 2 can start.** They use only what the facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) has already: `Settings`, `Cluster` and the credentials of `cli/internal/access`. **3 and 4 are on hold** until #1834 is complete. Then the code is read again and this page corrected before iteration 3 gets its scenarios.
 
 ## Goals
 
@@ -54,7 +54,7 @@ What is wanted and why is in [outline.md](outline.md), and what was decided in [
 
 ## The iterations
 
-Each is one pull request. Iterations 1 to 4 update their own runbooks and release notes.
+Each is one pull request. Iterations 1 to 3 update their own runbooks and release notes.
 
 1. **Take, decrypt and verify a local file.**
    - **Shown by:** a restore on the dev platform from a file that `take` made; a file cut short and another cluster's snapshot are refused before the wipe.
@@ -65,12 +65,11 @@ Each is one pull request. Iterations 1 to 4 update their own runbooks and releas
    - **Also shown:** Talos refuses a file, and the good one restored after it is not reported with the old error; and the live tests `survivor`, `lost --three` and `lost --three --one-left broken` pass on the new command.
    - **Replaces** the recovery command in the three pages that restore, and, once the maintainer approves it on what this iteration's runs show, their restarts of the kubelet and Cilium. The check that a new pod starts stays.
    - **Watch:** a revision this high has not run on a cluster yet: the live runs stayed at 2,000,000,000, which still fits in 32 bits ([findings](findings.md#raising-the-revision)). Several control planes have not run either: the others join the raised one. `EtcdHealth` can't tell an etcd without a leader from none, so step 3 needs its own reading; the live tests' `e2e_etcd_waits` has it.
-3. **The bucket.** `etcd.backups` holds the recipients, the bucket and its credential, and `take` uploads there.
-   - **Shown by:** a restore from a downloaded object.
-4. **The schedule and its alert.**
-   - **Shown by:** scheduled snapshots arrive, one is restored, and the alert fires when the job is broken.
+3. **The schedule and its alert.** `etcd.backups` holds the schedule, the recipients, the bucket and its credential.
+   - **Shown by:** scheduled snapshots arrive, one is downloaded and restored, and the alert fires when the job is broken.
+   - **Brings** a step for a snapshot off the hosts before risky work: the scheduled job, run by hand.
    - **Watch:** the job [stays off the control planes](#how-the-job-reaches-the-talos-api).
-5. **Walk the runbooks as an adopter.**
+4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
    - **The walk** checks that the pages agree with each other, and notes every step that is copied by hand, looked up elsewhere or easy to get wrong.
    - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, and `decrypt` or `restore` fetching the latest one.
@@ -88,13 +87,8 @@ Run on the dev platform on 2026-12-30 ([findings](findings.md#the-job-on-the-pla
 ## Settled when the hold ends
 
 - **The shape of `etcd.backups`:** adopters' files keep these names, so the maintainer chooses from two or three options.
-- **Where the bucket's credential lives:** one SOPS file that Flux and the CLI both read.
-- **How the CLI uploads:** a Go S3 library, or `rclone` as a tool each project pins.
+- **Where the bucket's credential lives:** a SOPS file that Flux applies; the CLI doesn't read it.
 - **A scheduled snapshot that is damaged:** `talos-backup` checks only the size. Either `decrypt` finding it is enough, or the check goes upstream.
-
-## Open for the maintainer
-
-- **Does `take` upload to the bucket?** The outline has it as iteration 3. The review proposes to leave it out and go straight to the schedule: only that takes away the need to remember, `talos-backup` uploads by itself, and the CLI then needs neither an S3 client nor the bucket's credential. A snapshot off the hosts before risky work is then a run of the scheduled job by hand.
 
 ## Calls made without the maintainer
 
