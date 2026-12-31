@@ -176,7 +176,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
 ## 5. Make the lost control planes again
 
-Skip this if none was lost. `cluster sync` shows a plan and asks:
+Skip this if none was lost and you did not drop one. `cluster sync` shows a plan and asks:
 
 ```sh
 autark8s cluster sync <cluster>
@@ -197,7 +197,7 @@ If you dropped a control plane, or `kubernetes_version` is not what the last syn
 
 If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and once the cluster is back set it forward and sync, which finishes the upgrade.
 
-**If a control plane was dropped with none lost (leaving one control plane) and `kubernetes_version` is a minor ahead (not tested):** `sync` sees quorum on that one control plane and runs the upgrade dry run before step 6 deletes the dropped node's object. If the dry run fails on a dropped node, stop and leave the cluster as it is: there are no steps for this yet.
+**If you dropped every lost control plane (leaving one control plane) and `kubernetes_version` is a minor ahead (not tested):** `sync` sees quorum on that one control plane and runs the upgrade's dry run first, which fails while Kubernetes still lists a dropped node. `sync` then names the node and prints `kubectl delete node <name>`, the same command as in step 6; running it here has not been tested, so stop unless you decide to follow that advice.
 
 ## 6. Check that the cluster is back
 
