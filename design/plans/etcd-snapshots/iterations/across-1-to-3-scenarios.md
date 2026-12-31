@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-31
 
 # Across iterations 1 to 3 · A scheduled snapshot restores with our commands: scenarios
 
