@@ -87,6 +87,8 @@ Taken on 2026-12-31 from rules that exist.
 5. **Every value has a named flag, and a driver's settings a repeatable `--setting key=value`.** There is no `--params`: it would hide the options from `--help` and from Tab.
 6. **`cluster dns writer add` does not print the driver's version and capabilities,** which the [journeys](journeys.md) show: what a missing capability changes, it says where it matters.
 
+7. **`dns provider add` pins the driver in a copy of the mise files,** and writes them with the rest after the yes. The first plan edited `mise.toml` in the project and put it back. The copy needs no undo, also when the run is killed.
+
 ## Still the maintainer's to decide
 
 He approved the journeys on 2026-12-31 and delegated the rest: "yes we agreed on the journey, merge it yourself unless you feel like there is something in the scenarios I need to decide on". One choice stays with him:

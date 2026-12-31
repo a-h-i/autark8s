@@ -38,18 +38,26 @@ type Accepted struct{ types []*adiv1.CredentialType }
 
 // Accepts asks the driver which credentials it takes. It refuses a driver too old to say so.
 func (d *Driver) Accepts(ctx context.Context) (Accepted, error) {
+	answer, err := d.describe(ctx)
+	if err != nil {
+		return Accepted{}, err
+	}
+	if len(answer.GetCredentialTypes()) == 0 {
+		return Accepted{}, fmt.Errorf("%s describe: it names no type of credential", Executable(d.Name))
+	}
+	return Accepted{answer.GetCredentialTypes()}, nil
+}
+
+func (d *Driver) describe(ctx context.Context) (*adiv1.DescribeResponse, error) {
 	name := Executable(d.Name)
 	if !slices.Contains(d.protocols, describeProtocol) {
-		return Accepted{}, fmt.Errorf("%s %s is too old to say which credentials it takes, which needs ADI %s: raise its version in mise.toml, then run `mise lock %s` and `mise install`. For a driver with no such release, make the file by hand: %s", name, d.Version, describeProtocol, name, byHand)
+		return nil, fmt.Errorf("%s %s is too old to say which credentials it takes, which needs ADI %s: raise its version in mise.toml, then run `mise lock %s` and `mise install`. For a driver with no such release, make the file by hand: %s", name, d.Version, describeProtocol, name, byHand)
 	}
 	answer, err := d.client.Describe(ctx, &adiv1.DescribeRequest{})
 	if err != nil {
-		return Accepted{}, fmt.Errorf("%s describe: %w", name, err)
+		return nil, fmt.Errorf("%s describe: %w", name, err)
 	}
-	if len(answer.GetCredentialTypes()) == 0 {
-		return Accepted{}, fmt.Errorf("%s describe: it names no type of credential", name)
-	}
-	return Accepted{answer.GetCredentialTypes()}, nil
+	return answer, nil
 }
 
 // ParseCredentials reads one JSON or YAML mapping of names to strings. No error of it holds any of the text.
@@ -191,4 +199,13 @@ func ProjectCredentials(ctx context.Context, env tool.Env, p project.DNSProvider
 		return nil, secrets.Unquoted("decrypt "+p.Credentials, err)
 	}
 	return values, nil
+}
+
+// SealProjectCredentials is the provider's credentials file, encrypted by the project's rule for it and not written.
+func SealProjectCredentials(ctx context.Context, env tool.Env, p project.DNSProvider, values map[string]string) ([]byte, error) {
+	var fields []secrets.Field
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		fields = append(fields, secrets.Field{Key: []string{name}, Value: values[name]})
+	}
+	return secrets.Sealed(ctx, env, p.Credentials, values, fields...)
 }

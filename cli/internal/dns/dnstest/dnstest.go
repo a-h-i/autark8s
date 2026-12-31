@@ -92,8 +92,13 @@ func Capabilities(t *testing.T, name string, capabilities ...string) {
 	t.Setenv(capsVar+name, strings.Join(capabilities, ","))
 }
 
-// Describes makes the driver name speak ADI 1.2: it takes an access key, a role or a key file. Without it, it is a driver too old for that.
+// Describes makes the driver name speak ADI 1.2: it takes the settings account and port, and an access key, a role or a key file. Without it, it is a driver too old for that.
 func Describes(t *testing.T, name string) { t.Setenv(saysVar+name, "yes") }
+
+type settings struct {
+	Account string `json:"account" help:"Name of the account"`
+	Port    uint16 `json:"port" adi:"optional" help:"Port of the server; 53 when absent"`
+}
 
 type credentials struct {
 	accessKey `type:"access key"`
@@ -233,7 +238,7 @@ func nameServers() []string { return []string{"ns1.fake.test", "ns2.fake.test"} 
 func driver(name string) sdk.Driver {
 	var description *adiv1.DescribeResponse
 	if os.Getenv(saysVar+name) != "" {
-		description = sdk.Describe(struct{}{}, credentials{})
+		description = sdk.Describe(settings{}, credentials{})
 	}
 	return sdk.Driver{
 		Name:        name,

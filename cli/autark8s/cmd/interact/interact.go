@@ -250,6 +250,17 @@ func (s *Session) line() (string, error) {
 	}
 }
 
+// Accept asks a yes or no question in a terminal; a blank answer is yes.
+func (s *Session) Accept(question string) (bool, error) {
+	fmt.Fprintf(s.cmd.ErrOrStderr(), "%s [Y/n] ", question)
+	answer, err := s.line()
+	if err != nil {
+		return false, fmt.Errorf("no answer for %s: %w", question, err)
+	}
+	a := strings.ToLower(answer)
+	return a == "" || a == "y" || a == "yes", nil
+}
+
 // ApplyGiven says whether --apply was given.
 func (s *Session) ApplyGiven() bool {
 	apply, _ := s.cmd.Flags().GetBool("apply")

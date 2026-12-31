@@ -160,9 +160,7 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	if err != nil || !saved {
 		return err
 	}
-	for _, file := range files {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: delete %s once you no longer need it: it holds the credentials readable\n", file)
-	}
+	credentials.WarnReadable(cmd.ErrOrStderr(), files)
 	if change.Was.HasFile && change.Was.Identity == change.Is.Identity {
 		return nil
 	}
