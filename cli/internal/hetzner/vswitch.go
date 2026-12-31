@@ -56,7 +56,7 @@ func (s summary) print(out io.Writer) {
 func (n network) print(out io.Writer) {
 	n.summary.print(out)
 	for _, s := range n.Subnet {
-		fmt.Fprintf(out, "subnet %s gateway %s\n", s.CIDR(), s.Gateway)
+		fmt.Fprintf(out, "subnet %s gateway %s\n", printable.Text(s.CIDR()), printable.Text(s.Gateway))
 	}
 	for _, m := range n.Server {
 		fmt.Fprintf(out, "server %d %s %s\n", m.Number, m.IP, m.Status)

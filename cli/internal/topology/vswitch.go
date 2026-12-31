@@ -50,7 +50,7 @@ func ParseBlock(text string) (AddressBlock, error) {
 	}
 	p, err := netip.ParsePrefix(text)
 	if err != nil {
-		return AddressBlock{}, fmt.Errorf("address %q: write it as <address>/<prefix>", text)
+		return AddressBlock{}, fmt.Errorf("address %q is not an IPv4 address or block", text)
 	}
 	return AddressBlock{IP: p.Addr().String(), Prefix: p.Bits()}, nil
 }
@@ -186,14 +186,8 @@ func CheckNodes(nodes ...*yamledit.Node) error {
 
 // CheckParts judges the named top-level fields of a vSwitch file's text, and no other field.
 func CheckParts(path string, raw []byte, parts ...string) error {
-	if err := CheckNoIndirection(raw, parts...); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if _, err := validate(path, raw, schema("vswitch", parts...)); err != nil {
+	if err := CheckShape(path, raw, parts...); err != nil {
 		return err
-	}
-	if err := checkIntegers(raw, parts); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
 	}
 	if !slices.Contains(parts, "subnets") {
 		return nil
@@ -210,6 +204,20 @@ func CheckParts(path string, raw []byte, parts ...string) error {
 	}
 	if err != nil {
 		return InFile(path, err)
+	}
+	return nil
+}
+
+// CheckShape is CheckParts without the address rules.
+func CheckShape(path string, raw []byte, parts ...string) error {
+	if err := CheckNoIndirection(raw, parts...); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if _, err := validate(path, raw, schema("vswitch", parts...)); err != nil {
+		return err
+	}
+	if err := checkIntegers(raw, parts); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }

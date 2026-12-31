@@ -131,7 +131,7 @@ Both the CLI and the OpenTofu module hold [rules A1 to A8](../docs/project/topol
 - **A subnet's mask is 24 to 30.** A /30 leaves one address for a cluster beside its gateway. In a /31 or /32 the gateway is always the network or broadcast address. 24 catches a typing error such as 16.
 - **A vSwitch needs no subnet.** It is then a private network, and its clusters have no public address.
 - **A repair is not judged:** both `remove` commands work on a file that breaks a rule, and `hetzner vswitch status` only looks.
-- **`hetzner vswitch sync` judges Robot's subnets and the file's blocks before it changes either side.** It does not overwrite a file whose own subnets break a rule: that file is corrected first.
+- **`hetzner vswitch sync` judges Robot's subnets and the file's blocks before it changes either side.** The file's own subnets are not judged, since they are replaced: it repairs one that breaks a rule, and refuses only what the schema does not take.
 
 ### How the vSwitch file is written
 

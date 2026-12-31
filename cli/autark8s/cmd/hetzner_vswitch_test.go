@@ -424,3 +424,42 @@ func TestHetznerVSwitchStatusShowsASubnetThatBreaksARule(t *testing.T) {
 
 	keyReport(t, f.invoke(true, false, nil, statusBlue), `192\.0\.2\.0/29 gateway 192\.0\.9\.1`)
 }
+
+func TestHetznerVSwitchSyncRepairsSubnetsThatBreakARule(t *testing.T) {
+	for name, was := range map[string]string{
+		"gateway outside":  `{ip: 192.0.2.0, mask: 29, gateway: 192.0.9.1}`,
+		"not aligned":      `{ip: 192.0.2.3, mask: 29, gateway: 192.0.2.1}`,
+		"mask too small":   `{ip: 192.0.2.0, mask: 16, gateway: 192.0.2.1}`,
+		"newline in value": `{ip: 192.0.2.0, mask: 29, gateway: "bad\nnext"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSwitchRobot(t)
+			f.network(42, 4012, "", switchSubnet(0))
+			writeFile(t, switchFile, emptyBlue+"subnets: ["+was+"]\n")
+
+			out := f.invoke(true, true, nil, applyBlue)
+
+			keyReport(t, out, "new subnet 192.0.2.0/29")
+			checkBlue(t, emptyBlue+"subnets: ["+switchSubnet(0)+"]\n")
+			if strings.Contains(out, "\nnext") {
+				t.Errorf("a value broke the line:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestHetznerVSwitchSyncRefusesASubnetItCannotRead(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.network(42, 4012, "", switchSubnet(0))
+	writeFile(t, switchFile, emptyBlue+"subnets: [{ip: 192.0.2.0, gateway: 192.0.2.1}]\n")
+
+	keyReport(t, f.invoke(false, false, nil, applyBlue), "missing property 'mask'")
+}
+
+func TestHetznerVSwitchStatusKeepsOneLineForEachSubnet(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	f.network(42, 4012, "", `{"ip":"192.0.2.0","mask":29,"gateway":"bad\nnext"}`)
+
+	keyReport(t, f.invoke(true, false, nil, statusBlue), `192\.0\.2\.0/29 gateway bad\?next`)
+}

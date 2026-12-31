@@ -363,6 +363,17 @@ func (v *VSwitch) Subnets() (subnets []topology.Subnet, err error) {
 	return subnets, v.part("subnets", &subnets)
 }
 
+// SubnetsAsWritten is the file's subnets judged by their shape alone, for what replaces them.
+func (v *VSwitch) SubnetsAsWritten() (subnets []topology.Subnet, err error) {
+	if err := topology.CheckShape(v.rel, v.file.Content(), "subnets"); err != nil {
+		return nil, err
+	}
+	if err := v.root.Get("subnets").Decode(&subnets); err != nil {
+		return nil, fmt.Errorf("%s: %w", v.rel, err)
+	}
+	return subnets, nil
+}
+
 // Clusters is the names of the clusters on the vSwitch, sorted.
 func (v *VSwitch) Clusters() ([]string, error) {
 	blocks, err := v.blocks()
@@ -480,7 +491,7 @@ func (v *VSwitch) SetNetwork(vlan int, routed []topology.Subnet) (NetworkChange,
 	if err != nil {
 		return NetworkChange{}, err
 	}
-	had, err := v.Subnets()
+	had, err := v.SubnetsAsWritten()
 	if err != nil {
 		return NetworkChange{}, err
 	}

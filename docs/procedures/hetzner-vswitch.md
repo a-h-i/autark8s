@@ -45,6 +45,7 @@ The preview makes no changes. Running `--apply` reads both sides fresh once (it 
 Queued means accepted. Check status until all wanted servers show `ready` and the others disappear. After full acceptance no second sync is needed. Robot limits each write endpoint to 100 requests per hour.
 
 - `sync` refuses a subnet from Robot, or an address block in the file, that breaks an [address rule](../project/topology.md#rules-the-module-checks), and changes neither side. `autark8s check` lists what is wrong in the file.
+- A wrong subnet or gateway in the file is replaced with Robot's, so `sync` corrects it.
 - If adding fails, removals stay unattempted. A refused batch or a lost response gives no proof of individual changes. Check Robot and status before a new preview.
 - If Robot refuses removals with `409 VSWITCH_IN_PROCESS`, additions already queued stay queued. Check status and rerun sync once ready. The command exits unsuccessfully and never retries on its own.
 - Robot's `in process` status does not say whether a server is being added or removed. Pending work alone succeeds. If other changes remain, sync holds them and exits unsuccessfully. Inspect failed or unknown states in Robot before proceeding.
