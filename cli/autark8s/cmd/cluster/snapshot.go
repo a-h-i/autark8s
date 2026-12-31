@@ -108,7 +108,7 @@ func snapshotDecryptCommand() *cobra.Command {
 		Short: "Write the plain snapshot beside an encrypted one",
 		Long: "Decrypts and decompresses a snapshot that `autark8s cluster snapshot take` or `talos-backup` wrote, and checks its SHA-256. " +
 			"Writes it beside the file, under the same name without `.zst.age`, for you alone to read, and prints its path. The encrypted file stays as it is.\n\n" +
-			"It never replaces a file: one that is there with the same content is fine, and with any other the command fails. It leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. " +
+			"It never replaces a file: one that is there with the same content, and that only you have access to, is fine, and with any other the command fails. It leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. " +
 			"In the plain file a cluster's Secrets are still encrypted, and everything else can be read: delete it when it has served.",
 		Example: "  autark8s cluster snapshot decrypt ci-2026-12-30T12:15:00Z.snap.zst.age",
 		Args:    cobra.ExactArgs(1),

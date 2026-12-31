@@ -224,6 +224,17 @@ func TestDecryptEndsWellBesideThePlainSnapshotItWouldWrite(t *testing.T) {
 			t.Errorf("%s: the file that was there changed, %v", name, err)
 		}
 	}
+	for _, open := range []os.FileMode{0o640, 0o604, 0o620} {
+		if err := errors.Join(os.WriteFile(first, whole, 0o600), os.Chmod(first, open)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Decrypt(t.Context(), encrypted, keys); err == nil || !strings.Contains(err.Error(), "already exists, and others than you have access to it") {
+			t.Errorf("mode %o: it ends with %v", open, err)
+		}
+		if info, err := os.Stat(first); err != nil || info.Mode().Perm() != open {
+			t.Errorf("mode %o: the file that was there is now %v, %v", open, info.Mode(), err)
+		}
+	}
 	if left, err := os.ReadDir(filepath.Dir(first)); err != nil || len(left) != 2 {
 		t.Errorf("the folder holds %v, %v", left, err)
 	}
@@ -266,6 +277,7 @@ func TestAFaultOfTheMachineIsNotDamageOfTheSnapshot(t *testing.T) {
 		"a drive that can't be read":       reading,
 		"no memory to map the database":    libraryFault(&os.SyscallError{Syscall: "mmap", Err: syscall.ENOMEM}),
 		"no memory left while it was read": crashed("fatal error: runtime: cannot allocate memory", errors.New("exit status 2")),
+		"no thread left to read it with":   crashed("fatal error: newosproc", errors.New("exit status 2")),
 	} {
 		if err == nil || strings.Contains(err.Error(), "not whole") {
 			t.Errorf("%s: it ends with %v", name, err)

@@ -283,7 +283,7 @@ func isDatabase(file io.ReaderAt) bool {
 }
 
 // create makes a new file at path with what write puts in it, for its owner alone. It replaces no file, and leaves none when it
-// fails. A file there that holds the same is as good as a new one.
+// fails. A file there that holds the same, for its owner alone, is as good as a new one.
 func create(path string, write func(*os.File) error) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".partial-*-"+filepath.Base(path))
 	if err != nil {
@@ -300,10 +300,7 @@ func create(path string, write func(*os.File) error) error {
 	// An empty file takes the name, so that the rename replaces nobody else's.
 	claimed, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, os.ErrExist) {
-		if same, err := sameContent(temporary.Name(), path); err != nil || same {
-			return err
-		}
-		return fmt.Errorf("%s already exists with other content, and is kept as it is", path)
+		return asGood(path, temporary.Name())
 	}
 	if err != nil {
 		return err
@@ -312,6 +309,25 @@ func create(path string, write func(*os.File) error) error {
 	if err := os.Rename(temporary.Name(), path); err != nil {
 		os.Remove(path)
 		return err
+	}
+	return nil
+}
+
+// asGood refuses the file at path unless it is as good as the new one: the same content, for its owner alone.
+func asGood(path, made string) error {
+	same, err := sameContent(made, path)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return fmt.Errorf("%s already exists with other content, and is kept as it is", path)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s already exists, and others than you have access to it. It is kept as it is", path)
 	}
 	return nil
 }

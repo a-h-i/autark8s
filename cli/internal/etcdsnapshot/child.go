@@ -74,10 +74,11 @@ func readDatabase(ctx context.Context, plain string) (Snapshot, error) {
 	return said.Found, nil
 }
 
-// crashed is the fault of a child that crashed with the line, or ended with err without one.
+// crashed is the fault of a child that crashed with the line, or ended with err without one. Go's fatal errors are also those of
+// a machine without memory or threads, so none counts as damage.
 func crashed(line string, err error) error {
 	switch {
-	case strings.HasPrefix(line, "fatal error: ") && strings.Contains(line, "memory"):
+	case strings.HasPrefix(line, "fatal error: "):
 		return fmt.Errorf("its database could not be read: %s", line)
 	case line != "":
 		return notWhole{"its database can't be read: " + line}
