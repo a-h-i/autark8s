@@ -45,6 +45,16 @@ func TestSyncNotesAZoneItDidNotMake(t *testing.T) {
 	}
 }
 
+func TestSyncSaysNothingOfTheOwnerOfAZoneItMakesOrMade(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	for _, when := range []string{"before", "after"} {
+		if out := w.mustSync(t, true); strings.Contains(out, "didn't make it") {
+			t.Errorf("%s it is made, sync calls the zone someone else's:\n%s", when, out)
+		}
+	}
+}
+
 func TestSyncMarksAnUnmarkedDelegationWithTheZonesNameServers(t *testing.T) {
 	w := newWorld(t)
 	dnstest.Capabilities(t, "fake", "zones")
