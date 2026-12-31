@@ -227,6 +227,15 @@ Run on Alloy v1.23.0 in rootless podman on 2026-12-30, against a real Loki behin
 - **A refused TLS handshake is retried** like a connection error. Alloy does not start when a client certificate it names is missing or not readable.
 - **Alloy reads a bearer token file and a renewed client certificate again with no restart;** the trace exporter needs `reload_interval` for a certificate.
 
+## A second writer beside a refused one
+
+Run on 2026-12-31 in rootless podman, with Alloy v1.23.0 and v1.22.1 and Loki 3.7.11. The tenant was limited to 3 active streams, and the audit log and two pods held them when three more pods began.
+
+- **A second `loki.write` to the same endpoint and tenant goes on** while the first one's batch gets a 429: all 12,961 lines of the audit log arrived with no retry. Through one shared writer the audit log stopped with the pods'.
+- **It costs about 3 MiB of memory:** 258 to 261 MiB resident with two writers, 255 to 257 MiB with one, three copies each.
+- **A new stream is refused in either writer.** So is one that Loki let go of after `chunk_idle_period` (30 minutes by default) while others took its place. Both were sent in full once the limit was lifted.
+- **Loki can answer 204 to the first batch over the limit and still discard its new streams,** in 6 of 15 runs, 94 to 116 lines per stream. It counts them in `loki_discarded_samples_total{reason="stream_limit"}`; Alloy counts them as sent. The next batch gets the 429.
+
 ## An ingest that is down, for metrics and traces
 
 Run in rootless podman on 2026-12-31 with the platform's configs, against a real Mimir 3.2.7 and Tempo 3.1.2: 8 minutes of 503 for a cluster's remote writer (Alloy v1.23.0) and a host's (v1.22.1), and of refused connections for the ingest cluster's own writer (v1.23.0). One run, one trace a second.

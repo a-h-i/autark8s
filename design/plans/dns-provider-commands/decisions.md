@@ -83,8 +83,10 @@
 
 ## The CLI says nothing of one driver
 
-- **Decided (the lead, 2026-12-31):** the driver-specific lines of journeys 4 and 5, Route 53's zones per IAM user and Google's `roles/dns.reader`, are left out of the commands. The page of iteration 10 says them.
-- **Why:** the driver is the one home of what is its own.
+- **Decided (the lead, 2026-12-31):** the driver-specific hints of the journeys are left out of the commands:
+  - journeys 4 and 5, Route 53's zones per IAM user and Google's `roles/dns.reader`, which the page of iteration 10 says;
+  - the Route 53 role in the `info:` line of `cluster sync` for an unset `dns.writers`, which ends "leave unset if the writer already has its rights".
+- **Why:** the driver is the one home of what is its own, and the `info:` line shows for every driver that can grant.
 
 ## The lead's calls, which the maintainer can overturn
 

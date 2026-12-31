@@ -38,6 +38,24 @@ loki.write "default" {
   }
 }
 
+// The audit log's own queue: a batch refused in the other writer doesn't hold it back.
+loki.write "audit" {
+  endpoint {
+    url = "http://loki.lgtm.svc.cluster.local:3100/loki/api/v1/push"
+    // 0 is no limit: a batch waits for Loki however long it is down.
+    max_backoff_retries = 0
+    min_backoff_period  = "500ms"
+    max_backoff_period  = "5m"
+    tenant_id           = sys.env("CLUSTER_NAME")
+  }
+  external_labels = {
+    cluster = sys.env("CLUSTER_NAME"),
+    node    = sys.env("HOSTNAME"),
+    zone    = coalesce(coalesce(discovery.kubernetes.this_node.targets, [{}])[0]["__meta_kubernetes_node_label_topology_kubernetes_io_zone"], ""),
+    region  = coalesce(coalesce(discovery.kubernetes.this_node.targets, [{}])[0]["__meta_kubernetes_node_label_topology_kubernetes_io_region"], ""),
+  }
+}
+
 otelcol.exporter.otlphttp "default" {
   client {
     endpoint = "http://tempo.lgtm.svc.cluster.local:4318"

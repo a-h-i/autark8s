@@ -773,7 +773,7 @@ e2e_full_tempo_limits() {
     (.defaults | del(.ingestion["rate_strategy", "retry_info_enabled"], .read.max_condition_groups_per_tag_query,
       .metrics_generator["native_histogram_bucket_factor", "native_histogram_max_bucket_number", "native_histogram_min_reset_duration"])) as $want
     | (.overrides[$tenant] | del(.compaction)) as $got
-    | if $got == $want then true else {got: $got, want: $want} | error(tojson) end'
+    | if ([$got, $want] | map(.metrics_generator.processors |= sort) | .[0] == .[1]) then true else {got: $got, want: $want} | error(tojson) end'
 }
 
 # e2e_full_upgraded <seconds>: every store was upgraded after that time, and its pods are ready.

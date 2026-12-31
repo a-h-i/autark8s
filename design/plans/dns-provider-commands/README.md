@@ -15,3 +15,4 @@
 | [iterations/5-dns-zone-add-scenarios.md](iterations/5-dns-zone-add-scenarios.md)                                 | The acceptance scenarios of iteration 5                        |
 | [iterations/6-cluster-dns-add-scenarios.md](iterations/6-cluster-dns-add-scenarios.md)                           | The acceptance scenarios of iteration 6                        |
 | [iterations/9-cluster-add-default-hostname-scenarios.md](iterations/9-cluster-add-default-hostname-scenarios.md) | The acceptance scenarios of iteration 9                        |
+| [iterations/9b-cluster-sync-notices-scenarios.md](iterations/9b-cluster-sync-notices-scenarios.md)               | The acceptance scenarios of iteration 9b                       |
