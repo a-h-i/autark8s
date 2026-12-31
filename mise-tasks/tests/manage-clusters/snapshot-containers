@@ -1,0 +1,120 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="cluster snapshot verify and decrypt take a snapshot of cluster snapshot take, and those of talos-backup, from Talos in containers"
+#MISE depends=["ansible-deps", "build:cli"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/test-slice",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2",
+#MISE   "fixture-projects/small/**",
+#MISE   "images/go/**",
+#MISE   "images/talos-test-node/**",
+#MISE   "kubernetes/etcd-backup/cronjob.yaml",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   "tests/scripts/talos_containers.bash",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-snapshot-containers"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# talos_containers, loaded below, sets the variables that are not set here.
+# shellcheck disable=SC2154
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# A Talos control plane, the hosts' API proxy, an S3 server and talos-backup in rootless podman, and the built CLI on a
+# copy of fixture-projects/small. The node pulls its images from the network.
+
+load ../../../tests/scripts/test_host
+load ../../../tests/scripts/talos_containers
+
+# No BATS_TEST_TIMEOUT, as in upgrade-containers: every wait has a limit of its own.
+containers_timeout=$((900 * slower))
+
+s3_image=docker.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+
+setup() { new_project snapshot; }
+
+teardown() {
+  [ -z "$runtime" ] || rm -rf -- "$runtime"
+  [ -n "$name" ] || return 0
+  podman rm -f -i -v -t 0 "$name"-{proxy,small-cp-1,s3,backup} >/dev/null 2>&1 || true
+  podman network rm -f "$name" >/dev/null 2>&1 || true
+}
+
+# start_cluster: one control plane with its API up, and a Secret in it.
+start_cluster() {
+  local version
+  version=$(yq -er .kubernetes_version "$project/topology/clusters/small.yaml") || return
+  new_network || return
+  yq -i 'del(.node_pools.controlplane.nodes.small-cp-2, .node_pools.controlplane.nodes.small-cp-3)' \
+    "$project/topology/clusters/small.yaml" || return
+  machine_configs "$version" || return
+  start_node small-cp-1 10 "$runtime/configs/controlplane.yaml" --network-alias "$api" --memory 2g || return
+  start_proxy || return
+  talosconfig=$(there autark8s cluster talosconfig small) || return
+  eventually 120 talos -n "$net.10" bootstrap || return
+  eventually 120 fetch_kubeconfig || return
+  eventually 300 kube get namespace default || return
+  kube create secret generic probe --from-literal=a=b
+}
+
+# start_s3: an S3 server with the bucket snapshots, which is a folder of it.
+start_s3() {
+  start_container --name "$name-s3" --ip "$net.3" -e ROOT_ACCESS_KEY=test -e ROOT_SECRET_KEY=testtesttest \
+    --entrypoint sh "$s3_image" -c 'mkdir -p /tmp/s3/snapshots && exec versitygw --port :7070 posix /tmp/s3' || return
+  eventually 30 there bash -c "</dev/tcp/$net.3/7070"
+}
+
+# talos_backup <folder> <age recipient>: one run of the talos-backup that kubernetes/etcd-backup runs, with the talosconfig
+# $runtime/backup. Its object is then in $BATS_TEST_TMPDIR/<folder>.
+talos_backup() {
+  local image
+  image=$(yq -er '.spec.jobTemplate.spec.template.spec.containers[0].image' "$repo/kubernetes/etcd-backup/cronjob.yaml") || return
+  run_container --name "$name-backup" --add-host "$api:$net.2" --security-opt label=disable \
+    -v "$runtime/backup:/talosconfig:ro" -e HOME=/ -e TALOSCONFIG=/talosconfig -e CLUSTER_NAME=small \
+    -e CUSTOM_S3_ENDPOINT="http://$net.3:7070" -e BUCKET=snapshots -e S3_PREFIX="$1" -e AWS_REGION=us-east-1 \
+    -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=testtesttest \
+    -e ENABLE_COMPRESSION=true -e AGE_RECIPIENT_PUBLIC_KEY="$2" "$image" || return
+  podman cp "$name-s3:/tmp/s3/snapshots/$1" "$BATS_TEST_TMPDIR/"
+}
+
+# verifies <file>: verify accepts it, and reads when it was taken from the name.
+verifies() {
+  local taken=${1##*/small-}
+  run there autark8s cluster snapshot verify small "$1"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "taken: ${taken%.snap.zst.age}, by the file's name" ]
+}
+
+@test "verify accepts our own snapshot, and verify and decrypt take talos-backup's for either kind of age key" {
+  local file post_quantum key files
+  podman image exists "$proxy_image" || podman pull -q "$proxy_image"
+  talos_image
+  start_cluster
+  start_s3
+
+  file=$(there autark8s cluster snapshot take small)
+  verifies "$file"
+
+  cp "$(there autark8s cluster talosconfig small --role os:etcd:backup)" "$runtime/backup"
+  for post_quantum in true false; do
+    key=$runtime/$post_quantum.key
+    age-keygen "-pq=$post_quantum" -o "$key"
+    cat "$key" >>"$SOPS_AGE_KEY_FILE"
+    talos_backup "pq-$post_quantum" "$(age-keygen -y "$key")"
+    files=("$BATS_TEST_TMPDIR/pq-$post_quantum"/*)
+    [ "${#files[@]}" -eq 1 ]
+    verifies "${files[0]}"
+    run there autark8s cluster snapshot decrypt "${files[0]}"
+    echo "$output"
+    [ "$status" -eq 0 ]
+    [ "$output" = "${files[0]%.zst.age}" ]
+    [ -s "$output" ]
+  done
+}
