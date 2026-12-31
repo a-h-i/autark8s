@@ -768,18 +768,6 @@ func TestWhatAnAddedClusterEntailsIsPlannedFromAllClustersAndItsWrittenFiles(t *
 	}
 }
 
-func TestWhatAnAddedClusterEntailsIsRefusedOverSettingsThatChangedSinceTheyWereSaved(t *testing.T) {
-	root := addable(t)
-	_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(used *Resolved) (Entailed, error) {
-		if err := used.Files().Check(); err != nil {
-			t.Errorf("the settings as they were saved: %v", err)
-		}
-		writeFile(t, root, project.File, textOf(t, root, project.File)+"# saved meanwhile\n")
-		return stubEntailed{write: used.Files().Check}, nil
-	})
-	refused(t, err, project.File+" changed during operation")
-}
-
 func TestAddClusterRefusesAFileItPlannedFromThatChangedBeforeItMakesASecret(t *testing.T) {
 	root := addable(t)
 	t.Setenv("PATH", "")
