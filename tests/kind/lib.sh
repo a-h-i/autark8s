@@ -152,9 +152,9 @@ report() {
     [[ $listed == *" $namespace "* || $ready != True ]] || continue
     log=$(kubectl --request-timeout=10s -n "$namespace" logs "$pod" --all-containers --prefix 2>&1)
     echo "== logs of $namespace/$pod: its errors and warnings, each once"
-    # The whole log, without the times: the reason may be one line written at the start.
+    # The whole log, a line that differs only in its numbers once: the reason may be written once, at the start.
     grep -E 'level=(error|warn)|"level":"(error|warn)|\] E[0-9]{4} ' <<<"$log" \
-      | sed -E 's/ts=[^ ]+ //; s/"ts":"[^"]*",//' | awk '!seen[$0]++' | tail -n 20 | cut -c 1-600
+      | awk '{ line = $0; gsub(/[0-9]+/, "", line) } !seen[line]++' | tail -n 40 | cut -c 1-600
     echo "== logs of $namespace/$pod: its last lines"
     tail -n 8 <<<"$log" | cut -c 1-600
   done < <(kubectl --request-timeout=10s get pods -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name,
