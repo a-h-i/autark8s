@@ -145,6 +145,40 @@ autark8s-dev status -n try
 
 Once the quickstart has installed it, also run `autark8s host unlock host-1`.
 
+### On Debian and Ubuntu, have your browser trust your sites
+
+A browser there warns at every site with a certificate from the dev platform, until you add the dev platform's root to it. On Fedora it needs nothing.
+
+Open Firefox or Chromium once, so that it has a certificate store. Then add the root, in bash:
+
+```sh
+sudo apt install libnss3-tools
+for db in ~/{.mozilla,.config/mozilla,snap/firefox/common/.mozilla}/firefox/*/cert9.db \
+  ~/{,snap/chromium/[0-9]*/}{.pki,.local/share/pki}/nssdb/cert9.db; do
+  [ -f "$db" ] && echo "$db" || continue
+  autark8s-dev ca show | certutil -A -d "sql:${db%/*}" -n "autark8s-dev-uid-$(id -u)" -t C,,
+done
+```
+
+- Expected: the path of each store, and no error. If it prints nothing, open your browser first. If it asks for a password, that is the store's own, such as Firefox's primary password.
+
+Restart Chromium; Firefox needs no restart. Open your site again: there is no warning. Run this again after you make a new Firefox profile.
+
+**Take the root out whenever it goes:** after `autark8s-dev ca rm`, after you remove the dev platform, and before you add a new root.
+
+```sh
+for db in ~/{.mozilla,.config/mozilla,snap/firefox/common/.mozilla}/firefox/*/cert9.db \
+  ~/{,snap/chromium/[0-9]*/}{.pki,.local/share/pki}/nssdb/cert9.db; do
+  [ -f "$db" ] || continue
+  certutil -L -d "sql:${db%/*}" | grep -ow "autark8s-dev-uid-$(id -u)" |
+    xargs -r -n1 certutil -D -d "sql:${db%/*}" -n
+done
+```
+
+- Expected: it prints nothing. Then restart the browser.
+
+If you leave it, the browser keeps trusting what was signed under the old root, for names under `u<your user id>.autark8s.internal` only.
+
 ## 4. Clean up
 
 **Only if this trial made the namespace `try`:** removing it deletes its servers, Git repositories and buckets, whoever made them. If it was there before, leave it alone.
@@ -160,5 +194,7 @@ autark8s-dev ca rm
 ssh-keygen -R 198.51.100.21
 ssh-keygen -R '[198.51.100.17]:2222'
 ```
+
+If you ran `autark8s-dev ca rm` and had added the root to your browser, [take it out there too](#on-debian-and-ubuntu-have-your-browser-trust-your-sites).
 
 This removes the server and everything that stood in for a provider. Your project's folder, your keys, the Debian image and the tools you installed stay.

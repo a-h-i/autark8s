@@ -31,6 +31,8 @@ type Patch struct {
 	File    string
 	Release string
 
+	// sure says that the patch is of the platform's release: it names it in full, where LGTM is built. Kustomize refuses it where there is none.
+	sure  bool
 	merge map[string]any
 	ops   []Operation
 }
@@ -44,8 +46,8 @@ type Operation struct {
 }
 
 // Read reads the person's patches of the stores in the kustomizations of the cluster's apps, but for that in the folder derived, which
-// is relative to the project's root. They are in the order Kustomize applies them. What can't be read is no patch: the kustomize
-// check reports it.
+// is relative to the project's root. They are in the order Kustomize applies them. A store that a patch deletes has
+// none. What can't be read is no patch: the kustomize check reports it.
 func Read(root, cluster, derived string) ([]Patch, error) {
 	folders, err := kustomization.Folders(filepath.Join(root, "kubernetes", cluster, "apps"))
 	if err != nil {
@@ -53,6 +55,7 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 	}
 	// A folder that takes another in patches what the other built.
 	slices.SortStableFunc(folders, func(a, b string) int { return strings.Count(b, "/") - strings.Count(a, "/") })
+	lgtm := filepath.Dir(filepath.Join(root, derived)) + string(filepath.Separator)
 	var out []Patch
 	for _, folder := range folders {
 		if folder == filepath.Join(root, derived) {
@@ -94,17 +97,32 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, p.ofStores(filepath.ToSlash(rel), text)...)
+			for _, patch := range p.ofStores(filepath.ToSlash(rel), text) {
+				patch.sure = p.Target == nil && At(patch.merge, "metadata", "namespace") == "lgtm" && strings.HasPrefix(lgtm, folder+string(filepath.Separator))
+				out = append(out, patch)
+			}
 		}
 	}
-	return out, nil
+	return ofKeptStores(out), nil
+}
+
+// ofKeptStores are the patches without those of a store that one of them deletes: it keeps no telemetry. A patch with a target may
+// match no store, and one in a folder beside LGTM's, or without a namespace, may be of another release.
+func ofKeptStores(patches []Patch) []Patch {
+	var deleted []string
+	for _, p := range patches {
+		if p.sure && p.merge["$patch"] == "delete" {
+			deleted = append(deleted, p.Release)
+		}
+	}
+	return slices.DeleteFunc(patches, func(p Patch) bool { return slices.Contains(deleted, p.Release) })
 }
 
 // listedPatch is a patch as a kustomization lists it.
 type listedPatch struct {
-	Path   string `yaml:"path"`
-	Patch  string `yaml:"patch"`
-	Target target `yaml:"target"`
+	Path   string  `yaml:"path"`
+	Patch  string  `yaml:"patch"`
+	Target *target `yaml:"target"`
 }
 
 type target struct {
@@ -122,7 +140,10 @@ func (p listedPatch) ofStores(file string, text []byte) []Patch {
 	var out []Patch
 	for _, doc := range docs {
 		patch := Patch{File: file}
-		of := p.Target
+		var of target
+		if p.Target != nil {
+			of = *p.Target
+		}
 		if doc.Decode(&patch.ops) != nil {
 			var named struct {
 				Kind     string

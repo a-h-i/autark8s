@@ -25,6 +25,24 @@ const (
 	clusterFile = "topology/clusters/t.yaml"
 )
 
+// A folder beside LGTM's deletes a release of its own, not the platform's.
+func TestADeletionInAFolderBesideLGTMLeavesTheStoreToBeChecked(t *testing.T) {
+	const release, inLGTM = "kind: HelmRelease\nmetadata: { name: loki }\n", "kind: HelmRelease\nmetadata: { name: loki, namespace: lgtm }\n"
+	root := withLGTM(t, "", "")
+	write(t, root, "kubernetes/t/apps/kustomization.yaml", "kind: Kustomization\nresources: [lgtm, other]\n")
+	write(t, root, "kubernetes/t/apps/other/kustomization.yaml", "kind: Kustomization\nresources: [loki.yaml]\npatches: [{ path: gone.yaml }]\n")
+	write(t, root, "kubernetes/t/apps/other/gone.yaml", inLGTM+"$patch: delete\n")
+	write(t, root, lgtmOfT+"mine.yaml", release+"spec: { valuesFrom: null }\n")
+	write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml }]\n")
+	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), lgtmOfT+"mine.yaml takes the ConfigMap loki-retention out") {
+		t.Errorf("refused with %v", err)
+	}
+	write(t, root, lgtmOfT+"mine.yaml", inLGTM+"$patch: delete\n")
+	if _, err := For(root, "t", nil); err != nil {
+		t.Errorf("the store deleted where it is built: %v", err)
+	}
+}
+
 // withLGTM is a project whose cluster t runs LGTM and sends logs to an ingest outside the project. The cluster and the project state
 // the retention, in braces, each unless empty.
 func withLGTM(t *testing.T, own, project string) string {
@@ -221,6 +239,10 @@ func TestAPatchThatTakesThePeriodsAwayIsRefused(t *testing.T) {
 		"an operation that removes it":         {", target: { name: loki }", "[{ op: remove, path: /spec/valuesFrom/0 }]", true},
 		"a list with the periods":              {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: ConfigMap, name: loki-retention }, { kind: Secret, name: mine }] }\n", false},
 		"one that a second document puts back": {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: null }\n---\nkind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: ConfigMap, name: loki-retention }] }\n", false},
+		"a deletion that may miss":             {", target: { kind: HelmRelease, name: loki, labelSelector: remove=yes }", "$patch: delete\n", true},
+		"one by its label alone":               {", target: { labelSelector: remove=yes }", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", true},
+		"a store that is deleted":              {"", "kind: HelmRelease\nmetadata: { name: loki, namespace: lgtm }\n$patch: delete\n", false},
+		"one without its namespace":            {"", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", true},
 		"an operation that adds one":           {", target: { name: loki }", "[{ op: add, path: /spec/valuesFrom/-, value: { kind: Secret, name: mine } }]", false},
 	} {
 		t.Run(name, func(t *testing.T) {
