@@ -170,6 +170,9 @@ grub_updates() {
   grub_written ""
   grub_ages
   prove_grub old
+  play "host configure's dry run, with an older GRUB on the drives" plan-grub.log
+  grep -q '"part": "bios-core-image"' "$HOST_VM_STATE/plan-grub.log" || vm_die "host configure's dry run did not name the older core image ($HOST_VM_STATE/plan-grub.log)"
+  prove_grub old
   vm_say "a restart brings the installed GRUB to the BIOS boot loader of both drives"
   vm_reboot "$HOST_VM_STATE/tree-head"
   grub_written "$both"
