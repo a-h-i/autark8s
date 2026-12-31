@@ -474,7 +474,8 @@ autark8s cluster snapshot restore small \"\$snapshot\"$gone --apply"
 # A worker that left with its host (E2E_DROPPED_WORKER) has its node deleted once the API answers.
 e2e_recover_etcd() {
   local stage=$1 cluster=$2 cp_ip=$3 cp ip
-  for cp in $4; do
+  # Twice: a new node also says for a moment that it is running and waits just before it installs itself and restarts.
+  for cp in $4 $4; do
     ip=$(e2e_node_address "$cp") || e2e_fail recover "the cluster file has no address of $cp"
     e2e_wait 300 e2e_etcd_waits "$ip" || e2e_fail recover "etcd must wait without data on $cp ($(e2e_etcd_shown "$ip"))"
   done
