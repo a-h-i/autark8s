@@ -53,8 +53,9 @@ const challenge = `Bearer realm="REALM",service="mirror",scope="repository:acme/
 func TestTheRegistryGivesTheDigestATagNames(t *testing.T) {
 	want := digestOf("v1.2.3")
 	for name, f := range map[string]fakeRegistry{
-		"open to anyone":           {digest: want},
-		"open to an anonymous one": {digest: want, challenge: challenge, token: `{"token": "anonymous"}`, status: http.StatusOK},
+		"open to anyone":                {digest: want},
+		"open to an anonymous one":      {digest: want, challenge: challenge, token: `{"token": "anonymous"}`, status: http.StatusOK},
+		"a token named as OAuth has it": {digest: want, challenge: challenge, token: `{"access_token": "anonymous"}`, status: http.StatusOK},
 	} {
 		if got, err := (release.Registry{}).Digest(f.artifact(t), "v1.2.3", true); err != nil || got != want {
 			t.Errorf("%s: got %q, %v, want %s", name, got, err, want)

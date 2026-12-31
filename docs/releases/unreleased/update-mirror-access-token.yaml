@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  To read the digest of a mirror, `autark8s update` asks the registry for an anonymous token. It took that token only under the name `token`. A registry that answers with `access_token` alone, such as Azure Container Registry, then refused the read, and the update stopped with `401 Unauthorized`.
+custom:
+  Title: |-
+    `autark8s update` reads a mirror on Azure Container Registry.
