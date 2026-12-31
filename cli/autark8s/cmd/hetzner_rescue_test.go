@@ -262,3 +262,30 @@ func TestRescueNamesTheBrokenHostFile(t *testing.T) {
 	keyReport(t, f.invoke(false, rescueIP), `"spare\\x1b\[2J" is not a host's name: lower-case letters, digits and dashes, starting with a letter`)
 	f.expect()
 }
+
+// serverLines are the first line of a preview at rescueIP, by the project's host there.
+var serverLines = map[string]string{"": "Server 101 198.51.100.10\n", "node": "Server 101 198.51.100.10 (node)\n"}
+
+func TestRescueShowsTheServerAndItsHostWhenItHasOne(t *testing.T) {
+	for host, want := range serverLines {
+		f := readyRescue(t)
+		if host != "" {
+			f.host(host, rescueIP, 101)
+		}
+		if out := f.invoke(true, rescueIP); !strings.HasPrefix(out, want) {
+			t.Errorf("with the host %q, want %q first: %s", host, want, out)
+		}
+	}
+}
+
+func TestResetShowsTheServerAndItsHostWhenItHasOne(t *testing.T) {
+	for host, want := range serverLines {
+		f := newResetFixture(t)
+		if host != "" {
+			f.host(host, rescueIP, 101)
+		}
+		if out := f.runReset(rescueIP, true); !strings.HasPrefix(out, want) {
+			t.Errorf("with the host %q, want %q first: %s", host, want, out)
+		}
+	}
+}

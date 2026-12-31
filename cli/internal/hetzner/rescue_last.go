@@ -34,7 +34,7 @@ func LastRescue(ctx context.Context, root string, out, warnings io.Writer, targe
 		return err
 	}
 	var raw jsontext.Value
-	if err := r.get(ctx, fmt.Sprintf("/boot/%d/rescue/last", s.Number), &raw); err != nil {
+	if err := r.get(ctx, rescuePath(s.Number)+"/last", &raw); err != nil {
 		return err
 	}
 	var reply struct {
