@@ -501,10 +501,7 @@ for node in $nodes; do
 		ready=false
 		[ "$state" != healthy ] || ready=true
 		if [ $output = yaml ]; then
-			resource MachineStatuses.runtime.talos.dev machine runtime 14 "  stage: $stage
-  status:
-    ready: $ready
-    unmetConditions: []"
+			resource MachineStatuses.runtime.talos.dev machine runtime 14 "$(printf '  stage: %s\n  status:\n    ready: %s\n    unmetConditions: []' "$stage" "$ready")"
 		else
 			printf 'NODE         NAMESPACE   TYPE            ID        VERSION   STAGE     READY\n%s   runtime     MachineStatus   machine   14        %s   %s\n' "$node" "$stage" "$ready"
 		fi
@@ -518,9 +515,7 @@ for node in $nodes; do
 		id=
 		[ $phase = member ] && id=$member
 		if [ $output = yaml ]; then
-			[ -z "$phase" ] || resource EtcdMembershipStatuses.etcd.talos.dev etcd etcd $version "  phase: $phase${id:+
-  memberID: $id}${why:+
-  error: '$why'}"
+			[ -z "$phase" ] || resource EtcdMembershipStatuses.etcd.talos.dev etcd etcd $version "$(printf '  phase: %s' "$phase")${id:+$(printf '\n  memberID: %s' "$id")}${why:+$(printf "\n  error: '%s'" "$why")}"
 		else
 			echo 'NODE         NAMESPACE   TYPE                   ID     VERSION   PHASE     MEMBER ID          ERROR'
 			[ -z "$phase" ] || printf '%s   etcd        EtcdMembershipStatus   etcd   %s         %-7s   %-16s   %s\n' "$node" $version $phase "$id" "$why"
