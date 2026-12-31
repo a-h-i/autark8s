@@ -23,7 +23,7 @@ func TestThePlanSaysWhatEachPhaseWillDo(t *testing.T) {
 		cilium    = "cni: install Cilium <version>"
 		policies  = "security: apply the policies of kubernetes/ci/configs/security"
 		operator  = "flux: install the Flux Operator <version>"
-		secrets   = "flux: apply the Secrets flux-system and sops-age, and the FluxInstance, which syncs refs/heads/main from "
+		secrets   = "flux: apply the Secrets flux-system and sops-age, and the FluxInstance, which syncs refs/heads/main from <repo>"
 		ciliumIs  = "cni: leave Cilium to Flux, which manages it"
 		policyIs  = "security: skip the policies, which Flux's infra-configs applies; `autark8s cluster bootstrap ci --only security` applies them all the same"
 		operatorI = "flux: leave the Flux Operator to Flux, which manages it"
@@ -59,7 +59,7 @@ func TestThePlanSaysWhatEachPhaseWillDo(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i, step := range plan.Steps {
-				plan.Steps[i] = strings.TrimSuffix(version.ReplaceAllString(step, "<version>"), b.Repo.URL.String())
+				plan.Steps[i] = strings.Replace(version.ReplaceAllString(step, "<version>"), " from "+b.Repo.URL.String(), " from <repo>", 1)
 			}
 			if !slices.Equal(plan.Steps, tc.want) {
 				t.Errorf("got\n  %s\nwant\n  %s", strings.Join(plan.Steps, "\n  "), strings.Join(tc.want, "\n  "))
