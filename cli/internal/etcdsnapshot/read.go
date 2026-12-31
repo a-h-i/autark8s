@@ -37,8 +37,8 @@ type Snapshot struct {
 	Revision int64
 	// Cluster and ClusterID are those of Cilium's settings, or empty.
 	Cluster, ClusterID string
-	// secrets are the stored values of the Secrets at the last revision.
-	secrets [][]byte
+	// Secrets are the stored values of the Secrets at the last revision.
+	Secrets [][]byte
 }
 
 // Read reads the snapshot at path, encrypted or plain, once it is whole. It leaves the file as it is, and no copy.
@@ -66,32 +66,6 @@ func Read(ctx context.Context, path string, identities Identities) (Snapshot, er
 	return found, named(path, err)
 }
 
-// readDatabase reads the plain snapshot, and gives up the reading when ctx ends.
-func readDatabase(ctx context.Context, plain string) (Snapshot, error) {
-	type result struct {
-		found Snapshot
-		err   error
-	}
-	read := make(chan result, 1)
-	go func() {
-		var r result
-		// etcd's reader panics on a database whose pages contradict each other.
-		defer func() {
-			if fault := recover(); fault != nil {
-				r = result{err: notWhole{fmt.Sprint("its database can't be read: ", fault)}}
-			}
-			read <- r
-		}()
-		r.found, r.err = state(plain)
-	}()
-	select {
-	case r := <-read:
-		return r.found, r.err
-	case <-ctx.Done():
-		return Snapshot{}, ctx.Err()
-	}
-}
-
 func state(plain string) (Snapshot, error) {
 	status, err := snapshot.NewV3(zap.NewNop()).Status(plain)
 	if err != nil {
@@ -108,7 +82,7 @@ func state(plain string) (Snapshot, error) {
 			found.Cluster, found.ClusterID = printable.Text(data["cluster-name"]), printable.Text(data["cluster-id"])
 			continue
 		}
-		found.secrets = append(found.secrets, value)
+		found.Secrets = append(found.Secrets, value)
 	}
 	return found, nil
 }
@@ -149,7 +123,7 @@ func lastValues(plain string) (map[string][]byte, error) {
 // CheckKey refuses a snapshot whose Secrets the encryption key of a cluster doesn't open: a restore from it would lose them.
 func (s Snapshot) CheckKey(key *[32]byte) error {
 	tried := 0
-	for _, value := range s.secrets {
+	for _, value := range s.Secrets {
 		named, ok := bytes.CutPrefix(value, []byte(secretboxPrefix))
 		if !ok {
 			continue
@@ -164,7 +138,7 @@ func (s Snapshot) CheckKey(key *[32]byte) error {
 		}
 	}
 	switch {
-	case len(s.secrets) == 0:
+	case len(s.Secrets) == 0:
 		return fmt.Errorf("it holds no Secret, so nothing shows whose it is. %s", s.whose())
 	case tried == 0:
 		return fmt.Errorf("it holds no Secret that is encrypted with secretbox, so nothing shows whose it is. %s", s.whose())

@@ -28,12 +28,11 @@ import (
 // role may ask etcd's status and take a snapshot, and nothing that changes the cluster.
 const role = "os:etcd:backup"
 
-const (
-	// answerLimit is how long a control plane has to say how its etcd is.
-	answerLimit = 15 * time.Second
-	// stallLimit is how long a snapshot may go without growing.
-	stallLimit = 30 * time.Second
-)
+// answerLimit is how long a control plane has to say how its etcd is.
+const answerLimit = 15 * time.Second
+
+// stallLimit is how long a snapshot may go without growing; a test shortens it.
+var stallLimit = 30 * time.Second
 
 // Taken is a snapshot that was taken.
 type Taken struct {
@@ -188,7 +187,7 @@ func hasLeader(table string) (bool, error) {
 
 var leaderAfterMember = regexp.MustCompile(`\bMEMBER\b.*\bLEADER\b`)
 
-var errStalled = fmt.Errorf("the control plane did not answer: no more of the snapshot came for %s", stallLimit)
+var errStalled = errors.New("the control plane did not answer: no more of the snapshot came")
 
 // save writes the snapshot of the etcd at address to path. A snapshot can take long, so only one that stops growing is given up.
 func (t talosctl) save(ctx context.Context, address, path string) error {
@@ -200,7 +199,7 @@ func (t talosctl) save(ctx context.Context, address, path string) error {
 			select {
 			case <-watched.Done():
 				return
-			case <-time.After(time.Second):
+			case <-time.After(stallLimit / 30):
 			}
 			if _, err := os.Stat(path); err == nil {
 				// All of it is here, and talosctl checks it.
@@ -218,7 +217,7 @@ func (t talosctl) save(ctx context.Context, address, path string) error {
 	}()
 	_, err := t.run(watched, address, "etcd", "snapshot", path)
 	if errors.Is(context.Cause(watched), errStalled) {
-		return errStalled
+		return fmt.Errorf("%w for %s", errStalled, stallLimit)
 	}
 	return err
 }
