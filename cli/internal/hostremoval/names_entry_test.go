@@ -5,8 +5,11 @@
 package hostremoval_test
 
 import (
-	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,14 +18,27 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-func projectOf(t *testing.T, files map[string]string) *removalProject {
+// projectOf is the root of a project that holds only files.
+func projectOf(t *testing.T, files map[string]string) string {
 	t.Helper()
-	p := &removalProject{root: t.TempDir()}
-	p.write(t, "autark8s.yaml", "{}\n")
-	for path, text := range files {
-		p.write(t, path, text)
+	root := t.TempDir()
+	for rel, text := range files {
+		path := filepath.Join(root, rel)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return p
+	return root
+}
+
+// testdata is the text of a file in testdata/.
+func testdata(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func says(name, inside string) (string, string) {
@@ -43,35 +59,8 @@ func TestLookRefusesAWrongNameBeforeItReadsAState(t *testing.T) {
 			"topology/clusters/ci.yaml": "name: ci\n", "topology/clusters/obs.yaml": "name: other\n"},
 			"topology/clusters/obs.yaml" + another + "obs.yaml: correct the one that is wrong"},
 	} {
-		p := projectOf(t, c.files)
-		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), model.Open(p.root), "atlas"); err == nil || err.Error() != c.want {
-			t.Errorf("%s: got %v, want %s", name, err, c.want)
-		}
-	}
-}
-
-func TestHostRemoveRefusesAWrongNameInItsFlagsBeforeItReadsAState(t *testing.T) {
-	atlas, atlasText := says("atlas", "atlas")
-	castor, castorText := says("castor", "other")
-	capital, capitalText := says("Castor", "Castor")
-	const grammar = "lower-case letters, digits and dashes, starting with a letter"
-	for name, c := range map[string]struct {
-		files map[string]string
-		args  []string
-		want  string
-	}{
-		"a destination says another name": {map[string]string{atlas: atlasText, castor: castorText},
-			[]string{"--move", "ci/cp-1=castor"}, "topology/hosts/castor.yaml" + another + "castor.yaml: correct the one that is wrong"},
-		"a bad cluster in --destroy": {map[string]string{atlas: atlasText},
-			[]string{"--destroy", "Cd/cp-1"}, "\"Cd\" is not a cluster's name: " + grammar},
-		"a bad destination, before any file is opened": {map[string]string{atlas: "name: [", capital: capitalText},
-			[]string{"--move", "ci/cp-1=Castor"}, "\"Castor\" is not a host's name: " + grammar},
-	} {
-		c.files["topology/clusters/ci.yaml"] = "name: ci\n"
-		p := projectOf(t, c.files)
-		var out bytes.Buffer
-		err := p.remove(context.Background(), strings.NewReader(""), &out, append([]string{"--apply"}, c.args...)...)
-		if err == nil || err.Error() != c.want {
+		root := projectOf(t, c.files)
+		if _, err := hostremoval.Look(context.Background(), tool.Plain(root), model.Open(root), "atlas"); err == nil || err.Error() != c.want {
 			t.Errorf("%s: got %v, want %s", name, err, c.want)
 		}
 	}
@@ -79,8 +68,8 @@ func TestHostRemoveRefusesAWrongNameInItsFlagsBeforeItReadsAState(t *testing.T) 
 
 // A misspelt region does not stop a repair.
 func TestLookTakesAHostWithAMisspeltRegion(t *testing.T) {
-	p := projectOf(t, map[string]string{"topology/hosts/atlas.yaml": "name: atlas\nregoin: fsn1.hetzner\naddress: 192.0.2.1\n"})
-	if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), model.Open(p.root), "atlas"); err != nil {
+	root := projectOf(t, map[string]string{"topology/hosts/atlas.yaml": "name: atlas\nregoin: fsn1.hetzner\naddress: 192.0.2.1\n"})
+	if _, err := hostremoval.Look(context.Background(), tool.Plain(root), model.Open(root), "atlas"); err != nil {
 		t.Error(err)
 	}
 }
@@ -100,18 +89,34 @@ func TestLookRefusesAFaultInWhatItUsesBeforeItReadsAState(t *testing.T) {
 		"a destination's storage":    {castor, "root_gib: 50", "root_gb: 50", "root_gb"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			files := map[string]string{ci: ciFile, obs: obsFile,
-				atlas: removalHostFile("atlas", "203.0.113.11", 65536, both), castor: removalHostFile("castor", "203.0.113.13", 16384, both)}
+			hostFile := func(name, address string, memory int) string {
+				return fmt.Sprintf(testdata(t, "host.yaml.txt"), name, address, address, memory, both)
+			}
+			files := map[string]string{ci: testdata(t, "ci.yaml.txt"), obs: testdata(t, "obs.yaml.txt"),
+				atlas: hostFile("atlas", "203.0.113.11", 65536), castor: hostFile("castor", "203.0.113.13", 16384)}
 			if !strings.Contains(files[c.file], c.old) {
 				t.Fatalf("%s does not hold %q", c.file, c.old)
 			}
 			files[c.file] = strings.Replace(files[c.file], c.old, c.new, 1)
-			p := projectOf(t, files)
+			root := projectOf(t, files)
 			move := hostremoval.Choice{VM: hostremoval.VM{Cluster: "ci", Name: "cp-1"}, To: "castor"}
-			_, err := hostremoval.Look(context.Background(), tool.Plain(p.root), model.Open(p.root), "atlas", move)
+			_, err := hostremoval.Look(context.Background(), tool.Plain(root), model.Open(root), "atlas", move)
 			if err == nil || !strings.HasPrefix(err.Error(), c.file) || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("got %v, want one of %s with %s", err, c.file, c.want)
 			}
 		})
+	}
+}
+
+func TestLookRefusesAHostWithoutAFileAndANameThatIsAPath(t *testing.T) {
+	t.Parallel()
+	root := projectOf(t, map[string]string{"topology/hosts/borealis.yaml": "{}\n"})
+	for host, want := range map[string]string{
+		"atlas":          "no host file for atlas: topology/hosts/atlas.yaml",
+		"../hosts/atlas": `"../hosts/atlas" is not a host's name: lower-case letters, digits and dashes, starting with a letter`,
+	} {
+		if _, err := hostremoval.Look(context.Background(), tool.Plain(root), model.Open(root), host); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
 	}
 }

@@ -79,7 +79,7 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
 3. **The NICs:** `autark8s cluster sync <cluster>`. It shows the plan and asks: read it before you answer.
    - Expected: each VM changes in place, and only its node NIC's bridge, from the old bridge to `br-vlan<vlan>`. `terraform_data.vms` changes in place too. Any other change to the cluster in the same commit, such as new VMs, shows up beside them.
    - **Answer no** if a volume is destroyed or replaced, or a VM is on another host's provider.
-4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The running VMs move without a restart. When one still shows the old bridge, restart the VMs one at a time, the control plane first.
+4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The sync restarts each running VM to move its NIC. When one still shows the old bridge, restart the VMs one at a time, the control plane first.
 5. **The nodes:**
 
    ```sh

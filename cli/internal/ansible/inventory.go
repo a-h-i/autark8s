@@ -149,13 +149,17 @@ func hostVars(h object, defaults []any, ingest string) object {
 	if dns, ok := h["dns"].(object); ok {
 		defaults = []any{dns["primary"], dns["secondary"]}
 	}
-	return object{
+	vars := object{
 		"ansible_host": h["address"], "provider_id": h["provider_id"],
 		"storage": storage, "hardware_drives": ids, "uplink_mac": uplink["mac"],
 		"resolvers_servers": defaults, "clusters": []any{},
 		// A host's own variable, which none of the project's group_vars override.
 		"alloy_ingest_url": ingest,
 	}
+	if gateway, ok := uplink["gateway"]; ok {
+		vars["uplink_gateway"] = gateway
+	}
+	return vars
 }
 
 // clusterVLAN is the VLAN of the vSwitch the cluster is on, or nil when it is on none.

@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -26,5 +27,25 @@ func TestVerifySaysWhenTheSnapshotNamesAnotherClusterOrID(t *testing.T) {
 		if c.want == "" && strings.Contains(said, "it is from") || !strings.Contains(said, c.want) {
 			t.Errorf("%q, %q: it says\n%s", c.cluster, c.id, said)
 		}
+	}
+}
+
+func TestTakeLeavesNoCredentialOfTheClusterBehind(t *testing.T) {
+	for name, fault := range map[string]string{"a snapshot that is taken": "", "one that talosctl fails": "etcd gave no snapshot"} {
+		t.Run(name, func(t *testing.T) {
+			p := newSnapshotProject(t)
+			if fault != "" {
+				p.saves(t, "echo '"+fault+"' >&2\nexit 1\n")
+			}
+			said, err := p.command(t, "take", "small")
+			if (err != nil) != (fault != "") || !strings.Contains(said, fault) {
+				t.Fatalf("it ends with %v:\n%s", err, said)
+			}
+			for path := range files(t, p.runtime) {
+				if filepath.Base(path) != "project.txt" {
+					t.Errorf("%s is left in the runtime folder", path)
+				}
+			}
+		})
 	}
 }

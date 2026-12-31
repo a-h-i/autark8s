@@ -109,6 +109,16 @@ configuration:
 apiVersion: v1alpha1
 kind: KubeProxyConfig
 enabled: false
+%{ if etcd_backups ~}
+---
+# Pods in the namespace etcd-backup may take an etcd snapshot through the Talos API, and do nothing else there.
+apiVersion: v1alpha1
+kind: KubeTalosAPIAccessConfig
+allowedRoles:
+  - os:etcd:backup
+allowedKubernetesNamespaces:
+  - etcd-backup
+%{ endif ~}
 %{ for rule in [
   { name = "apid", ports = [50000], from = ["${network.out_gateway}/32", network.cidr] },
   # Pods on a control plane reach the API server on their node's address, from the pod range.

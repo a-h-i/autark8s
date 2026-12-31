@@ -123,8 +123,8 @@ listing_repo() {
   echo '{}' >"$fake/renovate.json"
   echo 'flux_clusters() { :; }' >"$fake/scripts/lib/lib.sh"
   # The fixture takes external-dns, a part the bridge's patch sits in, and an app.
-  mkdir -p "$fake/kubernetes/apps/demo"
-  printf '%s\n' '- ../autark8s/controllers/external-dns' '- ../autark8s/apps/demo' >"$fake/fixture-projects/forgejo/kubernetes/kustomization.yaml"
+  mkdir -p "$fake/kubernetes/apps/demo" "$fake/kubernetes/etcd-backup"
+  printf '%s\n' '- ../autark8s/controllers/external-dns' '- ../autark8s/apps/demo' '- ../autark8s/etcd-backup' >"$fake/fixture-projects/forgejo/kubernetes/kustomization.yaml"
   cp "$repo/kubernetes/controllers/adi-bridge/deployment.yaml" "$fake/kubernetes/controllers/adi-bridge/"
   cp "$repo/kubernetes/controllers/external-dns/provider/adi/helmrelease-patch.yaml" "$fake/kubernetes/controllers/external-dns/provider/adi/"
   for d in "$@"; do mkdir -p "$fake/adi/drivers/$d"; done

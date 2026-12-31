@@ -57,7 +57,7 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
   - Its private half is in the repo, in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins, so the cluster can be rebuilt.
 - **Kind of key:** `age-keygen` (in the pinned `age`) and `autark8s cluster add` generate post-quantum hybrid keys (ML-KEM-768 + X25519, `age1pq1...`). A classic X25519 recipient is accepted for either.
 - **`.sops.yaml`** holds both lists and the rules that apply them by path:
-  - **A cluster's Kubernetes secrets** (`kubernetes/<cluster>/{controllers,configs}/`, `kubernetes/<cluster>/apps/`) are encrypted to the admins and that cluster's key. Only `data` and `stringData` are encrypted: Flux can't apply a manifest whose `apiVersion`, `kind` or `metadata` it can't read, and the checks read them too.
+  - **A cluster's Kubernetes secrets** (`kubernetes/<cluster>/{controllers,configs,etcd-backup}/`, `kubernetes/<cluster>/apps/`) are encrypted to the admins and that cluster's key. Only `data` and `stringData` are encrypted: Flux can't apply a manifest whose `apiVersion`, `kind` or `metadata` it can't read, and the checks read them too.
   - **`talos/`, `tofu/`, `ansible/`, `accounts/` and `dns/`** are encrypted to the admins only, and whole.
   - **Anywhere else, encrypting fails:** there is no catch-all rule. The first rule that matches a path wins.
 - **A new admin** is added as [the procedure](../docs/procedures/add-an-admin.md) says.

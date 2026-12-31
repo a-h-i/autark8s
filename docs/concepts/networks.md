@@ -1,51 +1,52 @@
 # Networks
 
-A cluster has networks of its own, and its API and its public addresses reach the outside in two further ways. [design/networking/cni.md](../../design/networking/cni.md) says how they are built and why.
+Every node, a VM on one of your hosts, has two connections: one to the other nodes of its cluster, and one to the internet. What you decide is whether a cluster needs a vSwitch.
 
-## The node network and the node bridge
+```mermaid
+flowchart TB
+  subgraph host ["Host"]
+    direction TB
+    n1["Node"]
+    n2["Node"]
+    bridge["Node bridge"]
+    out["Way-out bridge"]
+  end
+  others["The cluster's nodes<br>on other hosts"]
+  internet["Internet"]
+  n1 <--> bridge
+  n2 <--> bridge
+  n1 --> out
+  n2 --> out
+  bridge <-.->|"only with a vSwitch"| others
+  out -->|"from the host's address"| internet
+```
 
-- **Every cluster has a node network,** `10.32.<id>.0/24`, derived from its `id`: a VM's address is in it, from its `ip_last_octet`. A cluster file has no network settings of its own ([the node network](../project/topology.md#the-node-network)).
-- **Each host has a bridge for it,** the node bridge, which the VMs plug into:
-  - `br-vlan<vlan>` for a cluster on a vSwitch.
-  - `br-local-<id>` for a cluster on none. It doesn't reach other hosts, so that cluster's VMs sit on one host.
-- **A vSwitch** is a provider's private layer-2 network between servers, such as Hetzner's. It carries a cluster's nodes across hosts. It is described in `topology/vswitches/<vswitch>.yaml` ([putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md)).
-- **A way-out network,** `10.33.<id>.0/24`, on the bridge `br-out-<id>` on each host, carries each VM's default route through its host. Every cluster has one, on a vSwitch or not.
+## The words
 
-## Public addresses and load-balancer pools
+- **Node network:** the private network a cluster's nodes talk to each other on. Each cluster has its own range.
+- **Node bridge:** a virtual switch on the host that the nodes of a cluster plug into.
+- **Way-out network:** how a node starts connections to the internet. They leave with the host's address, and nothing outside can start one to a node this way.
+- **vSwitch:** a provider's private network between servers. It joins the node bridges of several hosts into one network. Hetzner's name for it is the one used here for any provider's.
+- **Public address:** an address from a subnet the provider routes to the vSwitch. An app is reachable from the internet on it.
+- **API name:** the DNS name of a cluster's Kubernetes and Talos APIs. From outside, it leads to the hosts that run the cluster's control planes, never to a node directly.
 
-- **A public address block** is a range of addresses from a vSwitch's subnets, listed under `clusters.<cluster>.addresses` in the vSwitch file. A cluster with none takes no public address.
-- **Each block becomes a load-balancer pool,** a Cilium address pool. `autark8s cluster sync <cluster>` writes the blocks into `kubernetes/<cluster>/lb-pools.yaml`.
-- **Only a Service labelled `autark8s.org/public-address: "true"`** takes an address from a pool. The worker nodes answer for it on the vSwitch; the control planes don't.
+## Which do you need?
 
-## The API name and the API proxy
+| You want                                                                | You need                                                         |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| A cluster on one host, with no public addresses for apps                | Nothing: a vSwitch is optional                                   |
+| A cluster on several hosts                                              | A vSwitch                                                        |
+| Public addresses for a cluster's apps                                   | A vSwitch with a public subnet, also on one host                 |
+| To keep a cluster with untrusted workloads off the others' node network | A vSwitch no other cluster is on, or none if it fits on one host |
 
-- **`api_hostname`** is the DNS name of a cluster's Kubernetes and Talos APIs, by convention `k8s.<cluster>.<dns.infra.zone>`. It has one A record for each host that runs one of the cluster's control planes, which `autark8s cluster sync` makes from the project's `dns` ([DNS](../project/dns.md)).
-- **The API proxy** runs on each of those hosts, on ports 6443 (Kubernetes) and 50000 (Talos). It reads the name the client asked for and passes the connection to a control plane of that cluster, or to another host while its own are down. The API is therefore reached before the cluster has a pod network ([design/networking/api-proxy.md](../../design/networking/api-proxy.md)).
-- **A host gets its proxy** from `autark8s host configure <host> --apply`, once the cluster that lists it has a control plane there. A host that runs none has no proxy.
+When more than one row fits, you need what each of them says.
 
-## What a cluster reaches outside
+A cluster can move to a vSwitch later. Its VMs then restart, and it is down for a minute or more.
 
-- **The rule:** a cluster's nodes need outgoing connections to public addresses. Each host passes any VM's traffic to any public IPv4 address, on any port, and blocks the private ranges. The host filters by address only, never by name.
-- **Nodes pull images and install Talos themselves.** containerd and Talos make those connections, not a pod, so no pod policy applies to them.
-- **A pod is held to its policies.** Every pod is in default deny ([network policies](../../design/networking/network-policies.md#4-what-pods-may-reach-outside)). A component that calls out has an allow beside it: by name on 443 where its hosts are fixed, and to any public address on 80 and 443 where they are open-ended, such as CI runners and the DNS provider you choose.
-- **Every cluster reaches these hosts,** whatever its components:
-  - `factory.talos.dev`: nodes install Talos from its image factory.
-  - `registry.k8s.io`: Talos pulls etcd, CoreDNS and the Kubernetes control plane images from it, as no registry mirror is configured.
-  - `ghcr.io`: the kubelet image Talos pulls, the platform's Kubernetes artifact, Flux's controller images (`ghcr.io/fluxcd`), and the Flux Operator's chart and image (`ghcr.io/controlplaneio-fluxcd`).
-  - `quay.io`: Cilium's agent, operator and Envoy images.
-  - `helm.cilium.io`: Cilium's chart.
-  - `rekor.sigstore.dev`: Flux checks the artifact's signature there.
-  - `github.com`, or the Git host of your `repo.url`: Flux fetches your project's repository over SSH (port 22, or the URL's), with the cluster's deploy key.
-- **That list is the fixed part, not all of it.** The Talos and Kubernetes images come from the Talos and Kubernetes versions in your cluster's topology file, and the Cilium and Flux ones from the chart and Flux versions in `kubernetes/`, so a version bump can change the hosts. `talosctl image default` prints Talos's list for its version.
-- **The rest follows the components your project takes:** the hosts their charts are fetched from, the registries of the images those charts run, and providers such as an ACME server and your DNS provider's API.
-- **To allow-list by name,** build the list from your project's manifests: `kustomize build` a cluster's layer for the chart sources and the policy hosts, and `helm template` each chart for the images it runs. Check the list again after each release or chart bump you take.
-
-## What your machine and your hosts reach outside
-
-- **The machine you run `autark8s` on** reaches `ghcr.io`, and `api.github.com` and `tuf-repo-cdn.sigstore.dev` to check a release's signature and that its tag is on `main` or its release branch. It also downloads the project's tools, OpenTofu's providers and the Ansible collections, from `github.com` and the tools' own sites.
-- **Hosts** reach their package sources: `rpm.autark8s.org`, `rpm.grafana.com`, and AlmaLinux's and EPEL's mirrors. dnf picks those mirrors from a list that changes, so they can't be allowed by name.
+You write no network ranges: they come from the cluster's `id`, and each VM's address from its `ip_last_octet` ([the node network](../project/topology.md#the-node-network)).
 
 ## Where to go next
 
-- [Topology](../project/topology.md): every field of the three files.
-- [Hosts, clusters and nodes](hosts-clusters-and-nodes.md).
+- [Putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md).
+- [What autark8s reaches outside](../project/outbound-access.md): for a firewall or a proxy in front of your servers.
+- [How the networks are wired](../../design/networking/topologies.md): every bridge, address and path, drawn.

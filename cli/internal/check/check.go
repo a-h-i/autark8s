@@ -222,7 +222,7 @@ func readsBuilds(file string) bool {
 // it, so that each check reports it as its own.
 func layOutBuilds(ctx context.Context, env tool.Env, trees, builds string) error {
 	var folders []string
-	for _, layer := range []string{"", "controllers", "configs", "apps"} {
+	for _, layer := range []string{"", "controllers", "configs", "apps", "etcd-backup"} {
 		found, err := fs.Glob(os.DirFS(trees), filepath.Join("*", "kubernetes", "*", layer, "kustomization.yaml"))
 		if err != nil {
 			return err

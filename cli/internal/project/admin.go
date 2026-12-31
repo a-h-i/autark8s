@@ -260,6 +260,9 @@ func (k Keys) adminSSHKeys() ([]AdminSSHKey, []string) {
 	return keys, problems
 }
 
+// PostQuantum says whether the age recipient is of a post-quantum key; any other is of a classic one.
+func PostQuantum(recipient string) bool { return strings.HasPrefix(recipient, "age1pq1") }
+
 // ageRecipient returns why the text is not an age recipient.
 func ageRecipient(recipient string) error {
 	_, err := parseAgeRecipient(recipient)
@@ -268,7 +271,7 @@ func ageRecipient(recipient string) error {
 
 // parseAgeRecipient reads an age recipient: an X25519 or hybrid post-quantum public key.
 func parseAgeRecipient(recipient string) (age.Recipient, error) {
-	if strings.HasPrefix(recipient, "age1pq1") {
+	if PostQuantum(recipient) {
 		return age.ParseHybridRecipient(recipient)
 	}
 	return age.ParseX25519Recipient(recipient)

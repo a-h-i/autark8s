@@ -7,6 +7,7 @@
       ansible_host: "{{ ansible_host }}"
       hardware_drives: "{{ hardware_drives | default([]) }}"
       uplink_mac: "{{ uplink_mac | default(none) }}"
+      uplink_gateway: "{{ uplink_gateway | default(none) }}"
       storage: "{{ storage | default({}) }}"
       clusters: "{{ clusters | default([]) | map(attribute='name') | list }}"
       nameservers: "{{ install_nameservers }}"

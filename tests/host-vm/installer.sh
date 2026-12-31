@@ -98,18 +98,24 @@ STANDIN
   standin_append="inst.ks=file:/ks.cfg inst.repo=$installer_tree inst.sshd inst.text ip=dhcp console=ttyS0,115200"
 }
 
-# standin_debian: Debian run from an initramfs, with the run's key and QEMU's resolver added to it.
+# standin_debian: Debian run from an initramfs, with the run's key and QEMU's resolver added to it, and with its
+# address on the bridge vmbr0, which its card is in, when standin_bridge is true.
 standin_debian() {
   local dir extra=$HOST_VM_STATE/standin-extra
   dir=$("$here/standin-debian")
   rm -rf "$extra"
-  mkdir -p "$extra/root/.ssh" "$extra/etc"
+  mkdir -p "$extra/root/.ssh" "$extra/etc/systemd/network"
   chmod 700 "$extra/root" "$extra/root/.ssh"
   cp "$HOST_VM_STATE/id_ed25519.pub" "$extra/root/.ssh/authorized_keys"
   chmod 600 "$extra/root/.ssh/authorized_keys"
   echo "nameserver 10.0.2.3" >"$extra/etc/resolv.conf"
+  if ${standin_bridge:-false}; then
+    printf '[NetDev]\nName=vmbr0\nKind=bridge\n' >"$extra/etc/systemd/network/10-bridge.netdev"
+    printf '[Match]\nName=vmbr0\n\n[Network]\nDHCP=yes\n' >"$extra/etc/systemd/network/10-bridge.network"
+    printf '[Match]\nName=en* eth*\n\n[Network]\nBridge=vmbr0\n' >"$extra/etc/systemd/network/20-card.network"
+  fi
   # Compressed, as in standin_alma: the Debian initramfs has whatever length gzip gave it.
-  (cd "$extra" && find root etc/resolv.conf | cpio --quiet -o -H newc -R 0:0 | gzip -1 >"$HOST_VM_STATE/extra.cpio.gz")
+  (cd "$extra" && find root etc/resolv.conf etc/systemd/network/* | cpio --quiet -o -H newc -R 0:0 | gzip -1 >"$HOST_VM_STATE/extra.cpio.gz")
   cat "$dir/initrd.img" "$HOST_VM_STATE/extra.cpio.gz" >"$HOST_VM_STATE/standin.img"
   rm -rf "$extra" "$HOST_VM_STATE/extra.cpio.gz"
   standin_kernel=$dir/vmlinuz
