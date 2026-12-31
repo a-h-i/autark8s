@@ -46,12 +46,12 @@ func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
 	} else if sent != nil {
 		why = fmt.Errorf("%w, after %w", why, sent)
 	}
-	return fmt.Errorf(`%w
-The outcome is unknown: %s may have taken the snapshot, and then holds the cluster's state. Don't restore again, and don't wipe or reset any control plane.
-These commands only look, and the restore is done once the last one says Running and OK:
-  export TALOSCONFIG="$(autark8s cluster talosconfig %s)"
-  talosctl -n %s get etcdmembershipstatus
-  talosctl -n %s service etcd`, why, target.Name, t.cluster.Name, target.Address, target.Address)
+	return fmt.Errorf("%w\n"+
+		"The outcome is unknown: %s may have taken the snapshot, and then holds the cluster's state. Don't restore again, and don't wipe or reset any control plane.\n"+
+		"These commands only look, and the restore is done once the last one says Running and OK:\n"+
+		"  export TALOSCONFIG=\"$(autark8s cluster talosconfig %s)\"\n"+
+		"  talosctl -n %s get etcdmembershipstatus\n"+
+		"  talosctl -n %s service etcd", why, target.Name, t.cluster.Name, target.Address, target.Address)
 }
 
 // notTaken says whether talosctl's error shows that the node started no recovery; a connection that broke doesn't.
