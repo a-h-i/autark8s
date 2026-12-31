@@ -111,6 +111,8 @@ flowchart LR
   end
 ```
 
+- **A pod's own connection is translated twice:** to its node's way-out address, then to the host's address.
 - **A public address passes through the host only as bridged frames.** The host doesn't route it and its firewall doesn't see it. The reply goes back by the node NIC, by a routing rule on the node ([cni.md](cni.md#4-public-addresses)).
 - **With direct server return,** a reply can leave from another node than the one that took the request ([direct-server-return.md](direct-server-return.md)).
+- **The cluster's own nodes don't use the proxy.** They resolve the API name to the control planes' node addresses ([api-proxy.md](api-proxy.md#3-inside-a-cluster)).
 - **The API needs no vSwitch and no public address of the cluster's own.** The proxy's failover to another host is in [api-proxy.md](api-proxy.md#2-how-a-connection-goes).
