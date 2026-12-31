@@ -70,6 +70,8 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
 
 ## 4. A running cluster's VMs
 
+**Moving from another vSwitch,** a move nobody has run yet: the cluster can go down from step 4.1, not only in 4.3. Where no other cluster on a host uses the old vSwitch, 4.1 removes the old bridge's VLAN port, and the nodes lose each other across hosts until their NICs move. So tell the users (4.2) first, and go straight on to 4.3. At Hetzner, sync the old vSwitch only after this section: that sync disconnects the servers it no longer needs.
+
 1. **The new bridges:** `autark8s host configure <each host> --apply`.
    - Expected: `br-vlan<vlan>` exists, with the port `vlan<vlan>` on the uplink, MTU 1400.
    - The old bridge, such as `br-local-<id>`, stays: the role keeps a bridge the topology dropped while VMs have ports on it, and only removes its addresses. It has none, so the running VMs and the forwarded API ports are untouched.
