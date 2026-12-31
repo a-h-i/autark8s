@@ -1,0 +1,46 @@
+# Decisions
+
+## The planner
+
+### Every strategy runs, and a graph orders their plans
+
+- **Decided (the maintainer, 2026-12-31):** each strategy builds its own plan, and the builder joins them into a dependency graph from the start.
+- **Why:** one sync can need DNS, files and an upgrade together. A rollout that cordons, drains and upgrades each node has dozens of steps, which a plain list does not order well.
+- **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans.
+
+### Middleware can branch, and only along what the plan declares
+
+- **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
+- **Why:** a drain that a PodDisruptionBudget blocks leaves the node cordoned with the new Talos set to start at any reboot ([findings](../cluster-versions/findings.md)). The plan needs a way on from there.
+- **Rejected:** middleware that changes the plan while it runs. `--apply` would then do what nobody saw.
+
+### Steps that do not depend on a failed one go on
+
+- **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
+- **Rejected:** stopping the whole sync, as it does today.
+
+### `cluster upgrade` stays, on the same parts
+
+- **Decided (the maintainer, 2026-12-31):** it is a command that runs the Kubernetes strategy, with a subset of the gatherers and the same builder.
+
+### The core and the new dry run come before Talos
+
+- **Decided (the maintainer, 2026-12-31):** iterations 1 to 3 come before the Talos command.
+- **Why:** the branches of a Talos upgrade need a dry run that can show them.
+- **Cost:** v0.3 waits for the Talos command, and so for these.
+
+## Gathering
+
+### Standard channels and workers
+
+- **Decided (the maintainer, 2026-12-31).** The reads are a short, known list.
+- **Rejected:**
+  - `errgroup`: it cancels the other reads at the first error, and a silent node is no failure.
+  - A circuit breaker: sync asks each node once, so a time limit does its work. Reopen when sync becomes a controller that keeps running.
+
+## Markers
+
+### Annotations on the nodes, and no state of sync's own
+
+- **Decided (the maintainer, 2026-12-31):** what a later sync has to know is on the node, under constants that one package sets and reads.
+- **Rejected:** a node label set through Talos. It is part of the machine config, which OpenTofu manages, so sync would see its own marker as a change. [Our labels](../../labelling-convention.md) are also only for what something selects on.
