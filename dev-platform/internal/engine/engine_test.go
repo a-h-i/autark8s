@@ -482,8 +482,7 @@ func TestAbsentRemovalNotices(t *testing.T) {
 		{"namespace", func() error { return c.RemoveNamespace(ctx, "absent") }},
 		{"server", func() error { return c.RemoveServer(ctx, "srv-abcd") }},
 		{"vSwitch", func() error { return c.RemoveVSwitch(ctx, "vsw-abcd") }},
-		{"vSwitch attachment", func() error { _, err := c.Detach(ctx, v.ID, s.ID); return err }},
-		{"detached vSwitch attachment", func() error {
+		{"vSwitch attachment", func() error {
 			w.mustAttach(v.ID, s.ID)
 			if _, err := c.Detach(ctx, v.ID, s.ID); err != nil || missing != 0 {
 				return fmt.Errorf("detaching an attached server: %v, %d notices", err, missing)
