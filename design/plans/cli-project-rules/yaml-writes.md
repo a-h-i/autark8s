@@ -150,7 +150,7 @@ Pull request 7 was a stack of three:
 
 Known limit: `cluster add` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and stays that way ([decisions.md](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes)). `update` saves topology and tenant files as it goes, and pull request 9 left that as it is.
 
-`observability set` and `unset` read each settings and topology file once for all clusters: the clusters taken from one `Project` share what was read. They resolve every cluster before they ask a DNS driver, in the order of `cluster sync`.
+`observability set` and `unset` read each settings and topology file once for planning, for all clusters: the clusters taken from one `Project` share what was read. Before a write, the files are read again and compared, and one that changed is refused. They resolve every cluster before they ask a DNS driver, in the order of `cluster sync`.
 
 Pull request 8 is a stack of three:
 
