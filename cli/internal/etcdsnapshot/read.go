@@ -36,10 +36,10 @@ const (
 // Snapshot is what a whole snapshot says of itself.
 type Snapshot struct {
 	Revision int64
-	// Cluster and ClusterID are those of Cilium's settings, or empty.
-	Cluster, ClusterID string
-	// Secrets are the stored values of the Secrets at the last revision.
-	Secrets [][]byte
+	// cluster and clusterID are those of Cilium's settings, or empty.
+	cluster, clusterID string
+	// secrets are the stored values of the Secrets at the last revision.
+	secrets [][]byte
 }
 
 // Read reads the snapshot at path, encrypted or plain, once it is whole. It leaves the file as it is, and no copy.
@@ -84,10 +84,10 @@ func readDatabase(plain string) (Snapshot, error) {
 	for key, value := range last {
 		if key == ciliumConfig {
 			data := configMapData(value)
-			found.Cluster, found.ClusterID = printable.Text(data["cluster-name"]), printable.Text(data["cluster-id"])
+			found.cluster, found.clusterID = printable.Text(data["cluster-name"]), printable.Text(data["cluster-id"])
 			continue
 		}
-		found.Secrets = append(found.Secrets, value)
+		found.secrets = append(found.secrets, value)
 	}
 	return found, nil
 }
@@ -136,7 +136,7 @@ func lastValues(plain string) (map[string][]byte, error) {
 // CheckKey refuses a snapshot whose Secrets the encryption key of a cluster doesn't open: a restore from it would lose them.
 func (s Snapshot) CheckKey(key *[32]byte) error {
 	tried := 0
-	for _, value := range s.Secrets {
+	for _, value := range s.secrets {
 		named, ok := bytes.CutPrefix(value, []byte(secretboxPrefix))
 		if !ok {
 			continue
@@ -151,7 +151,7 @@ func (s Snapshot) CheckKey(key *[32]byte) error {
 		}
 	}
 	switch {
-	case len(s.Secrets) == 0:
+	case len(s.secrets) == 0:
 		return fmt.Errorf("it holds no Secret, so nothing shows whose it is. %s", s.whose())
 	case tried == 0:
 		return fmt.Errorf("it holds no Secret that is encrypted with secretbox, so nothing shows whose it is. %s", s.whose())
@@ -161,17 +161,17 @@ func (s Snapshot) CheckKey(key *[32]byte) error {
 
 // Elsewhere says whose the snapshot is by Cilium's settings in it, when these differ from the cluster's; otherwise it is empty.
 func (s Snapshot) Elsewhere(name string, id int) string {
-	if s.Cluster == "" || s.Cluster == name && s.ClusterID == strconv.Itoa(id) {
+	if s.cluster == "" || s.cluster == name && s.clusterID == strconv.Itoa(id) {
 		return ""
 	}
 	return s.whose()
 }
 
 func (s Snapshot) whose() string {
-	if s.Cluster == "" {
+	if s.cluster == "" {
 		return "It doesn't say which cluster it is from"
 	}
-	return fmt.Sprintf("By Cilium's settings in it, it is from a cluster with the name %q and the ID %q", s.Cluster, s.ClusterID)
+	return fmt.Sprintf("By Cilium's settings in it, it is from a cluster with the name %q and the ID %q", s.cluster, s.clusterID)
 }
 
 // The fields of Kubernetes's stored messages that lead to a ConfigMap's data.

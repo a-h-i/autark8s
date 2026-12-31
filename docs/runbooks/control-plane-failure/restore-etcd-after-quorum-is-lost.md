@@ -103,7 +103,7 @@ autark8s cluster snapshot decrypt "$snapshot"
 ```
 
 - Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
-- **On an error, don't wipe.** If it says that the plain file `already exists`, set `snapshot` to that file and check it from the start of this section. If it fails there, delete it and decrypt the encrypted one again.
+- **On an error, don't wipe.** If it says that the plain file `already exists`, keep both files. Copy the encrypted one to an empty folder of your own, set `snapshot` to that copy, and start this section again.
 
 ## 2. Wipe etcd's data
 
