@@ -2,7 +2,7 @@ Status: approved 2026-12-31
 
 # 3 · The schedule and its alert: scenarios
 
-Outer interface: `etcd.backups` in `topology/clusters/<cluster>.yaml` ([design](../design.md#the-schedule)), `autark8s cluster sync`, `autark8s check`, and the alert `EtcdSnapshotMissing`.
+Outer interface: `etcd.backups` in `topology/clusters/<cluster>.yaml` ([design](../../../etcd-snapshots.md)), `autark8s cluster sync`, `autark8s check`, and the alert `EtcdSnapshotMissing`.
 
 ## Turning it on
 

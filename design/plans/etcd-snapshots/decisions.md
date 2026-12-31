@@ -6,10 +6,6 @@
 
 - **Decided (maintainer, 2026-12-31):** v0.3 is tagged with automated backups in it, and once the new day-2 commands ran live on a dev build and on a candidate ([v0.3 checklist](https://github.com/a-h-i/autark8s/issues/1707)).
 
-### The schedule is built beside iteration 1
-
-- **Decided (maintainer, 2026-12-31):** iteration 3 no longer waits, since the facade is merged.
-
 ### The restore command comes right after `take` and `decrypt`
 
 - **Decided (maintainer, 2026-12-31):** `cluster snapshot restore` is iteration 2, not a candidate for the walk of the runbooks.
@@ -38,17 +34,6 @@
 
 - **Decided (maintainer, 2026-12-31):** the restarts of the kubelet and Cilium leave the pages with the command, and only once the maintainer approves it.
 - **Why:** several control planes have not been run.
-
-### `take` does not upload
-
-- **Decided (maintainer, 2026-12-31):** only the schedule uploads.
-- **Why:** only the schedule takes away the need to remember, and `talos-backup` uploads by itself. The CLI then needs no S3 client and not the bucket's credential.
-- **Rejected:** an upload from `take`, for a snapshot off the hosts before risky work: the scheduled job can be run by hand.
-
-### `etcd.backups` holds the schedule and the store, in the cluster's topology file
-
-- **Decided (maintainer, 2026-12-31):** `schedule`, and `s3` with the same `bucket`, `endpoint` and `region` as `state.default`.
-- **Rejected:** the store once in `autark8s.yaml`, which splits one setting over two files; and a component like OpenBao's, where the Talos document would be kept in step by hand.
 
 ### The tests cover how we call the tools
 
