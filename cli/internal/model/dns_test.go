@@ -74,7 +74,7 @@ func TestSettingInfraRefusesAProjectItCanNotState(t *testing.T) {
 		{"dns: { providers: { main: { driver: rfc2136, credentials: dns/main.sops.yaml } } }\n", "", "main", "dns.infra.provider needs dns.infra.zone"},
 		{twoProviders, "Example.com.", "", "is not a zone's name"},
 		{withParent, "example.org", "", "dns.infra.parent: example.org is not below example.com"},
-		{strings.Replace(withParent, "zones: {", "zones: { infra.example.com: { provider: main, parent: example.com },", 1), "", "other", "dns.infra.parent is example.com, and dns.zones.infra.example.com has the parent example.com at main"},
+		{strings.Replace(withParent, "zones: {", "zones: { infra.example.com: { provider: main, parent: example.com },", 1), "", "other", "dns.infra has the zone infra.example.com at other, and dns.zones.infra.example.com has it at main"},
 		{twoProviders + "observabilty: {}\n", "infra.example.com", "other", "observabilty"},
 	} {
 		root := settingsProject(t, c.settings)
@@ -118,10 +118,10 @@ func TestSettingInfraRefusesTheClustersOwnZoneNameAtTwoProviders(t *testing.T) {
 
 // Whether the infra zone's own name is held depends on what the driver can do, which sync asks.
 func TestSettingTheProviderAllowsAnAppZoneThatIsTheInfraZone(t *testing.T) {
-	settings := strings.Replace(twoProviders, "apps.example.com:", "infra.example.com:", 1)
+	settings := strings.NewReplacer("apps.example.com:", "infra.example.com:", "infra.example.com, provider: main", "infra.example.com").Replace(twoProviders)
 	root := withClusters(t, settings, "dns: { app_zones: [infra.example.com] }\n")
 	_, s := openSettings(t, root)
-	if _, err := s.SetInfra("", "other", ""); err != nil {
+	if _, err := s.SetInfra("", "main", ""); err != nil {
 		t.Fatal(err)
 	}
 }
