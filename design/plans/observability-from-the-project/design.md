@@ -19,7 +19,7 @@ Iterations 7 to 9, the sign-in with tokens, are [not built](../../not-doing.md):
 
 ### 11. LGTM comes with the ingest
 
-Status: draft
+Status: approved 2026-12-31
 
 - **Outcome:** stating the ingest brings its stack. Nobody adds `app:lgtm` by hand, and a stated ingest with no stack behind it says what it waits for.
 - **Holds:**
