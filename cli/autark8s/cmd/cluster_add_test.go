@@ -384,8 +384,12 @@ func TestClusterAddOutsideATerminalNamesEveryMissingValueAndTheStateOnlyWithoutA
 	if err == nil || err.Error() != "missing <name>, --host, --state-s3-bucket, --state-s3-endpoint, --state-s3-region" {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := run(t, append([]string{"--project", root}, clusterArgs("ci", "--tag", "v0.0.1", "--modules", "../m")...)...); err != nil {
+	given := clusterArgs("ci", "--tag", "v0.0.1", "--modules", "../m", "--api-hostname", "api.ci.infra.example.com")
+	if _, err := run(t, append([]string{"--project", root}, given...)...); err != nil {
 		t.Fatal(err)
+	}
+	if got := apiName(t, root); got != "api.ci.infra.example.com" {
+		t.Errorf("api_hostname is %q", got)
 	}
 	_, err = run(t, "--project", root, "cluster", "add", "second", "--tag", "v0.0.1", "--modules", "../m")
 	if err == nil || err.Error() != "missing --host" {

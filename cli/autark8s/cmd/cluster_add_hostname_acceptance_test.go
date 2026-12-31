@@ -62,6 +62,9 @@ func TestScenarioClusterAddFromAScriptFillsTheAPIName(t *testing.T) {
 	if got := apiName(t, root); got != defaultAPIName {
 		t.Errorf("api_hostname is %q", got)
 	}
+	if line := "the API of ci is at " + defaultAPIName + "\n"; !strings.Contains(out, line) {
+		t.Errorf("the output lacks %q:\n%s", line, out)
+	}
 }
 
 func TestScenarioClusterAddNamesTheDNSCommandsOfTheProvider(t *testing.T) {

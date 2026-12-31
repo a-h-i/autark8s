@@ -170,6 +170,7 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, dnsProvid
 		fmt.Fprintf(out, "set state.default in %s: the next cluster keeps its state there too\n", project.File)
 	}
 	fmt.Fprintf(out, "wrote %s\n", project.SOPSFile)
+	fmt.Fprintf(out, "the API of %s is at %s\n", name, c.Topology.APIHostname)
 	if c.Kubernetes.Signer() == nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s is not oci://ghcr.io/<owner>/<repo>/kubernetes: neither Flux nor the autark8s tools verify its signature\n", c.Kubernetes.Artifact)
 	}

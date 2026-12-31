@@ -15,7 +15,7 @@ Scenario: the API's name is offered
 Scenario: a script leaves the API's name out
   Given a script with no terminal
   When it adds the cluster "ci" without `--api-hostname`
-  Then "ci" is added with the API name k8s.ci.infra.example.com
+  Then "ci" is added with the API name k8s.ci.infra.example.com, and the command says that name
 ```
 
 **For the adopter:** one value fewer to build in every script.
