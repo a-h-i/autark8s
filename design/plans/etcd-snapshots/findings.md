@@ -70,7 +70,14 @@ Read from the snapshots of the cluster above with [auger](https://github.com/etc
 
 - **Talos 1.14 knows the document too** ([its source](https://github.com/siderolabs/talos/blob/release-1.14/pkg/machinery/config/types/k8s/talos_api_access.go)).
 
-Not checked: whether the age version it is built with takes post-quantum recipients.
+- **It takes either kind of age recipient, and not both:** it is built with age 1.3.2 and gives all of them to one `age.Encrypt` ([`encryption.go`](https://github.com/siderolabs/talos-backup/blob/v0.1.0/pkg/encryption/encryption.go), from the source). Not run: a post-quantum one.
+
+## age with both kinds of key
+
+Run on 2026-12-31 with `filippo.io/age` 1.4.0. A project's admins may have classic and post-quantum keys side by side.
+
+- **`age.Encrypt` refuses a mix:** `can't mix post-quantum and classic recipients`.
+- **It takes them when each recipient is wrapped in a type that has only `Wrap`,** and either key then opens the file. The file is as strong as the weakest key, as the project's other secrets are ([secrets](../../../docs/concepts/secrets.md)).
 
 ## The job on the platform
 
@@ -93,3 +100,13 @@ Not run: several control planes, and a restore from this snapshot.
 
 - **Secrets are ciphertext.** Talos 1.15.0 encrypts the resource `secrets` in etcd ([`apiserver.go`](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/k8s/internal/k8stemplates/apiserver.go)) with the key in `talos/<cluster>/secrets.sops.yaml`, which `tofu/modules/talos-config/secrets.tf` passes on. In a snapshot of the cluster above, a Secret's value was not found, as text or base64.
 - **Every other object is readable,** ConfigMaps and custom resources included. A ConfigMap's value was found in the same snapshot.
+
+## Snapshots on Talos in containers
+
+Run on 2026-12-31 on the workstation, with the helpers of `upgrade-containers`: one control plane and one worker of Talos 1.15.0 in rootless podman, the CLI of iteration 1 at `531427e9`, and `talos-backup` v0.1.0 beside the cluster with a talosconfig of the role `os:etcd:backup`.
+
+- **It took 119 seconds,** with the images there: 80 until the API was ready, 2 for both snapshots and their checks, and 33 from the recovery to the API.
+- **`verify` and `decrypt` took the object of `talos-backup`** as it was uploaded, encrypted to a post-quantum key. It is also the first time `verify` opened the Secrets of a Talos cluster's snapshot.
+- **A control plane is lost by removing its container with its volumes** and starting it again from the same machine config. Its etcd then waits, and `talosctl bootstrap --recover-from` brought back the snapshot's state.
+
+Not run: `restore`, which is not built, a classic key, and a new pod after the recovery.
