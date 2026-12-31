@@ -6,12 +6,12 @@
 # Sourced by tests/e2e/run after the cluster stage passes on the copy tests/e2e/three.sh made, with the first three hosts. It shuts off two of
 # three control planes, the first by name among them, and starts them again by the commands of docs/troubleshooting/control-plane-vm-stopped.md.
 # Then it shuts them off again, wipes and recovers the one that is left, and judges that the page's step 1 stops the reader both times.
-# The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
+# The snapshot holds the cluster's Secrets: it stays in the run's copy of the project, which goes with the run unless --keep.
 
 e2e_quorum_names() {
   Q_KEEP=small-cp-2 Q_KEEP_IP=10.32.1.12
   Q_STOPPED=(small-cp-1 small-cp-3) Q_STOPPED_HOSTS=(small-host small-host-3)
-  Q_IPS=(10.32.1.10 10.32.1.12 10.32.1.13) Q_OBJECT=e2e-quorum-before Q_SNAPSHOT=etcd-small-cp-2.snapshot
+  Q_IPS=(10.32.1.10 10.32.1.12 10.32.1.13) Q_OBJECT=e2e-quorum-before
 }
 
 # "<hostname> <ID> <learner>" for each member etcd lists to the node at the address.
@@ -105,19 +105,12 @@ e2e_quorum_loss() {
   e2e_quorum_step1 loss "$Q_KEEP_IP" "ask: no leader" "${Q_STOPPED[@]}"
 }
 
-# The restore page's snapshot of the control plane that is left, into a folder that has none.
+# The restore page's snapshot of the control plane that is left.
 e2e_quorum_snapshot() {
-  local file out before after
-  file=$(e2e_adopter autark8s cluster runtime-folder small)/$Q_SNAPSHOT
-  [[ ! -e $file ]] || e2e_fail snapshot "$file is there before the snapshot"
+  local before after
   before=$(e2e_adopter talosctl -n "$Q_KEEP_IP" etcd status | tail -n +2)
-  if ! e2e_broken quorum:snapshot; then
-    out=$(e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
-  timeout 60 talosctl -n '"$Q_KEEP_IP"' etcd snapshot "$folder/'"$Q_SNAPSHOT"'"' 2>&1) || e2e_fail snapshot "no snapshot without a leader: $(tail -n 2 <<<"$out")"
-    echo "$out"
-    [[ $out =~ hash\ [0-9a-f]+,\ revision\ [1-9][0-9]*,\ total\ keys\ [1-9] ]] || e2e_fail snapshot "the command printed no hash, revision and key count"
-  fi
-  [[ -s $file ]] || e2e_fail snapshot "there is no snapshot in the runtime folder"
+  e2e_broken quorum:snapshot || e2e_take_snapshot snapshot "$Q_KEEP"
+  [[ -s $E2E_WORK/snapshot ]] || e2e_fail snapshot "there is no snapshot"
   after=$(e2e_adopter talosctl -n "$Q_KEEP_IP" etcd status | tail -n +2)
   [[ $(e2e_quorum_raft <<<"$before") == "$(e2e_quorum_raft <<<"$after")" ]] || e2e_fail snapshot "the snapshot changed etcd: $before, then $after"
 }
@@ -164,7 +157,8 @@ e2e_quorum_begun() {
   e2e_quorum_off 1 destroy
   e2e_wait 120 e2e_quorum_no_leader || e2e_fail begun "with two stopped again, $Q_KEEP must say that there is no leader"
   if ! e2e_broken quorum:begun; then
-    e2e_runbook "talosctl -n $Q_KEEP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
+    e2e_check_snapshot begun
+    e2e_wipe_etcd "$Q_KEEP_IP"
     e2e_wait 300 e2e_etcd_waits "$Q_KEEP_IP" || e2e_fail begun "etcd must wait without data after the wipe"
   fi
   e2e_quorum_step1 begun "$Q_KEEP_IP" "stop: no data" "${Q_STOPPED[@]}"
@@ -174,8 +168,7 @@ e2e_quorum_begun() {
 e2e_quorum_alone() {
   local i
   if ! e2e_broken quorum:alone; then
-    e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
-  talosctl -n '"$Q_KEEP_IP"' bootstrap --recover-from="$folder/'"$Q_SNAPSHOT"'"'
+    e2e_bootstrap_snapshot "$Q_KEEP_IP"
     e2e_wait 300 eval '[[ $(e2e_quorum_members "$Q_KEEP_IP") == "$Q_KEEP "*" false" ]]' || e2e_fail alone "$Q_KEEP must be the only member after the recovery"
   fi
   e2e_quorum_step1 alone "$Q_KEEP_IP" "stop: not listed" "${Q_STOPPED[@]}"

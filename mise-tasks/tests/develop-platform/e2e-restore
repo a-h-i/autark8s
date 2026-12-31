@@ -425,10 +425,74 @@ EVENTS                [Waiting]: Error running Containerd(etcd), going to restar
   e2e_lost_names
   E2E_BREAK='' KUBECONFIG=$BATS_TEST_TMPDIR/none
   : >ran
+  echo /project/small.snap.zst.age >"$E2E_WORK/snapshot"
   run e2e_survivor_recover
-  rg -F 'talosctl -n 10.32.1.12 bootstrap --recover-from="$folder/etcd.snapshot"' ran
+  rg -F 'talosctl -n 10.32.1.12 bootstrap --recover-from="${snapshot%.zst.age}"' ran
   e2e_lost_stage
   [ "$(rg -x 'lost-(left|restore|sync-apply|recover|join)' steps | paste -sd' ')" = "lost-left lost-restore lost-sync-apply lost-recover lost-join" ]
+}
+
+# An autark8s that refuses each snapshot named in `refused`, and a talosctl that records what it is asked.
+recovery_tools() {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR E2E_PROJECT=$BATS_TEST_TMPDIR/project
+  mkdir -p "$E2E_PROJECT" bin
+  printf '%s\n' '#!/bin/bash' 'echo "autark8s $*" >>"$ASKED"' '[[ $3 != verify ]] || { [[ -n $5 ]] && ! grep -qxF "$5" "$REFUSED"; }' >bin/autark8s
+  printf '%s\n' '#!/bin/bash' 'echo "talosctl $*" >>"$ASKED"' >bin/talosctl
+  chmod +x bin/*
+  export ASKED=$BATS_TEST_TMPDIR/asked REFUSED=$BATS_TEST_TMPDIR/refused PATH=$PWD/bin:$PATH
+  : >"$ASKED"
+  : >"$REFUSED"
+  # shellcheck disable=SC2329 # the helpers call it
+  e2e_adopter() { "$@"; }
+  echo "$E2E_PROJECT/small-1.snap.zst.age" >"$E2E_WORK/snapshot"
+}
+
+@test "the pages' wipe and recovery run on the plain snapshot, and not when its check fails" {
+  recovery_tools
+  local plain=$E2E_PROJECT/small-1.snap
+  e2e_wipe_etcd 10.32.1.10
+  e2e_bootstrap_snapshot 10.32.1.10
+  [ "$(<"$ASKED")" = "autark8s cluster snapshot verify small $plain
+talosctl -n 10.32.1.10 reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL
+autark8s cluster snapshot verify small $plain
+talosctl -n 10.32.1.10 bootstrap --recover-from=$plain" ]
+  echo "$plain" >"$REFUSED"
+  : >"$ASKED"
+  run ! e2e_wipe_etcd 10.32.1.10
+  run ! e2e_bootstrap_snapshot 10.32.1.10
+  echo >"$E2E_WORK/snapshot"
+  run ! e2e_wipe_etcd 10.32.1.10
+  run ! e2e_bootstrap_snapshot 10.32.1.10
+  run ! rg talosctl "$ASKED"
+}
+
+@test "a refused snapshot stops the stage before it is decrypted" {
+  recovery_tools
+  cp "$E2E_WORK/snapshot" "$REFUSED"
+  run e2e_check_snapshot down
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL down: the snapshot is missing or refused"* ]]
+  run ! rg decrypt "$ASKED"
+}
+
+@test "a snapshot counts only when the command names a file that is there, and says so of a control plane without a leader" {
+  recovery_tools
+  local path=$E2E_PROJECT/small-2.snap.zst.age
+  # shellcheck disable=SC2329 # the helper calls it
+  e2e_runbook() { cat said; }
+  echo "$path" >said
+  run e2e_take_snapshot snapshot
+  [ "$status" -eq 1 ]
+  echo x >"$path"
+  e2e_take_snapshot snapshot
+  [ "$(<"$E2E_WORK/snapshot")" = "$path" ]
+  run e2e_take_snapshot snapshot small-cp-2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL snapshot: the command did not say that small-cp-2 has no leader"* ]]
+  printf '%s\n' 'warning: etcd on small-cp-2 has no leader, so' "$path" >said
+  e2e_take_snapshot snapshot small-cp-2
 }
 
 @test "a control plane that does not join fails join, and etcd in cluster-3-cp" {

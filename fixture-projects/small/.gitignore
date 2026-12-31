@@ -21,6 +21,10 @@ talosconfig
 secrets.yaml
 _out/
 
+# etcd snapshots: all but a cluster's Secrets can be read in a plain one
+*.snap
+*.snap.zst.age
+
 # Kubernetes client configs
 kubeconfig
 *.kubeconfig

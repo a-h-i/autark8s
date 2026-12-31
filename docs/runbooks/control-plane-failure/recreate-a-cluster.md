@@ -43,9 +43,13 @@ Nothing in the cluster changes in this step.
 
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. A Talos ISO is not one. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
 
-4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints and wherever you or another admin keep copies, and etcd refused each one you found: the recovery command printed no error, but etcd then didn't run.
-   - **If nobody has tried any,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
-   - **If the command printed an error,** etcd has not taken that snapshot. It is untried: keep it, and stop.
+4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints and wherever you or another admin keep copies, and each one you found was refused, in one of two ways:
+   - `autark8s cluster snapshot verify` said that it is `not whole`, or that the cluster's key `opens none of its Secrets`. [Any other error](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) is no refusal.
+   - etcd refused it: the recovery command printed no error, but etcd then didn't run.
+
+   Otherwise:
+   - **If one passes `verify` and nobody has tried it,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
+   - **If the recovery command printed an error,** etcd has not taken that snapshot. It is untried: keep it, and stop.
 
 ## 2. Save etcd's file
 

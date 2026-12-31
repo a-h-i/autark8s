@@ -132,7 +132,7 @@
 #     marker     a ConfigMap made after the snapshot is gone
 #     secret     a Secret made before the snapshot decrypts to the value the run gave it
 #     sync       a sync after the restore changes nothing
-#             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
+#             The snapshot holds the cluster's Secrets: it stays in the run's copy of the project and goes with it, unless --keep.
 #   lost      runs cluster, then destroys the VM and the volumes of the small cluster's only control plane, makes it again on the same host
 #             from the project and recovers it from an etcd snapshot, by the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md, and judges:
 #     down       step 1 of the page names the control plane while it runs, is shut off or has only its disk left, and nothing of it once it is gone; then the API does not answer
@@ -146,7 +146,7 @@
 #     secret     a Secret made before the snapshot decrypts to the value the run gave it
 #     claim      a volume claim on the worker is bound and its file is there
 #     sync       a sync after the recovery changes nothing
-#             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
+#             The snapshot holds the cluster's Secrets: it stays in the run's copy of the project and goes with it, unless --keep.
 #             With --three the cluster has three control planes and loses all of them: the first is recovered, the others join it, and it judges too:
 #     join       etcd has a voting member on each control plane, and each answers and names one leader
 #             With --one-left broken the second control plane by name is left, with an etcd whose file is broken. It is wiped and recovered, and then one

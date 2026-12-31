@@ -155,6 +155,19 @@ func Node(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobr
 	})
 }
 
+// ControlPlane completes a flag's value with the control planes of the cluster that is the command's first argument.
+func ControlPlane(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	return ofCluster(cmd, args, func(c topology.Cluster) []string {
+		var names []string
+		for _, n := range c.Nodes {
+			if n.ControlPlane {
+				names = append(names, n.Name)
+			}
+		}
+		return names
+	})
+}
+
 // ofCluster offers what names reads from the file of the cluster that is the first argument.
 func ofCluster(cmd *cobra.Command, args []string, names func(topology.Cluster) []string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	if len(args) == 0 {
