@@ -30,6 +30,8 @@ Use the [Hetzner guide](hetzner-vswitch.md) to declare a new network locally or 
 
 ## 2. The cluster
 
+Clusters on one vSwitch trust each other's machines, so give a cluster that runs untrusted workloads, such as CI, [a vSwitch of its own](../../design/networking/firewalls.md#5-clusters-that-share-a-vswitch).
+
 Put the cluster on the vSwitch, with no public addresses:
 
 ```sh
