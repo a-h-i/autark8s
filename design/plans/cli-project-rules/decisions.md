@@ -39,6 +39,12 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
 - **Decided (the maintainer, 2026-12-28):** a section the schema does not know, such as `observabilty`, blocks every command that reads settings, except the repair commands.
 - **Why:** it belongs to no section, so no command can say that it does not use it. Read as "no ingest", it is the fault [#1511](https://github.com/a-h-i/autark8s/issues/1511) describes.
 
+### The host plays refuse a project that has not moved to the ingest
+
+- **Decided (the maintainer, 2026-12-31):** "Refuse and point to `autark8s update`, like the other commands". A project that still has `observability.base_remote_url` stops the host plays, and `host add`, which reads the address the same way.
+- **Why:** one rule for every command that uses the ingest, and no second reading of an address the schema does not know.
+- **Not refused:** a project whose cluster lists Alloy by hand and that states no ingest. Its hosts' address doesn't depend on that list.
+
 ### A project that passes `check` today may stop syncing
 
 - **Decided (the maintainer, 2026-12-28):** accepted, with a release note, where `check` misses the problem, such as a cluster that lists a host with no file. This sets aside what #1511 asks to keep.

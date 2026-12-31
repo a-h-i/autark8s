@@ -303,19 +303,13 @@ func (s *Settings) HostIngest(others ...string) (ingest project.Ingest, address 
 	if err != nil {
 		return ingest, "", err
 	}
-	if address, err = project.HostIngestAddress(s.root, dns.Infra.Zone); err != nil {
+	if address, err = project.HostIngestAddress(s.project.root, s.root, dns.Infra.Zone); err != nil {
 		return ingest, "", err
 	}
 	if ingest, err = project.ParseIngest(s.root); err != nil {
 		return ingest, "", err
 	}
-	used := append(others, "dns")
-	if address != "" && !ingest.Stated() {
-		// The schema does not know the address of a project that has not moved to the ingest.
-		s.project.unused(project.File, topology.CheckOtherSettings(s.raw, append(used, "observability")...))
-		return ingest, address, topology.CheckSettings(s.raw, used...)
-	}
-	return ingest, address, s.uses(append(used, "observability")...)
+	return ingest, address, s.uses(append(others, "dns", "observability")...)
 }
 
 // HostSettings is what the project file states for its hosts.
