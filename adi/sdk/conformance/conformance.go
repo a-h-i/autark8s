@@ -186,8 +186,13 @@ func (s suite) version(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.GetDriver() == "" || !slices.Contains(response.GetProtocols(), sdk.LatestProtocol) || !slices.Contains(response.GetTransports(), "exec") {
-		t.Errorf("got %v, want a driver's name, the protocol %s and the transport exec", response, sdk.LatestProtocol)
+	if response.GetDriver() == "" || !slices.Contains(response.GetTransports(), "exec") {
+		t.Errorf("got %v, want a driver's name and the transport exec", response)
+	}
+	for _, protocol := range []string{sdk.Protocol, "1.1", sdk.LatestProtocol} {
+		if !slices.Contains(response.GetProtocols(), protocol) {
+			t.Errorf("the driver speaks %q, want %s too", response.GetProtocols(), protocol)
+		}
 	}
 }
 

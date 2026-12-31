@@ -429,13 +429,19 @@ func TestLogin(t *testing.T) {
 	}
 }
 
-func TestDescribeWithATokenFile(t *testing.T) {
+func TestEveryDescribedKeyDecodes(t *testing.T) {
+	conformance.Decodes(t, Driver("test").Description, &settings{}, &credentials{})
+}
+
+func TestDescribeWithEachWayToSignIn(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d := client.InProcess(newCloud(zone).driver())
 	conformance.Describe(t, d, federate(t, file))
+	conformance.Omissions(t, d, federate(t, file))
+	conformance.Omissions(t, d, account(t))
 	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
 	if err != nil || got.GetCredentialGroups()[0].GetCredentials()[0].GetName() != "client_secret" {
 		t.Errorf("got %v, %v, want the client secret offered first", got, err)

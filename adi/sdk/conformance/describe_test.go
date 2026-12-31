@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
 func described() *adiv1.DescribeResponse {
@@ -50,7 +51,9 @@ func TestADescriptionThatIsMalformed(t *testing.T) {
 		"in both lists":     {func(d *adiv1.DescribeResponse) { d.Credentials[0].Name = "host" }, []string{"host is there twice"}},
 		"in two groups": {func(d *adiv1.DescribeResponse) { d.CredentialGroups[1].Credentials[1].Name = "secret" },
 			[]string{"secret is there twice"}},
-		"an empty group": {func(d *adiv1.DescribeResponse) { d.CredentialGroups[0].Credentials = nil }, []string{"credential group 1 is empty"}},
+		"an empty group": {func(d *adiv1.DescribeResponse) { d.CredentialGroups[0].Credentials = nil }, []string{"credential group 1 has no required key"}},
+		"a group of optional keys": {func(d *adiv1.DescribeResponse) { d.CredentialGroups[1].Credentials[0].Required = false },
+			[]string{"credential group 2 has no required key"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			description := described()
@@ -59,6 +62,29 @@ func TestADescriptionThatIsMalformed(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestWhatAnOmissionMayGive(t *testing.T) {
+	for code, want := range map[sdk.Code]struct{ required, optional bool }{
+		"":                   {false, true},
+		sdk.InvalidArgument:  {true, false},
+		sdk.NotFound:         {false, true},
+		sdk.Unauthenticated:  {false, true},
+		sdk.PermissionDenied: {false, true},
+		sdk.Unavailable:      {false, true},
+		sdk.Conflict:         {false, false},
+		sdk.Unsupported:      {false, false},
+		sdk.Internal:         {false, false},
+		"made-up":            {false, false},
+	} {
+		var err error
+		if code != "" {
+			err = sdk.Errorf(code, "x")
+		}
+		if required, optional := omissionFault(true, err) == "", omissionFault(false, err) == ""; required != want.required || optional != want.optional {
+			t.Errorf("%q: allowed %t without a required key and %t without an optional one, want %t and %t", code, required, optional, want.required, want.optional)
+		}
 	}
 }
 

@@ -128,10 +128,17 @@ func TestAnInvalidAccountIsRefused(t *testing.T) {
 	}
 }
 
+func TestEveryDescribedKeyDecodes(t *testing.T) {
+	conformance.Decodes(t, Driver("test").Description, &settings{}, &credentials{})
+}
+
 func TestDescribeWithEveryKey(t *testing.T) {
-	a := serve(t, zone).account(t)
+	// A host that no name server has: without the port, nothing on this machine's port 53 is asked.
+	a := account(t, "dns.invalid", "10053", keyName, secret)
 	a.Credentials["tsig_algorithm"] = "hmac-sha256"
-	conformance.Describe(t, client.InProcess(Driver("test")), a)
+	d := client.InProcess(Driver("test"))
+	conformance.Describe(t, d, a)
+	conformance.Omissions(t, d, a)
 }
 
 func TestTheDefaultPort(t *testing.T) {

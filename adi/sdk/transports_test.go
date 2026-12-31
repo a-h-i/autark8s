@@ -146,6 +146,15 @@ func TestTheFakeDriverConforms(t *testing.T) {
 	}
 }
 
+func TestTheFakeDriverNeedsWhatItSays(t *testing.T) {
+	for transport, connect := range transports {
+		t.Run(transport, func(t *testing.T) {
+			provider, _ := account(t, sdk.Zones)
+			conformance.Omissions(t, connect(t), provider)
+		})
+	}
+}
+
 // Every method, with a success and a failure where it has both, gives the same over each transport.
 func TestTransportsAgree(t *testing.T) {
 	a := &adiv1.RecordSet{Name: "a." + zone, Type: "A", Ttl: 60, Values: []string{"192.0.2.1", "192.0.2.2"}}

@@ -556,7 +556,8 @@ type VersionResponse struct {
 	// The driver's name: `azure` for autark8s-dns-azure.
 	Driver        string `protobuf:"bytes,1,opt,name=driver,proto3" json:"driver,omitempty"`
 	DriverVersion string `protobuf:"bytes,2,opt,name=driver_version,json=driverVersion,proto3" json:"driver_version,omitempty"`
-	// The protocol versions it speaks, such as "1.0".
+	// The protocol versions it speaks, such as "1.0". Each version only adds to the one before, so a driver lists every
+	// one up to its newest.
 	Protocols []string `protobuf:"bytes,3,rep,name=protocols,proto3" json:"protocols,omitempty"`
 	// `exec`, and `grpc` when the driver has it.
 	Transports    []string `protobuf:"bytes,4,rep,name=transports,proto3" json:"transports,omitempty"`
@@ -868,7 +869,7 @@ func (x *Credential) GetHelp() string {
 	return ""
 }
 
-// The credentials of one way of signing in.
+// The credentials of one way of signing in. At least one is required, so that an account shows which way it uses.
 type CredentialGroup struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Credentials   []*Credential          `protobuf:"bytes,1,rep,name=credentials,proto3" json:"credentials,omitempty"`

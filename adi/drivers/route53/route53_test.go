@@ -681,7 +681,11 @@ func federated(file string) *adiv1.Provider {
 	return &adiv1.Provider{Credentials: map[string]string{"role_arn": "arn:aws:iam::" + accountID + ":role/dns", "web_identity_token_file": file}}
 }
 
-func TestDescribeWithARoleAndARegion(t *testing.T) {
+func TestEveryDescribedKeyDecodes(t *testing.T) {
+	conformance.Decodes(t, Driver("test").Description, &settings{}, &credentials{})
+}
+
+func TestDescribeWithEachWayToSignIn(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
 		t.Fatal(err)
@@ -690,6 +694,8 @@ func TestDescribeWithARoleAndARegion(t *testing.T) {
 	p.Settings = &structpb.Struct{Fields: map[string]*structpb.Value{"region": structpb.NewStringValue("eu-central-1")}}
 	d := client.InProcess(newCloud(zone).driver())
 	conformance.Describe(t, d, p)
+	conformance.Omissions(t, d, p)
+	conformance.Omissions(t, d, account())
 	got, err := adiv1.NewDriverClient(d).Describe(t.Context(), &adiv1.DescribeRequest{})
 	if err != nil || got.GetCredentialGroups()[0].GetCredentials()[0].GetName() != "access_key_id" {
 		t.Errorf("got %v, %v, want the access key offered first", got, err)

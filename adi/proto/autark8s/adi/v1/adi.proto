@@ -162,7 +162,8 @@ message VersionResponse {
   // The driver's name: `azure` for autark8s-dns-azure.
   string driver = 1;
   string driver_version = 2;
-  // The protocol versions it speaks, such as "1.0".
+  // The protocol versions it speaks, such as "1.0". Each version only adds to the one before, so a driver lists every
+  // one up to its newest.
   repeated string protocols = 3;
   // `exec`, and `grpc` when the driver has it.
   repeated string transports = 4;
@@ -204,7 +205,7 @@ message Credential {
   string help = 4;
 }
 
-// The credentials of one way of signing in.
+// The credentials of one way of signing in. At least one is required, so that an account shows which way it uses.
 message CredentialGroup {
   repeated Credential credentials = 1;
 }

@@ -19,28 +19,82 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
-// Describe tests what a driver says it takes against a working account. Run calls it with its own account; a driver with
-// several ways of signing in calls it with an account for each of the others. It prints no value of the account.
+// Describe tests what a driver says it takes against a working account. It calls no operation but describe, and prints
+// no value of the account. Run calls it with its own account; a driver with several ways of signing in calls it with an
+// account for each of the others.
 func Describe(t *testing.T, driver grpc.ClientConnInterface, account *adiv1.Provider) {
-	conn := adiv1.NewDriverClient(patient{timed{driver, t}, t})
-	description, err := conn.Describe(t.Context(), &adiv1.DescribeRequest{})
-	if err != nil {
-		t.Fatalf("describe: %v", err)
-	}
+	description := describe(t, driver)
 	for _, fault := range append(malformed(description), mismatches(description, account)...) {
 		t.Errorf("describe: %s", fault)
 	}
-	// Not patient: leaving out an optional key, such as a port, can point the driver at a provider that is not there.
+}
+
+// Omissions tests that a driver needs the keys it calls required and no others, by leaving out each key of a working
+// account in turn. Without an optional key, such as a server's port, the driver signs in wherever its default points, so
+// give it only an account whose credentials may go there, such as a fake's. Run never calls it.
+func Omissions(t *testing.T, driver grpc.ClientConnInterface, account *adiv1.Provider) {
+	// Not patient: a default can point at a provider that is not there.
 	once := adiv1.NewDriverClient(timed{driver, t})
-	for _, without := range withoutEachKey(description, account) {
-		t.Run("without "+without.key, func(t *testing.T) {
-			_, err := once.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: without.account, Zone: "adi-conformance.invalid"})
-			failure := sdk.AsError(err)
-			refused := failure != nil && failure.Code == sdk.InvalidArgument
-			if refused != without.required {
-				t.Errorf("%s is described with required %t, and without it the driver gives %v", without.key, without.required, err)
+	try := func(name string, account *adiv1.Provider, refused bool) {
+		t.Run(name, func(t *testing.T) {
+			_, err := once.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account, Zone: "adi-conformance.invalid"})
+			if fault := omissionFault(refused, err); fault != "" {
+				t.Error(fault)
 			}
 		})
+	}
+	try("with every key", account, false)
+	for _, without := range withoutEachKey(describe(t, driver), account) {
+		try("without "+without.key, without.account, without.required)
+	}
+}
+
+func describe(t *testing.T, driver grpc.ClientConnInterface) *adiv1.DescribeResponse {
+	t.Helper()
+	description, err := adiv1.NewDriverClient(patient{timed{driver, t}, t}).Describe(t.Context(), &adiv1.DescribeRequest{})
+	if err != nil {
+		t.Fatalf("describe: %v", err)
+	}
+	return description
+}
+
+// omissionFault gives what is wrong with a driver's answer to an account that it should, or should not, refuse as
+// incomplete. A complete one can still fail at the provider.
+func omissionFault(refused bool, err error) string {
+	code := sdk.Code("")
+	if failure := sdk.AsError(err); failure != nil {
+		code = failure.Code
+	}
+	atProvider := []sdk.Code{"", sdk.NotFound, sdk.Unauthenticated, sdk.PermissionDenied, sdk.Unavailable}
+	switch {
+	case refused && code != sdk.InvalidArgument:
+		return fmt.Sprintf("the key is described as required, and the driver gives %v, want %s", err, sdk.InvalidArgument)
+	case !refused && !slices.Contains(atProvider, code):
+		return fmt.Sprintf("the account has every required key, and the driver gives %v", err)
+	}
+	return ""
+}
+
+// Decodes tests that sdk.Decode takes every key of a description into the structs a driver decodes its accounts into,
+// each given by its pointer.
+func Decodes(t *testing.T, description *adiv1.DescribeResponse, settings, credentials any) {
+	t.Helper()
+	values, secrets := map[string]any{}, map[string]string{}
+	for _, setting := range description.GetSettings() {
+		values[setting.GetName()] = map[string]any{sdk.Text: "x", sdk.Number: 1}[setting.GetKind()]
+	}
+	taken := description.GetCredentials()
+	for _, group := range description.GetCredentialGroups() {
+		taken = slices.Concat(taken, group.GetCredentials())
+	}
+	for _, credential := range taken {
+		secrets[credential.GetName()] = "x"
+	}
+	if err := sdk.Decode(values, settings); err != nil {
+		t.Errorf("the settings %v: %v", slices.Sorted(maps.Keys(values)), err)
+	}
+	if err := sdk.Decode(secrets, credentials); err != nil {
+		t.Errorf("the credentials %v: %v", slices.Sorted(maps.Keys(secrets)), err)
 	}
 }
 
@@ -70,8 +124,8 @@ func malformed(description *adiv1.DescribeResponse) []string {
 		check(credential.GetName(), credential.GetHelp())
 	}
 	for i, group := range description.GetCredentialGroups() {
-		if len(group.GetCredentials()) == 0 {
-			faults = append(faults, fmt.Sprintf("credential group %d is empty", i+1))
+		if !slices.ContainsFunc(group.GetCredentials(), (*adiv1.Credential).GetRequired) {
+			faults = append(faults, fmt.Sprintf("credential group %d has no required key", i+1))
 		}
 		for _, credential := range group.GetCredentials() {
 			check(credential.GetName(), credential.GetHelp())

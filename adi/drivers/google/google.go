@@ -23,7 +23,7 @@ type settings struct {
 }
 
 type credentials struct {
-	JSON string `json:"credentials_json" adi:"multiline" help:"Text of a service account's JSON key, or of an external account's configuration"`
+	JSON string `json:"credentials_json" adi:"multiline" help:"Text of a service account's JSON key, or of an external account's configuration that takes its token from a file"`
 }
 
 // Driver is the Google Cloud DNS driver at a version.
