@@ -348,7 +348,7 @@ What they don't prove:
 
 - **The last step of the page,** the erased or destroyed drives, is not run: the server only stays off.
 - **A dead host that held the whole cluster,** its only control plane and its only worker, was run once by hand, with a snapshot and both moved.
-- **A worker with data disks** was run once by hand ([#1670](https://github.com/a-h-i/autark8s/issues/1670)), moved and dropped, with a StatefulSet's volumes on it.
+- **A worker with data disks** was run once by hand ([#1670](https://github.com/a-h-i/autark8s/issues/1670)), moved and dropped, with a StatefulSet's volumes on it, and once moved with the primary of a Postgres database of two instances.
 - **A dropped control plane** is not run. The spare host is on the cluster's vSwitch from the start, so connecting it at a provider is not run either.
 - **An old address that another machine answers on** is covered by the command's own tests alone.
 
