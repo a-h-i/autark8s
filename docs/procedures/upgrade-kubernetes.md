@@ -3,8 +3,9 @@
 Brings a running cluster to a newer Kubernetes version. No node reboots and none is drained.
 
 - **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([what is checked](#what-is-checked)), and no change of `talos_version` waiting for a sync ([upgrading Talos](upgrade-talos.md)). Your age key.
+- **Before a new minor:** check that Cilium and the platform's other components, such as cert-manager, ExternalDNS, TopoLVM and Envoy Gateway, support it. No command checks that.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
-- **Tested with:** patch upgrades within 1.37, and from 1.36 to 1.37. Several components the platform ships don't list 1.38 yet. The version is your choice.
+- **Tested with:** patch upgrades within 1.37, and from 1.36 to 1.37. The minor was run on three control planes and a worker; a single control plane, and apps serving during the upgrade, were not tried. Several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
 > **Warning:** once a change of `kubernetes_version` is merged, the cluster's next `autark8s cluster sync` upgrades Kubernetes, and `--apply` does it without asking. That includes a sync you run for another change, and a job that runs one on a merge. Within a minor, a sync that changes a machine config or makes a node does not upgrade first: it gives those nodes the new version at once, with no order, and says so before it asks.
@@ -86,6 +87,19 @@ talosctl -n <ip> logs kubelet
 ```
 
 Fix what they show, then run the command again. If they show nothing you can fix, stop there, and leave every node and `kubernetes_version` as they are: there are no steps for this yet.
+
+### A removed feature gate, flag or API version
+
+Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feature gate, flag, admission plugin or API version, and prints a table with the node's address, the component and the setting, or the API version and how many objects use it. Nothing has changed at that point.
+
+- **Objects of a removed API version:** move them to a newer one, then run the sync again.
+- **A setting from a patch of yours** can't be taken out by the next sync alone: the plan that holds the fix waits for the upgrade, which the old setting fails. Where the plan changes a machine config, sync says so under the dry run's failure.
+
+  1. Set `kubernetes_version` back to what the nodes run, and commit it.
+  2. Take the setting out of the patch, commit it, and run `autark8s cluster sync <cluster>`.
+     - Expected: no `would upgrade` line, and the plan's changes are applied.
+  3. Set `kubernetes_version` forward again, commit it, and sync.
+     - Expected: the upgrade, as after step 2 of this page.
 
 ### What is checked
 
