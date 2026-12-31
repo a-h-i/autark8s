@@ -211,3 +211,15 @@ Chart links point at `helm-chart/1.15.0`: https://github.com/grafana/alloy/tree/
 - **User and groups:** on first install the package's `postinst` creates the system user and group `alloy` (home `/var/lib/alloy`, shell `/sbin/nologin`). It adds `alloy` to `adm` and `systemd-journal` if those groups exist. V (code): https://github.com/grafana/alloy/blob/v1.21.3/packaging/rpm/control/postinst
   - `/etc/alloy` becomes `root:alloy`, mode `770`. V (code): same file
   - I: `systemd-journal` gives the journal. `/var/log/audit/audit.log` is `root:root`, mode `0600` by default on EL, so neither group reads it. Grant it with a group set in `auditd.conf` (`log_group`) and a directory mode, or an ACL, or by running the unit as root. Not checked here, and the Alloy docs say nothing on it.
+
+## A writer that is refused
+
+Run on Alloy v1.23.0 in rootless podman on 2026-12-30, against a real Loki behind a proxy that refuses on demand, 500 lines a second, one run per case.
+
+- **A 401 is never retried:** everything sent while it lasts is lost, with any retry setting.
+- **A 503 is retried.** With the default limits `loki.write` drops a batch after 10 attempts, 340 to 424 seconds, and counts it in `loki_write_dropped_entries_total{reason="ingester_error"}`. The reader waits meanwhile.
+- **With `max_backoff_retries = 0`** nothing was lost in 14 minutes of 503, memory rose by about 100 MB, and sending went on 24 to 170 seconds after the end.
+- **Without a limit lines are still lost** when Alloy restarts during the refusal, and when the tailed file is rotated twice.
+- **The write-ahead log (experimental) changed none of this** in the runs.
+- **A refused TLS handshake is retried** like a connection error. Alloy does not start when a client certificate it names is missing or not readable.
+- **Alloy reads a bearer token file and a renewed client certificate again with no restart;** the trace exporter needs `reload_interval` for a certificate.
