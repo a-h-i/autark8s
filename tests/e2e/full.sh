@@ -116,21 +116,16 @@ YAML
 }
 
 # Sign-in to Grafana: the namespace's issuer and its endpoints, and a user in the group admin.
-# In the stack's overlay: the issuer's port in Grafana's network policy and the trusted roots.
+# In the stack's overlay: the trusted roots.
 e2e_full_sign_in() {
-  local p=$E2E_PROJECT issuer host
+  local p=$E2E_PROJECT issuer
   autark8s-dev user add e2e-admin --role admin --email e2e-admin@example.invalid --namespace "$E2E_NS" >/dev/null
   autark8s-dev user add e2e-stranger --role stranger --email e2e-stranger@example.invalid --namespace "$E2E_NS" >/dev/null
   issuer=$(e2e_service oidc | jq -er .issuer)
-  host=$(yq -er .data.OIDC_HOST "$p/kubernetes/settings/operator-oidc-vars.yaml")
   e2e_wait 60 curl -fsS --max-time 10 -o "$E2E_WORK/issuer.json" "$issuer/.well-known/openid-configuration" || e2e_fail observability "the issuer does not answer"
   AUTH=$(jq -er .authorization_endpoint "$E2E_WORK/issuer.json") TOKEN=$(jq -er .token_endpoint "$E2E_WORK/issuer.json") USERINFO=$(jq -er .userinfo_endpoint "$E2E_WORK/issuer.json") yq -i '
     .data.GRAFANA_OIDC_AUTH_URL = strenv(AUTH) | .data.GRAFANA_OIDC_TOKEN_URL = strenv(TOKEN) | .data.GRAFANA_OIDC_USERINFO_URL = strenv(USERINFO)' \
     "$p/kubernetes/settings/operator-oidc-vars.yaml"
-  PATCH=$(jq -n --arg host "${host%:*}" --arg port "${host##*:}" '[
-    {op: "replace", path: "/spec/egress/0/toFQDNs/0/matchName", value: $host},
-    {op: "add", path: "/spec/egress/0/toPorts/0/ports/-", value: {port: $port, protocol: "TCP"}}]') \
-    yq -i '.patches += [{"target": {"kind": "CiliumNetworkPolicy", "name": "grafana"}, "patch": strenv(PATCH)}]' "$p/$F_LGTM/kustomization.yaml"
   cat >"$p/$F_LGTM/grafana-patch.yaml" <<'YAML'
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease

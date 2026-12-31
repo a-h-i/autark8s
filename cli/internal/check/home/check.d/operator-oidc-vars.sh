@@ -5,10 +5,10 @@
 
 # Operators sign in to kubectl, Grafana and Radar through one provider, so
 # kubernetes/settings/operator-oidc-vars.yaml agrees with talos/oidc.yaml: the same claims and
-# prefix, and, once talos/oidc.yaml names an issuer, the same issuer. OIDC_HOST is the host of
-# OIDC_ISSUER_URL, which the apps' network policies allow.
+# prefix, and, once talos/oidc.yaml names an issuer, the same issuer. OIDC_HOST and OIDC_HOST_PORT
+# (443 when absent) are the host and port of OIDC_ISSUER_URL, which the apps' network policies allow.
 check_operator_oidc_vars() {
-  local v=kubernetes/settings/operator-oidc-vars.yaml t=talos/oidc.yaml bad=0 issuer host files
+  local v=kubernetes/settings/operator-oidc-vars.yaml t=talos/oidc.yaml bad=0 issuer host port=443 set_port files
   files=$(check_files)
   grep -qxE "$v|$t" <<<"$files" || return 0
   [[ -f $v && -f $t ]] || return 0
@@ -27,8 +27,17 @@ check_operator_oidc_vars() {
   issuer=$(yq '.data.OIDC_ISSUER_URL' "$v")
   host=${issuer#https://}
   host=${host%%/*}
+  if [[ $host == *:* ]]; then
+    port=${host##*:}
+    host=${host%:*}
+  fi
   [[ $(yq '.data.OIDC_HOST' "$v") == "$host" ]] || {
     echo "$v: OIDC_HOST isn't the host of OIDC_ISSUER_URL ($host)"
+    bad=1
+  }
+  set_port=$(yq '.data.OIDC_HOST_PORT // ""' "$v")
+  [[ ${set_port:-443} == "$port" ]] || {
+    echo "$v: OIDC_HOST_PORT isn't the port of OIDC_ISSUER_URL ($port)"
     bad=1
   }
   if [[ -n $(yq '.issuer_url' "$t") && $(yq '.issuer_url' "$t") != "$issuer" ]]; then

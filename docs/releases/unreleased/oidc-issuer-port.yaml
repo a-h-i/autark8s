@@ -1,0 +1,9 @@
+component: Fixed
+kind: cluster
+body: |-
+  The new setting `OIDC_HOST_PORT` in `kubernetes/settings/operator-oidc-vars.yaml` holds the issuer's port, `443` when absent, and `OIDC_HOST` holds the host name alone. The network policies of Grafana, Radar and OpenBao allow that port on the issuer's host, and the `operator-oidc-vars` check compares the two with `OIDC_ISSUER_URL`. `autark8s update` adds the key with `443` below the issuer's host comment. An issuer on port 443 needs no change.
+custom:
+  Title: |-
+    An OpenID Connect issuer on another port than 443 passes the checks and can be reached.
+  Action: |-
+    with an issuer on another port, set `OIDC_HOST` to the host name alone and `OIDC_HOST_PORT` to the port, as a quoted string. Remove any patch you wrote to Grafana's network policy for that port. In a Forgejo policy of your own that allows the issuer, set the port to `${quote:="}${OIDC_HOST_PORT:=443}${quote:="}`.
