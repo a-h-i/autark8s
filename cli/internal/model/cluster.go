@@ -45,7 +45,7 @@ func (p *Project) Cluster(name string) (*Cluster, error) {
 func (p *Project) newCluster(name string) *Cluster {
 	return &Cluster{
 		project: p, name: name, path: topology.ClusterFile(p.root, name),
-		rel: filepath.ToSlash(topology.ClusterFile("", name)), files: NewFiles(), parts: map[string]bool{},
+		rel: filepath.ToSlash(topology.ClusterFile("", name)), files: p.NewFiles(), parts: map[string]bool{},
 	}
 }
 

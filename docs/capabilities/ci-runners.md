@@ -23,6 +23,7 @@ Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted r
 
 - a GitHub organisation or repository, and the right to register a GitHub App on it (step 2);
 - a Docker Hub account, for a read-only access token (step 3);
+- a cluster that shares no vSwitch with one you need to protect, since jobs run code nobody reviewed ([why](../../design/networking/firewalls.md#5-clusters-that-share-a-vswitch));
 - a node pool named `runners`, with [`user_namespaces: true`](#user-namespaces), and a services node (sizes in step 1).
 
 ## How it works

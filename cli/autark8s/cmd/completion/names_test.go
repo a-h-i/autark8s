@@ -176,3 +176,21 @@ func TestOnlyAComponentsOwnTextPassesTheFilter(t *testing.T) {
 	cmd := inProject(t, map[string]string{"autark8s.yaml": fmt.Sprintf("admins: {%q: {}, bob: {}}\n", copied)})
 	wantOffers(t, "admins", cmd, Names(Admin), nil, []string{"bob"})
 }
+
+func TestTheBlocksThatAClusterCanLose(t *testing.T) {
+	files := onSwitches()
+	files["topology/vswitches/ingress.yaml"] = "name: ingress\nclusters: {ci: {addresses: [{ip: 192.0.2.2, prefix: 32}, {ip: 192.0.2.8, prefix: 30}]}}\n"
+	cmd := inProject(t, files)
+	wantOffers(t, "remove", cmd, RemoveBlocks, []string{"ingress"}, []string{"ci"})
+	wantOffers(t, "remove", cmd, RemoveBlocks, []string{"ingress", "ci"}, []string{"192.0.2.2/32", "192.0.2.8/30"})
+	wantOffers(t, "remove", cmd, RemoveBlocks, []string{"ingress", "ci", "192.0.2.2/32"}, []string{"192.0.2.8/30"})
+	wantOffers(t, "remove after a bare address", cmd, RemoveBlocks, []string{"ingress", "ci", "192.0.2.2"}, []string{"192.0.2.8/30"})
+	wantOffers(t, "add", cmd, AddBlocks, []string{"ingress", "ci"}, nil)
+}
+
+func TestTheDNSProvidersOfTheProject(t *testing.T) {
+	cmd := inProject(t, map[string]string{"autark8s.yaml": "dns: {providers: {main: {}, aws: {}}}\n"})
+	wantOffers(t, "providers", cmd, Value(DNSProvider), nil, []string{"aws", "main"})
+	broken := inProject(t, map[string]string{"autark8s.yaml": "dns: [\n"})
+	wantOffers(t, "a broken project file", broken, Value(DNSProvider), nil, nil)
+}

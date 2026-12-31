@@ -43,7 +43,7 @@ for id in "${system_drives[@]}"; do
   devs+=("${dev##*/}")
 done
 
-for number in "${array_numbers[@]}"; do
+for number in "${!names[@]}"; do
   name=${names[number]}
   parts=() array=
   for dev in "${devs[@]}"; do

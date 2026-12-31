@@ -124,6 +124,16 @@ func (s Skew) Upgrades() bool { return s.due() && len(s.Lost) == 0 && !s.NoQuoru
 // From are the versions the answering nodes run beside the file's, as a sentence names them.
 func (s Skew) From() string { return list(versions(s.Nodes, s.File)) }
 
+// HeldFix is the way on where a change of the plan may fix what failed the dry run and waits for the upgrade, or "".
+func (s Skew) HeldFix() string {
+	runs := versions(s.Nodes, "")
+	if len(s.Changed) == 0 || len(runs) != 1 {
+		return ""
+	}
+	return fmt.Sprintf("this plan's machine config changes wait for the upgrade. If one of them fixes what talosctl said, "+
+		"set kubernetes_version back to %s and sync, then set it forward and sync again", runs[0])
+}
+
 // due says whether only the upgrade keeps the answering nodes, and what the plan gives them, from the file's version.
 func (s Skew) due() bool {
 	if len(s.Nodes) == 0 || s.newer() || s.skips() {

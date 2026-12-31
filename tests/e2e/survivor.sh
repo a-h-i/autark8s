@@ -8,7 +8,7 @@
 # docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md, in the run's copy. On the way it holds the page's gate and its rule for the sync's plan to
 # what must stop the reader: a VM that is shut off, a disk without its VM, a host that doesn't answer, and plans no reader may apply.
 # The faults are made with virsh and are no steps of the page. Each command of the page runs as the adopter (e2e_runbook) and is printed first.
-# The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
+# The snapshot holds the cluster's Secrets: it stays in the run's copy of the project, which goes with the run unless --keep.
 
 # shellcheck disable=SC2034 # lost.sh, move.sh and quorum.sh read these.
 e2e_survivor_names() {
@@ -116,21 +116,15 @@ e2e_survivor_loss() {
   e2e_wait 120 e2e_quorum_no_leader || e2e_fail loss "with two gone, $S_RUNNING must say that there is no leader"
 }
 
-# The first of step 1 for `no leader`: a new snapshot in a folder that has none, with nothing in the cluster changed.
+# The first of step 1 for `no leader`: a snapshot of the one that is left, with nothing in the cluster changed.
 e2e_survivor_snapshot() {
-  local file out='' before after
+  local before after
   rm -f "$TALOSCONFIG"
   e2e_runbook 'export TALOSCONFIG="$(autark8s cluster talosconfig small)"'
   [[ -s $TALOSCONFIG ]] || e2e_fail snapshot "cluster talosconfig did not make the talosconfig the run uses"
-  file=$(e2e_adopter autark8s cluster runtime-folder small)/$Q_SNAPSHOT
-  [[ ! -e $file ]] || e2e_fail snapshot "$file is there before the snapshot"
   before=$(e2e_survivor_state)
-  if ! e2e_broken survivor:snapshot; then
-    out=$(e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
-  timeout 60 talosctl -n '"$S_IP"' etcd snapshot "$folder/'"$Q_SNAPSHOT"'"' 2>&1) || e2e_fail snapshot "no snapshot without a leader: $(tail -n 2 <<<"$out")"
-  fi
-  echo "$out"
-  [[ -s $file && $out =~ hash\ [0-9a-f]+,\ revision\ [1-9][0-9]*,\ total\ keys\ [1-9] ]] || e2e_fail snapshot "the page stops: there is no snapshot, or no hash, revision and key count"
+  e2e_broken survivor:snapshot || e2e_take_snapshot snapshot "$S_RUNNING"
+  [[ -s $E2E_WORK/snapshot ]] || e2e_fail snapshot "the page stops: there is no snapshot"
   after=$(e2e_survivor_state)
   [[ -n $before && $before == "$after" ]] || e2e_fail snapshot "the snapshot changed the cluster: $(diff <(echo "$before") <(echo "$after"))"
 }
@@ -214,7 +208,8 @@ e2e_survivor_gone() {
 
 # Steps 2 and 3 of the page.
 e2e_survivor_wipe() {
-  e2e_runbook "talosctl -n $S_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
+  e2e_check_snapshot wipe
+  e2e_wipe_etcd "$S_IP"
   e2e_wait 300 e2e_etcd_waits "$S_IP" || e2e_fail wipe "etcd must wait without data after the wipe, not $(e2e_etcd_shown "$S_IP")"
   e2e_runbook "talosctl -n $S_IP service etcd" || true
   e2e_runbook "talosctl -n $S_IP get etcdmembershipstatus" || true
@@ -240,8 +235,7 @@ e2e_survivor_recover() {
   local start
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$E2E_STAGE:recover"; then
-    e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
-  talosctl -n '"$S_IP"' bootstrap --recover-from="$folder/'"$Q_SNAPSHOT"'"'
+    e2e_bootstrap_snapshot "$S_IP"
   fi
   e2e_wait 180 e2e_survivor_etcd_healthy || e2e_fail recover "etcd is not Running and healthy within 3 minutes ($(e2e_etcd_shown "$S_IP"))"
   e2e_runbook "talosctl -n $S_IP service etcd"

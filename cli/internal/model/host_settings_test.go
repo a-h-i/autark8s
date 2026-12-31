@@ -34,13 +34,16 @@ func TestWhatTheSettingsStateForTheHosts(t *testing.T) {
 	}
 }
 
-func TestTheHostsOfAProjectThatHasNotMovedSendToItsOldAddress(t *testing.T) {
-	p, s := openSettings(t, settingsProject(t, "observability: {base_remote_url: https://old.example.org}\n"))
-	if ingest, address, err := s.HostIngest(); err != nil || ingest.Stated() || address != "https://old.example.org" {
-		t.Errorf("got %+v, %q, %v", ingest, address, err)
-	}
-	if got := p.Elsewhere(); got != "" {
-		t.Errorf("warning %q", got)
+func TestTheHostsOfAProjectThatHasNotMovedAreRefusedAndPointedToTheUpdate(t *testing.T) {
+	for _, section := range []string{
+		"{base_remote_url: https://old.example.org}",
+		"{base_remote_url: }",
+		"{base_remote_url: https://old.example.org, ingest: {cluster: lgtm}}",
+	} {
+		_, s := openSettings(t, settingsProject(t, "observability: "+section+"\n"))
+		_, err := s.ForHosts()
+		refused(t, err, "observability.base_remote_url")
+		refused(t, err, "run `autark8s update`")
 	}
 }
 

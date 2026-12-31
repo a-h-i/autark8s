@@ -59,7 +59,11 @@ Run every command from the project's root.
 
    - Expected: `READY` is `True` a few minutes after the push.
 
-6. **Take the first snapshot now,** as in the next section, and look for it in the bucket. It shows that the bucket, its key and the way there work, before you count on them. Neither the job nor the alert shows that a snapshot can be restored, so open one now and then.
+6. **Take the first snapshot now,** as in the next section, and look for it in the bucket. It shows that the bucket, its key and the way there work, before you count on them. Neither the job nor the alert shows that a snapshot can be restored, so download one now and then, keep its name, and check it as [the snapshot by hand](take-an-etcd-snapshot.md) is checked:
+
+   ```sh
+   autark8s cluster snapshot verify <cluster> <file>
+   ```
 
 ## Before risky work
 

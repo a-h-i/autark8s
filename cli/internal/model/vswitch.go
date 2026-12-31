@@ -33,6 +33,16 @@ type ClusterChange struct {
 	Released []Released
 }
 
+// BlockChange is what adding a cluster's address blocks to a vSwitch, or removing them, did.
+type BlockChange struct {
+	VSwitch string
+	Path    string
+	Cluster string
+	Added   []string
+	Present []string // the cluster has them already, so not added
+	Removed []string
+}
+
 // Released is a removed cluster's public addresses.
 type Released struct {
 	Cluster string
@@ -229,6 +239,89 @@ func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 	return change, nil
 }
 
+// AddBlocks gives a listed cluster each block it does not have, after those it has; a block must be in a subnet.
+func (v *VSwitch) AddBlocks(cluster string, blocks ...topology.AddressBlock) (BlockChange, error) {
+	change, err := v.blockChange(cluster)
+	if err != nil {
+		return BlockChange{}, err
+	}
+	all, err := v.blocks()
+	if err != nil {
+		return BlockChange{}, err
+	}
+	if _, listed := all[cluster]; !listed {
+		return BlockChange{}, fmt.Errorf("%s does not list %s: put it on the vSwitch with `autark8s vswitch cluster add %s %s`", v.name, cluster, v.name, cluster)
+	}
+	var added []topology.AddressBlock
+	for _, b := range blocks {
+		switch {
+		case slices.Contains(added, b) || slices.Contains(change.Present, b.CIDR()):
+		case slices.Contains(all[cluster], b):
+			change.Present = append(change.Present, b.CIDR())
+		default:
+			added = append(added, b)
+		}
+	}
+	subnets, err := v.Subnets()
+	if err != nil {
+		return BlockChange{}, err
+	}
+	if err := topology.CheckAddresses(map[string][]topology.AddressBlock{cluster: added}, subnets); err != nil {
+		return BlockChange{}, err
+	}
+	for _, b := range added {
+		v.root.Append(b, "clusters", cluster, "addresses")
+		v.changed["clusters"] = true
+		change.Added = append(change.Added, b.CIDR())
+	}
+	return change, nil
+}
+
+// RemoveBlocks takes the blocks out of a listed cluster, and refuses all of them when it lacks one; what it takes out is not judged.
+func (v *VSwitch) RemoveBlocks(cluster string, blocks ...topology.AddressBlock) (BlockChange, error) {
+	change, err := v.blockChange(cluster)
+	if err != nil {
+		return BlockChange{}, err
+	}
+	if !v.listed()[cluster] {
+		return BlockChange{}, fmt.Errorf("%s does not list %s", v.name, cluster)
+	}
+	items := v.root.Get("clusters", cluster, "addresses").Items()
+	var found []*yamledit.Node
+	for _, b := range blocks {
+		if slices.Contains(change.Removed, b.CIDR()) {
+			continue
+		}
+		before := len(found)
+		for _, item := range items {
+			var has topology.AddressBlock
+			if item.Decode(&has) == nil && has == b {
+				found = append(found, item)
+			}
+		}
+		if len(found) == before {
+			return BlockChange{}, fmt.Errorf("%s does not have %s on %s", cluster, b.CIDR(), v.name)
+		}
+		change.Removed = append(change.Removed, b.CIDR())
+	}
+	for _, item := range found {
+		item.Remove()
+		v.changed["clusters"] = true
+	}
+	if err := v.checkWhatStays(); err != nil {
+		return BlockChange{}, err
+	}
+	return change, nil
+}
+
+// blockChange starts a change of the cluster's blocks, and refuses a name that is no cluster's.
+func (v *VSwitch) blockChange(cluster string) (BlockChange, error) {
+	if err := topology.CheckName(topology.ClusterKind, cluster); err != nil {
+		return BlockChange{}, err
+	}
+	return BlockChange{VSwitch: v.name, Path: topology.VSwitchFile(v.project.root, v.name), Cluster: cluster}, nil
+}
+
 // checkWhatStays refuses a fault in the clusters that a removal leaves.
 func (v *VSwitch) checkWhatStays() error {
 	if len(v.changed) == 0 {
@@ -274,6 +367,16 @@ func (v *VSwitch) Subnets() (subnets []topology.Subnet, err error) {
 func (v *VSwitch) Clusters() ([]string, error) {
 	blocks, err := v.blocks()
 	return slices.Sorted(maps.Keys(blocks)), err
+}
+
+// Blocks is the cluster's address blocks as CIDRs, in file order.
+func (v *VSwitch) Blocks(cluster string) ([]string, error) {
+	all, err := v.blocks()
+	var cidrs []string
+	for _, b := range all[cluster] {
+		cidrs = append(cidrs, b.CIDR())
+	}
+	return cidrs, err
 }
 
 // Hosts is the hosts of the vSwitch's clusters, sorted by name, each with the named fields of its file. Check refuses
@@ -533,6 +636,9 @@ type NewVSwitch struct {
 // AddVSwitch plans the file of a new vSwitch; a VLAN of 0 takes the lowest no vSwitch has.
 func (p *Project) AddVSwitch(spec project.VSwitch) (*NewVSwitch, error) {
 	if err := topology.CheckNewVSwitch(spec.Name, spec.VLAN, spec.Clusters); err != nil {
+		return nil, err
+	}
+	if err := topology.CheckSubnets(spec.Subnets); err != nil {
 		return nil, err
 	}
 	read := reads{}

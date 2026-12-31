@@ -19,11 +19,18 @@ import (
 )
 
 type credentials struct {
-	TenantID     string `json:"tenant_id"`
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret"`
-	// FederatedTokenFile is the path of an OIDC token that the service principal trusts.
-	FederatedTokenFile string `json:"federated_token_file"`
+	TenantID       string `json:"tenant_id" help:"Tenant ID of the service principal"`
+	ClientID       string `json:"client_id" help:"Application (client) ID of the service principal"`
+	secretLogin    `type:"client secret"`
+	federatedLogin `type:"federated token"`
+}
+
+type secretLogin struct {
+	ClientSecret string `json:"client_secret" help:"Client secret of the service principal"`
+}
+
+type federatedLogin struct {
+	FederatedTokenFile string `json:"federated_token_file" help:"Path of a file with an OIDC token that the service principal trusts"`
 }
 
 // login gives the service principal's credential. It reaches Microsoft Entra ID on the first call to Azure.

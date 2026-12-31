@@ -189,6 +189,9 @@ func (s *Session) ApplyGiven() bool {
 	return apply
 }
 
+// CanConfirm says whether Ask can say yes: on --apply or in a terminal.
+func (s *Session) CanConfirm() bool { return s.ApplyGiven() || s.terminal }
+
 // Ask says whether to make the change: yes on --apply, else the answer in a terminal, else no.
 func (s *Session) Ask(question string) (bool, error) {
 	if s.ApplyGiven() {

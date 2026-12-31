@@ -12,7 +12,7 @@ The maintainer asked for this on 2026-12-31. A script test, `mise-tasks/tests/ma
 
 ## When it lands
 
-- **With 1 and 2, right after iteration 1,** in a pull request of its own. `talos-backup` runs beside the cluster there, so this does not wait for the schedule.
+- **1 and 2 can start,** in a pull request of its own. `talos-backup` runs beside the cluster there, so this does not wait for the schedule.
 - **3 and 4 with iteration 2,** which brings `restore`.
 - **Iteration 3** makes the test take the version of `talos-backup` from the manifest it adds.
 

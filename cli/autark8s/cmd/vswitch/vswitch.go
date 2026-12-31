@@ -13,6 +13,6 @@ func Command() *cobra.Command {
 		Use:   "vswitch",
 		Short: "Manage the project's vSwitches",
 	}
-	cmd.AddCommand(addCommand(), clusterCommand())
+	cmd.AddCommand(addCommand(), clusterCommand(), addressCommand())
 	return cmd
 }

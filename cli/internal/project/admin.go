@@ -263,15 +263,18 @@ func (k Keys) adminSSHKeys() ([]AdminSSHKey, []string) {
 // PostQuantum says whether the age recipient is of a post-quantum key; any other is of a classic one.
 func PostQuantum(recipient string) bool { return strings.HasPrefix(recipient, "age1pq1") }
 
-// ageRecipient returns why the text is not an age recipient: an X25519 or hybrid post-quantum public key.
+// ageRecipient returns why the text is not an age recipient.
 func ageRecipient(recipient string) error {
-	var err error
-	if PostQuantum(recipient) {
-		_, err = age.ParseHybridRecipient(recipient)
-	} else {
-		_, err = age.ParseX25519Recipient(recipient)
-	}
+	_, err := parseAgeRecipient(recipient)
 	return err
+}
+
+// parseAgeRecipient reads an age recipient: an X25519 or hybrid post-quantum public key.
+func parseAgeRecipient(recipient string) (age.Recipient, error) {
+	if PostQuantum(recipient) {
+		return age.ParseHybridRecipient(recipient)
+	}
+	return age.ParseX25519Recipient(recipient)
 }
 
 // AgeProblems lists what is wrong with the age keys, one line per admin or cluster that holds one, clusters first:
@@ -300,4 +303,24 @@ func (k Keys) AgeProblems() []string {
 		}
 	}
 	return problems
+}
+
+// AgeRecipients are the admins' age keys, to encrypt to. It refuses to leave nobody who could decrypt.
+func (k Keys) AgeRecipients() ([]age.Recipient, error) {
+	var recipients []age.Recipient
+	for _, name := range slices.Sorted(maps.Keys(k.Admins)) {
+		key := k.Admins[name].AgeKey
+		if key == "" {
+			continue
+		}
+		recipient, err := parseAgeRecipient(key)
+		if err != nil {
+			return nil, fmt.Errorf("the age key of %s in %s: %w", name, File, err)
+		}
+		recipients = append(recipients, recipient)
+	}
+	if len(recipients) == 0 {
+		return nil, fmt.Errorf("no admin in %s has an age key, so nobody could decrypt it: give one with `autark8s admin add <name> --age <key>`", File)
+	}
+	return recipients, nil
 }

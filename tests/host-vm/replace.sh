@@ -81,7 +81,7 @@ replace_old() {
 
   vm_say "replace-drive, scenario 3: $good without its boot loader"
   if [[ $HOST_VM_FIRMWARE == bios ]]; then
-    vm_ssh "dd if=/dev/zero of=\$(readlink -f $replace_good-part1) bs=1M count=1 conv=fsync status=none"
+    vm_ssh "dd if=/dev/zero of=\$(readlink -f $replace_good-part4) count=2014 conv=fsync status=none"
   else
     vm_ssh "id=\$(lsblk -dnro PARTUUID $replace_good-part1); efibootmgr -q -B -b \$(efibootmgr | grep \"\$id\" | sed -n 's/^Boot\\(....\\).*/\\1/p')"
   fi
@@ -124,7 +124,7 @@ replace_foreign() {
     || vm_die "the half of another server's mirror is not in an array that never started: $(vm_ssh cat /proc/mdstat)"
 }
 
-# replace_outside: the good drive outside its arrays: its partition table, and what comes before its second partition.
+# replace_outside: the good drive outside its arrays: its partition table, and its first MiB, which holds the BIOS boot partition.
 replace_outside() {
   vm_ssh "sfdisk --dump $replace_good; dd if=$replace_good bs=1M count=1 status=none | sha256sum"
 }

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ADI, the Autark8s DNS Interface, protocol version 1.1.
+// ADI, the Autark8s DNS Interface, protocol version 1.2.
 //
 // A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
 // driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
@@ -17,8 +17,8 @@
 //
 // - Running it twice leaves the same result as running it once.
 // - It succeeds only when the provider holds what was asked for. What a provider accepts and ignores is a failure.
-// - It ends within 60 seconds; version, capabilities and records-apply within 10. One that can't fails with unavailable;
-//   sending it again carries on.
+// - It ends within 60 seconds; version, describe, capabilities and records-apply within 10. One that can't fails with
+//   unavailable; sending it again carries on.
 // - Names are fully qualified, in lower case, with no trailing dot. A star is a whole label, the first one: a request
 //   with one elsewhere in a name fails with invalid-argument.
 // - A receiver ignores fields it does not know.
@@ -46,6 +46,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Driver_Version_FullMethodName         = "/autark8s.adi.v1.Driver/Version"
+	Driver_Describe_FullMethodName        = "/autark8s.adi.v1.Driver/Describe"
 	Driver_Capabilities_FullMethodName    = "/autark8s.adi.v1.Driver/Capabilities"
 	Driver_RecordsList_FullMethodName     = "/autark8s.adi.v1.Driver/RecordsList"
 	Driver_RecordsApply_FullMethodName    = "/autark8s.adi.v1.Driver/RecordsApply"
@@ -66,6 +67,8 @@ const (
 type DriverClient interface {
 	// What the driver speaks. Needs no provider.
 	Version(ctx context.Context, in *VersionRequest, opts ...grpc.CallOption) (*VersionResponse, error)
+	// The settings and credentials the driver takes in a Provider. Needs no provider and reaches none. New in ADI 1.2.
+	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
 	// The optional operations the driver supports with these settings. Reaches no provider.
 	Capabilities(ctx context.Context, in *CapabilitiesRequest, opts ...grpc.CallOption) (*CapabilitiesResponse, error)
 	// A zone's record sets, without the SOA and NS sets at its apex: those are the provider's.
@@ -106,6 +109,16 @@ func (c *driverClient) Version(ctx context.Context, in *VersionRequest, opts ...
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(VersionResponse)
 	err := c.cc.Invoke(ctx, Driver_Version_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *driverClient) Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DescribeResponse)
+	err := c.cc.Invoke(ctx, Driver_Describe_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -238,6 +251,8 @@ func (c *driverClient) WriterRevoke(ctx context.Context, in *WriterRevokeRequest
 type DriverServer interface {
 	// What the driver speaks. Needs no provider.
 	Version(context.Context, *VersionRequest) (*VersionResponse, error)
+	// The settings and credentials the driver takes in a Provider. Needs no provider and reaches none. New in ADI 1.2.
+	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
 	// The optional operations the driver supports with these settings. Reaches no provider.
 	Capabilities(context.Context, *CapabilitiesRequest) (*CapabilitiesResponse, error)
 	// A zone's record sets, without the SOA and NS sets at its apex: those are the provider's.
@@ -276,6 +291,9 @@ type UnimplementedDriverServer struct{}
 
 func (UnimplementedDriverServer) Version(context.Context, *VersionRequest) (*VersionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Version not implemented")
+}
+func (UnimplementedDriverServer) Describe(context.Context, *DescribeRequest) (*DescribeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Describe not implemented")
 }
 func (UnimplementedDriverServer) Capabilities(context.Context, *CapabilitiesRequest) (*CapabilitiesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Capabilities not implemented")
@@ -348,6 +366,24 @@ func _Driver_Version_Handler(srv interface{}, ctx context.Context, dec func(inte
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DriverServer).Version(ctx, req.(*VersionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Driver_Describe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverServer).Describe(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Driver_Describe_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverServer).Describe(ctx, req.(*DescribeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -578,6 +614,10 @@ var Driver_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Version",
 			Handler:    _Driver_Version_Handler,
+		},
+		{
+			MethodName: "Describe",
+			Handler:    _Driver_Describe_Handler,
 		},
 		{
 			MethodName: "Capabilities",

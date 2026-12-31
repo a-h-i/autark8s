@@ -36,7 +36,7 @@ A cluster has a schedule while `etcd.backups` is in its topology file, and nothi
 - **The manifest states that the job is not suspended,** so Flux undoes a suspension.
 - **No default schedule,** so that a file says what runs.
 - **The bucket decides how long a snapshot is kept.** The job's key then needs no right to delete.
-- **A damaged snapshot is not found by the job.** `talos-backup` checks only its size.
+- **A damaged snapshot is not found by the job.** `talos-backup` checks only its size. [`autark8s cluster snapshot verify`](control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped) finds it, and opens the job's files as it does those of `take`.
 - **Only the schedule uploads.** It is what takes away the need to remember, and the CLI then needs neither an S3 client nor the bucket's key. For a snapshot off the hosts before risky work, the same job is run by hand.
 - **Mixed keys are refused,** rather than a fork or a wrapper of `talos-backup` kept.
 

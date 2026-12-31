@@ -104,7 +104,7 @@ Each has a state it must leave, which is read back. A run starts at the first on
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **1. Erase**                | No partition, no signature, and nothing running on the drive; or the computed table, from an earlier run                                                                                                          |
 | **2. Partition table**      | The computed table, its second header at the drive's end, and the kernel agreeing. Each partition is empty or a member of the array it is meant for; the BIOS boot partition is left to step 3, whatever it holds |
-| **3. BIOS: GRUB**           | Boot code that points at the drive's own BIOS boot partition, and the good drive's core image there                                                                                                               |
+| **3. GRUB for BIOS**        | Boot code that points at the drive's own BIOS boot partition, and the good drive's core image there                                                                                                               |
 | **4. The boot arrays**      | The new member `in_sync` in each                                                                                                                                                                                  |
 | **5. UEFI: the boot entry** | An active entry for the new drive's EFI partition in the boot order, with every number that was there                                                                                                             |
 | **6. UEFI: the dead entry** | No entry of this system names a partition that is gone                                                                                                                                                            |
@@ -149,13 +149,13 @@ md copies past a place that the good drive can't read, notes it in the `bad_bloc
 - **A core image counts only when all of it was read,** at exactly the length its first sector declares: `core_image` reads the declared sectors once with `dd` piped to `sha256sum`, records both the digest and byte count, and `prove_bios_boot` requires `core_bytes` to equal `core_sectors * 512`.
 - **A limit on the whole answer, held on the operator's machine.** A background timer kills the SSH process after `MIRROR_LIMIT` seconds (default 180) and exits 3 in `stays` or `fill` mode (1 otherwise). A read that a failing drive never answers can't be stopped on the host. The next run finds the lock held, and says so.
 
-## Two layouts
+## The layouts
 
-Hosts that Hetzner's `installimage` made still run. On BIOS they have [another layout](md-and-the-boot.md#what-a-host-that-installimage-installed-has): an array under `/boot/efi`, and the BIOS boot partition as number 4, though it comes first on the drive.
+A host of our own install has [the boot loaders of BIOS and UEFI](README.md#the-mirror), so step 3 and, when it runs with UEFI, steps 5 and 6 all run. One from v0.2 or earlier has one of the two. Hosts that Hetzner's `installimage` made still run too. On BIOS they have [a layout of their own](md-and-the-boot.md#what-a-host-that-installimage-installed-has): an array under `/boot/efi`, and the BIOS boot partition as number 4, though it comes first on the drive.
 
 - **An array's role comes from what is mounted or opened on it,** down the chain from `/`, `/boot` and `/boot/efi`. It never comes from a partition's number, an array's name or its metadata version. An array with no role goes last.
 - **One function decides which boot loaders the new drive gets:** GRUB when the good drive has a BIOS boot partition, a boot entry when the running kernel was started by UEFI. An array under `/boot/efi` says nothing about it.
-- **The BIOS boot partition is found by its type.** The good drive has exactly one on BIOS.
+- **The BIOS boot partition is found by its type.** The good drive has at most one.
 - **On UEFI, `/boot/efi` is an array of metadata 1.0,** which the firmware can read as a plain partition.
 - **A layout nobody recorded is refused:** `installimage` on UEFI, known by its `/etc/dracut.conf.d/99-hetzner.conf`. Without that file the layout and the loader are still judged by what is read.
 

@@ -206,7 +206,7 @@ The CLI, the dev platform and ADI are tested with `go test`, a task for each are
 
 ## 6. Python unit tests
 
-The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run unit:host-plugins`.
+The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run unit:host-plugins`. A program that a role puts on a host is tested the same way, in `tests/unit/roles/`. The coverage figure is of `plugins/` and `roles/`, with the files that no unit test loads.
 
 - **A test gives the function the values it needs,** built in the test from small helpers, not a rendered fixture. Values given directly reach the paths a fixture never does: each refusal, each branch of a plan.
 - **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to faked tools, the playbook's wiring.

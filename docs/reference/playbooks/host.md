@@ -1,7 +1,7 @@
 # The host playbook
 
-Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, libvirt,
-bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
+Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, the BIOS boot loader,
+libvirt, bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
 A dry run (`--check`) shows the storage plan first, complete on a host that lacks packages the other roles use.
 
 This page is generated from `playbooks/host.yml` in the host collection and the task files it runs: their header comments, task names and modules.
@@ -35,16 +35,17 @@ flowchart TB
   r6["resolvers"]:::step
   r7["ssh"]:::step
   r8["storage (not a dry run)"]:::step
-  r9["libvirt"]:::step
-  r10["network"]:::step
-  r11["nftables"]:::step
-  r12["api_proxy"]:::step
-  r13["diagnostics"]:::step
-  r14["libvirt_exporter"]:::step
-  r15["smartctl_exporter"]:::step
-  r16["selinux"]:::step
-  r17["alloy"]:::step
-  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17
+  r9["boot_loaders"]:::step
+  r10["libvirt"]:::step
+  r11["network"]:::step
+  r12["nftables"]:::step
+  r13["api_proxy"]:::step
+  r14["diagnostics"]:::step
+  r15["libvirt_exporter"]:::step
+  r16["smartctl_exporter"]:::step
+  r17["selinux"]:::step
+  r18["alloy"]:::step
+  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17 --> r18
 ```
 
 ## autark8s_repo
@@ -319,6 +320,42 @@ flowchart TB
   n3["Authorise exactly the admins' keys for root"]:::step
   n1 --> n2
   n2 --> n3
+```
+
+## boot_loaders
+
+From `roles/boot_loaders/tasks/main.yml`.
+
+Keeps the boot loaders of BIOS and UEFI at the installed packages, whichever the host runs with.
+Only on a host that the install gave both: its system drives have a BIOS boot partition before the first megabyte.
+
+```mermaid
+flowchart TB
+  n1["Compare the boot loaders with the installed packages"]:::step
+  n2{{"Check that the system drives could be found"}}:::refuse
+  subgraph p3 ["Keep the boot loaders of a host with both"]
+    n4["Install the programs that check the boot loaders and repair the one of BIOS"]:::step
+    n5["Install the unit that runs them at each boot"]:::step
+    n6["Run it at each boot"]:::step
+    n7[/"Say which boot loaders are not current, and that --apply repairs them"/]:::inform
+    n8["Put the files of UEFI's boot loader back from their packages"]:::step
+    subgraph p9 ["Repair the boot loader of BIOS where it is not current, and check them all again"]
+      n10["Run the unit"]:::step
+    end
+    subgraph p11 ["If a task fails"]
+      n12["Read what the unit said"]:::step
+      n13{{"Fail with what the unit said"}}:::refuse
+    end
+  end
+  n1 --> n2
+  n2 --> n4
+  n4 --> n5
+  n5 --> n6
+  n6 --> n7
+  n7 --> n8
+  n8 -->|"not a dry run"| n10
+  n10 -.->|"a task fails"| n12
+  n12 --> n13
 ```
 
 ## libvirt

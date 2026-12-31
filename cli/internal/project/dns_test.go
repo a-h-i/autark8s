@@ -7,6 +7,7 @@ package project
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,6 +96,26 @@ func TestReadDNSRefusesANameItDoesNotState(t *testing.T) {
 		_, err := readDNSOf(t, text)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", tc.change, err, tc.want)
+		}
+	}
+}
+
+func TestAClusterWritesTheProvidersOfItsInfraZoneAndAppZones(t *testing.T) {
+	d := DNS{Zones: map[string]DNSZone{"apps.example.com": {Provider: "apps"}, "git.example.com": {Provider: "main"}}}
+	d.Infra.Zone = "infra.example.com"
+	for _, c := range []struct {
+		infraProvider string
+		appZones      []string
+		want          []string
+	}{
+		{"", nil, nil},
+		{"main", nil, []string{"main"}},
+		{"main", []string{"git.example.com", "apps.example.com"}, []string{"apps", "main"}},
+		{"", []string{"apps.example.com", "gone.example.com"}, []string{"apps"}},
+	} {
+		d.Infra.Provider = c.infraProvider
+		if got := d.WrittenProviders(c.appZones); !slices.Equal(got, c.want) {
+			t.Errorf("%q with %q: %q, want %q", c.infraProvider, c.appZones, got, c.want)
 		}
 	}
 }

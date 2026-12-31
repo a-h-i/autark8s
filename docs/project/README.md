@@ -39,3 +39,4 @@ my-infra/
 | [Talos (`talos/`)](talos.md)                          | OIDC API sign-in, per-cluster Talos config patches, and applying changes to running clusters                                            |
 | [Kubernetes (`kubernetes/`)](kubernetes.md)           | Flux layers, switching on platform components, overriding defaults, and upgrading releases                                              |
 | [Dashboards (`dashboards/`)](dashboards.md)           | Dashboard ownership, release updates, and Grafana Git Sync                                                                              |
+| [Git hooks and GitHub Actions](git-hooks-and-ci.md)   | Optional pre-push checks, pre-commit formatting, and a sample GitHub Actions workflow                                                   |

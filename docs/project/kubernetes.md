@@ -43,7 +43,7 @@ autark8s cluster sync <cluster> --files-only
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - It pins the release's content as well as its tag: it reads the digest of autark8s's own release and verifies its signature. For a mirror or a fork, give the digest with `--digest sha256:...`.
-- `cluster-vars.yaml` (which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN`, and `ACME_EMAIL` when `certificates.issuers.letsencrypt-dns01.acme.email` is set) comes from the cluster's topology file and from `dns.infra.zone` and `certificates.issuers` in `autark8s.yaml`; `lb-pools.yaml` comes from its vSwitch file.
+- `cluster-vars.yaml` (which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN`, `CLUSTER_ISSUER` when the cluster has a [default issuer](topology.md#certificatesissuers-which-issuers-a-cluster-runs), and `ACME_EMAIL` when `certificates.issuers.letsencrypt-dns01.acme.email` is set) comes from the cluster's topology file and from `dns.infra.zone` and `certificates.issuers` in `autark8s.yaml`; `lb-pools.yaml` comes from its vSwitch file.
 - `controllers/generated/`, `configs/generated/`, and the `adi-bridge-tsig.sops.yaml` files come from:
   - the cluster's topology file and its hosts' files;
   - `observability.ingest`, `trust.roots`, `dns`, and `certificates.issuers` in `autark8s.yaml`;

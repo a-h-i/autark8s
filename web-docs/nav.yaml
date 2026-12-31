@@ -24,6 +24,7 @@ sections:
       - docs/project/kubernetes.md
       - page: docs/project/dashboards.md
         was: [runbooks/connect-grafana-to-the-dashboards]
+      - docs/project/git-hooks-and-ci.md
       - glob: docs/project/*.md
   - label: Capabilities
     route: capabilities

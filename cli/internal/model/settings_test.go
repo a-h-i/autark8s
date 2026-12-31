@@ -163,8 +163,6 @@ func TestARepairGoesPastAnUnknownField(t *testing.T) {
 			"admns: {}\nadmins: {ada: {age_key: " + ada + "}}\nrepo: {url: ssh://git@git.example.com/o/old}\nobservability: {ingest: {cluster: mon}}\n"},
 		"repo set": {func(s *Settings) error { return s.SetRepo(repoAt(t, "ssh://git@git.example.com/o/new")) },
 			"admns: {}\nadmins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\nrepo: {url: ssh://git@git.example.com/o/new, known_hosts: [git.example.com ssh-ed25519 AAAA]}\nobservability: {ingest: {cluster: mon}}\n"},
-		"observability unset": {func(s *Settings) error { _, err := s.UnsetIngest(); return err },
-			"admns: {}\nadmins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\nrepo: {url: ssh://git@git.example.com/o/old}\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := settingsProject(t, text)
@@ -239,8 +237,10 @@ func TestAFaultInWhatAChangeOrAReadUsesIsRefused(t *testing.T) {
 		use  func(*Settings) error
 		says string
 	}{
-		"a cluster, when an age key is added":  {"clusters: {ci: {age_keys: x}}\n", addsAgeKey, "age_keys"},
-		"a misspelt repo, not a missing one":   {"rpo: {url: ssh://git@git.example.com/o/p}\n", repo, "rpo"},
+		"a cluster, when an age key is added": {"clusters: {ci: {age_keys: x}}\n", addsAgeKey, "age_keys"},
+		"a misspelt repo, not a missing one":  {"rpo: {url: ssh://git@git.example.com/o/p}\n", repo, "rpo"},
+		"a misspelt section, when the ingest goes": {"obsrvability: {}\nobservability: {ingest: {cluster: mon}}\n",
+			func(s *Settings) error { _, err := s.UnsetIngest(); return err }, "obsrvability"},
 		"the repository":                       {"repo: {url: ssh://git@git.example.com/o/p, known_host: [x]}\n", repo, "known_host"},
 		"the DNS that gives the ingest a name": {"dns: {infra: {zone: infra.example.com, providr: x}}\n", func(s *Settings) error { _, err := s.SetIngest(project.Ingest{Cluster: "mon"}); return err }, "providr"},
 	} {

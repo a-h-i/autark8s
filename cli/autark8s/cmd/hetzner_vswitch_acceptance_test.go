@@ -558,7 +558,11 @@ func TestHetznerVSwitchRefresh(t *testing.T) {
 					if mode == "collision" {
 						reason = "4013|red"
 					}
-					keyReport(t, f.invoke(false, false, nil, cmd), reason)
+					out := f.invoke(false, false, nil, cmd)
+					keyReport(t, out, reason)
+					if mode == "stranded" {
+						keyReport(t, out, "checked against the subnets Robot gave")
+					}
 					continue
 				}
 				out := f.invoke(true, cmd == applyBlue, nil, cmd)

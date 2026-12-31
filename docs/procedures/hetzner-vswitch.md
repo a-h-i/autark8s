@@ -26,6 +26,8 @@ Import needs one active network named blue and no local declaration. It copies t
 
 **Omitting every cluster writes `clusters: {}`. Applying sync then disconnects every server, including servers outside the project.** After a clusterless import, add the clusters with `autark8s vswitch cluster add blue <cluster>...` before syncing unless you intend to empty it. A new empty network is allowed.
 
+A cluster's public addresses come from those subnets, at Hetzner too: add them with `autark8s vswitch address add blue ci <address>/<prefix>...` once the file has the subnet.
+
 ## Review membership and apply
 
 Check each cluster's `hosts` and each host's `provider_id` and IPv4 `address`. Compare both with the same server in Robot. Correct a stale number or address only after verifying ownership. Resolve duplicate identities first. A missing or malformed cluster map or host list cannot stand for an empty network.
@@ -38,7 +40,7 @@ autark8s hetzner vswitch status blue
 
 `sync` refuses a vSwitch with neither a `provider_id` nor a `vlan`.
 
-The preview makes no changes. Running `--apply` reads both sides fresh once (it does not use a saved plan), prints the preview, checks that local files did not change during the run, and applies without prompting. It saves the confirmed local fields, then requests exactly the union of the clusters' hosts. For example, ci uses A and B, prod uses B and C, and Robot has B, D and E. One batch adds A and C. As soon as Robot accepts it, another removes D and E, even if E is unmanaged. B stays. **Replacements may still be connecting when removals start.** For continuity, add the new hosts first, sync and verify readiness before removing old hosts from the topology and syncing again.
+The preview makes no changes. Running `--apply` reads both sides fresh once (it does not use a saved plan), prints the preview, checks that local files did not change during the run, and applies without prompting. It saves the confirmed local fields, then requests exactly the union of the clusters' hosts. For example, observability uses A and B, prod uses B and C, and Robot has B, D and E. One batch adds A and C. As soon as Robot accepts it, another removes D and E, even if E is unmanaged. B stays. **Replacements may still be connecting when removals start.** For continuity, add the new hosts first, sync and verify readiness before removing old hosts from the topology and syncing again.
 
 Queued means accepted. Check status until all wanted servers show `ready` and the others disappear. After full acceptance no second sync is needed. Robot limits each write endpoint to 100 requests per hour.
 
@@ -49,7 +51,7 @@ Queued means accepted. Check status until all wanted servers show `ready` and th
 
 ## Refresh public subnets
 
-Order the subnet in Robot, then use the same sync preview and apply. Review membership too. The file keeps surviving subnets in order and appends new ones. Move or release assigned address blocks before dropping their covering subnet. A block outside all refreshed subnets stops the whole operation.
+Order the subnet in Robot, then use the same sync preview and apply. Review membership too. The file keeps surviving subnets in order and appends new ones. Move or release assigned address blocks (`autark8s vswitch address remove`) before dropping their covering subnet. A block outside all refreshed subnets stops the whole operation.
 
 IPv4 routing tables start at 210. With A, B, C and D in order, removing unused B moves C from 212 to 211 and D from 213 to 212. IPv6 entries do not count. Review each CIDR warning. Reapply the node configuration for every affected cluster with `autark8s cluster sync <cluster>`, review its plan before confirming and [check connectivity](../troubleshooting/cross-vswitch-connectivity.md). Verify public replies with `autark8s cluster prove public-reply <cluster> <hostname>`.
 

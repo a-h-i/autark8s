@@ -9,7 +9,7 @@ A project's `topology/` folder declares what each physical host offers (`hosts/`
 - **Commands that do not refuse a bad name:** `autark8s host capacity` reads the files directly; `autark8s cluster signal list` (with no arguments) and `autark8s hetzner host list` print a `broken` row and exit `0`; `autark8s tofu clusters/<name>` does not check the topology name rule.
 - **No in-place rename:** a cluster running under a refused name cannot be renamed in place (the name is in its folders, secrets, VMs and state), and `autark8s update` renames nothing.
 - **Some names can't be given to a new one.** `autark8s host add` refuses `all`, `hosts` and `localhost`, which Ansible takes for something else. `autark8s cluster add` refuses `hosts`, the user all hosts send their telemetry with; `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
-- **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, one vSwitch, and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
+- **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, two vSwitches (one for `ci` alone), and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host
 

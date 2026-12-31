@@ -232,8 +232,9 @@ load ../../../tests/scripts/install_play
     echo "$output"; return 1
   }
   [[ "$output" == *'"firmware=bios"'* ]]
+  [[ "$output" == *"gen_grub_cfgstub /boot/grub2 /boot/efi/EFI/almalinux"* ]]
   [[ "$output" != *"earlier_order="* ]]
-  [[ "$output" != *"efibootmgr"* ]]
+  [[ "$output" != *"efibootmgr -q"* ]]
   [[ "$output" == *"Dry run: nothing was changed."* ]]
   nothing_destructive
 }

@@ -152,7 +152,7 @@ func checkHosts(root string, hosts []string) error {
 func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, p *model.Project, hosts, extra []string) error {
 	root := env.Root()
 	out := cmd.OutOrStdout()
-	inventory, err := ansible.Inventory(env, p, hosts)
+	held, err := ansible.Hold(env, p, hosts)
 	if err != nil {
 		return err
 	}
@@ -180,18 +180,20 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		fmt.Fprintln(out, line)
 	}
 	makesPassword := len(password.Changes) > 0
+	var passphrases entail.Plan
+	if v.install {
+		if passphrases, err = entail.ForPassphrases(root, true, hosts...); err != nil {
+			return err
+		}
+	}
 	play := func(check bool, args []string) error {
-		run := ansible.Play{Playbook: v.playbook, Hosts: hosts, Inventory: inventory, Check: check, Args: args}
+		run := ansible.Play{Playbook: v.playbook, Hosts: hosts, Inventory: held.Inventory, Check: check, Args: args}
 		var written []string
 		run.Yes = v.install && !check
 		if !check && (v.install || makesPassword) {
 			run.BeforeRun = func() error {
 				if !v.install {
 					return writeSecrets(cmd.Context(), out, env, password)
-				}
-				passphrases, err := entail.ForPassphrases(root, true, hosts...)
-				if err != nil {
-					return err
 				}
 				written = passphrases.Paths()
 				return writeSecrets(cmd.Context(), out, env, password, passphrases)
@@ -219,27 +221,34 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		dryArgs = append([]string{"-e", string(standIn)}, extra...)
 	}
 	if v.install {
-		planned, err := planPassphrases(out, root, hosts)
-		if err != nil {
-			return err
-		}
-		if len(planned) > 0 {
+		if planned := sayPassphrases(out, hosts, passphrases); len(planned) > 0 {
 			vars, _ := json.Marshal(map[string][]string{"install_passphrase_planned": planned})
 			dryArgs = append([]string{"-e", string(vars)}, dryArgs...)
 		}
 	}
-	if err := play(true, dryArgs); err != nil || v.neverAsks || changesNothing {
+	if v.neverAsks || changesNothing {
+		return play(true, dryArgs)
+	}
+	unchanged := watch(session, held)
+	if err := play(true, dryArgs); err != nil {
 		return err
 	}
 	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")
 	if err != nil || !yes {
 		return err
 	}
-	// The project may have changed since the dry run.
-	if inventory, err = ansible.Inventory(env, model.Open(root), hosts); err != nil {
+	if err := unchanged(); err != nil {
 		return err
 	}
 	return play(false, extra)
+}
+
+// watch is the comparison to make after the person's yes, or nil where there can be none.
+func watch(session *interact.Session, held ansible.Held) (unchanged func() error) {
+	if !session.CanConfirm() {
+		return nil
+	}
+	return held.Watch()
 }
 
 // playbookValueFlags are ansible-playbook's short flags that take a value, which may follow in the same argument.
@@ -282,24 +291,16 @@ func writeSecrets(ctx context.Context, w io.Writer, env tool.Env, password entai
 	return nil
 }
 
-// planPassphrases says which passphrases the install would make or replace, and returns the hosts that have none yet.
-func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error) {
+// sayPassphrases says which passphrases the plan, which has one for each host, makes or replaces, and returns the hosts that have none yet.
+func sayPassphrases(w io.Writer, hosts []string, plan entail.Plan) []string {
 	var made []string
-	for _, h := range hosts {
-		planned, err := project.PlanPassphrase(root, h, true)
-		if err != nil {
-			return nil, err
-		}
-		switch planned.Status {
-		case project.PassphraseCreated:
-			fmt.Fprintf(w, "would create %s: %s's LUKS passphrase\n", report.Path(root, planned.Path), h)
-		case project.PassphraseAdded:
-			fmt.Fprintf(w, "would change %s: %s's LUKS passphrase\n", report.Path(root, planned.Path), h)
-		default:
-			fmt.Fprintf(w, "would replace the passphrase of %s in %s\n", h, report.Path(root, planned.Path))
+	for i, c := range plan.Changes {
+		if c.Action == entail.Replace {
+			fmt.Fprintf(w, "would replace the passphrase of %s in %s\n", hosts[i], c.Path)
 			continue
 		}
-		made = append(made, h)
+		fmt.Fprintf(w, "would %s %s: %s's LUKS passphrase\n", c.Action, c.Path, hosts[i])
+		made = append(made, hosts[i])
 	}
-	return made, nil
+	return made
 }

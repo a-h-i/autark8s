@@ -28,7 +28,7 @@ autark8s-dev namespace rm <name>
 - **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. Logs of failed runs go after three days. Both need `XDG_RUNTIME_DIR` to be set.
 - **A run started with `--keep` is left.** The next run names its namespace as kept, with the command that removes the namespace only.
 - **A run it can't identify is left too:** `XDG_RUNTIME_DIR` is unset, or the run left no record, as after a reboot. The next run names the namespace and the command that removes it.
-- **A run folder that is left may hold an etcd snapshot with every Secret of the cluster:** remove `autark8s-e2e/cp-<namespace>`, under `$XDG_RUNTIME_DIR` or `/tmp`, as well. The next run names it for a run it can't identify, not for a kept one.
+- **What a run leaves may hold an etcd snapshot with every Secret of the cluster:** remove its copy of the project, `e2e.*` under `$TMPDIR` or `/tmp`, and `autark8s-e2e/cp-<namespace>`, under `$XDG_RUNTIME_DIR` or `/tmp`, as well. The next run names it for a run it can't identify, not for a kept one.
 
 ### The `host` stage
 
@@ -185,13 +185,13 @@ With the old control plane reset and still in the topology, it judges sync's dry
 
 `tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as step 1 of [the restore page](../runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 27, the rest about 4.
 
-| `--break`  | What passes                                                                                                                                                   | What the break changes         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `loss`     | With one stopped, etcd names a leader and lists it. With two, the one that is left says `no leader`.                                                          | Leaves the second one running. |
-| `snapshot` | The one that is left gives a snapshot without a leader, into a folder that has none, with a hash, a revision and a key count. Its raft index does not change. | Takes no snapshot.             |
-| `start`    | The same three members, by name and ID, answer and name one leader without an error, an object made just before the loss is there, and every node is Ready.   | Starts one of the two.         |
-| `begun`    | With the one that is left wiped, step 1 says not to start the others.                                                                                         | Skips the wipe.                |
-| `alone`    | With it recovered and leading alone, step 1 says not to start the others, and both are still off.                                                             | Skips the recovery.            |
+| `--break`  | What passes                                                                                                                                                 | What the break changes         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `loss`     | With one stopped, etcd names a leader and lists it. With two, the one that is left says `no leader`.                                                        | Leaves the second one running. |
+| `snapshot` | `snapshot take --node` saves the one that is left, and warns that it has no leader. Its raft index does not change.                                         | Takes no snapshot.             |
+| `start`    | The same three members, by name and ID, answer and name one leader without an error, an object made just before the loss is there, and every node is Ready. | Starts one of the two.         |
+| `begun`    | With the one that is left wiped, step 1 says not to start the others.                                                                                       | Skips the wipe.                |
+| `alone`    | With it recovered and leading alone, step 1 says not to start the others, and both are still off.                                                           | Skips the recovery.            |
 
 It also judges, without a break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names. It doesn't show what an operator answers in step 1, an old VM coming back after a recovery, a host that doesn't answer, or an out-of-memory kill.
 
@@ -201,7 +201,7 @@ It also judges, without a break of its own, that the recovery pages' commands na
 
 | `--break`  | What passes                                                                                                                                        | What the break changes                      |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `snapshot` | The one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and no VM, disk or etcd data changes.             | Takes no snapshot.                          |
+| `snapshot` | `snapshot take --node` saves the one that is left, warns that it has no leader, and no VM, disk or etcd data changes.                              | Takes no snapshot.                          |
 | `gone`     | The page's gate goes on only once no VM and no disk of the lost ones is left.                                                                      | Leaves one disk.                            |
 | `recover`  | etcd is healthy with one member, and the API answers with a kubeconfig made after the recovery.                                                    | Skips the recovery.                         |
 | `object`   | A ConfigMap made just before the loss is there.                                                                                                    | Doesn't make it.                            |
@@ -258,10 +258,10 @@ Each judgement has a break, a step that fails with a message that names it.
 | `marker`     | The ConfigMap made after the snapshot is gone.                                                                                                                                                                  | Makes it before the snapshot.               |
 | `secret`     | The Secret made before the snapshot, from a value the run knows, decrypts to that value. No other Secret is read.                                                                                               | Makes it after the snapshot.                |
 | `mint`       | A failed `cluster talosconfig` before the wipe stops the stage at once.                                                                                                                                         | Makes the command fail.                     |
-| `nosnapshot` | A missing snapshot stops the stage before the reset.                                                                                                                                                            | Deletes the snapshot.                       |
+| `nosnapshot` | A missing snapshot stops the stage before the reset: `verify` refuses it.                                                                                                                                       | Deletes the snapshot.                       |
 | `sync`       | A `cluster sync` after the restore prints `small matches its topology: nothing changed`.                                                                                                                        | Changes the worker's vCPUs in the topology. |
 
-The snapshot holds the cluster's Secrets. It stays in the run's runtime folder, which goes with the run unless `--keep`.
+The snapshot holds the cluster's Secrets. It stays in the run's copy of the project, encrypted and plain, which goes with the run unless `--keep`.
 
 ### The `lost` stage
 
@@ -284,14 +284,14 @@ The stage runs each runbook command as the adopter and prints it first. It diffe
 | `secret`     | The Secret made before the snapshot decrypts to its value. No other Secret is read.                                                                                                                             | Makes it after the snapshot.                |
 | `claim`      | The volume claim is bound and its file is there.                                                                                                                                                                | Removes the file.                           |
 | `mint`       | A failed `cluster talosconfig` before the recovery stops the stage at once, with the snapshot and every later command untouched.                                                                                | Makes the command fail.                     |
-| `nosnapshot` | A missing snapshot stops the stage before sync.                                                                                                                                                                 | Deletes the snapshot.                       |
+| `nosnapshot` | A missing snapshot stops the stage before sync: `verify` refuses it.                                                                                                                                            | Deletes the snapshot.                       |
 | `sync`       | A `cluster sync` after the recovery prints `small matches its topology: nothing changed`.                                                                                                                       | Changes the worker's vCPUs in the topology. |
 
 **With `--three`** the cluster has three control planes on three hosts, as `lost3` has, and loses all of them. The first by name is recovered, and the others join it. It needs 34 GiB. The same judgements hold for every control plane, and one is added, with its own break: `join` passes when etcd has a voting member on each control plane, and each answers and names one leader; the break pauses the third control plane's VM.
 
 **With `--three --one-left broken`** two of the three are lost, `small-cp-1` and `small-cp-3`, and the run overwrites the start of the etcd file of `small-cp-2`. The commands are those of [restoring etcd after quorum is lost](../runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md) for an etcd that can't start: its file is saved, that one is wiped and recovered from the snapshot, one sync makes the lost ones again, and then come the restarts of the kubelet and Cilium. It needs 34 GiB. The judgements of `--three` hold, but for etcd that waits after the sync, and one is added: `left` passes when the page's commands show an etcd that can't start, its file is saved, and etcd waits after the wipe. Its break leaves etcd as it was, which then runs without a leader, and the run must end before the wipe. The page's check that the others are gone is run while they are being lost, not again before the wipe. An etcd without data isn't run here: it only skips the wipe.
 
-The snapshot holds the cluster's Secrets. It stays in the run's runtime folder, which goes with the run unless `--keep`.
+The snapshot holds the cluster's Secrets. It stays in the run's copy of the project, encrypted and plain, which goes with the run unless `--keep`.
 
 ### The `rebuild` stage
 
@@ -348,7 +348,8 @@ What they don't prove:
 
 - **The last step of the page,** the erased or destroyed drives, is not run: the server only stays off.
 - **A dead host that held the whole cluster,** its only control plane and its only worker, was run once by hand, with a snapshot and both moved.
-- **A dropped control plane, and a worker with data disks,** are not run. The spare host is on the cluster's vSwitch from the start, so connecting it at a provider is not run either.
+- **A worker with data disks** was run once by hand ([#1670](https://github.com/a-h-i/autark8s/issues/1670)), moved and dropped, with a StatefulSet's volumes on it.
+- **A dropped control plane** is not run. The spare host is on the cluster's vSwitch from the start, so connecting it at a provider is not run either.
 - **An old address that another machine answers on** is covered by the command's own tests alone.
 
 ### The `volumes` stage
