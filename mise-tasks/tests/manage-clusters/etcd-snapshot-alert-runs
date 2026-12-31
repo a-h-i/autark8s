@@ -16,7 +16,11 @@
 # The rule is evaluated each minute on metrics that are scraped each minute, as in a cluster.
 
 setup() {
-  yq .spec "$BATS_TEST_DIRNAME/../../../kubernetes/etcd-backup/alerts.yaml" >"$BATS_TEST_TMPDIR/rules.yaml"
+  local repo
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # yq first looks for its expression as a file in the current folder.
+  cd "$BATS_TEST_TMPDIR" || return
+  yq .spec "$repo/kubernetes/etcd-backup/alerts.yaml" >rules.yaml
 }
 
 # job <minutes between runs> <good runs> <minutes> [<due> <age> [<missed>]]: the metrics of a CronJob whose runs take 13 seconds and
