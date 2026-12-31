@@ -25,6 +25,7 @@ sections:
       - page: docs/project/dashboards.md
         was: [runbooks/connect-grafana-to-the-dashboards]
       - docs/project/git-hooks-and-ci.md
+      - docs/project/outbound-access.md
       - glob: docs/project/*.md
   - label: Capabilities
     route: capabilities
@@ -81,6 +82,7 @@ sections:
       - docs/procedures/remove-a-worker.md
       - docs/procedures/take-a-host-out-of-a-cluster.md
       - docs/procedures/take-an-etcd-snapshot.md
+      - docs/procedures/schedule-etcd-snapshots.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
       - docs/procedures/replace-a-mirrored-drive-by-hand.md
@@ -159,6 +161,7 @@ sections:
       - design/hosts.md
       - design/control-plane.md
       - design/control-plane-recovery.md
+      - design/etcd-snapshots.md
       - design/ci.md
       - design/dev-platform.md
       - design/opentofu.md
@@ -177,6 +180,7 @@ sections:
         route: networking
         pages:
           - design/networking/cni.md
+          - design/networking/topologies.md
           - design/networking/direct-server-return.md
           - design/networking/api-proxy.md
           - design/networking/firewalls.md

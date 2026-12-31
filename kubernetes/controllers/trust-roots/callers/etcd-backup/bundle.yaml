@@ -1,0 +1,17 @@
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/volumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+  value:
+    name: SSL_CERT_FILE
+    value: /etc/trust-roots/bundle.pem

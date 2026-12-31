@@ -1,0 +1,37 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: etcd-backup
+  namespace: etcd-backup
+spec:
+  groups:
+    - name: etcd-backup
+      rules:
+        - alert: EtcdSnapshotMissing
+          # In turn: the last run has not succeeded, no run ever has, the next run is overdue, the CronJob has no metrics
+          # or is suspended. Each gives the same labels, so the two hours go on when one takes over from another.
+          # A success in the last three minutes holds them back: of a job by the minute, a run is under way or due at each look.
+          expr: |
+            (
+              max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="etcd-backup", cronjob="etcd-backup"})
+              > max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="etcd-backup", cronjob="etcd-backup"})
+              or
+              (
+                max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="etcd-backup", cronjob="etcd-backup"})
+                unless
+                max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="etcd-backup", cronjob="etcd-backup"})
+              )
+              or
+              max by (namespace, cronjob) (kube_cronjob_next_schedule_time{namespace="etcd-backup", cronjob="etcd-backup"}) < time()
+              or
+              absent(kube_cronjob_next_schedule_time{namespace="etcd-backup", cronjob="etcd-backup"})
+            )
+            unless
+            max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="etcd-backup", cronjob="etcd-backup"}) > time() - 180
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            summary: No etcd snapshot has reached the object store when one was due; a restore would go back further than the schedule says.
+            description: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} has had a run that failed, or none when one was due, or no metrics, for two hours."
+            runbook_url: https://autark8s.org/docs/latest/procedures/schedule-etcd-snapshots/

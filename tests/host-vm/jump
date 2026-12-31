@@ -7,7 +7,8 @@
 #
 # Runs `autark8s host install --apply` against a throwaway VM up to the moment
 # its installer answers, once from each starting system named, or from both:
-#   debian  Debian, which has apt-get and lacks kexec (tests/host-vm/standin-debian)
+#   debian  Debian, which has apt-get and lacks kexec (tests/host-vm/standin-debian), with its address on a bridge
+#           that its card is in; the host file names another gateway than the server's
 #   alma    AlmaLinux's installer, which has dnf and kexec
 # The installer must be a system the VM booted into after the starting one,
 # take the admin's key and no empty password, and have the uplink under the installer's name with
@@ -103,8 +104,17 @@ jump_from() {
   # A file every initrd has stands in for a driver disk packed into it.
   local named_disk=/etc/os-release
   install_setup
+  if [[ $system == debian ]]; then standin_bridge=true; else standin_bridge=false; fi
   install_standin "$system"
+  if $standin_bridge; then
+    [[ $(standin_ssh ip -4 route show default) == *' dev vmbr0 '* ]] || vm_fail "Debian's default route isn't on its bridge"
+    [[ $(standin_ssh cat /sys/class/net/vmbr0/address) != "$HOST_VM_MAC" ]] || vm_fail "Debian's bridge has the MAC of its card"
+  fi
   read_hardware
+  if $standin_bridge; then
+    mise -C "$HOST_VM_TOOLS" exec -- yq -i '.hardware.uplink.gateway = "10.0.2.99"' \
+      "$HOST_VM_STATE/tree-head/topology/hosts/$HOST_VM_NAME.yaml"
+  fi
   # Debian's stand-in has no mkfs; the installer it jumps to is the same one.
   if [[ $system == alma ]]; then
     named=(-e "{\"install_installer_args\": \"console=ttyS0,115200 inst.dd=$named_disk\"}")
@@ -120,6 +130,10 @@ jump_from() {
   if ! grep -q 'The install had not ended after 0 seconds, and the server stays in the installer' "$log"; then
     tail -n 60 "$log" >&2
     vm_fail "the play did not reach the installer ($log)"
+  fi
+  if $standin_bridge; then
+    grep -q "the host file's gateway is 10.0.2.99, and the server's is 10.0.2.2" "$log" \
+      || vm_fail "the play did not say that the server's gateway isn't the host file's ($log)"
   fi
   vm_say "the installer answered the play after $((SECONDS - started)) seconds"
   [[ $(standin_ssh cat /proc/sys/kernel/random/boot_id) != "$before" ]] || vm_fail "the VM still runs the system it started in"

@@ -9,6 +9,7 @@
 #MISE   "fixture-projects/small/**",
 #MISE   "images/go/**",
 #MISE   "images/talos-test-node/**",
+#MISE   "kubernetes/etcd-backup/cronjob.yaml",
 #MISE   "mise.lock",
 #MISE   "mise.toml",
 #MISE   "tests/scripts/talos_containers.bash",
@@ -34,7 +35,6 @@ load ../../../tests/scripts/talos_containers
 # No BATS_TEST_TIMEOUT, as in upgrade-containers: every wait has a limit of its own.
 containers_timeout=$((900 * slower))
 
-backup_image=ghcr.io/siderolabs/talos-backup:v0.1.0@sha256:3635df0be0862d71bba7a34dca3e7f7c790887f5c5d0129002191c4c2d92dd15
 s3_image=docker.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
 
 setup() { new_project snapshot; }
@@ -70,14 +70,16 @@ start_s3() {
   eventually 30 there bash -c "</dev/tcp/$net.3/7070"
 }
 
-# talos_backup <folder> <age recipient>: one run of talos-backup, with the talosconfig $runtime/backup. Its object is then
-# in $BATS_TEST_TMPDIR/<folder>.
+# talos_backup <folder> <age recipient>: one run of the talos-backup that kubernetes/etcd-backup runs, with the talosconfig
+# $runtime/backup. Its object is then in $BATS_TEST_TMPDIR/<folder>.
 talos_backup() {
+  local image
+  image=$(yq -er '.spec.jobTemplate.spec.template.spec.containers[0].image' "$repo/kubernetes/etcd-backup/cronjob.yaml") || return
   run_container --name "$name-backup" --add-host "$api:$net.2" --security-opt label=disable \
     -v "$runtime/backup:/talosconfig:ro" -e HOME=/ -e TALOSCONFIG=/talosconfig -e CLUSTER_NAME=small \
     -e CUSTOM_S3_ENDPOINT="http://$net.3:7070" -e BUCKET=snapshots -e S3_PREFIX="$1" -e AWS_REGION=us-east-1 \
     -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=testtesttest \
-    -e ENABLE_COMPRESSION=true -e AGE_RECIPIENT_PUBLIC_KEY="$2" "$backup_image" || return
+    -e ENABLE_COMPRESSION=true -e AGE_RECIPIENT_PUBLIC_KEY="$2" "$image" || return
   podman cp "$name-s3:/tmp/s3/snapshots/$1" "$BATS_TEST_TMPDIR/"
 }
 
