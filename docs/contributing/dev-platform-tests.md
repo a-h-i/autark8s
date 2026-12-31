@@ -370,6 +370,20 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 - **The drive:** `E2E_DATA_DRIVES=(["small-host-2"]=ssd)` beside the stage's breaks in [run](../../tests/e2e/run). The host's server then has a second drive of that type, 32 GiB, and its host file the volume group `data` on it, encrypted.
 - **The disk:** `e2e_data_disk <node> <disk> <GiB>` after the host stage and before the cluster stage. TopoLVM keeps 10 GiB of it free.
 
+### The `schedule` stage
+
+`tests/e2e/run schedule` runs `cluster`, then gives the small cluster a schedule of etcd snapshots by the commands of [the procedure](../procedures/schedule-etcd-snapshots.md), with a run every three minutes and the namespace's S3 service as the store, and takes it away again. Use it for a change to the snapshot job, its access to the Talos API, or what `cluster sync` writes for it. It needs what `cluster` needs.
+
+| `--break`      | What passes                                                                                                                         | What the break changes                    |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `arrive`       | Two scheduled snapshots are in the bucket, named after the cluster and the time.                                                    | Takes away the job's egress to the store. |
+| `restarts`     | No node restarted when the schedule was turned on.                                                                                  | Expects another boot.                     |
+| `opens`        | The admin's age key opens one.                                                                                                      | Uses another key.                         |
+| `post-quantum` | With a post-quantum recipient, a snapshot run by hand opens with that key and not with the admin's.                                 | Skips the sync.                           |
+| `off`          | Without the section the job's namespace and its access to the Talos API are gone, and the snapshots and the credential's file stay. | Skips the sync.                           |
+
+It doesn't restore a snapshot, and the alert is judged in [the `full` stage](#the-full-stage), which has a metrics store.
+
 ### The `worker` stage
 
 `tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. `tests/e2e/run worker-shared` is the same run with that worker on the control plane's host, and judges that the control plane ran through and the host kept what is its. `worker` then takes the emptied host out of the cluster by the commands of [its procedure](../procedures/take-a-host-out-of-a-cluster.md), after trying it once too early, switches the host off and removes its files, as [retiring a host](../runbooks/retire-a-host.md) does: the checks must pass and a sync change nothing. Use it for a change to any of these pages, to what a sync destroys with a worker, to what `host configure` removes when a cluster leaves a host, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 55 minutes: the cluster stage takes about 23, the removal 15 to 20, most of it to overwrite the worker's two 20 GiB disks, and, in `worker`, the host's leaving about 7.
@@ -416,6 +430,7 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 | `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the hosts' own.                                                                                         | Writes with another password.                           |
 | `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives, and a pod's trace.                                                                                                                                 | Takes Alloy off the nodes.                              |
 | `alerts`        | An alert of the cluster's, one of Loki's ruler and one of the hosts' reach their tenant's receiver, and `Watchdog` the dead man's switch.                                                                              | Takes away Alertmanager's egress.                       |
+| `snapshots`     | With a schedule of etcd snapshots, the expression of `EtcdSnapshotMissing` is false in the cluster's metrics after a run that succeeded, and true once the job has a wrong credential.                                 | Leaves the credential right.                            |
 | `sign-in`       | A user of the group `admin` signs in to Grafana and sees the cluster's metrics, logs and trace. A user of neither group doesn't get in.                                                                                | Signs in the user of neither group.                     |
 | `tenants`       | A cluster added later is in Grafana with nothing edited at the ingest. Its alert fails nothing without a webhook, and arrives with one. Taken out of the project it leaves Grafana, and the rule it left is reported.  | Leaves the derived files out of the push.               |
 | `host-sends`    | Nothing of the host is there until `host configure` runs with the ingest stated; then its metrics and log lines arrive.                                                                                                | Stops the host's Alloy.                                 |

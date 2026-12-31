@@ -29,7 +29,7 @@ stage() {
 
 @test "full accepts its breaks and refuses the cluster and init breaks" {
   require_cluster_tools
-  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends retention host-stops; do
+  for step in certificates ingest cluster-sends alerts snapshots sign-in tenants host-sends retention host-stops; do
     run env STUB_NO_CLUSTER=1 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" full --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"full stage needs DNS, registry and OIDC users"* ]]
@@ -153,4 +153,22 @@ stage() {
   [ "$status" -ne 0 ]
   run e2e_full_alerted hosts "e2e cluster metric"
   [ "$status" -ne 0 ]
+}
+
+@test "full takes the snapshot alert's expression as true only for minutes after the credential was broken" {
+  stage
+  kubectl() { echo '{"items": [{"spec": {"groups": [{"rules": [{"alert": "EtcdSnapshotMissing", "expr": "up == 0"}]}]}}]}'; }
+  e2e_full_ask() { echo "$reply"; }
+  reply='{"status": "success", "data": {"result": [{"metric": {}, "value": [1798448400, "8"]}]}}'
+  run e2e_full_snapshot_alert yes "$(($(date +%s) - 100))"
+  [ "$status" -eq 1 ]
+  run e2e_full_snapshot_alert yes "$(($(date +%s) - 300))"
+  [ "$status" -eq 0 ]
+  run e2e_full_snapshot_alert no
+  [ "$status" -eq 1 ]
+  reply='{"status": "success", "data": {"result": []}}'
+  run e2e_full_snapshot_alert yes "$(($(date +%s) - 300))"
+  [ "$status" -eq 1 ]
+  run e2e_full_snapshot_alert no
+  [ "$status" -eq 0 ]
 }

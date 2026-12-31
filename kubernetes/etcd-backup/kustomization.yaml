@@ -1,0 +1,10 @@
+# Scheduled etcd snapshots, in a Flux Kustomization of their own: a cluster that states etcd.backups lists this
+# with its schedule, its store and its credential, all written by `autark8s cluster sync` but for the credential.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - talos-access.yaml
+  - cronjob.yaml
+  - to-talos-api.yaml
+  - alerts.yaml

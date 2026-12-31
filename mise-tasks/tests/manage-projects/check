@@ -1328,6 +1328,26 @@ plaintext() {
   [[ "$output" == *"kubernetes/settings/secret.sops.yaml"* ]]
 }
 
+@test "sops-placement passes for the credential of a cluster's etcd snapshots" {
+  encrypted kubernetes/ci/etcd-backup/etcd-backup-s3.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS sops-placement"* ]]
+}
+
+@test "sops-placement fails for an encrypted file in an etcd-backup folder that is not a cluster's" {
+  encrypted kubernetes/etcd-backup/secret.sops.yaml
+  encrypted kubernetes/apps/etcd-backup/secret.sops.yaml
+  encrypted kubernetes/ci/other/etcd-backup/secret.sops.yaml
+  encrypted kubernetes/ci/etcd-backup.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/etcd-backup/secret.sops.yaml"* ]]
+  [[ "$output" == *"kubernetes/apps/etcd-backup/secret.sops.yaml"* ]]
+  [[ "$output" == *"kubernetes/ci/other/etcd-backup/secret.sops.yaml"* ]]
+  [[ "$output" == *"kubernetes/ci/etcd-backup.sops.yaml"* ]]
+}
+
 @test "sops-placement passes for kubernetes/ci/apps/x/secret.sops.yaml" {
   encrypted kubernetes/ci/apps/x/secret.sops.yaml
   run autark8s_check --root "$fx" --only sops-placement

@@ -21,6 +21,7 @@ Let your clusters reach services whose certificates come from your own CA: a com
 | Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
 | Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                   |
 | OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                            |
+| The etcd snapshot job, uploading to its object store      | The upload reads the bundle                                                                            |
 | Postgres backups: WAL and base backups                    | An object store with the trusted roots' label names the bundle's Secret as its endpoint CA             |
 | Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                        |
 
@@ -31,7 +32,7 @@ Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registr
 When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps and labelled Postgres stores at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking `trust.roots` away takes all of that out again. Roots named only in `certificates.issuers.<name>.acme.ca_roots` go into `ClusterIssuer.spec.acme.caBundle` instead and do not deploy trust-manager. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
-- **Loki, Mimir, Tempo, the snapshot job and Postgres wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating` or `Init`, and starts once it is there.
+- **Loki, Mimir, Tempo, both snapshot jobs and Postgres wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating` or `Init`, and starts once it is there.
 - **A pod that already fails against your store needs one delete.** If Loki, Mimir or Tempo was crash-looping with `x509: certificate signed by unknown authority`, its rollout waits on the broken pod. Once Flux has applied the change, delete those pods, and the new ones start with the bundle:
 
   ```sh

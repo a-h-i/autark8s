@@ -1,0 +1,48 @@
+# The same cluster without a schedule.
+name: off
+id: 9
+talos_version: v1.15.0
+kubernetes_version: v1.37.4
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.off.infra.example.com
+hosts: [h1]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      off-cp-1:
+        {
+          host: h1,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 10,
+        }
+      off-cp-2:
+        {
+          host: h1,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 11,
+        }
+  worker:
+    role: worker
+    nodes:
+      off-w-1:
+        {
+          host: h1,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 21,
+        }

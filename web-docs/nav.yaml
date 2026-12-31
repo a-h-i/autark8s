@@ -82,6 +82,7 @@ sections:
       - docs/procedures/remove-a-worker.md
       - docs/procedures/take-a-host-out-of-a-cluster.md
       - docs/procedures/take-an-etcd-snapshot.md
+      - docs/procedures/schedule-etcd-snapshots.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
       - docs/procedures/replace-a-mirrored-drive-by-hand.md
@@ -160,6 +161,7 @@ sections:
       - design/hosts.md
       - design/control-plane.md
       - design/control-plane-recovery.md
+      - design/etcd-snapshots.md
       - design/ci.md
       - design/dev-platform.md
       - design/opentofu.md
