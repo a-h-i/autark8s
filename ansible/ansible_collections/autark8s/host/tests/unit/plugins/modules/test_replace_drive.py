@@ -4,6 +4,7 @@
 
 """The replace_drive module, against a host made of files: what it reads, and when it takes a member out."""
 
+import errno
 import fcntl
 import os
 import shutil
@@ -316,6 +317,43 @@ def test_a_name_that_goes_while_the_names_are_read_is_a_drive_that_was_pulled(fa
     monkeypatch.setattr(os, "readlink", pulled)
     reading = host(fake).read()
     assert (reading["problems"], reading["links"]) == ([], {GOOD: "vda"})
+
+
+def unreadable(monkeypatch, member, code, gone=False):
+    """Makes each file of a member answer with that error, as the kernel does while it takes one out of its array."""
+
+    def read(path, *args, **kwargs):
+        if f"/md/{member}/" not in str(path):
+            return open(path, *args, **kwargs)
+        if gone:
+            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+        raise OSError(code, os.strerror(code), path)
+
+    monkeypatch.setattr(replace_drive, "open", read, raising=False)
+
+
+@pytest.mark.parametrize(("code", "gone"), [(errno.ENODEV, False), (errno.ENOENT, True)])
+def test_a_member_the_kernel_is_taking_out_is_in_the_array_no_more(fake, monkeypatch, code, gone):
+    fake.pull("vdb")
+    unreadable(monkeypatch, "dev-vdb3", code, gone)
+    reading = host(fake).read()
+    assert reading["problems"] == []
+    assert list(reading["arrays"]["md127"]["members"]) == ["vda3"]
+    assert reading["arrays"]["md126"]["members"]["vdb2"]["gone"]
+
+
+def test_the_pulled_drive_is_taken_out_while_the_kernel_drops_one_of_its_members(fake, monkeypatch):
+    fake.pull("vdb")
+    shown = plan(fake)
+    unreadable(monkeypatch, "dev-vdb3", errno.ENODEV)
+    assert take_out(fake, shown) == ["vdb4 is out of md125", "vdb2 is out of md126"]
+
+
+@pytest.mark.parametrize("code", [errno.EIO, errno.ENOENT])
+def test_a_member_that_can_not_be_read_for_another_reason_is_a_problem(fake, monkeypatch, code):
+    unreadable(monkeypatch, "dev-vdb3", code)
+    reading = host(fake).read()
+    assert any("md127/md/dev-vdb3/state" in problem for problem in reading["problems"])
 
 
 # What only a drive to be filled needs.

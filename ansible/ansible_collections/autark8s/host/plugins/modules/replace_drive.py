@@ -75,6 +75,7 @@ waiting:
 """
 
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -376,8 +377,14 @@ class Host:
         md = ("sys/block", name, "md")
         members = {}
         for entry in self.names(*md):
-            if entry.startswith("dev-"):
-                members[entry[len("dev-") :]] = self._member(name, entry)
+            if not entry.startswith("dev-"):
+                continue
+            asked = len(self.problems)
+            member = self._member(name, entry)
+            if len(self.problems) > asked and self._left(*md, entry):
+                del self.problems[asked:]
+            else:
+                members[entry[len("dev-") :]] = member
         array = {
             "state": self.text(*md, "array_state"),
             "uuid": _plain(udev.get(name, {}).get("MD_UUID")),
@@ -413,6 +420,15 @@ class Host:
             "unreadable": sum(int(length) for _start, length in places) * 512,
             "unreadable_cut": cut,
         }
+
+    def _left(self, *member):
+        """Says whether the kernel is taking a member out of its array, or has done so."""
+        try:
+            with open(self.path(*member, "state"), "rb") as file:
+                file.read()
+        except OSError as error:
+            return error.errno == errno.ENODEV or not os.path.isdir(self.path(*member))
+        return False
 
     def _mapping(self, name):
         return {"name": self.text("sys/block", name, "dm/name"), "holders": self.names("sys/block", name, "holders")}
