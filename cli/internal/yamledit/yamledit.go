@@ -80,6 +80,9 @@ func Decode(raw []byte) ([]*yaml.Node, error) {
 	}
 }
 
+// DecodeNode reads a node of an old project into v, with the errors of the layer.
+func DecodeNode(node *yaml.Node, v any) error { return quiet(node.Decode(v)) }
+
 // WithLF is text with each of YAML's line breaks, CRLF, CR and LF, as one LF, and UTF-16 as it is.
 func WithLF(text []byte) []byte {
 	if !utf8.Valid(text) {

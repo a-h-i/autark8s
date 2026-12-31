@@ -1,7 +1,11 @@
 component: Changed
 kind: cli
 body: |-
-  When `autark8s update` meets a project file that is not valid YAML, or that has a key twice in one map where that is refused, it now says `yaml: cannot read line 6`, with the file's name. Before, it also said what was wrong, as in `mapping key "a" already defined`. What an update refuses is the same.
+  `autark8s update` now reads every YAML document of a file whose settings it moves. A broken document after the first one stops the update before it writes that file. This concerns `kubernetes/settings/repo-vars.yaml`, a cluster's certificate issuer files, and the `kustomization.yaml` files with Alloy's components. Before, the update read the first document, and could write the file anew without the rest.
+
+  The message for a file that is not valid YAML has new words, such as `yaml: cannot read line 4: did not find expected ',' or ']'`. For a key that a map has twice, it names the line of the second one and not the key: `yaml: cannot read line 6: a key is already defined in this map`. For a rare fault it names only the line.
 custom:
   Title: |-
-    `autark8s update` names the line it cannot read, and no longer what is wrong on it.
+    `autark8s update` stops at a broken YAML document that it skipped before.
+  Action: |-
+    Correct the line the command names, and run the update again.

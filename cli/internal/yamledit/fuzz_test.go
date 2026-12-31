@@ -98,12 +98,20 @@ func documents(text []byte) ([]any, error) {
 
 // ownError is every error of the layer in full; only a line number varies, so none can hold a value.
 var ownError = regexp.MustCompile(`^(the changed YAML does not read back: )?(` +
-	`yaml: cannot read (line \d+|a value)|` +
+	`yaml: cannot read (line \d+(: (` + alternatives(append(slices.Clone(reasons), keyTwice)) + `))?|a value)|` +
 	`the changed YAML reads back as other data|` +
 	`line \d+: cannot (append to what is not a list|set a key in what is not a map|remove a key that a merge also gives|` +
 	`use a map unless its keys are plain strings, each once)|` +
 	`cannot remove a document|cannot change a value that (an alias or a merge also reads|is not in the file)|` +
 	`a Node is not a value: decode it first|a key is not UTF-8)$`)
+
+func alternatives(texts []string) string {
+	var quoted []string
+	for _, text := range texts {
+		quoted = append(quoted, regexp.QuoteMeta(text))
+	}
+	return strings.Join(quoted, "|")
+}
 
 // quotesNothing fails the test when err is not one of the layer's own errors.
 func quotesNothing(t *testing.T, err error) {
@@ -617,7 +625,7 @@ func targets(data any, op int, path []step) []target {
 	return all
 }
 
-// FuzzPlain holds that plain block YAML, comments and all, is parsed, written and changed as asked, and never refused.
+// FuzzPlain holds that plain block YAML, comments and all, is parsed, decoded, written and changed as asked, and never refused.
 func FuzzPlain(f *testing.F) {
 	for i := range 200 {
 		sum := sha256.Sum256([]byte{byte(i)})
@@ -651,6 +659,15 @@ func FuzzPlain(f *testing.F) {
 			}
 		}
 		write("Bytes", docs)
+		nodes, err := Decode(source)
+		if err != nil {
+			t.Fatalf("Decode refused %q: %v", source, err)
+		}
+		if out, err := Encode(nodes); err != nil {
+			t.Fatalf("Encode refused %q: %v", source, err)
+		} else if got, err := documents(out); err != nil || !reflect.DeepEqual(got, docs) {
+			t.Fatalf("Encode of %q wrote %q, which holds %#v (%v), not %#v", source, out, got, err, docs)
+		}
 
 		kind := int(op % 3)
 		which := d.next(len(docs))

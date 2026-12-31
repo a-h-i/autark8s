@@ -163,7 +163,7 @@ func readConfigs(folder string) (alloyConfigs, error) {
 	if err != nil {
 		return k, err
 	}
-	if err := docs[0].Decode(&k); err != nil {
+	if err := yamledit.DecodeNode(docs[0], &k); err != nil {
 		return k, fmt.Errorf("%s: %w", file, err)
 	}
 	return k, nil

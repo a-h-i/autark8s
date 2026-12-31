@@ -66,7 +66,7 @@ func (RepoBlock) Apply(env Env) ([]string, error) {
 	var vars struct {
 		Data map[string]string `yaml:"data"`
 	}
-	if err := settings[0].Decode(&vars); err != nil {
+	if err := yamledit.DecodeNode(settings[0], &vars); err != nil {
 		return nil, fmt.Errorf("%s: %w", repoVarsFile, err)
 	}
 	docs, err := yamledit.Read(filepath.Join(env.Root, projectFile))

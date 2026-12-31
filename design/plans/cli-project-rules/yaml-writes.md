@@ -31,7 +31,7 @@ It reads YAML, holds it, changes it and writes it, on `go.yaml.in/yaml/v4`, with
 - On a node: `Get(keys...)`, `Items()`, `Decode(v)`, `Set(value, keys...)`, `Append(value, keys...)`, `Remove()`
 - `Marshal(value)`, and `Quoted`, a string that is always written in quotes
 
-It also keeps a few node functions, on the same options: `Decode`, `Read`, `Edit`, `Encode`, and small lookups in a node. `update`'s steps, `kustomization`, `component` and `storepatch` use them, for two things a `File` does not give:
+It also keeps a few node functions, on the same options: `Decode`, `DecodeNode`, `Read`, `Edit`, `Encode`, and small lookups in a node. `update`'s steps, `kustomization`, `component` and `storepatch` use them, for two things a `File` does not give:
 
 - **Moving a value with its comments, or finding where it stands in the text.** A `File` holds data, and its interface gives no comments and no positions.
 - **Reading an old project.** `Parse` refuses a key that a map has twice, and `kustomize` accepts one, so a project can have it. `update` still has to read that project.
@@ -171,7 +171,7 @@ Known limit: the secrets of a plan are written together, just before its other f
 **Watch:**
 
 - v4 loses the error an `UnmarshalYAML` hook returns: decode to plain data, and check that.
-- An error of the library can quote a value, and in v4 its words differ. A message takes only its line, as `topology.NearLine` does.
+- An error of the library can quote a value, and in v4 its words differ. A message takes its line, and what is wrong only when that is one of the fixed messages `yamledit` lists.
 - `component` and `kustomization` are imported by `project`, so they can't import the facade. `component` is given the cluster it asks about.
 
 ## Calls made without the maintainer
