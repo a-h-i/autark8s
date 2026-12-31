@@ -40,7 +40,7 @@ flowchart TB
 
 - **Gather** runs queries, at once where one does not need another's answer ([the order](#what-is-gathered)). Every answer is kept with its own error.
 - **A strategy** is a pure function from the facts to a decision, which is a value, or to nothing. Kubernetes and Talos decide this way. `dns`, `entail` and `tofu` already read and decide in one call, so their plans are gathered as they are, and a small adapter turns each into a step.
-- **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, DNS, files and machines. The one of `cluster upgrade` always has Kubernetes, and nothing else.
+- **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, the parts of the DNS, files and machines. The one of `cluster upgrade` always has Kubernetes, and nothing else.
 - **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order Kubernetes, DNS, files, machines.
@@ -210,13 +210,21 @@ sequenceDiagram
 
 ## What waits for what
 
-| Step       | Waits for          | Why                                                                                                                                                                                                             |
-| ---------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kubernetes | nothing            |                                                                                                                                                                                                                 |
-| DNS        | nothing            | Its records come from the hosts' addresses in the topology                                                                                                                                                      |
-| Files      | nothing            | They are written in the project                                                                                                                                                                                 |
-| Machines   | Kubernetes and DNS | A node made on the newer version can't join an older API server. OpenTofu bootstraps the cluster through the API's name ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), and waits 20 minutes for it |
+DNS is several steps, because its parts differ in what needs them:
 
+| Step               | Holds                                                                                | Waits for                         | Why                                                                                                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kubernetes         | the upgrade                                                                          | nothing                           |                                                                                                                                                                                                                   |
+| DNS: domain        | the zone of the project's domain and its delegation, where sync makes it             | nothing                           | The cluster's zone is delegated from it                                                                                                                                                                           |
+| DNS: API           | the cluster's infra zone, its delegation and grant, and the record of `api_hostname` | Kubernetes, DNS: domain           | The record has the address of each host with a control plane. Changed while the machines are held, it would name a host with no control plane, or drop one that still runs                                        |
+| DNS: each app zone | the zone, its delegation and the right of the cluster's writer to change it          | the zone it is delegated from     | external-dns makes the records in it, not sync                                                                                                                                                                    |
+| Files              | the rendered files, those of external-dns, the bridge and the issuers included       | nothing                           | They are written in the project                                                                                                                                                                                   |
+| Machines           | OpenTofu's plan                                                                      | Kubernetes, DNS: API              | A node made on the newer version can't join an older API server. OpenTofu bootstraps a new cluster through the API's name ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), and waits 20 minutes for it |
+| DNS: deletes       | the cluster's own records that it no longer wants                                    | every other DNS step and Machines | An old name goes once nothing is left to change                                                                                                                                                                   |
+
+- **So an upgrade that fails holds the API's record with the machines,** and app zones and files go on.
+- **An app zone that fails holds no machine,** which it does today.
+- **`dns` already plans zone by zone.** It has to apply a part of its plan alone, which comes with iteration 3.
 - **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. Talos gets its place in the sketch that comes first.
 - **While the machines are held, sync says not to push the files yet.** Flux would apply them before the nodes they need exist.
 
@@ -228,7 +236,7 @@ ci: 4 changes
 [Kubernetes v1.36.8 -> v1.37.4] --ok------> [Machines: make ci-worker-2]
   3 control planes, then 1 worker  |          DELETES volume data-1 of ci-worker-1
                                    +-failed-> stop, Machines held
-[DNS: 2 records added]
+[DNS: app zone example.com made, delegated from its parent]
 [Files: 3 written]
 ```
 

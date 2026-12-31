@@ -27,9 +27,10 @@
 
 ### Steps that do not depend on a failed one go on
 
-- **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
+- **Decided (the maintainer, 2026-12-31).** App zones and the files go ahead when an upgrade fails. The machines and the API's record are held.
 - **Rejected:** stopping the whole sync, as it does today.
-- **DNS is not independent of the machines:** they are bootstrapped through the API's name, so they wait for it. DNS and the files still go on when an upgrade fails.
+- **DNS is not one thing** (the maintainer, 2026-12-31). The API's record names the hosts with a control plane, so it is held with the machines. App zones go on. A single DNS step that goes on after a failed upgrade would point the API's name at a control plane that was never made.
+- **Proposed (the line lead, 2026-12-31):** deletes wait for the machines. Today they come before them.
 
 ### `cluster upgrade` stays, on the same parts
 
