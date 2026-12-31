@@ -21,7 +21,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const switchFile = "topology/vswitches/blue.yaml"
