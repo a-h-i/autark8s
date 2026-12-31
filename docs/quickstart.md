@@ -200,7 +200,8 @@ That is how you run it from here: a push to `main` changes what the cluster runs
 
 ## Where to go next
 
-- [Run your first app](runbooks/add-an-app.md).
+- [Run a wiki with its own database](tutorials/your-app-runs.md), on the cluster you have now.
+- [Run an app of your own](runbooks/add-an-app.md).
 - [Give your apps names and HTTPS certificates](capabilities/dns-and-certificates.md), with public addresses from your provider.
 - [Use more than one server](runbooks/start-with-several-servers.md).
 - [See what else you can switch on](capabilities/README.md), such as Postgres, dashboards and CI runners.
