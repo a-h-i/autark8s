@@ -5,6 +5,8 @@
 package cmd
 
 import (
+	"bytes"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // zoneProject is a project with these providers of the fake driver, the first serving its domain, with these capabilities.
@@ -32,6 +35,42 @@ func zoneProject(t *testing.T, capabilities string, providers ...string) string 
 	return root
 }
 
+// readerFunc is a reader that is a function.
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// answerYes runs the command in a terminal, checks at its question that shown is printed and the project is unchanged, and answers yes.
+func answerYes(t *testing.T, root string, shown []string, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	before := projectTree(t, root)
+	asked := false
+	in := readerFunc(func(p []byte) (int, error) {
+		if asked {
+			return 0, io.EOF
+		}
+		asked = true
+		contains(t, out.String(), shown...)
+		if !maps.Equal(before, projectTree(t, root)) {
+			t.Error("the project changed before the question was answered")
+		}
+		return copy(p, "y\n"), nil
+	})
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(interact.AsTerminal(in))
+	cmd.SetArgs(append([]string{"--project", root}, args...))
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !asked {
+		t.Error("nothing was asked")
+	}
+	return out.String()
+}
+
 // statedDNS is dns of the project file, as the project's own rules read it.
 func statedDNS(t *testing.T, root string) (parent string, zones map[string]project.DNSZone) {
 	t.Helper()
@@ -46,11 +85,8 @@ func statedDNS(t *testing.T, root string) (parent string, zones map[string]proje
 
 func TestScenarioAZoneBelowAParentTheProjectLacks(t *testing.T) {
 	root := zoneProject(t, "zones", "main")
-	out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "dns", "zone", "add", "apps.example.com", "--provider", "main", "--parent", "example.com")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	contains(t, out, "would add dns.zones.example.com (provider: main)", "would add dns.zones.apps.example.com (provider: main, parent: example.com)", "example.com is not in autark8s.yaml", "assumed to exist there")
+	shown := []string{"would add dns.zones.example.com (provider: main)", "would add dns.zones.apps.example.com (provider: main, parent: example.com)", "example.com is not in autark8s.yaml", "assumed to exist there"}
+	answerYes(t, root, shown, "dns", "zone", "add", "apps.example.com", "--provider", "main", "--parent", "example.com")
 	want := map[string]project.DNSZone{"example.com": {Provider: "main"}, "apps.example.com": {Provider: "main", Parent: "example.com"}}
 	if _, zones := statedDNS(t, root); !maps.Equal(zones, want) {
 		t.Errorf("the project states %v", zones)
@@ -90,8 +126,8 @@ func TestScenarioAParentForAProviderThatCannotMakeZones(t *testing.T) {
 
 func TestScenarioAParentForTheDomain(t *testing.T) {
 	root := zoneProject(t, "zones", "main")
-	out := setInfra(t, root, "--parent", "example.com")
-	contains(t, out, "would add dns.zones.example.com (provider: main)", "would set dns.infra.parent to example.com", "assumed to exist there")
+	shown := []string{"would add dns.zones.example.com (provider: main)", "would set dns.infra.parent to example.com", "assumed to exist there"}
+	answerYes(t, root, shown, "dns", "infra", "set", "--parent", "example.com")
 	parent, zones := statedDNS(t, root)
 	if want := map[string]project.DNSZone{"example.com": {Provider: "main"}}; parent != "example.com" || !maps.Equal(zones, want) {
 		t.Errorf("the project states parent %q and %v", parent, zones)

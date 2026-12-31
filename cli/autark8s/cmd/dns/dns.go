@@ -96,7 +96,7 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 	if err != nil {
 		return fmt.Errorf("%w\nnothing changed", err)
 	}
-	if change.Parent != change.WasParent {
+	if change.Parent != change.WasParent || (parent != "" && change.Provider != change.WasProvider) {
 		if err := checkMakesZones(cmd, settings, change.Zone, change.Provider); err != nil {
 			return fmt.Errorf("%w\nnothing changed", err)
 		}

@@ -4,7 +4,7 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 
 ## Give a cluster DNS
 
-1. **State it in `autark8s.yaml`,** once for the project: the providers under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Then set your domain and the provider that serves it, `autark8s dns infra set --zone infra.example.com --provider main`, and state each app zone, `autark8s dns zone add apps.example.com --provider main`. Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
+1. **State it in `autark8s.yaml`,** once for the project: the providers under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Then set your domain and the provider that serves it, `autark8s dns infra set --zone infra.example.com --provider main`, and state each app zone, `autark8s dns zone add apps.example.com --provider main` (`--parent` needs the driver installed first, step 3). Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
 2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
 3. **Pin each provider's driver** in `mise.toml`, make its credentials file, and fill it in ([below](#the-drivers-and-their-credentials)).
 4. **State it in the cluster's file:** the app zones it writes, the writer it writes them as, and the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
@@ -90,6 +90,13 @@ When the zone moves the address of the ingest ([Project settings](settings.md#ob
 - the provider is not under `dns.providers`;
 - the zone is stated with another provider or parent;
 - `--parent` is not above the zone, or the driver of the provider can't make zones.
+
+`--parent`, on either command, asks the provider's driver whether it can make zones, so [install the driver](#the-drivers-and-their-credentials) first. A parent at another provider than the zone is stated there before the zone:
+
+```sh
+autark8s dns zone add example.com --provider registrar
+autark8s dns zone add apps.example.com --provider main --parent example.com
+```
 
 ## The cluster's file
 
