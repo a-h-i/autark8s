@@ -332,9 +332,7 @@ def test_a_pulled_drive_whose_member_leaves_by_itself_is_taken_out_of_the_other_
     fake.pull("vdb")
     shown = plan(fake)
     _leaves_while_it_is_read(monkeypatch, "md125/md/dev-vdb4", errno.ENODEV)
-    done = take_out(fake, shown)
-    assert len(done) == len(shown["steps"]) - 1
-    assert not [line for line in done if "md125" in line]
+    assert take_out(fake, shown) == ["vdb2 is out of md126", "vdb3 is out of md127"]
 
 
 @pytest.mark.parametrize("error", [errno.EIO, errno.EACCES, errno.ENOENT])
@@ -342,6 +340,22 @@ def test_a_member_that_cannot_be_read_and_is_still_there_is_a_problem(fake, monk
     _leaves_while_it_is_read(monkeypatch, "md125/md/dev-vdb4", error)
     problems = host(fake).read()["problems"]
     assert [problem for problem in problems if "dev-vdb4/state" in problem and os.strerror(error) in problem]
+
+
+def test_a_member_whose_folder_cannot_be_looked_at_stops_the_run(fake, monkeypatch):
+    fake.pull("vdb")
+    shown = plan(fake)
+    _leaves_while_it_is_read(monkeypatch, "md125/md/dev-vdb4", errno.ENOENT)
+    looked = os.stat
+
+    def denied(path, *args, **kwargs):
+        if str(path).endswith("md125/md/dev-vdb4"):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+        return looked(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", denied)
+    assert "can't read" in stopped(fake, shown)
+    assert fake.calls() == []
 
 
 def test_a_name_that_goes_while_the_names_are_read_is_a_drive_that_was_pulled(fake, monkeypatch):

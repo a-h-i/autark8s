@@ -426,8 +426,18 @@ class Host:
         try:
             with open(self.path(*folder, "state"), "rb") as file:
                 file.read()
+        except FileNotFoundError:
+            return self._is_missing(*folder)
         except OSError as error:
-            return error.errno == errno.ENODEV or not os.path.exists(self.path(*folder))
+            return error.errno == errno.ENODEV
+        return False
+
+    def _is_missing(self, *parts):
+        """Whether a path is not there, which a failed look at it doesn't say."""
+        try:
+            os.stat(self.path(*parts))
+        except OSError as error:
+            return error.errno == errno.ENOENT
         return False
 
     def _mapping(self, name):
