@@ -15,8 +15,10 @@ prometheus.remote_write "default" {
 
 loki.write "default" {
   endpoint {
-    url       = "http://loki.lgtm.svc.cluster.local:3100/loki/api/v1/push"
-    tenant_id = sys.env("CLUSTER_NAME")
+    url = "http://loki.lgtm.svc.cluster.local:3100/loki/api/v1/push"
+    // 0 is no limit: a batch waits for Loki however long it is down.
+    max_backoff_retries = 0
+    tenant_id           = sys.env("CLUSTER_NAME")
   }
   external_labels = {
     cluster = sys.env("CLUSTER_NAME"),

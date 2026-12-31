@@ -201,6 +201,8 @@ prometheus.remote_write "default" {
 loki.write "default" {
   endpoint {
     url = "{{ alloy_ingest_url }}/loki/api/v1/push"
+    // 0 is no limit: a batch waits for the ingest however long it is down.
+    max_backoff_retries = 0
     basic_auth {
       username = "{{ alloy_ingest_username }}"
       password = sys.env("ALLOY_INGEST_PASSWORD")
