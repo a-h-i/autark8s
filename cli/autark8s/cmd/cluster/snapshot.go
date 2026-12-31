@@ -108,7 +108,7 @@ func snapshotDecryptCommand() *cobra.Command {
 		Short: "Write the plain snapshot beside an encrypted one",
 		Long: "Decrypts and decompresses a snapshot that `autark8s cluster snapshot take` or `talos-backup` wrote, and checks its SHA-256. " +
 			"Writes it beside the file, under the same name without `.zst.age`, for you alone to read, and prints its path. The encrypted file stays as it is.\n\n" +
-			"It never replaces a file: one that is there with the same content, and that only you have access to, is fine, and with any other the command fails. It leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. " +
+			"It never replaces a file, and leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. " +
 			"In the plain file a cluster's Secrets are still encrypted, and everything else can be read: delete it when it has served.",
 		Example: "  autark8s cluster snapshot decrypt ci-2026-12-30T12:15:00Z.snap.zst.age",
 		Args:    cobra.ExactArgs(1),
@@ -128,14 +128,14 @@ func snapshotVerifyCommand() *cobra.Command {
 		Use:   "verify <cluster> <file>",
 		Short: "Check that a snapshot is whole and the cluster's own, before a restore",
 		Long: "Checks a snapshot, encrypted or plain, and exits 1 unless it is whole and this cluster's: its SHA-256 has to match, and a Secret in it has to open with the encryption key in `talos/<cluster>/secrets.sops.yaml`. " +
-			"Then it shows the cluster, etcd's revision, and when the snapshot was taken, which only the file's name can say. An encrypted file has to end in `.snap.zst.age`, since the name says whether to decrypt it before a restore.\n\n" +
+			"Then it shows the cluster, etcd's revision, and when the snapshot was taken, which only the file's name can say. When Cilium's settings in the snapshot name another cluster or ID than the topology file, it says so, and still succeeds. An encrypted file has to end in `.snap.zst.age`, since the name says whether to decrypt it before a restore.\n\n" +
 			"It asks no node, so it works while the cluster is down, and changes nothing. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read.",
 		Example:           "  autark8s cluster snapshot verify ci ci-2026-12-30T12:15:00Z.snap.zst.age",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cluster, file := args[0], args[1]
-			env, _, err := take(cmd, cluster)
+			env, stated, err := take(cmd, cluster, "id")
 			if err != nil {
 				return err
 			}
@@ -155,6 +155,9 @@ func snapshotVerifyCommand() *cobra.Command {
 				when = at.UTC().Format(time.RFC3339) + ", by the file's name"
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "the snapshot is whole, and a Secret in it opens with the cluster's key\ncluster: %s\nrevision: %d\ntaken: %s\n", cluster, found.Revision, when)
+			if whose := found.Elsewhere(stated.Name, stated.ID); whose != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s. The topology file says %q and %d\n", whose, stated.Name, stated.ID)
+			}
 			return nil
 		},
 	}

@@ -283,7 +283,7 @@ func isDatabase(file io.ReaderAt) bool {
 }
 
 // create makes a new file at path with what write puts in it, for its owner alone. It replaces no file, and leaves none when it
-// fails. A file there that holds the same, for its owner alone, is as good as a new one.
+// fails.
 func create(path string, write func(*os.File) error) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".partial-*-"+filepath.Base(path))
 	if err != nil {
@@ -300,7 +300,7 @@ func create(path string, write func(*os.File) error) error {
 	// An empty file takes the name, so that the rename replaces nobody else's.
 	claimed, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, os.ErrExist) {
-		return asGood(path, temporary.Name())
+		return fmt.Errorf("%s already exists, and is kept as it is", path)
 	}
 	if err != nil {
 		return err
@@ -311,56 +311,4 @@ func create(path string, write func(*os.File) error) error {
 		return err
 	}
 	return nil
-}
-
-// asGood refuses the file at path unless it is as good as the new one: the same content, for its owner alone.
-func asGood(path, made string) error {
-	same, err := sameContent(made, path)
-	if err != nil {
-		return err
-	}
-	if !same {
-		return fmt.Errorf("%s already exists with other content, and is kept as it is", path)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s already exists, and others than you have access to it. It is kept as it is", path)
-	}
-	return nil
-}
-
-// sameContent compares two files; one that is no regular file is never the same.
-func sameContent(a, b string) (bool, error) {
-	var sums [2][]byte
-	for i, path := range []string{a, b} {
-		info, err := os.Stat(path)
-		if err != nil {
-			return false, err
-		}
-		if !info.Mode().IsRegular() {
-			return false, nil
-		}
-		sum, err := sumOf(path)
-		if err != nil {
-			return false, err
-		}
-		sums[i] = sum
-	}
-	return bytes.Equal(sums[0], sums[1]), nil
-}
-
-func sumOf(path string) ([]byte, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, file); err != nil {
-		return nil, err
-	}
-	return sum.Sum(nil), nil
 }

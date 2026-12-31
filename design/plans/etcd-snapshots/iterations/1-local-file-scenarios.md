@@ -17,7 +17,7 @@ Outer interface: `autark8s cluster snapshot take <cluster> [--node <name>]`, `de
 
 ## Before a wipe
 
-6. **The right one.** Given a whole snapshot of this cluster, encrypted or plain, when I run `verify`, then it succeeds and shows the cluster, the revision and when it was taken, or `unknown` when the name doesn't say. It asks no node, and works with the cluster down.
+6. **The right one.** Given a whole snapshot of this cluster, encrypted or plain, when I run `verify`, then it succeeds and shows the cluster, the revision and when it was taken, or `unknown` when the name doesn't say. It asks no node, and works with the cluster down. When the snapshot names another cluster or ID than the topology file, it says so, and still succeeds.
 7. **A damaged one.** Given a file that was cut short or has one changed byte, encrypted or plain, when I run `verify`, then it fails and says that the file is not whole.
 8. **Another cluster's.** Given a whole snapshot of another cluster, when I run `verify`, then it fails and says which cluster it seems to be from, also when both clusters have the same name and ID.
 9. **It can't tell.** Given a snapshot without a Secret to try, an empty path, a missing file, or a copy of etcd's own database file, when I run `verify`, then it fails, and says which of these it is.

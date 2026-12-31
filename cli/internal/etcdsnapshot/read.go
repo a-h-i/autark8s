@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	bolt "go.etcd.io/bbolt"
 	"go.etcd.io/etcd/api/v3/mvccpb"
@@ -65,11 +66,12 @@ func Read(ctx context.Context, path string, identities Identities) (Snapshot, er
 	if err := checkWhole(ctx, plain); err != nil {
 		return Snapshot{}, named(path, err)
 	}
-	found, err := readDatabase(ctx, plain)
+	found, err := readDatabase(plain)
 	return found, named(path, err)
 }
 
-func state(plain string) (Snapshot, error) {
+// readDatabase reads a plain snapshot whose checksum matches. etcd's reader panics on some databases that were damaged before it.
+func readDatabase(plain string) (Snapshot, error) {
 	status, err := snapshot.NewV3(zap.NewNop()).Status(plain)
 	if err != nil {
 		return Snapshot{}, libraryFault(err)
@@ -155,6 +157,14 @@ func (s Snapshot) CheckKey(key *[32]byte) error {
 		return fmt.Errorf("it holds no Secret that is encrypted with secretbox, so nothing shows whose it is. %s", s.whose())
 	}
 	return fmt.Errorf("the cluster's encryption key opens none of its Secrets, so it is another cluster's, or from before the key was replaced. %s", s.whose())
+}
+
+// Elsewhere says whose the snapshot is by Cilium's settings in it, when these differ from the cluster's; otherwise it is empty.
+func (s Snapshot) Elsewhere(name string, id int) string {
+	if s.Cluster == "" || s.Cluster == name && s.ClusterID == strconv.Itoa(id) {
+		return ""
+	}
+	return s.whose()
 }
 
 func (s Snapshot) whose() string {

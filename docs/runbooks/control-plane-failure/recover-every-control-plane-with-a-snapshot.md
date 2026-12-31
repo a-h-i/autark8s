@@ -53,7 +53,7 @@ autark8s cluster snapshot decrypt "$snapshot"
 ```
 
 - Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
-- **On an error, stop.** If it says that the plain file `already exists`, leave both files as they are. Copy the encrypted one to a new, empty private folder, and check that copy from the start of this section.
+- **On an error, stop.** If it says that the plain file `already exists`, set `snapshot` to that file and check it from the start of this section. If it fails there, delete it and decrypt the encrypted one again.
 
 ## 2. Where it comes back
 

@@ -804,7 +804,7 @@ Write the plain snapshot beside an encrypted one
 
 Decrypts and decompresses a snapshot that `autark8s cluster snapshot take` or `talos-backup` wrote, and checks its SHA-256. Writes it beside the file, under the same name without `.zst.age`, for you alone to read, and prints its path. The encrypted file stays as it is.
 
-It never replaces a file: one that is there with the same content, and that only you have access to, is fine, and with any other the command fails. It leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. In the plain file a cluster's Secrets are still encrypted, and everything else can be read: delete it when it has served.
+It never replaces a file, and leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. In the plain file a cluster's Secrets are still encrypted, and everything else can be read: delete it when it has served.
 
 ```text
 autark8s cluster snapshot decrypt <file> [flags]
@@ -877,7 +877,7 @@ Check that a snapshot is whole and the cluster's own, before a restore
 
 **Synopsis**
 
-Checks a snapshot, encrypted or plain, and exits 1 unless it is whole and this cluster's: its SHA-256 has to match, and a Secret in it has to open with the encryption key in `talos/<cluster>/secrets.sops.yaml`. Then it shows the cluster, etcd's revision, and when the snapshot was taken, which only the file's name can say. An encrypted file has to end in `.snap.zst.age`, since the name says whether to decrypt it before a restore.
+Checks a snapshot, encrypted or plain, and exits 1 unless it is whole and this cluster's: its SHA-256 has to match, and a Secret in it has to open with the encryption key in `talos/<cluster>/secrets.sops.yaml`. Then it shows the cluster, etcd's revision, and when the snapshot was taken, which only the file's name can say. When Cilium's settings in the snapshot name another cluster or ID than the topology file, it says so, and still succeeds. An encrypted file has to end in `.snap.zst.age`, since the name says whether to decrypt it before a restore.
 
 It asks no node, so it works while the cluster is down, and changes nothing. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read.
 
