@@ -3,7 +3,7 @@
 - **The goal:** a writer (a cluster, or the hosts) sends its metrics and logs to its own tenant in the observability cluster.
 - **Triggered by:** a new cluster that should be observed, or a new kind of writer. For a writer that is gone, go to [Remove a tenant](#remove-a-tenant).
 
-Run every command from the repo root. If a result is not what a step says, stop. Before step 4, push nothing. After it, [step 5](#5-check-on-the-clusters) names the logs that say what is wrong.
+Run every command from the repo root. If a result is not what a step says, or a check fails, stop. If you have not pushed yet (step 4), don't. After the push, [step 5](#5-check-on-the-clusters) names the logs that say what is wrong.
 
 Choose the tenant name once: the cluster's name (`ci`), also for the observability cluster itself, or `hosts` (shared by every host). It is the username on the ingest hostname (not a secret; the password is), its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo.
 
@@ -133,7 +133,7 @@ For a cluster that is gone, or a writer from another project that no longer send
    A cluster that still runs Alloy writes its rules again, so stop it first.
 
 2. **Its config of its own,** when it has one: delete `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. While the file is there, the tenant stays.
-3. **Its derived files:** once the cluster's files are out of the project, or for any cluster other than the observability cluster itself once its `telemetry.signals` is `[]`, `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves. The observability cluster itself stays a tenant even with `telemetry.signals: []`.
+3. **Its derived files:** once the cluster's files are out of the project, its `telemetry.signals` is `[]`, or an outside writer's config is deleted (2), `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves. The observability cluster itself always stays a tenant.
 4. **Its line in the ingest's password file:** `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml`, and take out the line that starts with `<tenant>:`. Until then its password is accepted.
 5. **Its Slack key:** take it out of `alertmanager-slack.sops.yaml` with `sops edit`. The sync names a key that is no tenant's.
 
