@@ -23,11 +23,14 @@
 - **It replaces** "no credential is in a plain file" of #2082, for a file the adopter makes.
 - **Rejected:** environment variables.
 
-### A command that is run again just works
+### The commands replace the files they write
 
-- **Decided (the maintainer, 2026-12-31):** a file that nothing uses yet is replaced, and the preview says so. One in use is refused.
-- **Why:** nobody should have to clean up after a run that failed.
-- **Rejected:** refusing the file with instructions to remove it.
+- **Decided (the maintainer, 2026-12-31):** the project's credentials file and a cluster's writer file are generated. Running the command replaces one that exists, also one made by hand, and the preview says so.
+
+  > even if was made by hand, running the commands overwrites
+
+- **Rejected:** refusing a file that exists.
+- **One refusal stays:** a file that a provider of another name uses, since replacing it would break that provider.
 
 ### No command for ACME issuers
 
@@ -45,4 +48,5 @@
 4. **The pin is the driver's newest release,** written as `<major>.<minor>`. So the CLI holds no driver version either.
 5. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool, and `doctor` would take it for a whole one.
 6. **`--same-credentials` always warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file: Google's does so inside its JSON.
-7. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
+7. **`dns provider add` for a provider that exists replaces it,** settings and credentials, as it does the file. This is a reading of the decision above, and waits for the maintainer's word.
+8. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
