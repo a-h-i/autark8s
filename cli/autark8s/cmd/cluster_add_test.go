@@ -381,14 +381,14 @@ func TestClusterAddTakesTheCLIsReleaseOfThePlatformUnlessTheFlagsGiveAnother(t *
 func TestClusterAddOutsideATerminalNamesEveryMissingValueAndTheStateOnlyWithoutADefault(t *testing.T) {
 	root := clusterProject(t)
 	_, err := run(t, "--project", root, "cluster", "add", "--tag", "v0.0.1", "--modules", "../m")
-	if err == nil || err.Error() != "missing <name>, --host, --api-hostname, --state-s3-bucket, --state-s3-endpoint, --state-s3-region" {
+	if err == nil || err.Error() != "missing <name>, --host, --state-s3-bucket, --state-s3-endpoint, --state-s3-region" {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := run(t, append([]string{"--project", root}, clusterArgs("ci", "--tag", "v0.0.1", "--modules", "../m")...)...); err != nil {
 		t.Fatal(err)
 	}
 	_, err = run(t, "--project", root, "cluster", "add", "second", "--tag", "v0.0.1", "--modules", "../m")
-	if err == nil || err.Error() != "missing --host, --api-hostname" {
+	if err == nil || err.Error() != "missing --host" {
 		t.Errorf("with a default: got %v", err)
 	}
 	_, err = run(t, "--project", root, "cluster", "add", "second", "--host", "host-1", "--api-hostname", "k8s.second.infra.example.com", "--state-s3-bucket", "other", "--tag", "v0.0.1", "--modules", "../m")

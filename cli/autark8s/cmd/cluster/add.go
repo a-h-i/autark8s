@@ -50,7 +50,8 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			"The state bucket's credentials are left empty in `backend.sops.yaml`, and the command prints how to fill them in.\n\n" +
 			"Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. It pins autark8s's own Kubernetes artifact by its verified digest too; one on a mirror or of a fork needs `--digest`.\n\n" +
 			"The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.\n\n" +
-			"In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.",
+			"Without `--api-hostname` the API's name is `k8s.<name>.<dns.infra.zone>`.\n\n" +
+			"In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing.",
 		Example: "  autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com\n" +
 			"  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com \\\n" +
 			"    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1",
@@ -79,10 +80,18 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			if err != nil {
 				return err
 			}
+			dns, err := settings.DNS()
+			if err != nil {
+				return err
+			}
+			apiHostname := interact.Flag(cmd, "api-hostname", "the DNS name of the cluster's API")
+			if zone := dns.Infra.Zone; zone != "" {
+				apiHostname = apiHostname.WithDefault(func() string { return "k8s." + c.Topology.Name + "." + zone })
+			}
 			required := []interact.Value{
 				interact.Arg("name", "the cluster's name", &c.Topology.Name),
 				interact.Flag(cmd, "host", "the hosts the cluster may run VMs on, comma-separated; the first gets the control plane node"),
-				interact.Flag(cmd, "api-hostname", "the DNS name of the cluster's API"),
+				apiHostname,
 			}
 			if state == nil || stateGiven(cmd) {
 				for _, f := range stateFlags {
@@ -119,12 +128,12 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			nameRetention(cmd, files)
 			report.Created(cmd.OutOrStdout(), root, added.Created...)
 			report.Plan(cmd.OutOrStdout(), files)
-			return printAdded(cmd, root, c, added, files)
+			return printAdded(cmd, root, c, dns.Infra.Provider, added, files)
 		},
 	}
 	f := cmd.Flags()
 	f.StringSliceVar(&c.Topology.Hosts, "host", nil, "a host the cluster may run VMs on; repeat it, the first gets the control plane node")
-	f.StringVar(&c.Topology.APIHostname, "api-hostname", "", "the DNS name of the cluster's API")
+	f.StringVar(&c.Topology.APIHostname, "api-hostname", "", "the DNS name of the cluster's API (default: k8s.<name>.<dns.infra.zone>)")
 	f.IntVar(&c.Topology.ID, "id", 0, "the cluster's ID, 1 to 127 (default: the lowest no cluster has)")
 	f.StringVar(&c.Topology.Data, "data", "internal", "the data the cluster may hold: internal or customer")
 	f.StringVar(&c.Topology.StoragePool, "storage-pool", "vms", "the first host's volume group for the node's disk")
@@ -153,8 +162,8 @@ func stateGiven(cmd *cobra.Command) bool {
 	return false
 }
 
-// printAdded prints what else was written, then what a person does next.
-func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added model.ClusterAdded, files entail.Plan) error {
+// printAdded prints what else was written, then what a person does next; dnsProvider is dns.infra.provider.
+func printAdded(cmd *cobra.Command, root string, c project.NewCluster, dnsProvider string, added model.ClusterAdded, files entail.Plan) error {
 	out, name := cmd.OutOrStdout(), c.Topology.Name
 	fmt.Fprintf(out, "set clusters.%s.age_key in %s\n", name, project.File)
 	if added.StateDefault {
@@ -171,6 +180,12 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added mod
 	}
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
 	fmt.Fprintf(out, "  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure %s\n", strings.Join(c.Topology.Hosts, " "))
+	if dnsProvider == "" {
+		fmt.Fprintf(out, "  configure DNS: autark8s dns provider add <provider> --driver <driver> --set-infra (or make the API record that `autark8s cluster sync %s` prints yourself)\n", name)
+	} else {
+		fmt.Fprintf(out, "  give %s DNS for its API, Grafana, and Radar: autark8s cluster dns writer add %s %s\n", name, name, dnsProvider)
+		fmt.Fprintf(out, "  add an app zone (and set up its writer at the same time): autark8s cluster dns add %s <zone>\n", name)
+	}
 	lines := slices.Concat(report.Stack(files.Stack, files.Tenants), report.Alloy(name, files.Alloy), report.Passwords(files.Passwords))
 	lines = append(lines, report.Tenants(files.Tenants)...)
 	if line := report.Resent(files.Resent); line != "" {
