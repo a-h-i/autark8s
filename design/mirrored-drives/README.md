@@ -14,13 +14,18 @@ What mdadm, LUKS and dracut do on any drive is in [research/host-storage.md](../
 
 A host is mirrored when `storage.system.on` in its host file names an array. The install partitions every drive of that array alike and makes one RAID 1 array over the same partition of each drive:
 
-| Partition | On UEFI                                                | On BIOS                                             |
-| --------- | ------------------------------------------------------ | --------------------------------------------------- |
-| 1         | The EFI partition: the array `esp`, metadata 1.0       | A BIOS boot partition with GRUB's core, in no array |
-| 2         | `/boot`: the array `boot`, metadata 1.2                | The same                                            |
-| 3         | The root's LUKS volume: the array `root`, metadata 1.2 | The same                                            |
+| Partition | What it is                                                                             |
+| --------- | -------------------------------------------------------------------------------------- |
+| 1         | The EFI partition: the array `esp`, metadata 1.0                                       |
+| 2         | `/boot`: the array `boot`, metadata 1.2                                                |
+| 3         | The root's LUKS volume: the array `root`, metadata 1.2                                 |
+| 4         | The BIOS boot partition with GRUB's core image, in no array, before the first megabyte |
 
 - **Rule: the partitions have these numbers on every drive.** `kickstart-pre.sh` stops the install when the kernel lists others.
+- **Choice: one layout, with the boot loaders of BIOS and UEFI,** whichever the installer was started in. A rescue system can be started in one mode and the server's own drives in the other. A host with one drive has the same partitions, without arrays.
+- **Anaconda installs the boot loader of its own mode, and the kickstart adds the other.** On UEFI that is `grub2-install --target=i386-pc` on each system drive. On BIOS the packages bring the EFI files, and `gen_grub_cfgstub` writes the configuration that points GRUB at `/boot`. No boot entry can be written on BIOS, so UEFI starts such a host through `EFI/BOOT/BOOTX64.EFI`.
+- **Choice: the BIOS boot partition is number 4, at sectors 34 to 2047.** `/boot/efi`, `/boot` and the root keep the numbers and the places they have on hosts that were installed with UEFI before. That start is also how `host prove mirror` knows a host with both boot loaders.
+- **Hosts from v0.2 or earlier have one boot loader,** and keep it: partition 1 is the EFI partition on UEFI, or the BIOS boot partition on BIOS, and there is no partition 4. Nothing converts them. Every command treats them as before.
 - **Choice: metadata 1.0 for the EFI partition.** It sits at the member's end, so firmware that knows nothing of md reads each member as a plain EFI partition.
 - **A volume group on the system array** has a mirror of its own, on a further partition of each drive. The storage role makes it.
 
@@ -28,7 +33,7 @@ A host is mirrored when `storage.system.on` in its host file names an array. The
 
 What runs before the kernel reads one member by itself, and doesn't ask md whether that member is up to date:
 
-1. **The firmware.** UEFI follows its boot order, which has an entry for each drive's EFI partition. BIOS runs GRUB's boot code from the first sector of a drive, and the install puts it on each.
+1. **The firmware.** UEFI follows its boot order, which has an entry for each drive's EFI partition. Without an entry it falls back to `EFI/BOOT/BOOTX64.EFI`. BIOS runs GRUB's boot code from the first sector of a drive, and the install puts it on each.
 2. **GRUB** reads `/boot` from a member that carries the array's UUID.
 3. **The kernel** starts the arrays with md, which knows what is copied. From here on a copy under way is safe.
 
@@ -36,12 +41,12 @@ What runs before the kernel reads one member by itself, and doesn't ask md wheth
 
 ## What keeps it whole
 
-| When                      | What looks                          | What it does                                                                                                                              |
-| ------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| At the end of the install | `kickstart-mirror.sh`               | Adds a missing member back and says so. Fails the install when an array can't be made whole                                               |
-| `host configure`          | The storage role's plan             | Changes nothing on the system drives while an array isn't whole, and refuses a run that asks for a change there. It adds no member back   |
-| While the host runs       | `mdmonitor`                         | Writes md's events to the journal. The role starts it on a host with arrays                                                               |
-| When you ask              | `autark8s host prove mirror <host>` | Prints `FAIL:` when an array lacks a member or is still copied to, or when a drive has no boot loader: GRUB on BIOS, a boot entry on UEFI |
+| When                      | What looks                          | What it does                                                                                                                                                                                                   |
+| ------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| At the end of the install | `kickstart-mirror.sh`               | Adds a missing member back and says so. Fails the install when an array can't be made whole                                                                                                                    |
+| `host configure`          | The storage role's plan             | Changes nothing on the system drives while an array isn't whole, and refuses a run that asks for a change there. It adds no member back                                                                        |
+| While the host runs       | `mdmonitor`                         | Writes md's events to the journal. The role starts it on a host with arrays                                                                                                                                    |
+| When you ask              | `autark8s host prove mirror <host>` | Prints `FAIL:` when an array lacks a member or is still copied to, or when a drive lacks a boot loader: GRUB's for BIOS, or the boot entry when it runs with UEFI. Warns when GRUB's is older than its package |
 
 ## Who is told, and who isn't
 

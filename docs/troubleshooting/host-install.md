@@ -6,7 +6,7 @@
 
 - The dry run's plan has an empty `refusals` list, `targets` that are the host file's system drives (one, or each drive of the system array, in the host file's order), and a `kickstart` whose `%pre` names those drives in `system_drives` and every other drive of the host file in `other_drives`.
 - The real run jumps into the installer, waits for the install, lets the installer reboot, and ends with "`<host>` is installed" and the next commands.
-- The installed host has, on each system drive, an EFI partition (UEFI) or a BIOS boot partition (BIOS), then `/boot` and the root's partition. On a mirror these are RAID 1 arrays named `<host>:esp` (UEFI only), `<host>:boot` and `<host>:root`. An encrypted root is one LUKS2 volume holding the volume group `system`.
+- The installed host has, on each system drive, an EFI partition, `/boot`, the root's partition and a BIOS boot partition. It starts with UEFI and with BIOS, whichever the install ran on. On a mirror the first three are RAID 1 arrays named `<host>:esp`, `<host>:boot` and `<host>:root`. An encrypted root is one LUKS2 volume holding the volume group `system`.
 
 ## A refusal
 
@@ -82,5 +82,5 @@ Running the install again is safe once the cause is fixed. A server that stays i
 Likely causes, none seen on a real server:
 
 - **"The installer holds no ed25519 host key for the new system":** the install ended, and the new system has no `/etc/ssh/ssh_host_ed25519_key.pub` the play can read. The play did not let the installer reboot; `ls /mnt/sysroot/etc/ssh/` in the installer.
-- **The installed system doesn't answer in time:** the play read the new system's key from the installer and accepts no other. Look at the server's console: a boot that stops before the network is up, or a firmware that started something else. On UEFI the install keeps the boot order it found, with the new system in the old system's place, so a server that boots from the network first still does.
+- **The installed system doesn't answer in time:** the play read the new system's key from the installer and accepts no other. Look at the server's console: a boot that stops before the network is up, or a firmware that started something else. On UEFI the install keeps the boot order it found, with the new system in the old system's place, so a server that boots from the network first still does. An install that ran on BIOS can write no boot entry: a firmware that then starts the server with UEFI has to find `EFI/BOOT/BOOTX64.EFI` on a system drive by itself. If it doesn't, pick the drive in its boot menu, or set the server to BIOS.
 - **The play was stopped on your machine after the jump:** the installer finishes and reboots by itself ten minutes later. No file of yours has the new host's key: install again.

@@ -24,12 +24,16 @@
 #   member of the array under `/boot/efi`, and no entry that loads the installed
 #   system names a partition that is gone. Entries are told apart by partition id
 #   and file, never by label, so another system's or a USB stick's fails nothing;
+# - on a host with both boot loaders, both are there: on UEFI the one for BIOS is proven too, as above,
+#   and on BIOS, where the boot entries can't be read, `EFI/BOOT/BOOTX64.EFI` is on the EFI partition.
+#   Such a host has a BIOS boot partition before the first megabyte, where only our install puts one;
 # - `/etc/mdadm.conf` names every array and `mdmonitor` is active.
 #
 # Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.
 #
 # A `WARNING:` line comes before PASS for each drive with places that an array
-# knows it can't read. Members are up and in sync with such places too.
+# knows it can't read. Members are up and in sync with such places too. Another says
+# that the BIOS boot loader of a host with both is older than the installed package.
 #
 # `--degraded <drive id>` proves the host after that drive of the system array
 # was failed, removed or replaced by a blank one: every array lacks exactly its
@@ -91,10 +95,15 @@ r() { v=$(cat "$1" 2>/dev/null); echo "${v:-?}" | tr ' ' '_'; }
 if [ -d /sys/firmware/efi ]; then
   echo "firmware uefi"
   entries=$(efibootmgr 2>/dev/null) && printf '%s\n' "$entries" | sed 's/^/efi /'
-  find /boot/efi -xdev -type f 2>/dev/null | sed 's|^/boot/efi|loader |'
 else
   echo "firmware bios"
 fi
+find /boot/efi -xdev -type f 2>/dev/null | sed 's|^/boot/efi|loader |'
+# i386-pc is GRUB's name for BIOS.
+for f in /boot/grub2/i386-pc/*; do
+  of_package=/usr/lib/grub/i386-pc/${f##*/}
+  [ ! -f "$of_package" ] || cmp -s "$f" "$of_package" || { echo "grub old"; break; }
+done
 # core_image <device> <sectors>: the checksum and the length of what one read gave; dd counts what it handed on, also when a read fails.
 # dd and sha256sum end at the same time: the checksum is written once dd has ended.
 core_image() {
@@ -195,6 +204,7 @@ declare -A md_level=() md_disks md_degraded md_state md_action md_uuid member_st
 declare -A mount_dev pv_devs boot_marker boot_sector bios_part bios_start bios_nz core_sectors core_sum core_bytes loader_file
 declare -A part_id entry_active entry_part entry_loader
 boot_order=
+grub_old=
 boot_entries=()
 partition_ids=" "
 conf=()
@@ -233,6 +243,7 @@ while read -r kind rest; do
   set +f
   case $kind in
     firmware) firmware=$1 ;;
+    grub) grub_old=1 ;;
     drive)
       drive_kernel[$1]=$2
       [[ $2 == absent || -z ${disk_id[$2]:-} ]] || fail "the host file names one drive twice: ${disk_id[$2]} and $1 are both $2"
@@ -400,7 +411,7 @@ prove_bios_boot() {
     # value compared with -gt as arithmetic, and so would run what it names.
     [[ ${boot_marker[$id]:-0} =~ ^[0-9]+$ ]] || fail "cannot read the boot code of $id: ${boot_marker[$id]} is not a number"
     [[ ${bios_nz[$id]:-0} =~ ^[0-9]+$ ]] || fail "cannot read the BIOS boot partition of $id: ${bios_nz[$id]} is not a number"
-    [[ ${boot_marker[$id]:-0} -gt 0 ]] || fail "no boot loader in the first 440 bytes of $id"
+    [[ ${boot_marker[$id]:-0} -gt 0 ]] || fail "no BIOS boot loader in the first 440 bytes of $id"
     [[ -n ${bios_part[$id]:-} && ${bios_part[$id]} != none ]] || fail "the drive $id has no BIOS boot partition"
     [[ ${boot_sector[$id]:-} == "${bios_start[$id]}" ]] \
       || fail "the boot code of $id looks for its core image at sector ${boot_sector[$id]:-?}, and its BIOS boot partition ${bios_part[$id]} starts at sector ${bios_start[$id]:-?}"
@@ -463,8 +474,26 @@ prove_uefi_boot() {
   done
 }
 
+# both_loaders: our install gave the host the boot loaders of BIOS and UEFI.
+both_loaders() {
+  local id
+  for id in "${want[@]}"; do
+    [[ ! ${bios_start[$id]:-} =~ ^[0-9]{1,4}$ ]] || ((10#${bios_start[$id]} >= 2048)) || return 0
+  done
+  return 1
+}
+
 [[ -z $stays ]] || fail_code=2
 "prove_${firmware}_boot"
+if both_loaders; then
+  if [[ $firmware == uefi ]]; then
+    prove_bios_boot
+  else
+    [[ ${mount_dev["/boot/efi"]:-none} != none ]] || fail "nothing is mounted at /boot/efi"
+    [[ -n ${loader_file['\efi\boot\bootx64.efi']:-} ]] || fail "the EFI partition of ${want[*]} has no EFI/BOOT/BOOTX64.EFI, which UEFI starts"
+  fi
+  [[ -z $grub_old ]] || warnings+=("WARNING: the BIOS boot loader of ${want[*]} is older than the installed package grub2-pc-modules")
+fi
 fail_code=1
 
 ((${#conf[@]} > 0)) || fail "/etc/mdadm.conf names no array"

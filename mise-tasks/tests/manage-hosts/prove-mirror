@@ -196,7 +196,7 @@ blank_drive() {
   edit "s/^boot440 $h1 1 5000/boot440 $h1 0 5000/"
   run autark8s host prove mirror mirror-a --degraded "$h2"
   [ "$status" -eq 1 ]
-  [ "$output" = "FAIL: no boot loader in the first 440 bytes of $h1" ]
+  [ "$output" = "FAIL: no BIOS boot loader in the first 440 bytes of $h1" ]
 }
 
 @test "--degraded fails when the drive still has a member in an array" {
@@ -308,7 +308,7 @@ PASS" ]
   edit "s/^boot440 $h2 1 5000/boot440 $h2 0 5000/"
   run autark8s host prove mirror mirror-a
   [ "$status" -eq 1 ]
-  [ "$output" = "FAIL: no boot loader in the first 440 bytes of $h2" ]
+  [ "$output" = "FAIL: no BIOS boot loader in the first 440 bytes of $h2" ]
 }
 
 @test "names the drive whose BIOS boot partition is empty" {
@@ -383,7 +383,7 @@ PASS" ]
   edit "s/^boot440 $h1 1 5000/boot440 $h1 0 5000/"
   run autark8s host prove mirror mirror-a
   [ "$status" -eq 1 ]
-  [ "$output" = "FAIL: no boot loader in the first 440 bytes of $h1" ]
+  [ "$output" = "FAIL: no BIOS boot loader in the first 440 bytes of $h1" ]
 }
 
 @test "a boot code count that is not a number fails, naming it, and is never evaluated" {
@@ -573,6 +573,88 @@ STUB
   run autark8s host prove mirror mirror-u --degraded "$u2"
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: no active entry in the firmware's boot order names the EFI partition nvme0n1p1 of $u1" ]
+}
+
+# both <bios|uefi>: a host with both boot loaders, as our install leaves it, started in that mode.
+both() {
+  local id
+  if [[ $1 == bios ]]; then
+    host=mirror-a d1=$h1 d2=$h2
+    edit -e 's/^\(boot440 .* 1\) 5000/\1 34/' -e 's/^\(biosboot .*\) 5000/\1 34/'
+    echo "loader /EFI/BOOT/BOOTX64.EFI" >>"$SCENARIO"
+  else
+    uefi whole
+    host=mirror-u d1=$u1 d2=$u2
+    edit -e '/^boot440 /d' -e '/^biosboot /d'
+    for id in "$u1:nvme0n1p4" "$u2:nvme1n1p4"; do
+      echo "boot440 ${id%%:*} 1 34"
+      echo "biosboot ${id%%:*} ${id##*:} 34 512"
+      echo "coreimage ${id%%:*} 161 $core $((161 * 512))"
+    done >>"$SCENARIO"
+  fi
+}
+
+# both_says <status> <output>: the proof of that host ends so.
+both_says() {
+  run autark8s host prove mirror "$host"
+  [ "$status" -eq "$1" ] && [ "$output" = "$2" ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "both boot loaders: prints PASS alone when both are there, whichever firmware started the host" {
+  both bios
+  both_says 0 PASS
+  both uefi
+  both_says 0 PASS
+}
+
+@test "both boot loaders: on UEFI, names the drive whose BIOS boot loader is missing, and the one with another core image" {
+  both uefi
+  edit "s/^boot440 $d2 1/boot440 $d2 0/"
+  both_says 1 "FAIL: no BIOS boot loader in the first 440 bytes of $d2"
+  both uefi
+  edit -e "s/^biosboot $d2 .*/biosboot $d2 none/" -e "/^coreimage $d2/d"
+  both_says 1 "FAIL: the drive $d2 has no BIOS boot partition"
+  both uefi
+  edit "s/^biosboot $d2 nvme1n1p4 34 512/biosboot $d2 nvme1n1p4 34 0/"
+  both_says 1 "FAIL: the BIOS boot partition of $d2 holds no GRUB core image"
+  both uefi
+  edit "s/^coreimage $d2 161 $core/coreimage $d2 161 $stale/"
+  both_says 1 "FAIL: the core image of $d2 differs from the one on $d1"
+}
+
+@test "both boot loaders: on UEFI, a drive without its boot entry still fails" {
+  both uefi
+  edit '/^efi Boot000C/d'
+  both_says 1 "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
+}
+
+@test "both boot loaders: on BIOS, names the drives whose EFI partition lacks the file that UEFI starts" {
+  both bios
+  edit '/^loader /d'
+  both_says 1 "FAIL: the EFI partition of $h1 $h2 has no EFI/BOOT/BOOTX64.EFI, which UEFI starts"
+  both bios
+  edit '/^mount .boot.efi /d'
+  both_says 1 "FAIL: nothing is mounted at /boot/efi"
+}
+
+@test "both boot loaders: a BIOS boot loader older than the package is a warning, whichever firmware started the host" {
+  local firmware
+  for firmware in bios uefi; do
+    both "$firmware"
+    echo "grub old" >>"$SCENARIO"
+    both_says 0 "WARNING: the BIOS boot loader of $d1 $d2 is older than the installed package grub2-pc-modules
+PASS"
+  done
+}
+
+@test "a host with one boot loader is not asked for the other, and not warned of an older one" {
+  echo "grub old" >>"$SCENARIO"
+  host=mirror-a both_says 0 PASS
+  uefi whole
+  echo "grub old" >>"$SCENARIO"
+  host=mirror-u both_says 0 PASS
 }
 
 @test "fails when the host says neither BIOS nor UEFI" {

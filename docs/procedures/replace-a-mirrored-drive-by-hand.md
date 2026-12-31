@@ -99,7 +99,9 @@ Only when the command says that the good drive can't start the host. In a root s
 GOOD=/dev/disk/by-id/<good id>
 ```
 
-**On a BIOS host:**
+A host that starts [with BIOS and with UEFI](../troubleshooting/host-boot-and-unlock.md#healthy) may lack either: the command names it.
+
+**The BIOS boot loader:**
 
 ```sh
 [ -b "$(readlink -f "${GOOD:?}")" ] && grub2-install --target=i386-pc "$(readlink -f "$GOOD")"
@@ -107,7 +109,7 @@ GOOD=/dev/disk/by-id/<good id>
 
 - It prints `Installation finished. No error reported.`
 
-**On a UEFI host,** where the firmware has lost the good drive's boot entry:
+**On a host started with UEFI,** where the firmware has lost the good drive's boot entry:
 
 ```sh
 efibootmgr -q --create --disk "${GOOD:?}" --part 1 --label AlmaLinux --loader '\EFI\almalinux\shimx64.efi'
@@ -338,8 +340,8 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
   dd if=/dev/zero of="/dev/$BB" bs=512 count="$(blockdev --getsz "/dev/$BB")" status=none && echo "emptied /dev/$BB"
 ```
 
-- It prints `emptied /dev/<name>`, where `<name>` is the new drive's BIOS boot partition, never one of the good drive: partition 1, such as `sdb1`, or 4 on a host that Hetzner's `installimage` installed.
-- It prints nothing when the new drive has no BIOS boot partition. On a UEFI host that is expected; on a BIOS host, look at the partition list above again.
+- It prints `emptied /dev/<name>`, where `<name>` is the new drive's BIOS boot partition, never one of the good drive: partition 4, such as `sdb4`, or 1 on a BIOS host installed with autark8s v0.2 or earlier.
+- It prints nothing when the new drive has no BIOS boot partition. That is expected on a UEFI host installed with v0.2 or earlier; on any other, look at the partition list above again.
 
 ## 6. Add each member back
 
@@ -398,7 +400,7 @@ done
 
 - It prints a line for each, ending in `[UU]`, such as `/boot md126 [UU]`. A line ending in `[U_]` or `[_U]` is still rebuilding: run it again in a minute.
 
-**On a BIOS host:**
+**On a host whose drives have a BIOS boot partition,** also when it runs with UEFI:
 
 ```sh
 [ -b "$(readlink -f "${NEW:?name NEW again: step 4}")" ] && grub2-install --target=i386-pc "$(readlink -f "$NEW")"
@@ -408,7 +410,7 @@ done
 - It prints `Installing for i386-pc platform.` and `Installation finished. No error reported.`
 - It can take a minute during a rebuild. It may print ``warning: Couldn't find physical volume `(null)'`` twice: the core image is the same as the good drive's either way, and step 10 checks that.
 
-**On a UEFI host** step 6 has refilled the EFI partition, but the firmware's boot entries name each drive's by its id, and the new one has a new id. Many firmwares start such a drive anyway, from the fallback loader in `EFI/BOOT`; the entry is for those that don't. List the boot order, and the entries by the partition they name, since their label is the same for both drives:
+**On a host started with UEFI** step 6 has refilled the EFI partition, but the firmware's boot entries name each drive's by its id, and the new one has a new id. Many firmwares start such a drive anyway, from the fallback loader in `EFI/BOOT`; the entry is for those that don't. List the boot order, and the entries by the partition they name, since their label is the same for both drives:
 
 ```sh
 entries() { # prints "<number> <partition>" of each boot entry that loads AlmaLinux, or "<number> dead" when its partition is gone
@@ -474,9 +476,9 @@ From the repo root:
 autark8s host prove mirror <host>
 ```
 
-- It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loader on both drives (on BIOS the same core image on each, on UEFI a boot entry for each one's EFI partition), `mdadm.conf` naming every array, and `mdmonitor` active.
+- It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loaders on both drives ([what it checks](../troubleshooting/host-boot-and-unlock.md#what-prove-mirror-says-of-the-boot-loaders)), `mdadm.conf` naming every array, and `mdmonitor` active.
 - Before step 9 ends it prints `FAIL: array <name> is busy with recover: wait for it to end`.
-- `FAIL: the BIOS boot partition of <new id> holds no GRUB core image`, `FAIL: no boot loader ...`, or a boot code that looks for its core image at another sector than its BIOS boot partition's start: step 8 didn't write the boot loader to `$NEW`. Run it.
+- `FAIL: the BIOS boot partition of <new id> holds no GRUB core image`, `FAIL: no BIOS boot loader ...`, or a boot code that looks for its core image at another sector than its BIOS boot partition's start: step 8 didn't write the boot loader to `$NEW`. Run it.
 - `FAIL: the core image of <id> differs from the one on <other id>` means the two drives' core images were not written by the same GRUB on this system. It doesn't say which drive is wrong.
   - Run step 8: a used drive keeps its old core image when the emptying in step 5 and step 8 were both skipped.
   - If it still fails, the `grub2` packages were updated since the good drive's core image was written. Run step 8's command for the good drive too, with `$GOOD` in place of `$NEW`. This case is untested.
