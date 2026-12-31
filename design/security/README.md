@@ -82,7 +82,7 @@ Who signs each part, what checks it, who holds the keys, and what isn't checked:
 - **Disk encryption is your choice** for any cluster that doesn't declare `data: customer`, and an encrypted host waits for you to unlock it after each boot ([requirements/data.md](../requirements/data.md)).
 - **Hosts are updated when you run the update,** never on their own ([hosts.md](../hosts.md)).
 - **A node's own host can reach every pod on that node,** whatever the policies say: Cilium's host firewall is off ([firewalls.md](../networking/firewalls.md)).
-- **Clusters that share a vSwitch are kept apart only by their policies,** not by the hosts. Give a cluster you don't trust a vSwitch of its own ([firewalls.md](../networking/firewalls.md)).
+- **Clusters that share a vSwitch are kept apart only in part,** by their policies and encryption, not by the hosts. Give a cluster you don't trust a vSwitch of its own ([firewalls.md](../networking/firewalls.md)).
 - **Hubble's and Radar's maps show every namespace's traffic** to everyone who can sign in ([sign-in-and-roles.md](../sign-in-and-roles.md)).
 - **The checks are static.** They prove the rules are written as designed, not that a running host or cluster follows them.
 - **Security fixes reach the newest minor line, and older lines under the window in [SECURITY.md](../../SECURITY.md#supported-versions).** Follow the advisories of the projects autark8s runs, such as Talos and Cilium, too.
