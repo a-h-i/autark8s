@@ -226,14 +226,18 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 			dryArgs = append([]string{"-e", string(vars)}, dryArgs...)
 		}
 	}
-	if err := play(true, dryArgs); err != nil || v.neverAsks || changesNothing {
+	if v.neverAsks || changesNothing {
+		return play(true, dryArgs)
+	}
+	unchanged := held.Watch()
+	if err := play(true, dryArgs); err != nil {
 		return err
 	}
 	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")
 	if err != nil || !yes {
 		return err
 	}
-	if err := held.Unchanged(); err != nil {
+	if err := unchanged(); err != nil {
 		return err
 	}
 	return play(false, extra)

@@ -173,6 +173,7 @@ func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Sessio
 		return err
 	}
 	vars := map[string]any{"replace_drive_old": old, "replace_drive_proof": proof}
+	unchanged := r.held.Watch()
 	plan, err := r.play(ctx, true, vars)
 	if err != nil {
 		return err
@@ -185,7 +186,7 @@ func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Sessio
 		if err != nil || !yes {
 			return err
 		}
-		if err := r.held.Unchanged(); err != nil {
+		if err := unchanged(); err != nil {
 			return err
 		}
 		vars["replace_drive_shown"] = plan.TakeOut
@@ -199,6 +200,7 @@ func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Sessio
 // fill shows what filling the new drive does, does it on the person's yes, and stays until the system is copied.
 func (r *driveReplacement) fill(ctx context.Context, session *interact.Session, fresh string) error {
 	vars := map[string]any{"replace_drive_new": fresh}
+	unchanged := r.held.Watch()
 	plan, err := r.play(ctx, true, vars)
 	if err != nil {
 		return err
@@ -220,7 +222,7 @@ func (r *driveReplacement) fill(ctx context.Context, session *interact.Session, 
 		if plan, err = r.waitForComparison(ctx, plan, vars, &proof); err != nil {
 			return err
 		}
-		if err := r.held.Unchanged(); err != nil {
+		if err := unchanged(); err != nil {
 			return err
 		}
 		if plan, err = r.fillRounds(ctx, *plan.Fill, proof, vars); err != nil {
