@@ -30,7 +30,7 @@ jobs:
       # mise itself, and the Go that builds the CLI; the project brings its own tools.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           cache: false
           install_args: --locked go
           env: false

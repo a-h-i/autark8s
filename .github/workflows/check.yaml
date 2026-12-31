@@ -68,7 +68,7 @@ jobs:
       # when a tool has no lock entry.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           cache: false
           install_args: --locked
       # For the traced run at night, a pull request's traced tasks, and the tests of scripts/traced itself.
@@ -175,7 +175,7 @@ jobs:
         run: echo "tasks=$(scripts/changed-tasks HEAD^1)" | tee -a "$GITHUB_OUTPUT"
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           cache: false
           install_args: --locked
       # For the traced run at night, and a pull request's traced tasks.
@@ -220,7 +220,7 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           cache: false
           install_args: --locked
       # For the traced run.
