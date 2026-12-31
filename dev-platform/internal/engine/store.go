@@ -624,9 +624,14 @@ func (t storeTx) attach(ctx context.Context, vswitch, server string) (bool, erro
 	return n == 1, err
 }
 
-func (t storeTx) detach(ctx context.Context, vswitch, server string) error {
-	_, err := t.tx.ExecContext(ctx, "DELETE FROM attachments WHERE vswitch = ? AND server = ?", vswitch, server)
-	return err
+// detach removes a server's attachment to a vSwitch, and says whether it was recorded.
+func (t storeTx) detach(ctx context.Context, vswitch, server string) (bool, error) {
+	result, err := t.tx.ExecContext(ctx, "DELETE FROM attachments WHERE vswitch = ? AND server = ?", vswitch, server)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }
 
 // attachedTo reads the IDs of the vSwitches a server is attached to.

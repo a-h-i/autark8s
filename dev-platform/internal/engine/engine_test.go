@@ -7,6 +7,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -472,6 +473,8 @@ func TestAbsentRemovalNotices(t *testing.T) {
 	w.startGit("dev")
 	w.startS3("dev")
 	w.startOIDC("dev")
+	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
+	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
 	for _, tc := range []struct {
 		name   string
 		remove func() error
@@ -479,6 +482,15 @@ func TestAbsentRemovalNotices(t *testing.T) {
 		{"namespace", func() error { return c.RemoveNamespace(ctx, "absent") }},
 		{"server", func() error { return c.RemoveServer(ctx, "srv-abcd") }},
 		{"vSwitch", func() error { return c.RemoveVSwitch(ctx, "vsw-abcd") }},
+		{"vSwitch attachment", func() error { _, err := c.Detach(ctx, v.ID, s.ID); return err }},
+		{"detached vSwitch attachment", func() error {
+			w.mustAttach(v.ID, s.ID)
+			if _, err := c.Detach(ctx, v.ID, s.ID); err != nil || missing != 0 {
+				return fmt.Errorf("detaching an attached server: %v, %d notices", err, missing)
+			}
+			_, err := c.Detach(ctx, v.ID, s.ID)
+			return err
+		}},
 		{"service", func() error { return c.RemoveService(ctx, "dev", protocol.ServiceRegistry) }},
 		{"zone", func() error { _, err := c.RemoveZone(ctx, "dev", "absent"); return err }},
 		{"repository", func() error { _, err := c.RemoveRepository(ctx, "dev", "absent"); return err }},
