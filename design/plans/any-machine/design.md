@@ -2,140 +2,195 @@
 
 Status: draft
 
-## 1. What changes for an adopter
+What is wanted is in [the outline](outline.md). Why each choice was made is in [the decisions](decisions.md), and what was measured is in [the findings](findings.md).
 
-Today a cluster that spans hosts, or takes a public address, needs a Hetzner vSwitch. After this, its machines only need to reach each other over IP. Clusters with bare metal are always on a mesh here, never on a vSwitch.
+## 1. The idea: we bring our own switch
 
-| Shape                                  | Today         | After                       |
-| -------------------------------------- | ------------- | --------------------------- |
-| Hypervisor hosts on a vSwitch          | Works         | The same, nothing to change |
-| Hypervisor hosts with no vSwitch       | One host only | Works                       |
-| Hypervisor hosts and bare metal, mixed | No            | Works                       |
-| Bare metal only                        | No            | Works                       |
+A vSwitch works well because all nodes of a cluster share one network segment. So every cluster gets a segment of its own, on whatever machines it has:
 
-## 2. The idea: two promises
+- **The mesh:** WireGuard from every machine of the cluster to every other. It encrypts all that passes between two machines.
+- **The segment:** one VXLAN per cluster inside that mesh. Nodes keep their addresses in `10.32.<id>.0/24`, and see one flat network, as on a vSwitch.
 
-A cluster doesn't know what machine or provider it runs on. It asks for two things, and each kind of machine or network only has to deliver them:
+Above the segment nothing knows what machine or provider is below. Cilium, Services and apps are the same everywhere.
 
-1. **Every node has an address in `10.32.<id>.0/24` and reaches every other node by it.**
-2. **A public address arrives at some worker of the cluster.**
+| Kind of machine | Who runs the mesh and the segment                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| Hypervisor host | The host, which puts the bridge its VMs are plugged into on the segment. The VMs notice nothing |
+| Bare metal      | Talos, from its own config                                                                      |
+
+A cluster on one host needs no mesh: its bridge is the segment.
+
+## 2. The kinds of cluster
+
+### Hypervisor hosts, at any provider
 
 ```mermaid
 flowchart TB
-  subgraph same ["The same on every cluster"]
-    apps["Apps, Services, Gateway"]
-    cilium["Cilium: pods, policies, load balancing, WireGuard"]
-    promise1["Promise 1<br>node addresses reach each other"]
-    promise2["Promise 2<br>a public address arrives at a worker"]
-    apps --> cilium
-    cilium --> promise1
-    cilium --> promise2
+  v(["Visitor"]) -->|"198.51.100.8"| A
+  subgraph A ["Host A, rents 198.51.100.8"]
+    ga["Way in and out<br>for its own IPs"] --- ba["The cluster's bridge"]
+    ba --- a1["VM"]
+    ba --- a2["VM"]
   end
-  subgraph differs ["What differs"]
-    switch["vSwitch<br>shared layer 2"]
-    mesh["Mesh<br>WireGuard between machines"]
-    announced["Announced<br>any worker answers for it"]
-    routed["Routed<br>the provider sends it to one machine"]
+  subgraph B ["Host B, rents 203.0.113.8"]
+    gb["Way in and out<br>for its own IPs"] --- bb["The cluster's bridge"]
+    bb --- b1["VM"]
   end
-  promise1 --> switch
-  promise1 --> mesh
-  promise2 --> announced
-  promise2 --> routed
+  ba <==>|"segment, inside the mesh"| bb
 ```
 
-**This is the test for every iteration:** a change above the promises must not ask which machine or network is below. A change below them must keep both.
+### Mixed
 
-## 3. Promise 1: the mesh
+```mermaid
+flowchart TB
+  subgraph A ["Host A"]
+    ba["The cluster's bridge"] --- a1["VM, control plane"]
+    ba --- a2["VM, worker"]
+  end
+  subgraph C ["Machine C, runs Talos"]
+    bc["Talos's own bridge"] --- c1["The node itself, worker"]
+  end
+  ba <==>|"segment, inside the mesh"| bc
+```
 
-Where a cluster's machines share no vSwitch, each cluster has a mesh of its own: plain WireGuard from the Linux kernel, from every machine to every other, configured from the topology.
+### Bare metal only
 
 ```mermaid
 flowchart LR
-  subgraph hostA ["Host A, hypervisor"]
-    a1["VM 10.32.3.10<br>control plane"]
-    a2["VM 10.32.3.11<br>worker"]
-    wa(["WireGuard, cluster 3"])
-    a1 --- wa
-    a2 --- wa
-  end
-  subgraph hostB ["Host B, hypervisor"]
-    b1["VM 10.32.3.12<br>worker"]
-    wb(["WireGuard, cluster 3"])
-    b1 --- wb
-  end
-  subgraph metal ["Machine C, bare metal"]
-    wc(["Talos's own WireGuard<br>10.32.3.20, worker"])
-  end
-  wa <--> wb
-  wa <--> wc
-  wb <--> wc
+  C["Machine C<br>control plane"] <==> D["Machine D<br>worker"]
+  D <==> E["Machine E<br>worker"]
+  C <==> E
 ```
 
-- **A machine carries its own nodes' addresses.** A host does it for its VMs, a bare-metal machine for itself. Each peer's entry lists the node addresses on that machine, so one machine can't use another's.
-- **The VMs notice nothing.** Their node network still looks like one segment: the host answers for the nodes that are elsewhere, and has no address in it itself.
-- **Cilium runs on top,** with its own WireGuard as today. It can't replace the mesh: its packets are addressed to node addresses, and something has to carry those first. etcd and the kubelet also run before it.
-- **The mesh covers what Cilium leaves out.** Cilium doesn't encrypt node traffic to and from control planes. On the mesh everything between two machines is encrypted.
+Each line is the segment, inside the mesh. No machine is a hub.
 
-## 4. Promise 2: public addresses
+### On a vSwitch, once it has moved
 
-Who gets the packet is up to the provider, and that decides the way in:
+```mermaid
+flowchart TB
+  r["The vSwitch's gateway"] <-->|"public IPs only"| F
+  subgraph F ["Each host"]
+    f["Filter"] --- br["The bridge"] --- vm["VMs"]
+  end
+  br <==>|"node traffic: segment, inside the mesh"| O["The other hosts"]
+```
+
+The public IPs stay on the vSwitch, where they move to another node by themselves. Only the traffic between nodes changes roads. The mesh runs between the hosts' main addresses, not over the vSwitch.
+
+## 3. Public IPs
+
+A user writes what they write today: a `LoadBalancer` Service with the label `autark8s.org/public-address: "true"`. The topology says once which IPs were rented, and with which machine.
 
 ```mermaid
 flowchart LR
-  subgraph vs ["On a vSwitch, as today"]
-    direction LR
-    r1["Provider's router<br>asks who has it"] --> w1["The worker that answers<br>Cilium's L2 announcement"] --> p1["Any pod<br>of the Service"]
-  end
-  subgraph nv ["Without a vSwitch"]
-    direction LR
-    r2["Provider's router<br>sends it to one machine"] --> h2["Hypervisor host<br>routes it to its own<br>workers of that cluster"] --> w2["Worker VM"] --> p2["Any pod<br>of the Service"]
-    r2 --> m2["Bare metal<br>is the worker itself"] --> p2
-  end
+  v(["Visitor"]) -->|"1"| A["Machine that<br>rents the IP"]
+  A -->|"2, segment"| N["Node that<br>announces it"]
+  N -->|"3, segment"| P["Node with<br>the pod"]
+  P -->|"4, segment"| A
+  A -->|"5"| v
 ```
 
-Without a vSwitch:
+That is the path under `Cluster` with direct server return, with every role on a machine of its own. Often one machine has several of them. On bare metal the machine that rents the IP takes the packet itself, and step 2 falls away.
 
-- **An extra IP belongs to one cluster and one machine,** and the topology says so. VMs of several clusters can share a host: each address goes only to its own cluster's workers.
-- **Cilium announces nothing.** An announcement ties a whole Service to one node, and nobody asks for it here. Cilium serves a Service's address on every node that receives it.
-- **The reply leaves by the machine the request came in by,** because only that machine's provider accepts it.
-- **A Service holds all of the cluster's IPs at once,** one or more on each machine. When a machine dies, its IPs go dark and the others keep serving. The advice is an extra IP on at least two machines, and all of them in DNS.
+- **The Service holds the public IP itself,** from a Cilium pool. A worker announces it on the segment, with today's L2 announcements.
+- **A machine is the way in and out for its own IPs only.** It passes the packet on unchanged: no address translation, no BGP, no gateway for all.
+- **The reply finds its machine by the IP it comes from.** Every node has one routing rule per machine that rents IPs, as it has one per vSwitch subnet today. A new machine changes the nodes' config, and no Service.
+- **Two IPs for one Service** are listed in Cilium's annotation `lbipam.cilium.io/ips`, on two machines. That is the one case where a user names an IP.
 
-### What a user writes
+| `externalTrafficPolicy`         | IP rented with a host        | IP rented with a bare-metal machine             | The pod sees                                                            |
+| ------------------------------- | ---------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
+| `Local`                         | Serves                       | **Serves only when the pod is on that machine** | The client                                                              |
+| `Cluster`                       | Serves, spread over all pods | Serves, spread over all pods                    | The client only when the pod is on the node that takes the packet first |
+| `Cluster`, direct server return | Serves, spread over all pods | Serves, spread over all pods                    | The client                                                              |
 
-What they write today: a `LoadBalancer` Service with the label `autark8s.org/public-address: "true"`.
+- **The gap under `Local` is Kubernetes' own rule:** a node with no pod refuses the traffic, and a bare-metal machine is the entrance and a node at once. The user gets a warning that names the Service, the IP and the way out. It has to reach someone who deploys through Flux, so a message from `kubectl` alone isn't enough.
+- **The Gateway starts with `Cluster` and direct server return** on a cluster with such IPs.
 
-```mermaid
-flowchart LR
-  topo["Topology<br>the cluster's extra IPs<br>by machine"] -->|"autark8s cluster sync"| input["lb-pools.yaml"]
-  input --> rs["ResourceSet"]
-  rs --> pool["Cilium address pools"]
-  rs --> pol["Admission policy"]
-  svc["The user's Service<br>with today's label"] --> pol
-  pol -->|"adds the cluster's IPs"| svc2["Service with all IPs"]
-  pool --> svc2
-```
+## 4. What bare metal needs
 
-- **Services share the IPs by port:** the Gateway on 443, git over SSH on 22. Cilium allows it only between Services with the same `externalTrafficPolicy`, and under `Local` only when they select the same pods. So these Services use `Cluster`.
-- **The price of `Cluster`: a pod sees a node's address, not the client's.** Direct server return keeps the client's address on a vSwitch, and can't here, because the reply would leave by another machine. A Gateway that must see its clients uses `Local`, with a proxy on every worker that receives an IP, and shares its IPs with no other Service.
-- **A Service that lists its own IPs keeps them,** in Cilium's annotation `lbipam.cilium.io/ips`. Two Services that want the same port both do this.
-- **The policy marks the lists it writes,** so that it can write them again when the cluster's IPs change, and leaves a user's own list alone. It acts only when a Service is written, so something has to write existing Services again after a change ([question 5](questions.md)). The Gateway's own Service needs no policy: autark8s sets its list where it configures the Gateway.
-- **On a vSwitch** a labelled Service gets one free address, as today.
+Talos makes the mesh, the VXLAN, a bridge and the node's link to it from its own config. Four things need more than that.
 
-## 5. What the topology says
+**The list of peers.** Talos's VXLAN link has no list of peers; it names one address. A small pod of ours fills in the rest.
 
-Three additions. The field names are examples, and each lands with the iteration that uses it:
+- It is a static pod in Talos's config: the kubelet starts it, with no API server and no Cilium.
+- A worker joins the cluster through the API's public address, so it doesn't need the segment to start.
+- Where every control plane is bare metal, each one names another as its one address. After a power cut of all three, `etcd` was back in 25 seconds.
+- It writes to the kernel, so the peers stay when the pod is gone. It needs `NET_ADMIN` and the host's network, nothing else.
+- It goes the day Talos takes a list. We ask upstream for one.
+
+**One answer per address.** The machine has two links on the segment, and Linux answers ARP for both on either. `arp_ignore=1` stops that. Without it a third of the paths failed after some starts, and none after others.
+
+**Cards that Cilium doesn't know.** Cilium manages the cards that match `enp+`. A machine's card may be `eno1`. The provider's card must be among Cilium's, or replies leave with the pod's private address. A card that nothing matches is an error at `cluster sync`, not a cluster that half works.
+
+**NodePorts closed to the internet.** Cilium takes a NodePort's traffic before Talos's firewall sees it, so the firewall doesn't close it. Cilium's `nodePort.addresses` limits NodePorts to the node network, and it was not tried. The proof, in the iteration and in the live test:
+
+1. A NodePort Service, and a pod with a `hostPort`, whose pods accept the outside.
+2. From the internet's side, a scan of all TCP and UDP ports on each of the machine's public addresses finds the mesh's port and what a public Service publishes. On a control plane it also finds 6443 and 50000.
+3. From another node, the NodePort answers on the node address.
+4. Without the setting, step 2 fails. Otherwise the test proves nothing.
+
+## 5. One encryption: the mesh
+
+Cilium's own encryption goes once a cluster is on the mesh. What that changes:
+
+- **Between machines everything is encrypted,** control planes included.
+- **On one machine nothing is.** A host can read its VMs' memory anyway.
+- **Strict mode goes too.** It drops pod traffic that arrives from outside the encrypted path. Something else has to refuse a forged address, and the place differs:
+
+| A forged packet comes from            | What refuses it                                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| The internet, at a host               | The host forwards only to its own public IPs, and never from an address in the platform's own ranges                                        |
+| The vSwitch                           | The host's filter on the VLAN. It lets through traffic of the cluster's public IPs, and refuses all else, both ways, unknown nodes included |
+| The provider's network, at bare metal | **Open** ([question 1](questions.md#before-iteration-3)). No host stands in front, and Talos's firewall sees pod traffic too late           |
+
+**A required test for each row,** in the iteration that builds it (2 for the host, 3 and 7 for bare metal, 11 for the vSwitch): a packet with a forged pod address, one with a forged node address, and an ARP answer for a node's address are refused. The filter on the VLAN also refuses a node it doesn't know. **None of this has been tried.** It is reasoning from Cilium's source, and the iteration isn't done without the test.
+
+## 6. The keys
+
+Cilium makes its keys by itself. The mesh's are ours to manage: one per machine and cluster.
+
+| Question       | Answer                                                                                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Made**       | By `autark8s`, on the admin's workstation, when a machine joins a cluster                                                                                                         |
+| **Kept**       | The private half in the project, under `talos/<cluster>/`, encrypted to the admins, like Talos's own secrets. The public half in plain text beside it                             |
+| **Also on**    | The machine: on a host in a file only root reads; on bare metal in Talos's config, so also in the encrypted OpenTofu state. A bare-metal drive isn't encrypted before iteration 9 |
+| **Replaced**   | A new key, then a run on every machine of the cluster. That machine's links are down from the first change to the last. For how long was not measured                             |
+| **Taken away** | The other machines drop it at their next run. Until then it works, so the command names each machine it couldn't reach                                                            |
+
+What someone can do from a machine they broke into:
+
+| They have           | They can                                                                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A VM that is a node | Hold no mesh key. Still be on the segment: pose as another node of that cluster, and read or change traffic between nodes that has no TLS of its own |
+| A bare-metal node   | The same, and take its key away and use it until the others drop it                                                                                  |
+| A hypervisor host   | The same for every cluster with a VM or an IP there, and read its VMs' memory                                                                        |
+
+- **What holds:** a key opens one cluster's segment, never another's. The API, `etcd`, the kubelet and the Talos API ask for a certificate or a login of their own.
+- **What doesn't:** the mesh says which machine a packet came from, not which node. Inside a segment, nodes trust each other's addresses.
+
+## 7. Sizes and limits
+
+- **MTU 1390 on the segment,** where the machines reach each other over IPv4 at 1500. Over IPv6 it is 1370, by arithmetic. One value holds for the whole cluster, nodes included. A path below 1500 needs less, and only a real network shows it.
+- **Two machines both behind NAT can't connect,** unless one forwards a port.
+- **At most nine machines of a cluster rent public IPs.** Each needs an address on the segment, and `10.32.<id>.1` to `.9` are the free ones.
+- **A handful of machines,** not a hundred: each has every other as a peer.
+- **All traffic of an IP goes through one node,** as on a vSwitch today. When that node dies, the IP is away for about 15 seconds.
+
+## 8. What the topology says
+
+A bare-metal machine is a host file that says it runs Talos, and a node on it has no sizes. The field names are examples, and are settled with the iteration that adds them:
 
 ```yaml
 # topology/hosts/shelf-1.yaml
 name: shelf-1
-runs: talos # what runs on the machine; hypervisor when left out
+runs: talos # a hypervisor when left out
 address: 203.0.113.7
 ```
 
 ```yaml
 # topology/clusters/shop.yaml
-network: mesh # instead of being listed in a vSwitch file
-public_addresses:
+hosts: [host-a, shelf-1]
+public_addresses: # which IPs were rented, and with which machine
   host-a: [198.51.100.8]
   shelf-1: [203.0.113.8]
 node_pools:
@@ -146,44 +201,78 @@ node_pools:
       shop-worker-2: { host: shelf-1, ip_last_octet: 20 } # the whole machine
 ```
 
-- **A bare-metal machine is a host file** that says it runs Talos. A cluster places a node on it as on any host, without sizes.
-- **Control planes and workers go on either kind.** The control-plane taint stays: where machines are few, the control planes are VMs and the bare metal takes the apps.
+**No field asks for the mesh.** A cluster with several machines and no vSwitch file is on it. Today the `topology` module refuses such a cluster. Its members are the cluster's `hosts`, so a host with a public IP and no node is one too.
 
-## 6. The parts
+## 9. The iterations
 
-| Part                                             | Delivers                                              | Issue                                                  |
-| ------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------ |
-| 1. [Mesh](parts/mesh.md)                         | Promise 1 without a vSwitch                           | [#134](https://github.com/a-h-i/autark8s/issues/134)   |
-| 2. [Public addresses](parts/public-addresses.md) | Promise 2 without a vSwitch                           | [#1932](https://github.com/a-h-i/autark8s/issues/1932) |
-| 3. [Bare metal](parts/bare-metal.md)             | A machine that keeps both promises with no host below | [#135](https://github.com/a-h-i/autark8s/issues/135)   |
+Breadth first: every kind of cluster works before one is made comfortable. Each is one pull request, proven live, and its scenarios are written when it is next.
 
-## 7. The order: breadth before depth
+### v0.4.0
 
-All parts move together, one wave at a time. A wave takes every part one step further, and no part starts the next wave before all have finished this one. So a choice in one part meets the other two while it is still cheap to change.
+| #   | An adopter can                                                                          | Issue                                                  |
+| --- | --------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| 1   | Run a cluster across two hosts at any provider                                          | [#134](https://github.com/a-h-i/autark8s/issues/134)   |
+| 2   | Serve the public from an IP rented with a host, and with a second one outlive that host | [#1932](https://github.com/a-h-i/autark8s/issues/1932) |
+| 3   | Add a machine that runs Talos as a worker                                               | [#135](https://github.com/a-h-i/autark8s/issues/135)   |
+| 4   | Serve the public from an IP rented with that machine                                    | [#1932](https://github.com/a-h-i/autark8s/issues/1932) |
+| 5   | Run a cluster of bare metal only                                                        | [#135](https://github.com/a-h-i/autark8s/issues/135)   |
+| 6   | Add and retire machines and replace keys while it serves, and see a broken link         | [#134](https://github.com/a-h-i/autark8s/issues/134)   |
+| 7   | Get more speed between hosts, about twice in the trial: only the mesh encrypts          | [#134](https://github.com/a-h-i/autark8s/issues/134)   |
 
-| Wave                 | Mesh                                         | Public addresses                                     | Bare metal                                                |
-| -------------------- | -------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------- |
-| 0. The test          | Cilium works over it; its cost is measured   | An IP reaches a Service on both kinds of machine     | A Talos machine is in the same cluster                    |
-| 1. It works          | A cluster on two hosts, made by the commands | One IP on one machine of each kind reaches a Service | One worker joins, installed by hand                       |
-| 2. It survives       | A machine joins and leaves, a node moves     | IPs on several machines; a worker or a machine dies  | A control plane; a machine is upgraded, lost and replaced |
-| 3. Others can run it | Keys are replaced, faults are visible, docs  | Every way a provider delivers an IP, docs            | Installed by a command, encrypted, monitored, docs        |
+1. **Across two hosts.** _Holds:_ the mesh, the segment, the keys, the host's firewall, MTU 1390. Cilium's values stay as they are. _Shown by:_ a cluster made by today's commands on two hosts with no shared network; pods reach each other; both hosts reboot and it comes back. _Watch:_ a host carries several clusters, and nothing passes from one segment to another. The live test starts here ([§10](#10-the-live-test)).
+2. **An IP with a host.** _Holds:_ the host as the way in and out, the pools, the reply rules. _Shown by:_ the unchanged Gateway answers on it, a host with no node of the cluster can hold it, and a Service with two IPs answers on one when the other's host is off. _Watch:_ some providers route the IP to the machine, others ask on the wire who has it. Only the first was tried, and both have to work. At home, visitors come from private addresses, so only the platform's own ranges are refused.
+3. **A bare-metal worker.** _Holds:_ all of [§4](#4-what-bare-metal-needs), with Talos installed by hand. _Shown by:_ a pod there answers on a host's IP, the scan finds nothing else open, and forged packets at the provider's card are refused. _Watch:_ a mistake in the mesh also cuts off the Talos API, so a change to it needs a way back that doesn't use the segment. The drive isn't encrypted yet, so a cluster that holds `customer` data refuses such a machine.
+4. **An IP with bare metal.** _Holds:_ the way in on Talos, the Gateway's start with `Cluster` and direct server return, the warning about `Local`. _Shown by:_ the table of [§3](#3-public-ips), cell by cell. _Watch:_ the IP that the provider asks for on the wire, here too.
+5. **Bare metal only.** _Holds:_ control planes on bare metal, whose API answers with no host proxy ([#153](https://github.com/a-h-i/autark8s/issues/153)). They run no apps, as everywhere. _Shown by:_ three control planes and a worker lose power at once and come back; one is lost and replaced. _Watch:_ which machine each one names as its first peer.
+6. **Machines and keys change.** _Holds:_ joining and leaving a running cluster, the first step from one host to two included; a key replaced; a peer that is down shows in the dashboards and alerts. _Shown by:_ requests go on through each of these, and a retired machine's key opens nothing. _Watch:_ a machine that couldn't be reached still has the old list.
+7. **One encryption.** _Holds:_ Cilium's encryption off on clusters that are on the mesh, and a check that refuses it off anywhere else. _Shown by:_ the live test in full with it off, forged packets included. _Watch:_ the base Cilium values are shared by every cluster. Changing them there would switch clusters on a vSwitch off in the wrong order, so the base changes last. Direct server return without Cilium's encryption was never tried.
 
-**Wave 1 ends in one proof that all parts share:** the mesh first, then a bare-metal worker in it, then one Gateway that answers on an IP of each kind of machine.
+**Before v0.4.0 is tagged,** 1 to 7 run once on real servers of a provider with no vSwitch ([question](questions.md#for-the-maintainer)).
 
-**A wave is finished when every shape still works,** in one run on the dev platform:
+### Later in v0.4.x
 
-| Shape                         | Wave 1    | Wave 2                        | Wave 3     |
-| ----------------------------- | --------- | ----------------------------- | ---------- |
-| Hypervisor hosts on a vSwitch | Unchanged | Unchanged                     | Unchanged  |
-| Hypervisor hosts on a mesh    | Serves    | Serves through a lost host    | Documented |
-| Mixed, on a mesh              | Serves    | Serves through a lost machine | Documented |
-| Bare metal only, on a mesh    | Not yet   | Serves through a lost machine | Documented |
+| #   | An adopter can                                                              | Issue                                                |
+| --- | --------------------------------------------------------------------------- | ---------------------------------------------------- |
+| 8   | Install Talos on a machine with one command, from whatever Linux it runs    | [#151](https://github.com/a-h-i/autark8s/issues/151) |
+| 9   | Encrypt a bare-metal machine's drives without a TPM, and hold customer data | [#154](https://github.com/a-h-i/autark8s/issues/154) |
+| 10  | See a bare-metal machine's metrics                                          | [#155](https://github.com/a-h-i/autark8s/issues/155) |
+| 11  | Move a running cluster on a vSwitch, or on one host, to the one design      | [#134](https://github.com/a-h-i/autark8s/issues/134) |
 
-What the test of wave 0 has to answer is in [questions.md](questions.md). If its first answer is no, the design changes before anything is built.
+**What the cut costs:** until 11 there are two kinds of network to run and test, and a cluster on a vSwitch can't take a machine that isn't on it. That is the one mix of requirement 1 that v0.4.0 leaves out. **What it buys:** nobody's running cluster changes before the mesh has served on real servers.
 
-## 8. Outside this plan
+**If v0.4.0 has to be smaller,** 7 goes first. The clusters made until then would later take the last two steps below.
 
-- **A switch of another provider, or your own:** the vSwitch file accepts only Hetzner's values ([#422](https://github.com/a-h-i/autark8s/issues/422)). The mesh covers those adopters.
-- **Bare metal on a vSwitch.** Talos can join a VLAN by itself, and nothing here stands in the way.
-- **An IP that moves to another machine by itself,** through a provider's API or BGP. Both would fit under promise 2.
-- **Clusters across locations.** A mesh makes one possible, and the advice stays [one location per cluster](../../networking/clusters-and-locations.md).
+### Iteration 11: how a running cluster moves
+
+The order is what keeps it serving. A trial did it on a cluster like ours: no node restarts, and no node changes its address.
+
+| Step                                                                             | What breaks                                                                            |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1. The nodes' MTU, 1400 to 1390                                                  | Nothing                                                                                |
+| 2. The mesh under the VMs' bridge, host by host, then the filter closes the VLAN | Nothing. **A cluster can stay here for as long as it likes**                           |
+| 3. Cilium's strict modes and node encryption off, in one roll                    | Open connections to public IPs, as at any restart of Cilium                            |
+| 4. The rest of Cilium's encryption off, in a second roll                         | The same, and **pods on different machines don't reach each other for 6 to 7 seconds** |
+
+- **To approve:** the seconds at step 4 ([question](questions.md#for-the-maintainer)). Avoiding them takes a hand edit of Cilium's own objects.
+- **The way back from step 2** opens the VLAN first, then goes host by host. Done in that order it lost one request in each direction.
+- **Not settled:** clusters on one vSwitch share one bridge on each host today, and the trial had a single cluster. Each needs a segment of its own, so a spike comes first ([question 5](questions.md#before-iteration-11)).
+- **A cluster on one host** takes steps 1, 3 and 4.
+
+## 10. The live test
+
+The design rests on young features: Talos's VXLAN link is new in 1.15, and Cilium's part isn't promised upstream. A fault here is silent, and shows between some pairs of machines only.
+
+- **What it does:** on the dev platform it brings up each kind of cluster and tries every path: which machine rents the IP, which node announces it, where the pod runs, TCP and UDP. It scans the ports, restarts the machines, and tries every path again.
+- **When it runs:** on every change of the Talos or Cilium version, before that change merges, and before each release.
+- **It grows with the iterations:** hosts in 1, forged packets from 2 on, bare metal in 3 ([#156](https://github.com/a-h-i/autark8s/issues/156)).
+
+## 11. Calls made without the maintainer
+
+1. **No `network: mesh` field.** It would be one more thing to set wrong; the topology already says whether a cluster needs one.
+2. **Cilium's encryption stays on until iteration 7,** although the mesh is there from 1. Most of the trial ran that way, and turning off a protection deserves a review of its own.
+3. **The keys live in the project,** not only on the machine that uses them. A machine can then be rebuilt from the repo, as everywhere else. The price: every admin can read them.
+4. **The vSwitch move is outside v0.4.0.**
+
+## 12. Left to the builder
+
+The names and numbers of links, ports and routing tables; how a machine's address on the mesh is numbered, as long as it doesn't change when another leaves; how each part is split between `host configure` and `cluster sync`.

@@ -32,12 +32,12 @@ One **OVH Kimsufi KS-1**:
 
 The overlay is built and tested on the dev platform first, in a layout with no shared layer 2. Phase 2 is the proof on a real provider's network, not the development.
 
-| Phase | Boxes | What it proves                                                                                                                                                                                         |
-| ----- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | 1     | The provider-neutral rescue install, the host playbook twice, real disks and LUKS, a single-host cluster on `br-local`, Flux, an update from the previous release, and a reinstall.                    |
-| 2     | 2     | The overlay on two real boxes: a multi-host cluster with no provider layer 2, the MTU and path discovery the real path allows, and the API proxy failing over between hosts.                           |
-| 3     | 3     | Three control planes and etcd quorum, a host lost on purpose, and a rolling host or Talos upgrade.                                                                                                     |
-| later | —     | Public ingress without a provider subnet: a host-address Gateway, a floating address, or BGP. The current public-address path needs a vSwitch subnet ([cni.md](../../networking/cni.md)), so it waits. |
+| Phase | Boxes | What it proves                                                                                                                                                                      |
+| ----- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 1     | The provider-neutral rescue install, the host playbook twice, real disks and LUKS, a single-host cluster on `br-local`, Flux, an update from the previous release, and a reinstall. |
+| 2     | 2     | The overlay on two real boxes: a multi-host cluster with no provider layer 2, the MTU and path discovery the real path allows, and the API proxy failing over between hosts.        |
+| 3     | 3     | Three control planes and etcd quorum, a host lost on purpose, and a rolling host or Talos upgrade.                                                                                  |
+| later | —     | Public ingress without a provider subnet, from an extra IP rented with a box, as [a cluster on any machine](../any-machine/design.md#3-public-ips) has it.                          |
 
 Between phase 1 runs, the box also tries a bare-metal Talos install ([#135](https://github.com/a-h-i/autark8s/issues/135)): it has a rescue system and two drives, and Talos needs no host.
 
