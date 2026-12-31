@@ -1,6 +1,6 @@
 # `dns infra set`: scenarios
 
-Status: draft
+Status: approved 2026-12-31
 
 Iteration 1 of [the plan](../design.md#1-dns-infra-set). Each scenario has what it settles for an adopter.
 

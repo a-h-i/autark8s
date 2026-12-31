@@ -1,6 +1,6 @@
 # DNS providers by command
 
-Status: draft
+Status: approved 2026-12-31
 
 What is wanted and why is in [#2082](https://github.com/a-h-i/autark8s/issues/2082). What was decided is in [decisions](decisions.md), and what the plan rests on in [findings](findings.md).
 
@@ -99,7 +99,7 @@ flowchart LR
 **The files are generated, so each run writes them:**
 
 - **`dns/<name>.sops.yaml` is replaced when it exists,** whoever made it. The preview says so in one line: `replaces dns/<name>.sops.yaml`.
-- **A provider that is in `autark8s.yaml` is replaced too:** its driver, settings and credentials become what this run was given, and the preview shows the change.
+- **A provider that is in `autark8s.yaml` is replaced too:** its driver, settings and credentials become what this run was given, and the preview shows the change. An optional setting or credential left out is dropped. If its credentials file had another name, that file stays, unused, and the command says so in one line.
 - **A pin for the driver that is in `mise.toml` is kept as it is,** and is locked and installed again. `mise.toml` is replaced in one step, so a killed run leaves a whole pin or none.
 
 ### What a credential never does

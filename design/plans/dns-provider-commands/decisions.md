@@ -32,6 +32,12 @@
 - **Rejected:** refusing a file that exists.
 - **One refusal stays:** a file that a provider of another name uses, since replacing it would break that provider.
 
+### `dns provider add` replaces a provider that exists
+
+- **Decided (the maintainer, 2026-12-31):** it replaces the provider, settings and credentials, shown in the preview.
+- **All settings and credentials are given again.** An optional one left out is dropped.
+- **A credentials file of another name stays in the project, unused,** and the command says so in one line.
+
 ### No command for ACME issuers
 
 - **Decided (the maintainer, 2026-12-31):** [#1676](https://github.com/a-h-i/autark8s/issues/1676) keeps it.
@@ -48,5 +54,4 @@
 4. **The pin is the driver's newest release,** written as `<major>.<minor>`. So the CLI holds no driver version either.
 5. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool, and `doctor` would take it for a whole one.
 6. **`--same-credentials` always warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file: Google's does so inside its JSON.
-7. **`dns provider add` for a provider that exists replaces it,** settings and credentials, as it does the file. This is a reading of the decision above, and waits for the maintainer's word.
-8. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
+7. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
