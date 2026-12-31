@@ -17,12 +17,11 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/platform"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const (
@@ -177,7 +176,7 @@ func loadScenarios(dir string) ([]Scenario, error) {
 			return nil, err
 		}
 		var sc Scenario
-		if err := yaml.Unmarshal(raw, &sc); err != nil {
+		if err := decode(raw, &sc); err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
 		if sc.ID == "" || len(sc.Args) == 0 {
@@ -506,7 +505,7 @@ func applySetup(repoDir string, setup ScenarioSetup) error {
 			return fmt.Errorf("read %s: %w", rel, err)
 		}
 		doc := map[string]any{}
-		if err := yaml.Unmarshal(raw, &doc); err != nil {
+		if err := decode(raw, &doc); err != nil {
 			return fmt.Errorf("parse %s: %w", rel, err)
 		}
 		if doc == nil {
@@ -515,16 +514,11 @@ func applySetup(repoDir string, setup ScenarioSetup) error {
 		for k, v := range setup.YAMLMerge[rel] {
 			doc[k] = v
 		}
-		var out bytes.Buffer
-		enc := yaml.NewEncoder(&out)
-		enc.SetIndent(2)
-		if err := enc.Encode(doc); err != nil {
+		out, err := yamledit.Marshal(doc)
+		if err != nil {
 			return fmt.Errorf("encode %s: %w", rel, err)
 		}
-		if err := enc.Close(); err != nil {
-			return fmt.Errorf("encode %s: %w", rel, err)
-		}
-		if err := os.WriteFile(target, out.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(target, out, 0o644); err != nil {
 			return err
 		}
 	}
@@ -567,52 +561,43 @@ func buildDrivers(root, binDir string, drivers []DriverSpec) error {
 
 // formatSOPSExcerpt verifies a SOPS-encrypted YAML file and emits a deterministic excerpt without volatile ciphertext.
 func formatSOPSExcerpt(raw []byte) (string, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
 		return "", err
 	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+	if len(file.Docs()) > 1 {
+		return "", fmt.Errorf("expected one YAML document")
+	}
+	root := file.Docs()[0]
+	if len(root.Keys()) == 0 {
 		return "", fmt.Errorf("expected a YAML mapping")
 	}
-	root := doc.Content[0]
-	foundSOPS := false
-	filtered := make([]*yaml.Node, 0, len(root.Content))
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value == "sops" && root.Content[i+1].Kind == yaml.MappingNode {
-			foundSOPS = true
-			continue
-		}
-		filtered = append(filtered, root.Content[i], root.Content[i+1])
-	}
-	if !foundSOPS {
+	sops := root.Get("sops")
+	if len(sops.Keys()) == 0 {
 		return "", fmt.Errorf("missing sops metadata block")
 	}
-	root.Content = filtered
+	sops.Remove()
 	if redactSOPSEncrypted(root) == 0 {
 		return "", fmt.Errorf("no SOPS-encrypted values found")
 	}
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	out, err := file.Bytes()
+	if err != nil {
 		return "", err
 	}
-	if err := enc.Close(); err != nil {
-		return "", err
-	}
-	out.WriteString("# sops metadata omitted (encrypted with age recipients from .sops.yaml)\n")
-	return out.String(), nil
+	return string(out) + "# sops metadata omitted (encrypted with age recipients from .sops.yaml)\n", nil
 }
 
-func redactSOPSEncrypted(n *yaml.Node) int {
-	if n.Kind == yaml.ScalarNode && strings.HasPrefix(n.Value, "ENC[") && strings.HasSuffix(n.Value, "]") {
-		n.Value = "ENC[AES256_GCM,...]"
-		n.Style = 0
+func redactSOPSEncrypted(n *yamledit.Node) int {
+	if text, _ := n.Text(); strings.HasPrefix(text, "ENC[") && strings.HasSuffix(text, "]") {
+		n.Set("ENC[AES256_GCM,...]")
 		return 1
 	}
 	count := 0
-	for _, child := range n.Content {
-		count += redactSOPSEncrypted(child)
+	for _, key := range n.Keys() {
+		count += redactSOPSEncrypted(n.Get(key))
+	}
+	for _, item := range n.Items() {
+		count += redactSOPSEncrypted(item)
 	}
 	return count
 }

@@ -194,6 +194,9 @@ func TestSOPSExcerptAndFilenameDetection(t *testing.T) {
 	if strings.Count(out, "ENC[AES256_GCM,...]") != 2 {
 		t.Fatalf("expected 2 redacted scalars, got:\n%s", out)
 	}
+	if out, err := formatSOPSExcerpt(slices.Concat(in, []byte("---\n"), in)); err == nil || err.Error() != "expected one YAML document" || out != "" {
+		t.Fatalf("two documents: got %q, %v", out, err)
+	}
 }
 
 func TestCollectKustomizationResourcesSkipsPatchesAndUnreferencedDirs(t *testing.T) {
