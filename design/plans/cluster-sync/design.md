@@ -89,6 +89,7 @@ stateDiagram-v2
 - **A guard can compare two:** a node that was `Ready` when the operator said yes, and is not now.
 - **The report** says what was there before and after, from what was read.
 - **A test** gives a list of snapshots, which is a whole scenario with no cluster.
+- **A new snapshot shares what did not change** with the one before it, and holds only what was read again. That is safe because no part of a snapshot can be changed: its slices and maps are not handed out to be written.
 - **It is in memory for one run,** and never saved.
 - **It holds no secret,** since `--verbose` can print it.
 
@@ -99,7 +100,7 @@ What a machine needs next depends on where it stands: on the old version, with t
 - **A pure function reads the phase from the newest snapshot.** It is not stored, so a new sync carries on from what is there.
 - **A strategy asks each machine's phase for its steps,** and orders them.
 - **It comes with the Talos strategy.** A Kubernetes upgrade needs none, since `talosctl upgrade-k8s` visits the nodes itself and skips what is done.
-- **It leaves room for hosts:** probing a server is a gatherer, a host has phases of its own, and a playbook is a step whose `Preview` is its dry run. This plan builds none of that. A host can serve several clusters, so whether one cluster's sync may change it is to be decided first.
+- **It leaves room for hosts:** probing a server is a gatherer, a host has phases of its own, and a playbook is a step whose `Preview` is its dry run. This plan builds none of that.
 
 ## Rules
 
