@@ -6,7 +6,7 @@ The outgoing connections your clusters, your hosts and your own machine make, fo
 
 - **The rule:** a cluster's nodes need outgoing connections to public addresses. Each host passes any VM's traffic to any public IPv4 address, on any port, and blocks the private ranges. The host filters by address only, never by name.
 - **Nodes pull images and install Talos themselves.** containerd and Talos make those connections, not a pod, so no pod policy applies to them.
-- **A pod is held to its policies.** Every pod is in default deny ([network policies](../../design/networking/network-policies.md#4-what-pods-may-reach-outside)). A component that calls out has an allow beside it: by name on 443 where its hosts are fixed, and to any public address on 80 and 443 where they are open-ended, such as CI runners and the DNS provider you choose.
+- **A pod is held to its policies.** Every pod is in default deny ([network policies](../../design/networking/network-policies.md#4-what-pods-may-reach-outside)), except one on its node's own network, such as the node's Alloy, which reaches what the node does. A component that calls out has an allow beside it: by name on 443 where its hosts are fixed, to any public address on 80 and 443 for CI runners and image builds, and to any public address on every port for what talks to the DNS provider you choose.
 - **Every cluster reaches these hosts,** whatever its components:
   - `factory.talos.dev`: nodes install Talos from its image factory.
   - `registry.k8s.io`: Talos pulls etcd, CoreDNS and the Kubernetes control plane images from it, as no registry mirror is configured.
