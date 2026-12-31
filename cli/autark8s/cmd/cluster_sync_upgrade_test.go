@@ -423,23 +423,21 @@ func TestAFailedDryRunNamesTheWayOnForAFixThatWaitsInThePlan(t *testing.T) {
 
 func TestTheWayOnForAWaitingFixIsLeftOutWhereItWouldMislead(t *testing.T) {
 	failing := func(t *testing.T, p skewProject) { p.cluster().replay(t, "dry", "skipped-minor") }
-	for name, c := range map[string]struct {
-		make func(t *testing.T) skewProject
-	}{
-		"a plan that changes no config beyond the version": {func(t *testing.T) skewProject {
+	for name, project := range map[string]func(t *testing.T) skewProject{
+		"a plan that changes no config beyond the version": func(t *testing.T) skewProject {
 			p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
 			failing(t, p)
 			return p
-		}},
-		"nodes on more than one version": {func(t *testing.T) skewProject {
+		},
+		"nodes on more than one version": func(t *testing.T) skewProject {
 			p := behindAMinor(t)
 			p.runs(t, "v1.37.4", cp1)
 			failing(t, p)
 			return p
-		}},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := c.make(t)
+			p := project(t)
 			out, err := p.sync(t, noTerminal(), "--apply")
 			if err == nil || !strings.HasPrefix(err.Error(), talosFailed) || strings.Contains(out, "wait for the upgrade") {
 				t.Errorf("got %v:\n%s", err, out)

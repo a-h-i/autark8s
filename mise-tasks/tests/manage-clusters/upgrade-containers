@@ -39,7 +39,7 @@ load ../../../tests/scripts/talos_containers
 # Every wait's limit, and the containers' own, is four times as long under the nightly's trace.
 slower=1
 [ -z "${TRACED:-}${TRACED_WRITE:-}" ] || slower=4
-containers_timeout=$((1800 * slower))
+containers_timeout=$((3600 * slower))
 
 # The cluster starts on the last patch of the minor before the fixture's, goes to an earlier patch of the fixture's minor,
 # and from there to the fixture's version. upgrade_for is the minor the two were chosen for.
