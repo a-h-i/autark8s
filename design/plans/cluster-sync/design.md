@@ -42,11 +42,26 @@ flowchart TB
 - **A strategy** is a pure function from the facts to a plan of its own type, or to nothing. All of them run: Kubernetes, DNS, files, machines, and later Talos.
 - **The builder** joins their plans into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a pure function that lets a step go on or refuses it with the way on. The version skew policy is one. The same guard judges the gathered facts before the question, and live ones before the step.
-- **The executor** runs the steps one at a time, in a fixed order that follows the graph. A step has a `Preview`, a query such as `talosctl`'s dry run, and a `Run`, a command.
+- **The executor** runs the steps one at a time, in a fixed order that follows the graph.
 - **Middleware** is a chain of decorators around each step. It reads live state, then lets the step run, waits, tries again, stops it, or takes a branch.
 - **Gatherers are decorated too:** a time limit, and the lines of `--verbose`, wrap any gatherer and are written once.
 - **Strategies, guards and plans are not decorated.** They are pure, and what a wrapper would add to one belongs in it or in a guard, where it is seen.
 - **`cluster upgrade` stays a command.** It runs the Kubernetes strategy alone, with the same gatherers (those it needs), builder and executor.
+
+## A step
+
+A step has one command and the queries around it:
+
+| Part      | Kind    | When                    | For a Kubernetes upgrade                              |
+| --------- | ------- | ----------------------- | ----------------------------------------------------- |
+| `Preview` | query   | before the question     | `talosctl`'s dry run                                  |
+| `Observe` | query   | just before the command | the nodes' versions and etcd's health, for the guards |
+| `Run`     | command | after the guards        | `talosctl upgrade-k8s`                                |
+| `Verify`  | query   | after the command       | every node is `Ready` on the file's version           |
+
+- **The step brings its queries, and middleware calls them.** So middleware knows no nodes and serves every kind of step.
+- **A query changes nothing in the project, the cluster or at a provider.** The one exception is `talosctl`'s dry run, which pulls the images to the nodes.
+- **A command returns only whether it failed.** What it did is read by `Verify`, or by the next sync.
 
 ## Rules
 
@@ -87,6 +102,7 @@ sequenceDiagram
       E->>W: read live state
       E->>E: middleware and guards
       E->>W: run the command
+      E->>W: verify
     end
     Note over E: a failed step holds those that depend on it
     Note over E: Ctrl-C starts no new step but a cleanup
@@ -147,7 +163,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 ## Tests
 
 - Strategies, guards, the builder and the drawing take values and return values.
-- Gatherers, `Preview`, `Run` and middleware are tested with fakes behind small interfaces.
+- Gatherers, the parts of a step and middleware are tested with fakes behind small interfaces.
 - The tests that run the command stay, and hold today's behaviour while the core changes.
 
 ## The iterations
