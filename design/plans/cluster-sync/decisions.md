@@ -42,5 +42,8 @@
 
 ### Annotations on the nodes, and no state of sync's own
 
-- **Decided (the maintainer, 2026-12-31):** what a later sync has to know is on the node, under constants that one package sets and reads.
-- **Rejected:** a node label set through Talos. It is part of the machine config, which OpenTofu manages, so sync would see its own marker as a change. [Our labels](../../labelling-convention.md) are also only for what something selects on.
+- **Decided (the maintainer, 2026-12-31):** an annotation on a node records intent, which is who changes it and towards which version, and never progress. One package sets, reads and clears it. The first one is the target version of a Talos upgrade.
+- **Why:** sync can read what a node runs, but not who cordoned it or why it runs another version than the file's.
+- **Rejected:**
+  - A marker for how far an upgrade got. The nodes' versions say it, and a marker can be out of date.
+  - A node label set through Talos. It is part of the machine config, which OpenTofu manages, so sync would see its own marker as a change. [Our labels](../../labelling-convention.md) are also only for what something selects on.

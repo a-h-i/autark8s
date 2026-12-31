@@ -55,11 +55,13 @@ ci: 4 changes
 
 ## Markers on the nodes
 
-A sync that finds a cordoned node has to know who cordoned it.
+An annotation on a node records intent: who is changing it, and towards which version. It never records progress, which the node's running versions show.
 
-- **`talosctl` marks its own cordon** with the annotation `talos.dev/client-cordoned` ([Talos 1.15](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/constants/constants.go#L1069)). While `talosctl` cordons, sync reads that one and adds none.
-- **A key of ours,** an annotation under `autark8s.org/`, comes only when sync cordons by itself. One package has the constants, and only it sets, reads and clears them.
-- **A marker is a hint.** Sync checks it against the node's state, and can't read it while the Kubernetes API is down.
+- **The target of an upgrade,** an annotation under `autark8s.org/`, comes with the Talos strategy. It explains a node that a blocked drain left on the old Talos with the new one set to start at the next reboot, and a cluster on two versions. A Kubernetes upgrade needs none.
+- **`talosctl` marks its own cordon** with `talos.dev/client-cordoned` ([Talos 1.15](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/constants/constants.go#L1069)). While `talosctl` cordons, sync reads that one and adds none. A node cordoned without it is the operator's, and sync leaves its cordon alone.
+- **Set before sync touches the node, and cleared when the node is done.**
+- **A marker is a hint.** Sync compares it with what the node runs, which wins. It can't read one while the Kubernetes API is down, and one on a lost node says nothing about whether the node comes back.
+- **One package has the constants,** and only it sets, reads and clears them.
 
 ## Tests
 
@@ -72,5 +74,5 @@ A sync that finds a cordoned node has to know who cordoned it.
 1. **The core:** facts, strategies, graph and executor, with today's behaviour and output, for `cluster sync` and `cluster upgrade`. When it is too large to review, gathering comes first and the graph second.
 2. **The new dry run:** the graph and `--verbose`.
 3. **Independent steps go on** after one fails.
-4. **Talos as a strategy,** with the first branches: a drain that is blocked, and a node that does not come back. Its behaviour is designed in [the cluster versions plan](../cluster-versions/design.md).
+4. **Talos as a strategy,** with the first branches: a drain that is blocked, and a node that does not come back. It brings the annotation with the target version. Its behaviour is designed in [the cluster versions plan](../cluster-versions/design.md).
 5. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.
