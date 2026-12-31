@@ -34,7 +34,7 @@ func withClusters(t *testing.T, settings, demo string) string {
 func TestSettingTheProviderKeepsAWriterThatAnAppZoneStillWrites(t *testing.T) {
 	root := withClusters(t, twoProviders, "dns: { app_zones: [apps.example.com], writers: { main: w } }\n")
 	_, s := openSettings(t, root)
-	change, err := s.SetInfra("", "other")
+	change, err := s.SetInfra("", "other", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestSettingTheProviderKeepsAWriterThatAnAppZoneStillWrites(t *testing.T) {
 func TestSettingTheProviderKeepsTheParent(t *testing.T) {
 	root := withClusters(t, withParent, "")
 	_, s := openSettings(t, root)
-	if _, err := s.SetInfra("", "other"); err != nil {
+	if _, err := s.SetInfra("", "other", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(); err != nil {
@@ -63,7 +63,7 @@ func TestSettingTheProviderKeepsTheParent(t *testing.T) {
 func TestSettingTheZoneRefusesEveryClusterItWouldStop(t *testing.T) {
 	root := withClusters(t, twoProviders, "")
 	_, s := openSettings(t, root)
-	_, err := s.SetInfra("example.org", "")
+	_, err := s.SetInfra("example.org", "", "")
 	refused(t, err, "topology/clusters/ci.yaml: api_hostname k8s.ci.infra.example.com")
 	refused(t, err, "topology/clusters/demo.yaml: api_hostname k8s.demo.infra.example.com")
 }
@@ -79,7 +79,7 @@ func TestSettingInfraRefusesAProjectItCanNotState(t *testing.T) {
 	} {
 		root := settingsProject(t, c.settings)
 		_, s := openSettings(t, root)
-		_, err := s.SetInfra(c.zone, c.provider)
+		_, err := s.SetInfra(c.zone, c.provider, "")
 		refused(t, err, c.says)
 		if got := textOf(t, root, project.File); got != c.settings {
 			t.Errorf("%s: the file changed:\n%s", c.says, got)
@@ -90,7 +90,7 @@ func TestSettingInfraRefusesAProjectItCanNotState(t *testing.T) {
 func TestSettingInfraToWhatItIsChangesNothing(t *testing.T) {
 	root := withClusters(t, twoProviders, "")
 	_, s := openSettings(t, root)
-	change, err := s.SetInfra("infra.example.com", "main")
+	change, err := s.SetInfra("infra.example.com", "main", "")
 	if err != nil || change.Changes() {
 		t.Fatalf("%+v, %v", change, err)
 	}
@@ -109,7 +109,7 @@ func TestSettingInfraRefusesTheClustersOwnZoneNameAtTwoProviders(t *testing.T) {
 	settings := strings.Replace(twoProviders, "apps.example.com:", "demo.infra.example.com:", 1)
 	root := withClusters(t, settings, "dns: { app_zones: [demo.infra.example.com] }\n")
 	_, s := openSettings(t, root)
-	_, err := s.SetInfra("", "other")
+	_, err := s.SetInfra("", "other", "")
 	refused(t, err, "topology/clusters/demo.yaml: dns.zones: demo.infra.example.com at other and demo.infra.example.com at main hold the same name")
 	if got := textOf(t, root, project.File); got != settings {
 		t.Errorf("the file changed:\n%s", got)
@@ -121,7 +121,45 @@ func TestSettingTheProviderAllowsAnAppZoneThatIsTheInfraZone(t *testing.T) {
 	settings := strings.Replace(twoProviders, "apps.example.com:", "infra.example.com:", 1)
 	root := withClusters(t, settings, "dns: { app_zones: [infra.example.com] }\n")
 	_, s := openSettings(t, root)
-	if _, err := s.SetInfra("", "other"); err != nil {
+	if _, err := s.SetInfra("", "other", ""); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAddingAZoneRefusesWithoutOneProviderToServeIt(t *testing.T) {
+	for _, c := range []struct{ settings, says string }{
+		{"dns: {}\n", "autark8s dns provider add <name> --driver <driver>"},
+		{twoProviders, "several DNS providers, main, other"},
+	} {
+		_, s := openSettings(t, settingsProject(t, c.settings))
+		_, err := s.AddZone("example.com", project.DNSZone{})
+		refused(t, err, c.says)
+	}
+}
+
+func TestAddingAZoneThatIsStatedChangesNothing(t *testing.T) {
+	_, s := openSettings(t, settingsProject(t, withParent))
+	for _, zone := range []project.DNSZone{{Provider: "main"}, {}} {
+		if zone.Provider == "" {
+			// A project with one provider needs none given.
+			_, s = openSettings(t, settingsProject(t, strings.Replace(withParent, ", other: { driver: rfc2136, credentials: dns/other.sops.yaml }", "", 1)))
+		}
+		change, err := s.AddZone("apps.example.com", zone)
+		if err != nil || change.Added {
+			t.Errorf("%+v, %v", change, err)
+		}
+	}
+}
+
+func TestAddingAZoneUsesAParentThatIsStatedAtItsOwnProvider(t *testing.T) {
+	root := settingsProject(t, withParent)
+	_, s := openSettings(t, root)
+	change, err := s.AddZone("new.example.com", project.DNSZone{Provider: "other", Parent: "example.com"})
+	if err != nil || change.ParentAdded {
+		t.Fatalf("%+v, %v", change, err)
+	}
+	dns, err := s.DNS()
+	if err != nil || dns.Zones["example.com"].Provider != "main" {
+		t.Errorf("%+v, %v", dns.Zones, err)
 	}
 }

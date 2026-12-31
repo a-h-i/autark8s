@@ -71,6 +71,21 @@ func Open(ctx context.Context, env tool.Env, provider string, p project.DNSProvi
 	return d, nil
 }
 
+// ErrNoZones is a driver that can't make zones.
+var ErrNoZones = errors.New("can't make zones")
+
+// CheckMakesZones refuses a provider whose driver can't make zones, which a zone with a parent needs.
+func CheckMakesZones(ctx context.Context, env tool.Env, provider string, p project.DNSProvider) error {
+	d, err := Open(ctx, env, provider, p)
+	if err != nil {
+		return err
+	}
+	if !d.Has(sdk.Zones) {
+		return fmt.Errorf("the driver of %s %w", provider, ErrNoZones)
+	}
+	return nil
+}
+
 // Has says the driver declares the capability with the provider's settings.
 func (d *Driver) Has(capability string) bool { return slices.Contains(d.capabilities, capability) }
 
