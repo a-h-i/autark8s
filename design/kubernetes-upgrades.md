@@ -41,10 +41,10 @@ flowchart TD
   api --> cm["Controller manager, then scheduler"]
   cm --> kubelet["Kubelet, on each node in turn"]
   kubelet --> read["Read once more: every node Ready on the file's version?"]
-  api -- "a step fails or passes 10 minutes" --> stop3["What is done per node, the check, exit 1. Run it again to carry on"]
+  api -- "a step fails or passes 10 minutes" --> stop3["What is done per node, the check, exit 1. Upgrade: run it again. Sync: plan not applied; run cluster upgrade, then cluster sync"]
   cm -- "fails" --> stop3
   kubelet -- "fails" --> stop3
-  read -- "a kubelet on another version" --> stop4["Exit 1: run it again"]
+  read -- "a kubelet on another version" --> stop4["Exit 1. Upgrade: run it again. Sync: plan not applied; run cluster upgrade, then cluster sync"]
   read -- yes --> sync["autark8s cluster sync: writes the version to each node's config ISO, restarts nothing"]
   bump --> sync2["autark8s cluster sync: OpenTofu's plan, shown"]
   sync2 --> read2["Reads the version each node's machine config names, unless the plan creates the cluster"]
@@ -111,14 +111,14 @@ The command reads once more, with the version each node's kubelet reports, and s
 
 A sync judges its whole plan, after it shows it and before it asks. It never splits it.
 
-| The plan, by what the nodes that answer run                                                    | Sync                                                                                    |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| gives no node a version, and the file is ahead of a running node, within a minor or across one | upgrades first, then applies the plan                                                   |
-| changes a machine config or adds a node, while a running node is a minor behind the file       | upgrades first, then applies the plan                                                   |
-| makes a node or changes a machine config, and the policy allows it                             | applies the plan                                                                        |
-| either of the first two, with a node lost or etcd without quorum                               | refuses a plan the policy does not allow; applies any other as it is                    |
-| the file is behind a node, or two minors or more ahead                                         | never upgrades; refuses a plan the policy does not allow, and any plan two minors ahead |
-| creates the cluster                                                                            | reads no node                                                                           |
+| The plan, by what the nodes that answer run                                                                                                          | Sync                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| gives no node a version, and the file is ahead of a running node, within a minor or across one                                                       | upgrades first, then applies the plan                                                   |
+| changes a machine config or makes a node (added or made again), while a running node is on an older minor (and none is newer, nor two minors behind) | upgrades first, then applies the plan                                                   |
+| makes a node or changes a machine config, and the policy allows it                                                                                   | applies the plan                                                                        |
+| either of the first two, with a node lost or etcd without quorum                                                                                     | refuses a plan the policy does not allow; applies any other as it is                    |
+| the file is behind a node, or two minors or more ahead                                                                                               | never upgrades; refuses a plan the policy does not allow, and any plan two minors ahead |
+| creates the cluster                                                                                                                                  | reads no node                                                                           |
 
 - **It reads the nodes on every run of a cluster that exists,** a dry run and one with an empty plan included: an earlier sync may have carried the bump into the config ISOs, so that the plan is empty and the nodes are behind. It costs one call per node, at once, and up to 20 seconds for a node that does not answer.
 - **It keeps no state of an upgrade.** Each run compares what the nodes run with the file, and `talosctl` skips what is done. After a stop, or a kubelet left behind, sync says to run `cluster upgrade`, then `cluster sync`. The next sync would carry many a stop on by itself, but `talosctl` writes a node's config before it waits for the kubelet, so a stop at the last kubelet or at the manifests, or a kubelet left behind, can leave every config on the file's version, with nothing due. `cluster upgrade` visits every node and the manifests whatever the configs name.
@@ -134,8 +134,8 @@ A sync judges its whole plan, after it shows it and before it asks. It never spl
 - **A node taken out of the file that Kubernetes still lists** makes the dry run fail. Sync then names it and says to delete the node object, which it never does itself.
 - **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk it has, so it is not made ([one exception](#what-it-does-not-hold)).
 - **A node is on the file's minor** when every component its machine config names is: the API server, controller manager, scheduler and kubelet, or a worker's kubelet.
-- **A made node's kubelet is held against the API servers alone.** Once every API server is on the file's minor, a node is made again with no word, the kubelets still behind.
-- **A made control plane is also held against the running kubelets:** it is refused while one is on a newer minor than the file.
+- **A made node's kubelet is held against the API servers alone.** It is refused while an API server is on an older minor than the file, or more than three minors newer (`refuseOlderKubelet`). Once every API server is on the file's minor, a node is made again with no word, the kubelets still behind.
+- **A made control plane is also held against the running kubelets and API servers:** it is refused while a running kubelet is on a newer minor than the file, or while another API server is more than one minor newer (`refuseAPIServerSkew`).
 - **Within a minor nothing is refused,** as the policy has no rule there. Where a control plane is among the nodes a config change moves, the line says that they move together: the API may not answer for a few seconds. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds.
 - **Nodes a plan leaves behind the file are named,** with `cluster upgrade` as the way on, where it can reach the file's version.
 - **The way on a refusal names** is never a run of the upgrade that `talosctl` refuses:
