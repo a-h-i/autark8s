@@ -210,21 +210,35 @@ sequenceDiagram
 
 ## What waits for what
 
-DNS is several steps, because its parts differ in what needs them:
+| Sub-plan   | Waits for                                       | Why                                                                                                                                                                                                               |
+| ---------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kubernetes | nothing                                         |                                                                                                                                                                                                                   |
+| DNS        | each action for itself, [below](#dns)           | Its actions differ in what needs them                                                                                                                                                                             |
+| Files      | nothing                                         | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                                       |
+| Machines   | Kubernetes, and the API's name where it is used | A node made on the newer version can't join an older API server. OpenTofu bootstraps a new cluster through the API's name ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), and waits 20 minutes for it |
 
-| Step               | Holds                                                                                | Waits for                         | Why                                                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kubernetes         | the upgrade                                                                          | nothing                           |                                                                                                                                                                                                                   |
-| DNS: domain        | the zone of the project's domain and its delegation, where sync makes it             | nothing                           | The cluster's zone is delegated from it                                                                                                                                                                           |
-| DNS: API           | the cluster's infra zone, its delegation and grant, and the record of `api_hostname` | Kubernetes, DNS: domain           | The record has the address of each host with a control plane. Changed while the machines are held, it would name a host with no control plane, or drop one that still runs                                        |
-| DNS: each app zone | the zone, its delegation and the right of the cluster's writer to change it          | the zone it is delegated from     | external-dns makes the records in it, not sync                                                                                                                                                                    |
-| Files              | the rendered files, those of external-dns, the bridge and the issuers included       | nothing                           | They are written in the project                                                                                                                                                                                   |
-| Machines           | OpenTofu's plan                                                                      | Kubernetes, DNS: API              | A node made on the newer version can't join an older API server. OpenTofu bootstraps a new cluster through the API's name ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), and waits 20 minutes for it |
-| DNS: deletes       | the cluster's own records that it no longer wants                                    | every other DNS step and Machines | An old name goes once nothing is left to change                                                                                                                                                                   |
+### DNS
 
-- **So an upgrade that fails holds the API's record with the machines,** and app zones and files go on.
-- **An app zone that fails holds no machine,** which it does today.
-- **`dns` already plans zone by zone.** It has to apply a part of its plan alone, which comes with iteration 3.
+The DNS strategy makes a sub-plan for each action, and gives each its own order:
+
+| Action                                                       | Waits for                                                         |
+| ------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Make a zone                                                  | nothing                                                           |
+| Write a record and its marker                                | its zone                                                          |
+| Delegate a zone from its parent                              | its records, and the parent's zone: a name resolves from then on  |
+| Grant the cluster's writer a zone                            | the zone                                                          |
+| Put an address in the API's record, on a new cluster         | its zone. Machines wait for it, and for the zone's delegation     |
+| Take an address out, where a control plane leaves a host     | Kubernetes. Machines wait for it                                  |
+| Add an address, where a control plane comes to a host        | Machines: no name points at a control plane that is not there yet |
+| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                            |
+
+- **The strategy picks the order from the facts.** The same record is written before the machines on a new cluster, and changed around them on one that runs.
+- **An upgrade that fails holds the machines, and with them each change of the API's record.** App zones and files go on.
+- **An app zone that fails holds only what is below it.** Today it stops the machines too.
+- **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
+- **external-dns makes the apps' records,** not sync.
+- **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3. Moving a control plane on that order is proven live there.
+
 - **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. Talos gets its place in the sketch that comes first.
 - **While the machines are held, sync says not to push the files yet.** Flux would apply them before the nodes they need exist.
 

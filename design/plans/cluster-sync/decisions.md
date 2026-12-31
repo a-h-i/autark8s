@@ -29,8 +29,13 @@
 
 - **Decided (the maintainer, 2026-12-31).** App zones and the files go ahead when an upgrade fails. The machines and the API's record are held.
 - **Rejected:** stopping the whole sync, as it does today.
-- **DNS is not one thing** (the maintainer, 2026-12-31). The API's record names the hosts with a control plane, so it is held with the machines. App zones go on. A single DNS step that goes on after a failed upgrade would point the API's name at a control plane that was never made.
-- **Proposed (the line lead, 2026-12-31):** deletes wait for the machines. Today they come before them.
+
+### Each DNS action is a sub-plan with its own order
+
+- **Decided (the maintainer, 2026-12-31).** Making a zone, delegating it, granting it, and adding, changing and deleting a record are different sub-plans.
+- **Why:** the API's record names the hosts with a control plane. In one DNS step that goes on after a failed upgrade, it would name a control plane that was never made.
+- **Proposed (the line lead, 2026-12-31):** where others keep running, a control plane's address leaves the record before the machines change and a new one comes after them. Deletes come after the machines. Today all DNS comes before them.
+- **Rejected:** one DNS step, and one for each zone.
 
 ### `cluster upgrade` stays, on the same parts
 
