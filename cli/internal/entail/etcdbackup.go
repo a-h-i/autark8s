@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/model"
@@ -144,12 +145,16 @@ func (p *Plan) dropBackups(own, flux string, files []entailed) error {
 	return p.removeEntry(own, backupEntry)
 }
 
-// generated says whether there is a file at rel, and whether sync wrote it.
+// generated says whether there is anything at rel, and whether it is a file that sync wrote.
 func (p *Plan) generated(rel string) (there, ours bool, err error) {
-	raw, err := p.text(rel)
-	if errors.Is(err, os.ErrNotExist) {
+	info, err := os.Stat(filepath.Join(p.root, rel))
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return false, false, nil
 	}
+	if err != nil || !info.Mode().IsRegular() {
+		return err == nil, false, err
+	}
+	raw, err := p.text(rel)
 	return err == nil, bytes.HasPrefix(raw, []byte(generatedHeader)), err
 }
 
@@ -200,30 +205,37 @@ func checkBackupWorker(source string, c topology.Cluster) error {
 // both, which would widen the job's access and the other's.
 func (p *Plan) refuseOwnTalosAccess() error {
 	dir := filepath.Join(topology.TalosDir(p.root, p.cluster), "patches")
-	return filepath.WalkDir(dir, func(file string, entry fs.DirEntry, err error) error {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil || entry.IsDir() || filepath.Ext(file) != ".yaml" {
-			return err
-		}
-		raw, err := p.files.Text(file)
+	folder := os.DirFS(dir)
+	// The folders that tofu/modules/talos-config reads; like it, Glob follows a link to one.
+	for _, pattern := range []string{"*/*.yaml", "pools/*/*.yaml"} {
+		names, err := fs.Glob(folder, pattern)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(p.root, file)
-		if err != nil {
-			return err
+		for _, name := range names {
+			if info, err := fs.Stat(folder, name); err != nil {
+				return err
+			} else if info.IsDir() {
+				continue
+			}
+			raw, err := p.files.Text(filepath.Join(dir, name))
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(p.root, filepath.Join(dir, name))
+			if err != nil {
+				return err
+			}
+			opens, err := opensTalosAPI(raw)
+			if err != nil {
+				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+			}
+			if opens {
+				return fmt.Errorf("%s gives pods access to the Talos API, and etcd.backups does too: Talos would merge the two, so that each gets the other's roles and namespaces. Take it out of the patch, or do without etcd.backups", filepath.ToSlash(rel))
+			}
 		}
-		opens, err := opensTalosAPI(raw)
-		if err != nil {
-			return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
-		}
-		if opens {
-			return fmt.Errorf("%s gives pods access to the Talos API, and etcd.backups does too: Talos would merge the two, so that each gets the other's roles and namespaces. Take it out of the patch, or do without etcd.backups", filepath.ToSlash(rel))
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 func opensTalosAPI(patch []byte) (bool, error) {

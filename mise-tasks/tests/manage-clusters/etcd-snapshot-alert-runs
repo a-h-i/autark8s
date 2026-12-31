@@ -1,0 +1,80 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the alert EtcdSnapshotMissing on schedules by the minute, the hour and the day"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "kubernetes/etcd-backup/alerts.yaml",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-etcd-snapshot-alert-runs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The rule is evaluated each minute on metrics that are scraped each minute, as in a cluster.
+
+setup() {
+  yq .spec "$BATS_TEST_DIRNAME/../../../kubernetes/etcd-backup/alerts.yaml" >"$BATS_TEST_TMPDIR/rules.yaml"
+}
+
+# job <minutes between runs> <good runs> <minutes> [<due> <age> [<missed>]]: the metrics of a CronJob whose runs take 13 seconds and
+# fail after the good ones. A run is due <due> seconds after a minute, a scrape is <age> seconds old when the rule looks, and each
+# <missed>th scrape fails.
+job() {
+  awk -v every="$(($1 * 60))" -v good="$2" -v minutes="$3" -v due="${4:-0}" -v age="${5:-0}" -v missed="${6:-0}" '
+    function sample(at) { return minute % missed == missed - 1 ? " stale" : at < 0 ? " _" : " " at }
+    BEGIN {
+      if (!missed) missed = minutes + 2
+      for (minute = 0; minute <= minutes; minute++) {
+        now = minute * 60 - age
+        run = now < due ? -1 : int((now - due) / every)
+        done = now - due - run * every >= 13 ? run : run - 1
+        if (done >= good) done = good - 1
+        scheduled = scheduled sample(run < 0 ? -1 : due + run * every)
+        succeeded = succeeded sample(done < 0 ? -1 : due + done * every + 13)
+        next_run = next_run sample(due + (run + 1) * every)
+      }
+      labels = "{namespace=\"etcd-backup\",cronjob=\"etcd-backup\"}"
+      line = "      - { series: \047%s%s\047, values: \047%s\047 }\n"
+      printf line, "kube_cronjob_status_last_schedule_time", labels, scheduled
+      printf line, "kube_cronjob_status_last_successful_time", labels, succeeded
+      printf line, "kube_cronjob_next_schedule_time", labels, next_run
+    }'
+}
+
+# firing <minutes> <from> <to>: the alert fires at that many of the minutes after <from> up to <to>, for the metrics on stdin.
+firing() {
+  local samples='[]'
+  (($1 == 0)) || samples="[{ labels: '{}', value: $1 }]"
+  {
+    printf 'rule_files: [rules.yaml]\nevaluation_interval: 1m\ntests:\n  - interval: 1m\n    input_series:\n'
+    cat
+    printf '    promql_expr_test:\n      - expr: count_over_time(max(ALERTS{alertname="EtcdSnapshotMissing", alertstate="firing"})[%sm:1m])\n        eval_time: %sm\n        exp_samples: %s\n' "$(($3 - $2))" "$3" "$samples"
+  } >"$BATS_TEST_TMPDIR/test.yaml"
+  promtool test rules "$BATS_TEST_TMPDIR/test.yaml"
+}
+
+@test "a job that succeeds every minute is quiet, though a run is under way at each look" {
+  job 1 1000 400 | firing 0 0 400
+}
+
+@test "a job that succeeds every minute is quiet, though the next run is due at each look" {
+  job 1 1000 400 40 50 | firing 0 0 400
+}
+
+@test "a job that succeeds every minute is quiet with scrapes that fail" {
+  job 1 1000 400 0 0 3 | firing 0 0 400
+  job 1 1000 400 40 50 3 | firing 0 0 400
+}
+
+# The first run that fails is due after three good ones; the alert fires within five minutes of the two hours after it, and goes on.
+@test "a job that keeps failing fires, whether it runs each minute, five minutes, hour or day" {
+  local every failed until
+  for every in 1 5 60 1440; do
+    failed=$((3 * every)) until=$((3 * every + 3 * 1440))
+    job "$every" 3 "$until" | firing 0 0 $((failed + 119))
+    job "$every" 3 "$until" | firing $((until - failed - 125)) $((failed + 125)) "$until"
+  done
+}

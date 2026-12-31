@@ -134,6 +134,25 @@ func TestAPatchThatOpensTheTalosAPIIsFoundWhereverItIs(t *testing.T) {
 	}
 }
 
+func TestAPatchThatOpensTheTalosAPIIsFoundBehindALink(t *testing.T) {
+	for link, patch := range map[string]string{
+		"talos/t/patches":              "controlplane/access.yaml",
+		"talos/t/patches/controlplane": "access.yaml",
+	} {
+		t.Run(link, func(t *testing.T) {
+			root := newBackups(t)
+			write(t, root, "shared/"+patch, "apiVersion: v1alpha1\nkind: KubeTalosAPIAccessConfig\n")
+			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(link)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(root, "shared"), filepath.Join(root, link)); err != nil {
+				t.Fatal(err)
+			}
+			refused(t, root, link+"/"+patch)
+		})
+	}
+}
+
 func TestTheSnapshotJobNeedsAWorkerItMayRunOn(t *testing.T) {
 	const pool = "role: worker\n"
 	for effect, runs := range map[string]bool{"NoSchedule": false, "NoExecute": false, "PreferNoSchedule": true} {
@@ -167,6 +186,32 @@ func TestAFileOfTheProjectsOwnIsNeitherReplacedNorRemoved(t *testing.T) {
 		if strings.Contains(path, "etcd-backup") || path == "kubernetes/t/kustomization.yaml" {
 			t.Errorf("the plan changes %s", path)
 		}
+	}
+}
+
+func TestWithoutSnapshotsWhatElseIsAtTheirPathsStays(t *testing.T) {
+	for name, file := range map[string]string{
+		"a file where the folder would be": "kubernetes/t/etcd-backup",
+		"a folder where a file would be":   backupFluxFile + "/own.yaml",
+		"a folder in the folder":           backupSettingsFile + "/own.yaml",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newBackups(t)
+			setCluster(t, root, "", worker)
+			if err := os.RemoveAll(filepath.Join(root, "kubernetes/t/etcd-backup")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, root, file, "kind: Kustomization\n")
+			p, err := forCluster(root, "t", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range p.Paths() {
+				if strings.Contains(path, "etcd-backup") {
+					t.Errorf("the plan changes %s", path)
+				}
+			}
+		})
 	}
 }
 

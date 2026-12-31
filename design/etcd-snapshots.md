@@ -41,11 +41,13 @@ A cluster has a schedule while `etcd.backups` is in its topology file, and nothi
 
 ## The alert
 
-`EtcdSnapshotMissing` holds for a schedule by the hour and by the week, because it compares the job's own times and has no age built in. It fires when one of these has been true for two hours:
+`EtcdSnapshotMissing` holds for any schedule, because it compares the job's own times. It fires when one of these has been true for two hours:
 
 - the last scheduled run is newer than the last success, or there never was one;
 - the next run is overdue;
 - the CronJob's metrics are gone, or it is suspended.
+
+**A success in the last three minutes holds it back.** For a job that runs every minute, the next run is under way or due each time the rule looks, so without this the alert would fire for a healthy one. Three minutes is a scrape, one that failed and the time between two looks. A job that fails has no such success, so the alert comes at most that much later.
 
 **Rejected:** counting the two hours from the last scheduled run. For a job that fails every hour that time is always recent, so the alert would never fire.
 

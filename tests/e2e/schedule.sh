@@ -109,8 +109,8 @@ e2e_judge_schedule_opens() {
 
 # e2e_schedule_by_hand <job>: the page's snapshot before risky work.
 e2e_schedule_by_hand() {
-  e2e_runbook "kubectl -n etcd-backup create job --from=cronjob/etcd-backup $1
-kubectl -n etcd-backup wait --for=condition=Complete job/$1 --timeout=10m"
+  e2e_runbook "kubectl -n etcd-backup create job --from=cronjob/etcd-backup $1 &&
+  kubectl -n etcd-backup wait --for=condition=Complete job/$1 --timeout=10m"
 }
 
 e2e_schedule_encrypts_to() {

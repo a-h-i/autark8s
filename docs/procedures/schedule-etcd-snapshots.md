@@ -15,6 +15,8 @@ Run every command from the project's root.
 
 1. **Decide how long snapshots are kept,** with a lifecycle rule on the bucket. The job deletes nothing.
 
+   - The rule goes by age and also deletes the last snapshot, when no new ones come. Keep them for several times the schedule's interval, and longer than it could take you to notice that they stopped.
+
 2. **State the schedule and the bucket** in `topology/clusters/<cluster>.yaml`:
 
    ```yaml
@@ -47,7 +49,7 @@ Run every command from the project's root.
    - Expected: it says that it adds the job, and whose age keys open a snapshot. The plan changes each control plane's machine config, replaces its `config_iso`, which holds it, and changes no VM.
    - Answer yes. No node restarts.
 
-5. **Commit and push** what it wrote. Flux then starts the job's part, `etcd-backup`:
+5. **Commit and push** what it wrote, with the topology file and the credential's file. Flux then starts the job's part, `etcd-backup`:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -56,19 +58,20 @@ Run every command from the project's root.
 
    - Expected: `READY` is `True` a few minutes after the push.
 
-6. **Take the first snapshot now,** as in the next section, and look for it in the bucket. It shows that the bucket, its key and the way there work, before you count on them.
+6. **Take the first snapshot now,** as in the next section, and look for it in the bucket. It shows that the bucket, its key and the way there work, before you count on them. Neither the job nor the alert shows that a snapshot can be restored, so open one now and then.
 
 ## Before risky work
 
 Run the scheduled job by hand for a snapshot off your hosts, such as before you upgrade a control plane. `<name>` is a name of your own:
 
 ```sh
-kubectl -n etcd-backup create job --from=cronjob/etcd-backup <name>
-kubectl -n etcd-backup wait --for=condition=Complete job/<name> --timeout=10m
+eval "$(autark8s cluster kubeconfig <cluster>)"
+kubectl -n etcd-backup create job --from=cronjob/etcd-backup <name> &&
+  kubectl -n etcd-backup wait --for=condition=Complete job/<name> --timeout=10m
 ```
 
-- Expected: `condition met`.
-- **If it times out, you have no snapshot:** don't start the work you wanted it for. `kubectl -n etcd-backup logs job/<name>` says why.
+- Expected: `condition met`. `already exists` means that the name was used before, and no snapshot was taken: choose another.
+- **If it times out, you have no snapshot:** don't start the work you wanted it for. `kubectl -n etcd-backup logs job/<name>` says why, or, when it has no log, the events that `kubectl -n etcd-backup describe pods -l job-name=<name>` shows.
 
 ## Who can open one
 
@@ -80,12 +83,16 @@ Every admin with an age key in `autark8s.yaml` can. For other keys, list them un
 
 ## When the snapshots stop
 
-`EtcdSnapshotMissing` fires when, for two hours, the last run that was due has not succeeded, or none was started. Look at the last runs and what they printed:
+`EtcdSnapshotMissing` fires when, for two hours, the last run that was due has not succeeded, or none was started, or the cluster's metrics don't arrive. Look at the last runs and what they printed:
 
 ```sh
+eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl -n etcd-backup get cronjob,jobs,pods
 kubectl -n etcd-backup logs -l app.kubernetes.io/name=etcd-backup --tail=20
 ```
+
+- **A failed job without a pod or a log** never got going, and its pod was deleted after an hour. [Run the job by hand](#before-risky-work), and while it waits, read the events in a second shell: `kubectl -n etcd-backup describe pods -l app.kubernetes.io/name=etcd-backup`.
+- **When the last runs succeeded and none is overdue,** the snapshots are fine and the cluster's metrics don't arrive: see [Observability](../capabilities/observability.md).
 
 After the fix, run the job by hand. If the last scheduled run had failed, one that succeeds by hand ends the alert. If none had been started, the alert ends once the schedule runs again.
 

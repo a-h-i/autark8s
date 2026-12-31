@@ -482,8 +482,7 @@ e2e_judge_full_alerts() {
 }
 
 # e2e_full_snapshot_alert no | yes <since>: whether the expression of EtcdSnapshotMissing holds in the cluster's metrics. Yes is through the
-# last four minutes, longer than from one run to the next, since it holds for a moment while a good run is under way; and all of them after
-# <since>, in seconds, since it holds too while there is no job.
+# last four minutes, longer than from one run to the next, and all of them after <since>, in seconds, since it holds too while there is no job.
 e2e_full_snapshot_alert() {
   local expr answer
   [[ $1 == no ]] || (($(date +%s) - $2 > 240)) || return 1
