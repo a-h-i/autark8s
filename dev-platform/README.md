@@ -706,7 +706,7 @@ A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface in the namespace's network, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
-A successful DELETE of an absent target carries `Autark8s-Removed: false`, except for DNS records, whose answer carries `changed`.
+A successful DELETE of an absent target carries `Autark8s-Removed: false`.
 
 A record is `{"name":"k8s.demo.dev.u1000.autark8s.internal","address":"198.51.100.21"}`. A record change always answers with the full name, as in `{"name":"k8s.demo.dev.u1000.autark8s.internal","changed":true}`. A removal also gives the addresses it removed in `"removed":["198.51.100.21"]`. Repeating either operation gives `"changed":false`.
 

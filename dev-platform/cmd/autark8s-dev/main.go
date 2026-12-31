@@ -414,7 +414,8 @@ func (l *commandLine) recordCommand(command string, flags *pflag.FlagSet) reques
 				return err
 			}, err
 		case command == "rm" && len(names) == 1:
-			change, err := client.RemoveRecord(ctx, *namespace, names[0])
+			// The message below stands in for the notice every rm gets.
+			change, err := client.OnNothingRemoved(nil).RemoveRecord(ctx, *namespace, names[0])
 			return func(w io.Writer, asJSON bool) error {
 				if !change.Changed {
 					fmt.Fprintf(l.stderr, "%s has no IPv4 addresses, nothing removed\n", change.Name)
