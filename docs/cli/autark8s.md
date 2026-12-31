@@ -248,6 +248,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 * [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
 * [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -771,6 +772,140 @@ autark8s cluster signal remove <cluster> <signal>... [flags]
 **SEE ALSO**
 
 * [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
+
+## autark8s cluster snapshot
+
+Take a snapshot of a cluster's etcd, open one, and check one before a restore
+
+**Options**
+
+```text
+  -h, --help   help for snapshot
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster snapshot decrypt](#autark8s-cluster-snapshot-decrypt)	 - Write the plain snapshot beside an encrypted one
+* [autark8s cluster snapshot take](#autark8s-cluster-snapshot-take)	 - Save etcd's whole state in an encrypted file, in the current folder
+* [autark8s cluster snapshot verify](#autark8s-cluster-snapshot-verify)	 - Check that a snapshot is whole and the cluster's own, before a restore
+
+## autark8s cluster snapshot decrypt
+
+Write the plain snapshot beside an encrypted one
+
+**Synopsis**
+
+Decrypts and decompresses a snapshot that `autark8s cluster snapshot take` or `talos-backup` wrote, and checks its SHA-256. Writes it beside the file, under the same name without `.zst.age`, for you alone to read, and prints its path. The encrypted file stays as it is.
+
+It never replaces a file, and leaves none when it fails. It needs an age key that the file is encrypted to, from where `sops` finds yours, and no project. In the plain file a cluster's Secrets are still encrypted, and everything else can be read: delete it when it has served.
+
+```text
+autark8s cluster snapshot decrypt <file> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster snapshot decrypt ci-2026-12-30T12:15:00Z.snap.zst.age
+```
+
+**Options**
+
+```text
+  -h, --help   help for decrypt
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+
+## autark8s cluster snapshot take
+
+Save etcd's whole state in an encrypted file, in the current folder
+
+**Synopsis**
+
+Saves the state of the cluster's etcd as `<cluster>-<time>.snap.zst.age` in the current folder, which only you can read, compressed and encrypted to every admin's age key in `autark8s.yaml`. Prints the file's path on stdout, and which control plane it is from on stderr. It changes nothing on the cluster.
+
+It takes the snapshot from a control plane whose etcd has a leader, and checks its SHA-256. When it fails or is interrupted, it leaves no file. Without a leader an etcd may hold old state, so the command refuses; `--node` takes what the control plane you name holds, with or without a leader.
+
+It needs your age key. Until the file is encrypted, the snapshot is in a folder of its own in `TMPDIR`, which only you can read.
+
+```text
+autark8s cluster snapshot take <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster snapshot take ci
+```
+
+**Options**
+
+```text
+  -h, --help          help for take
+      --node string   take it from the control plane of that name, also when its etcd has no leader
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+
+## autark8s cluster snapshot verify
+
+Check that a snapshot is whole and the cluster's own, before a restore
+
+**Synopsis**
+
+Checks a snapshot, encrypted or plain, and exits 1 unless it is whole and this cluster's: its SHA-256 has to match, and a Secret in it has to open with the encryption key in `talos/<cluster>/secrets.sops.yaml`. Then it shows the cluster, etcd's revision, and when the snapshot was taken, which only the file's name can say.
+
+It asks no node, so it works while the cluster is down, and changes nothing. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read.
+
+```text
+autark8s cluster snapshot verify <cluster> <file> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster snapshot verify ci ci-2026-12-30T12:15:00Z.snap.zst.age
+```
+
+**Options**
+
+```text
+  -h, --help   help for verify
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
 
 ## autark8s cluster sync
 

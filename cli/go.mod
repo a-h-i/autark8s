@@ -16,6 +16,8 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/zclconf/go-cty v1.20.1
+	go.etcd.io/bbolt v1.5.1
+	go.etcd.io/etcd/api/v3 v3.7.5
 	go.etcd.io/etcd/etcdutl/v3 v3.7.5
 	go.etcd.io/etcd/server/v3 v3.7.5
 	go.uber.org/zap v1.28.0
@@ -56,8 +58,6 @@ require (
 	github.com/prometheus/procfs v0.21.0 // indirect
 	github.com/russross/blackfriday/v2 v2.1.0 // indirect
 	github.com/xiang90/probing v0.0.0-20221125231312-a49e3df8f510 // indirect
-	go.etcd.io/bbolt v1.5.1 // indirect
-	go.etcd.io/etcd/api/v3 v3.7.5 // indirect
 	go.etcd.io/etcd/client/pkg/v3 v3.7.5 // indirect
 	go.etcd.io/etcd/client/v3 v3.7.5 // indirect
 	go.etcd.io/etcd/pkg/v3 v3.7.5 // indirect

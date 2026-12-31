@@ -68,10 +68,10 @@ func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (C
 		return Certificate{}, fmt.Errorf("no Talos secrets for %s: %s", cluster, bundle)
 	}
 	var pair x509.PEMEncodedCertificateAndKey
-	if pair.Crt, err = bundlePEM(ctx, env, bundle, "certs", "os", "crt"); err != nil {
+	if pair.Crt, err = bundleValue(ctx, env, bundle, "certs", "os", "crt"); err != nil {
 		return Certificate{}, err
 	}
-	if pair.Key, err = bundlePEM(ctx, env, bundle, "certs", "os", "key"); err != nil {
+	if pair.Key, err = bundleValue(ctx, env, bundle, "certs", "os", "key"); err != nil {
 		return Certificate{}, err
 	}
 	ca, err := x509.NewCertificateAuthorityFromCertificateAndKey(&pair)
