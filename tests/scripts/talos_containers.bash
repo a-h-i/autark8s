@@ -61,11 +61,12 @@ new_network() {
 
 # run_container <podman run arguments>: runs one on the cluster's network, in the tests' slice. --timeout and --rm
 # remove the containers of a run that was killed before its teardown. Its log stays out of the journal, which shows an
-# emergency, such as HAProxy's "no server available", on every terminal of the machine.
+# emergency, such as HAProxy's "no server available", on every terminal of the machine. Without fd 3, on which bats waits:
+# aardvark-dns inherits it, and lives until the last container of any test goes.
 run_container() {
   local slice=()
   [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
-  podman run --rm --log-driver k8s-file --timeout "${containers_timeout:-$((300 * slower))}" --network "$name" "${slice[@]}" "$@"
+  podman run --rm --log-driver k8s-file --timeout "${containers_timeout:-$((300 * slower))}" --network "$name" "${slice[@]}" "$@" 3>&-
 }
 
 # start_container <podman run arguments>: starts one in the background.
