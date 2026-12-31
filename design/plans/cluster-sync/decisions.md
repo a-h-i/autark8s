@@ -44,6 +44,21 @@
 - **Proposed (the line lead, 2026-12-31):** a guard that names `host configure` comes first, and the step in a later iteration.
 - **Rejected:** a play with only the bridge, the firewall and the proxy. It is a second way to set up a host, which can drift from the first.
 
+### A sync of one cluster may change another's proxy
+
+- **Decided (the maintainer, 2026-12-31):** `host configure` runs from any sync that needs it. A change to another cluster's proxy means that proxy was out of date.
+- **Rejected:** a guard that refuses it and names the other cluster.
+
+### Nothing checks that the project's files stay the same during a sync
+
+- **Decided (the maintainer, 2026-12-31):** the operator is told not to edit them, as with OpenTofu modules during a run. Today's check goes when `cluster sync` moves to the core.
+- **Rejected:** a guard on every step. Sync does not guard against a full disk of the workstation either.
+
+### OpenTofu's plan waits for a host that is not set up
+
+- **Proposed (the line lead, 2026-12-31):** the preview lists the VMs from the topology, and the plan is made after the hosts' step. It is applied without a second question when it does only what was listed.
+- **Rejected:** a sync that asks for `host configure` first, which is a step of this one.
+
 ### Bootstrapping a cluster is part of a sync
 
 - **Decided (the maintainer, 2026-12-31):** `cluster sync` has a sub-plan for the bootstrap.

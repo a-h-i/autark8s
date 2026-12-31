@@ -43,7 +43,7 @@ flowchart TB
 - **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. The one of `cluster upgrade` always has Kubernetes, and nothing else.
 - **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
-- **The executor** runs the steps one at a time, in the order Kubernetes, DNS, files, machines.
+- **The executor** runs the steps one at a time, in the order of the chain wherever the edges allow it.
 - **Middleware** is a chain of decorators around each step, and gatherers can be decorated too. Strategies, guards and plans are not: they are pure, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
 - **`cluster upgrade` stays a command,** on the same gatherers (those it needs), Kubernetes sub-plan, builder and executor. It asks nothing about an upgrade being due: after a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
@@ -98,7 +98,6 @@ A step has one command and the queries around it:
 | `Run`     | command | after the guards        | `talosctl upgrade-k8s`                                |
 | `Verify`  | query   | after the command       | the version of each kubelet                           |
 
-- **Every step has one guard in common: the project's files are as they were gathered.** Without it, a volume that was put back in the topology during an upgrade would still be deleted.
 - **A `Preview` that fails ends the sync before the question,** as today, with the way on.
 - **A command returns its error and an account of what it did,** which only the report uses.
 - **`Verify` fails on what fails today,** a kubelet on another version. A node that is not `Ready`, or a read that failed, is a warning on a step that is done.
@@ -131,13 +130,11 @@ Each rule of today's version skew guard becomes a guard of its own, on the step 
 | Version policy   | Machines   | versions that Kubernetes does not support together, once the step is done                            |
 | Minor by order   | Machines   | a step that moves a running node to another minor, which only the Kubernetes step does, node by node |
 | No skipped minor | Kubernetes | a file two minors or more ahead                                                                      |
-| Quorum           | Kubernetes | an upgrade of a cluster without etcd's quorum                                                        |
-| Lost node        | Kubernetes | an upgrade beside a node that is lost                                                                |
 | File behind      | the sync   | a file behind a node, when the plan makes and changes no node                                        |
-| Files as read    | every step | a project file that changed since it was gathered                                                    |
 
 - **The version policy is one rule, not one for each way to break it.** It takes the versions the cluster would have after the step, and knows nothing of upgrades or of the plan.
-- **Order is no guard's business.** The Kubernetes sub-plan comes before the machines, so the versions they are judged by are those after the upgrade.
+- **Order is no guard's business.** The Kubernetes sub-plan comes before the machines. Each sub-plan says how it changes the facts, as a pure function, so a guard judges a step by the facts as the steps before it leave them.
+- **A lost node, no quorum and no Cilium yet are no guards.** Sync's strategy leaves the upgrade out, says why, and goes on: the machines step is what makes a lost node again. `cluster upgrade` still only reports them.
 - **Before the question every guard is asked,** and every refusal is shown. Just before a step, the first refusal holds it.
 - **With no node answering, the guards on versions refuse nothing:** recovering a cluster runs through sync.
 - **A guard gives its own way on.** Where two refuse at once, the operator gets both, in the order of the steps.
@@ -165,6 +162,7 @@ What a machine needs next depends on where it stands: on the old version, with t
 ## Rules
 
 - **Only what was shown is run.** A branch is declared in the plan and shown with it. Middleware never adds a step.
+- **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing checks it.
 - **A command is not undone.** A cleanup, such as making a node schedulable again, is a step of its own. It also runs after Ctrl-C.
 - **Every step can be run again.** A new sync gathers again and carries on. After an upgrade that stopped, `cluster upgrade` comes first.
 - **When a step fails, those that depend on it are held and the others go on.** Sync then exits 1, and names what is done, what is held and the way on.
@@ -210,17 +208,18 @@ sequenceDiagram
 
 ## What waits for what
 
-| Sub-plan      | Waits for                                                     | Why                                                                                                                                                                                                         |
-| ------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kubernetes    | nothing                                                       |                                                                                                                                                                                                             |
-| Hosts, before | nothing                                                       | `host configure`: the cluster's bridge and firewall on a host new to it, and its [API proxy](../../networking/api-proxy.md): the new control plane on its own host, and that host as a backup on the others |
-| DNS           | each action for itself, [below](#dns)                         | Its actions differ in what needs them                                                                                                                                                                       |
-| Files         | nothing                                                       | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                                 |
-| Commit        | Files                                                         | The files this sync read or wrote for the cluster                                                                                                                                                           |
-| Push          | Commit, Machines                                              | Flux applies what is pushed, so the nodes it needs exist first                                                                                                                                              |
-| Machines      | Kubernetes, Hosts before, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies                |
-| Hosts, after  | Machines, and five minutes since the API's record changed     | `host configure`: the proxy leaves a host that runs no control plane any more, and the others drop it as a backup. Until the record's time to live has passed, clients still come to it                     |
-| Bootstrap     | each phase for itself, [below](#bootstrap)                    | Cilium, the core policies and Flux, on a cluster that Flux does not manage yet                                                                                                                              |
+| Sub-plan      | Waits for                                                                                          | Why                                                                                                                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Talos         | nothing                                                                                            | A new Kubernetes minor can need the newer Talos                                                                                                                                                             |
+| Kubernetes    | Talos                                                                                              |                                                                                                                                                                                                             |
+| Hosts, before | nothing                                                                                            | `host configure`: the cluster's bridge and firewall on a host new to it, and its [API proxy](../../networking/api-proxy.md): the new control plane on its own host, and that host as a backup on the others |
+| DNS           | each action for itself, [below](#dns)                                                              | Its actions differ in what needs them                                                                                                                                                                       |
+| Files         | nothing                                                                                            | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                                 |
+| Commit        | Files                                                                                              | The files this sync read or wrote for the cluster                                                                                                                                                           |
+| Push          | Commit, Machines                                                                                   | Flux applies what is pushed, so the nodes it needs exist first                                                                                                                                              |
+| Machines      | Talos, Kubernetes, Hosts before, a control plane leaving etcd, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies                |
+| Hosts, after  | Machines, and five minutes since the API's record changed                                          | `host configure`: the proxy leaves a host that runs no control plane any more, and the others drop it as a backup. Until the record's time to live has passed, clients still come to it                     |
+| Bootstrap     | each phase for itself, [below](#bootstrap)                                                         | Cilium, the core policies and Flux, on a cluster that Flux does not manage yet                                                                                                                              |
 
 ### Hosts
 
@@ -231,8 +230,22 @@ The API's record names hosts, and the HAProxy on each host answers. A record wit
 - **Then a step,** which is the whole `host configure`. It does what the topology entails, so a sync has no smaller version of it.
 - **Each host is set up once, and the strategy says when:** before the DNS and the machines where a host gets a control plane or a node, after them where it loses its last control plane. Set up too early, that host would lose its proxy while the API's record still names it.
 - **The sync shows each host's dry run, its storage plan first.** Making the drives match can erase them, so the short dry run always names what would be erased, resized or created.
-- **`host configure` can make the password for the ingest,** which is a file of the project. The guard on the files as read has to know of it.
-- **A reload keeps open connections,** so the other clusters of a host are not disturbed.
+- **It acts for every cluster of the host.** Where another cluster's proxy or bridge changes too, it was behind the topology, and is now in line. The dry run shows it.
+
+### Machines on a host that is not set up
+
+OpenTofu connects to libvirt on each host when it plans, and `host configure` installs libvirt. So on a new host its plan can't be made before the question.
+
+- **The preview then lists the VMs from the topology,** and says that OpenTofu's plan follows once the host is set up.
+- **After the hosts' step sync makes the plan,** and applies it when it only does what the preview listed. Anything more is shown and asked, and with `--apply` it holds the step.
+- **On hosts that are set up nothing changes:** the plan is made before the question and saved.
+
+### A control plane that leaves
+
+- **It leaves etcd before its VM is deleted,** in a step of its own between the API's record and the machines, as [the runbook](../../../docs/runbooks/move-a-control-plane.md) does by hand: a snapshot, the reset, the member gone, the node deleted.
+- **A guard asks first** that every control plane that stays is `Ready` and a member, and that at least one stays.
+- **The reset wipes its disk,** so the dry run always names it.
+- **A plan that adds one and removes another is refused,** with the way on: add it, sync, remove the other, sync. OpenTofu would do both in one apply, and the new member has to join first.
 
 ### Commit and push
 
@@ -279,7 +292,7 @@ The DNS strategy makes a sub-plan for each action, and gives each its own order:
 - **external-dns makes the apps' records,** not sync.
 - **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3.
 
-- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. Talos gets its place in the sketch that comes first.
+- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. A need for a part that is not in this plan is met.
 - **While the machines are held, so is the push.** Flux would apply the files before the nodes they need exist. The commit stays local, and the next sync pushes it.
 
 ## What the operator sees
