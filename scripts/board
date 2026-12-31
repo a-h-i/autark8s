@@ -64,8 +64,8 @@ open before it reaches its limit of open ones.
 
 The dashboard's body is written by this script only. Its state is the JSON in
 the comment at its end, which only an account that may edit the issue can change.
-Two runs that record at the same moment can lose one record: schedule a board's
-scopes apart.
+Two runs that record at the same moment can lose one record, and what it read
+is then read again: schedule a board's scopes apart.
 
 Needs `git`, and `gh`, logged in. BOARDS_FILE names another boards file, and
 TRUSTED_ACCOUNTS another accounts file.
@@ -208,7 +208,7 @@ def commits_after(bookmark, since):
 
 
 def unread(board, scope, bookmark):
-    """What is to take, to skip and queued, and each commit after the bookmark as (oid, keys, keys the board reads).
+    """What is to take, to skip and queued, and each commit after the bookmark as (oid, keys, keys it can't be passed without).
 
     A key is a pull request's number, or the oid of a commit that has none.
     """
@@ -231,9 +231,13 @@ def unread(board, scope, bookmark):
                     item["changedFiles"] <= len(paths)
                     and all(any(fnmatch.fnmatch(path, pattern) for pattern in scope["skip_paths"]) for path in paths)
                 ):
-                    if len(take) < scope["limit"] and key not in read | listed_keys:
+                    if key in read | listed_keys:
+                        continue
+                    if len(take) < scope["limit"]:
                         skip.append(key)
                         listed_keys.add(key)
+                    else:
+                        needed.add(key)
                     continue
             needed.add(key)
             if key in read | listed_keys:

@@ -173,11 +173,15 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   [ "$(numbers take)" = 1 ]
 }
 
-@test "merged leaves a skipped pull request after the last taken one for a later run" {
-  history "$(merged 1 owner a.go)" "$(merged 2 owner a.go)" "$(merged 3 owner README.md)" "$(merged 4 owner a.go)"
+@test "merged leaves a skipped pull request after the last taken one for a later run, which names it" {
+  history "$(merged 1 owner a.go)" "$(merged 2 owner a.go)" "$(merged 3 owner README.md)" "$(COMMIT=4a merged 4 owner a.go)" "$(COMMIT=4b merged 4 owner a.go)"
   board work test-board merged
   [ "$(field skip)" = '[]' ]
   [ "$(field queued)" = 1 ]
+  recorded --seen 1 2
+  [ "$(bookmark)" = '{"commit": "c2", "read": []}' ]
+  board work test-board merged
+  [ "$(field skip)" = '[3]' ]
 }
 
 @test "merged neither gives nor names a pull request of the board's own, and moves past it" {
@@ -238,6 +242,19 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   [ "$(numbers take)" = '1 3' ]
   recorded --seen 1
   [ "$(bookmark)" = '{"commit": "c2", "read": []}' ]
+}
+
+@test "record merged keeps a skipped one the bookmark holds as read, so it is not named again" {
+  history "$(merged 1 owner a.go)" "$(merged 2 owner README.md)"
+  board work test-board merged
+  python3 - "$GH/body.md" <<'PY'
+import pathlib, sys
+pathlib.Path(sys.argv[1]).write_text('<!-- board-state\n{"scopes": {}, "waiting": {}, "bookmark": {"commit": null, "read": [2]}}\n-->\n')
+PY
+  recorded
+  [ "$(bookmark)" = '{"commit": null, "read": [2]}' ]
+  board work test-board merged
+  [ "$(field skip)" = '[]' ]
 }
 
 @test "record merged does not count what work did not give" {
