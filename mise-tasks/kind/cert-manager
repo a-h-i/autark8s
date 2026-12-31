@@ -1,0 +1,62 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="cert-manager in a kind cluster: an annotated Gateway gets its certificate"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/flux-policy.yaml",
+#MISE   "kubernetes/configs/security/**",
+#MISE   "kubernetes/controllers/cilium/**",
+#MISE   "kubernetes/controllers/gateway-api-crds/**",
+#MISE   "kubernetes/controllers/prometheus-operator-crds/**",
+#MISE   "kubernetes/controllers/cert-manager/**",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/configs/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/kind/cert-manager"]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+# shellcheck source=tests/kind/lib.sh
+source tests/kind/lib.sh
+start cert-manager 0 cert-manager prometheus-operator-crds web
+
+apply 180 kubernetes/controllers/gateway-api-crds kubernetes/controllers/prometheus-operator-crds kubernetes/controllers/cert-manager
+released prometheus-operator-crds prometheus-operator-crds
+released cert-manager cert-manager
+
+# The sample project's issuers are accepted, without one that asks an outside certificate authority being made.
+eventually 120 "the sample project's issuers are accepted" \
+  kubectl apply --dry-run=server -f fixture-projects/forgejo/kubernetes/observability/configs/generated/clusterissuers.yaml
+
+cat >"$work/gateway.yaml" <<'YAML'
+apiVersion: v1
+kind: Namespace
+metadata: { name: web }
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: { name: kind-test }
+spec: { selfSigned: {} }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: web, namespace: web, annotations: { cert-manager.io/cluster-issuer: kind-test } }
+spec:
+  gatewayClassName: none
+  listeners:
+    - { name: https, port: 443, protocol: HTTPS, hostname: app.example.com, tls: { certificateRefs: [{ name: app-tls }] } }
+YAML
+eventually 60 "a Gateway names a hostname and an issuer" apply_file "$work/gateway.yaml"
+certificate_names_the_host() {
+  kubectl -n web get secret app-tls -o jsonpath='{.data.tls\.crt}' | base64 -d >"$work/tls.crt" \
+    && openssl x509 -in "$work/tls.crt" -noout -ext subjectAltName | grep -F 'DNS:app.example.com'
+}
+eventually 120 "the Secret the Gateway names holds a certificate for its hostname" certificate_names_the_host
+
+mkdir -p .cache/kind
+echo passed >.cache/kind/cert-manager

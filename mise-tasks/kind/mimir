@@ -1,0 +1,194 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Mimir in a kind cluster: each tenant's samples and alerts"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/flux-policy.yaml",
+#MISE   "tests/kind/receiver.py",
+#MISE   "dev-platform/internal/engine/s3.go",
+#MISE   "kubernetes/configs/security/**",
+#MISE   "kubernetes/controllers/cilium/**",
+#MISE   "kubernetes/controllers/gateway-api-crds/**",
+#MISE   "kubernetes/controllers/prometheus-operator-crds/**",
+#MISE   "kubernetes/controllers/cert-manager/**",
+#MISE   "kubernetes/controllers/trust-roots/**",
+#MISE   "kubernetes/apps/lgtm/**",
+#MISE   "fixture-projects/forgejo/kubernetes/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/kind/mimir"]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+# shellcheck source=tests/kind/lib.sh
+source tests/kind/lib.sh
+receiver_image=docker.io/library/python:3.13.18-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+s3_image=$(sed -n 's/^const S3Image = "\(.*\)"$/\1/p' dev-platform/internal/engine/s3.go)
+[[ -n $s3_image ]] || {
+  echo "dev-platform/internal/engine/s3.go names no S3Image" >&2
+  exit 1
+}
+sample=fixture-projects/forgejo/kubernetes/observability/apps/lgtm
+# Two workers, since Mimir's pods reserve more than one node has.
+start mimir 2 lgtm trust-manager cert-manager
+
+apply 180 kubernetes/controllers/gateway-api-crds kubernetes/controllers/prometheus-operator-crds kubernetes/controllers/cert-manager
+released prometheus-operator-crds prometheus-operator-crds
+released cert-manager cert-manager
+
+# The sample project's root is the run's own, which signs the object store's certificate.
+step "trust-manager gets the project's root"
+kubectl create namespace trust-manager >/dev/null
+kubectl -n trust-manager create configmap project-roots --from-file=roots.pem="$work/ca.crt" >/dev/null
+apply 300 kubernetes/controllers/trust-roots
+released trust-manager trust-manager
+
+step "the object store and the receiver of the alerts run"
+s3_host=$(yq --expression .data.S3_ENDPOINT "$sample/object-storage.yaml")
+s3_region=$(yq --expression .data.S3_REGION "$sample/object-storage.yaml")
+bucket=$(yq --expression .data.S3_BUCKET_MIMIR "$sample/object-storage.yaml")
+mkdir "$work/s3"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=s3 \
+  -keyout "$work/s3/rustfs_key.pem" -out "$work/s3.csr" 2>/dev/null
+openssl x509 -req -in "$work/s3.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -days 2 \
+  -extfile <(echo "subjectAltName=DNS:$s3_host,DNS:*.$s3_host") -out "$work/s3/rustfs_cert.pem" 2>/dev/null
+printf kind-test >"$work/s3/access-key"
+openssl rand -hex 20 | tr -d '\n' >"$work/s3/secret-key"
+chmod -R a+rX "$work/s3"
+container s3 --user 0 --volume "$work/s3:/etc/s3:ro,z" --tmpfs /data \
+  --env RUSTFS_CONSOLE_ENABLE=false --env RUSTFS_CHECK_UPDATE=false --env RUSTFS_OBS_LOG_DIRECTORY= \
+  --env "RUSTFS_REGION=$s3_region" --entrypoint /usr/bin/rustfs "$s3_image" \
+  server --address=0.0.0.0:443 "--server-domains=$s3_host" --tls-path=/etc/s3 \
+  --access-key-file=/etc/s3/access-key --secret-key-file=/etc/s3/secret-key /data
+cp tests/kind/receiver.py "$work/receiver.py"
+chmod a+r "$work/receiver.py"
+container receiver --volume "$work/receiver.py:/receiver.py:ro,z" "$receiver_image" python -u /receiver.py
+s3_address=$(address_of s3)
+receiver_address=$(address_of receiver)
+create_bucket() {
+  curl --fail --silent --show-error --cacert "$work/ca.crt" --resolve "$bucket.$s3_host:443:$s3_address" \
+    --aws-sigv4 "aws:amz:$s3_region:s3" --user "kind-test:$(<"$work/s3/secret-key")" -X PUT "https://$bucket.$s3_host/"
+}
+eventually 60 "the object store has Mimir's bucket" create_bucket
+
+# The names the sample project's policies allow resolve to the two containers.
+step "the cluster's DNS answers for the outside services"
+kubectl -n kube-system get configmap coredns -o json \
+  | jq --arg s3 "$s3_address" --arg receiver "$receiver_address" --arg host "$s3_host" '.data.Corefile += "
+example.com:53 {
+  template IN A \($host) {
+    answer \"{{ .Name }} 5 IN A \($s3)\"
+  }
+  template IN AAAA example.com {
+    rcode NOERROR
+  }
+  hosts {
+    \($receiver) deadman.example.com
+  }
+}
+hooks.slack.com:53 {
+  template IN AAAA hooks.slack.com {
+    rcode NOERROR
+  }
+  hosts {
+    \($receiver) hooks.slack.com
+  }
+}
+"' | kubectl apply -f - >/dev/null 2>&1
+kubectl -n kube-system rollout restart deployment/coredns >/dev/null
+eventually 120 "CoreDNS is back" kubectl -n kube-system rollout status deployment/coredns --timeout=2s
+
+step "the sample project's manifests are built"
+# The sample project's kubernetes/ folder, with the platform's in place, as `autark8s cluster sync` leaves it.
+project=$work/project/kubernetes
+mkdir -p "$project/observability/apps" "$project/autark8s/apps" "$project/autark8s/controllers"
+cp -R fixture-projects/forgejo/kubernetes/settings "$project/settings"
+cp fixture-projects/forgejo/kubernetes/observability/cluster-vars.yaml "$project/cluster-vars.yaml"
+cp -R "$sample" "$project/observability/apps/lgtm"
+cp -R kubernetes/apps/lgtm "$project/autark8s/apps/lgtm"
+cp -R kubernetes/controllers/trust-roots "$project/autark8s/controllers/trust-roots"
+printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - observability/apps/lgtm\ncomponents:\n  - autark8s/controllers/trust-roots/callers\n' \
+  >"$project/kustomization.yaml"
+build "$project" >"$work/all.yaml"
+# Mimir's part of the stack: the other stores, Grafana, and what needs a gateway or an issuer are left out.
+yq --expression 'select((.metadata.namespace == "lgtm" or (.kind == "Namespace" and .metadata.name == "lgtm"))
+  and .kind != "Secret" and .kind != "Certificate" and .kind != "ResourceSet" and .kind != "ResourceSetInputProvider"
+  and (.apiVersion | test("^gateway\.") | not)
+  and ((.kind != "HelmRelease" and .kind != "OCIRepository") or .metadata.name == "mimir"))' "$work/all.yaml" >"$work/mimir.yaml"
+# Flux substitutes the cluster's settings into all that doesn't turn it off.
+vars=()
+mapfile -t vars < <({
+  kustomize build "$project/settings"
+  echo ---
+  cat "$project/cluster-vars.yaml"
+} | yq -N -r --expression 'select(.kind == "ConfigMap") | .data | to_entries | .[] | .key + "=" + .value')
+disabled='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
+yq --expression "select($disabled | not)" "$work/mimir.yaml" | env "${vars[@]}" flux envsubst --strict >"$work/substituted.yaml"
+yq --expression "select($disabled)" "$work/mimir.yaml" >"$work/as-written.yaml"
+# The periods each store keeps, which the Flux Operator renders in a cluster.
+yq --expression 'select(.kind == "ResourceSet" and .metadata.name == "retention")' "$work/all.yaml" >"$work/rset.yaml"
+yq --expression 'select(.kind == "ResourceSetInputProvider" and .metadata.name == "retention")' "$work/all.yaml" >"$work/inputs.yaml"
+flux-operator build rset -f "$work/rset.yaml" --inputs-from-provider "$work/inputs.yaml" >"$work/retention.yaml"
+
+step "Mimir is installed with the sample project's config"
+kubectl create namespace lgtm >/dev/null
+kubectl -n lgtm apply -f "$work/retention.yaml" >/dev/null
+kubectl -n lgtm create secret generic observability-s3 \
+  --from-literal=AWS_ACCESS_KEY_ID=kind-test --from-file=AWS_SECRET_ACCESS_KEY="$work/s3/secret-key" >/dev/null
+tenants=()
+for config in "$sample"/generated/alertmanager/*.yaml; do
+  tenant=${config##*/}
+  tenants+=("${tenant%.yaml}")
+done
+slack=()
+for tenant in "${tenants[@]}"; do slack+=("--from-literal=$tenant=http://hooks.slack.com:443/services/$tenant"); done
+kubectl -n lgtm create secret generic alertmanager-slack "${slack[@]}" >/dev/null
+kubectl -n lgtm create secret generic alertmanager-dead-mans-switch \
+  --from-literal=url=http://deadman.example.com:443/ping >/dev/null
+eventually 60 "Mimir's manifests are applied" apply_file "$work/substituted.yaml"
+eventually 60 "Mimir's release is applied" apply_file "$work/as-written.yaml"
+released lgtm mimir
+eventually 300 "every pod of Mimir is ready" kubectl -n lgtm wait pod --all --for=condition=Ready --timeout=30s
+
+forward lgtm deployment/mimir-gateway 8080
+# as <tenant> <curl arguments...>
+as() {
+  local tenant=$1
+  shift
+  curl --fail --silent --show-error --max-time 20 -H "X-Scope-OrgID: $tenant" "$@"
+}
+write_sample() {
+  as ci -H 'Content-Type: application/json' "$forwarded/otlp/v1/metrics" --data-binary \
+    '{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"kind_test_sample","gauge":{"dataPoints":[{"timeUnixNano":"'"$(date +%s)"'000000000","asDouble":42}]}}]}]}]}'
+}
+query() { as "$1" "$forwarded/prometheus/api/v1/query?query=kind_test_sample"; }
+ci_reads_it() { query ci | jq -e '.data.result | map(.value[1]) == ["42"]'; }
+production_finds_nothing() { query production | jq -e '.status == "success" and .data.result == []'; }
+eventually 120 "the tenant ci writes a sample" write_sample
+eventually 120 "the tenant ci reads the same value back" ci_reads_it
+eventually 60 "the tenant production finds nothing" production_finds_nothing
+
+write_rule() {
+  printf 'name: kind-test\ninterval: 10s\nrules:\n  - alert: KindTest_%s\n    expr: vector(1)\n    labels: { severity: critical }\n' "$1" \
+    | as "$1" -H 'Content-Type: application/yaml' --data-binary @- "$forwarded/prometheus/config/v1/rules/kind-test"
+}
+for tenant in "${tenants[@]}"; do
+  eventually 120 "the tenant $tenant has a rule that fires" write_rule "$tenant"
+done
+# alerts <tenant>: the names of the test's alerts that reached that tenant's address, one a line.
+alerts() {
+  docker logs "$name-receiver" 2>/dev/null \
+    | jq -r --arg path "/services/$1" 'select(.path == $path and .host == "hooks.slack.com:443") | .body | scan("KindTest_[a-z]+")' | sort -u
+}
+reached() { [[ $(alerts "$1") == "KindTest_$1" ]]; }
+for tenant in "${tenants[@]}"; do
+  eventually 300 "the tenant $tenant's alert reaches its own address" reached "$tenant"
+done
+
+mkdir -p .cache/kind
+echo passed >.cache/kind/mimir

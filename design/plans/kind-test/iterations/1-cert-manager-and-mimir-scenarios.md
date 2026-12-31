@@ -6,7 +6,7 @@ For [#2216](https://github.com/a-h-i/autark8s/issues/2216), with #2217 and #2218
 
 ## cert-manager
 
-```
+```gherkin
 Scenario: A Gateway that asks for a certificate gets one
   Given cert-manager is installed and healthy
   And a Gateway names a hostname and an issuer
@@ -16,7 +16,7 @@ Scenario: A Gateway that asks for a certificate gets one
 
 ## Mimir
 
-```
+```gherkin
 Scenario: What a tenant writes comes back to that tenant only
   Given Mimir is installed with a sample project's config, and healthy
   When the tenant ci writes a sample
@@ -31,7 +31,7 @@ Scenario: Each tenant's alert reaches where its config sends it
 
 ## The test itself
 
-```
+```gherkin
 Scenario: A change runs only the components it can affect
   Given both components passed before
   When a change touches Mimir's version and nothing cert-manager reads
@@ -52,7 +52,7 @@ Scenario: A failed run says what was wrong
 
 It would double Mimir's time on every run, so it is run before the test merges and not kept.
 
-```
+```gherkin
 Scenario: A config that Mimir refuses fails the test
   Given the Alertmanager config from before #183 was fixed
   When Mimir starts with it, and every pod is healthy

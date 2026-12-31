@@ -9,6 +9,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the VM tests start throwaway QEMU VMs, and need KVM;
   - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;
   - the ADI bridge's live test makes a kind cluster;
+  - the [kind tests](#the-kind-tests) make one for each component;
   - [completion-container](../../mise-tasks/tests/manage-projects/completion-container) makes a project, and presses Tab in bash, zsh and fish with the real mise in rootless podman;
   - [kubeconfig-containers](../../mise-tasks/tests/manage-clusters/kubeconfig-containers) starts three Talos control planes and the API proxy in rootless podman, removes the first one by name, and runs `cluster kubeconfig`;
   - [snapshot-containers](../../mise-tasks/tests/manage-clusters/snapshot-containers) starts a control plane and an S3 server in rootless podman, and holds `cluster snapshot verify` and `decrypt` to real files: one of `cluster snapshot take`, and two that the released `talos-backup` uploads, for a post-quantum age key and a classic one;
@@ -55,11 +56,22 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 - **Contributor scripts on a Mac are best effort:** no job runs this repository's tasks, checks or script tests there, and a fault is fixed when somebody reports it.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
+### The kind tests
+
+A component's kind test runs it from our own manifests in a throwaway cluster, with a sample project's config, and has it do its job once. It catches what no check that reads files can, such as a new version that refuses our config while every pod is healthy.
+
+- **One task for each component,** in [mise-tasks/kind/](../../mise-tasks/kind/): `mise run kind:mimir`. It needs docker, takes minutes, and removes its cluster and containers when it ends.
+- **What each cluster has:** Cilium with the platform's values, the platform's network policies, and Flux's source and helm controllers ([tests/kind/lib.sh](../../tests/kind/lib.sh)).
+- **A pass is stored,** so a change runs only the components whose sources it touches.
+- **In CI** each is a job of `check`, on pull requests, on `main` and at night. The pre-push hook and `mise run test` leave them out.
+- **Every component in `kubernetes/` has one or is left out** for a reason, in [tests/kind/left-out](../../tests/kind/left-out): the `kind-components` check.
+
 ## 3. What the tests can't show
 
 Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run, as [live-proofs.md](live-proofs.md) says.
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
+- **What a kind test leaves out:** an upgrade with data in place, a certificate authority outside the cluster, and what kind forces: its own node image instead of Talos, and four of Cilium's settings.
 - **What a kubeconfig from a lost control plane's cluster can do.** `kubeconfig-containers` shows that real Talos takes `127.0.0.1` as the control plane that took the connection, that `cluster kubeconfig` gets a kubeconfig through the proxy's config with the first one gone, and that the request without `--nodes 127.0.0.1` fails. Only [`tests/e2e/run lost3`](dev-platform-tests.md#the-lost3-stage) shows:
   - that the kubeconfig works, as `kubectl get nodes` answers;
   - that etcd keeps quorum and the lost control plane can be replaced;
@@ -67,7 +79,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - the proxy as a host runs it, with its package and SELinux, its failover between hosts, and real DNS.
 - **`talos-backup` inside a cluster.** `snapshot-containers` runs it beside one control plane. It shows no job, network policy or Talos ServiceAccount, no snapshot of several control planes, and no Cilium settings in a snapshot.
 - **What an upgrade does to a real cluster.** `upgrade-containers` shows every component on the new version, on `talosctl gen config`'s flannel and kube-proxy. It shows no workload, pod or Service network, no Cilium, no interrupted or refused upgrade, and no `cluster sync`. [`tests/e2e/run upgrade`](dev-platform-tests.md#the-upgrade-stage) runs on VMs, by hand.
-- **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them in CI. By hand, `tests/e2e/run cluster` applies the small cluster's platform manifests through Flux on Talos VMs, and the ADI bridge's live test applies its own in kind.
+- **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them in CI but those the [kind tests](#the-kind-tests) install. By hand, `tests/e2e/run cluster` applies the small cluster's platform manifests through Flux on Talos VMs, and the ADI bridge's live test applies its own in kind.
 - **A wipe of real drives.** The VM test reads a wiped disk from outside. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS scenarios install on virtio drives, so no install that runs on BIOS has an NVMe drive. A host installed with UEFI on NVMe drives is started with BIOS.

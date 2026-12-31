@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+#MISE description="Every component in kubernetes/ has a kind test, or is left out for a reason"
+#MISE tags=["check"]
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+
+# The components: each folder of kubernetes/ but the cluster's wiring and configs, with apps/ and controllers/ taken
+# folder by folder, and the stack apps/lgtm too. A component's test is mise-tasks/kind/<its folder's name>.
+components() {
+  local folder
+  for folder in kubernetes/*/ kubernetes/{apps,controllers}/*/ kubernetes/apps/lgtm/*/; do
+    [[ -d $folder ]] || continue
+    folder=${folder#kubernetes/}
+    case ${folder%/} in
+      apps | apps/lgtm | cluster | configs | controllers) ;;
+      *) echo "${folder%/}" ;;
+    esac
+  done
+}
+
+check_kind_components() {
+  local status=0 found component reason task name tested=" "
+  local -A left=()
+  while IFS=': ' read -r component reason; do
+    [[ -z $component || $component == \#* ]] && continue
+    [[ -n $reason ]] || {
+      echo "tests/kind/left-out: $component names no issue or reason"
+      status=1
+    }
+    left[$component]=1
+  done <tests/kind/left-out
+  found=$(components)
+  while read -r component; do
+    name=${component##*/}
+    if [[ -x mise-tasks/kind/$name ]]; then
+      tested+="$name "
+      [[ -z ${left[$component]:-} ]] || {
+        echo "tests/kind/left-out: $component is left out, and has the test mise-tasks/kind/$name"
+        status=1
+      }
+    elif [[ -z ${left[$component]:-} ]]; then
+      echo "kubernetes/$component has no kind test: add mise-tasks/kind/$name, or a line in tests/kind/left-out"
+      status=1
+    fi
+    unset "left[$component]"
+  done <<<"$found"
+  for component in ${left[@]+"${!left[@]}"}; do
+    echo "tests/kind/left-out: there is no component kubernetes/$component"
+    status=1
+  done
+  for task in mise-tasks/kind/*; do
+    [[ -e $task && $tested != *" ${task##*/} "* ]] || continue
+    echo "$task: there is no component of that name in kubernetes/"
+    status=1
+  done
+  return "$status"
+}
+
+run_check kind-components "$@"
