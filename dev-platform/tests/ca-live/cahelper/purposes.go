@@ -38,6 +38,8 @@ type purposeCase struct {
 	gnutls  []string
 	nss     string
 	accept  bool
+	// accepting are the verifiers that accept the leaf although they should not; one that refuses it fails the proof.
+	accepting []string
 }
 
 const (
@@ -63,6 +65,7 @@ func purposeCases(uid, other uint32) []purposeCase {
 	return []purposeCase{
 		accepted,
 		dnsCase("bad-dns", "example.com"),
+		wildcardNameCase(),
 		dnsCase("other-user", hostOf(other)),
 		dnsCase("look-alike", "x"+protocol.UserSuffix(uid)),
 		dnsCase("all-users", strings.SplitN(protocol.UserSuffix(uid), ".", 2)[1]),
@@ -93,6 +96,14 @@ func purposeCases(uid, other uint32) []purposeCase {
 func dnsCase(name, host string) purposeCase {
 	return purposeCase{name: name, leaf: x509.Certificate{DNSNames: []string{host}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, goUsage: "server", goName: host,
 		openssl: []string{"-purpose", "sslserver", "-verify_hostname", host}, gnutls: []string{"--verify-hostname", host, "--verify-purpose", oidServer}, nss: "V"}
+}
+
+// wildcardNameCase is a server leaf with a wildcard common name and no DNS name, which OpenSSL does not hold to the limit.
+func wildcardNameCase() purposeCase {
+	c := dnsCase("wildcard-cn", "www.example.com")
+	c.leaf.DNSNames, c.leaf.Subject = nil, pkix.Name{CommonName: "*.example.com"}
+	c.accepting = []string{"openssl"}
+	return c
 }
 
 // ipv4Case is a server leaf for one IPv4 address.
@@ -209,6 +220,14 @@ func purposeProof(signer ca, other uint32) (passed, failed, left int) {
 			}
 			what := fmt.Sprintf("%s %s the %s leaf", verifier, verb(c.accept), c.name)
 			switch {
+			case slices.Contains(c.accepting, verifier):
+				if accepted {
+					left++
+					fmt.Printf("left  %s accepts the %s leaf: a known gap\n", verifier, c.name)
+				} else {
+					failed++
+					fmt.Printf("FAIL  %s now refuses the %s leaf, which it accepted: correct what the pages say\n", verifier, c.name)
+				}
 			case accepted == c.accept:
 				passed++
 				fmt.Printf("ok    %s\n", what)

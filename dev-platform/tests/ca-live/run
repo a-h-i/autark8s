@@ -23,9 +23,10 @@
 #   user's name and refuse leaves for example.com, a name of another user, a name that only ends like the suffix,
 #   autark8s.internal, another .internal name, documentation, private and public IPv4 addresses, IPv6 addresses (the
 #   loopback, a global one, and IPv4-mapped forms), an email address, code signing, a client by its subject or by a name
-#   of the user, and a public URI; Fedora's store keeps the root out of its email and code-signing
+#   of the user, a public URI, and a wildcard common name with no DNS name; Fedora's store keeps the root out of its email and code-signing
 #   bundles; Debian's has one bundle for every purpose. Java accepting the code-signing and client leaves, since it does not check a CA's purpose, and OpenSSL
-#   accepting the code-signing leaf through its default paths, which hold the TLS roots, are reported as known gaps
+#   accepting the code-signing leaf through its default paths, which hold the TLS roots, are reported as known gaps,
+#   as is OpenSSL accepting the wildcard common name
 # - the root daemon refuses keys outside the rule: none, bytes that are not a key, a key with bytes after it, a PEM key,
 #   an RSA, an Ed25519 and a P-384 key; the store is unchanged after them
 # - a second user, a numeric ID with no account, gets a root of its own beside the first user's; of two requests it sends
