@@ -40,8 +40,9 @@
 ### The hosts are part of the plan
 
 - **Decided (the maintainer, 2026-12-31):** the API's record is worth nothing without the hosts' HAProxy, so a sync has to take the hosts into account.
-- **Proposed (the line lead, 2026-12-31):** first as a guard that names `host configure`, then as a step with a play of its own for the bridge, the firewall and the proxy.
-- **Rejected:** running the whole of `host configure` from a sync. It also sets up storage, the boot loader and SSH.
+- **Decided (the maintainer, 2026-12-31):** a sync always runs the full `host configure`, which does what the topology entails.
+- **Proposed (the line lead, 2026-12-31):** a guard that names `host configure` comes first, and the step in a later iteration.
+- **Rejected:** a play with only the bridge, the firewall and the proxy. It is a second way to set up a host, which can drift from the first.
 
 ### `cluster upgrade` stays, on the same parts
 
