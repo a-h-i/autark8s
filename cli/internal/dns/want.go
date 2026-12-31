@@ -47,7 +47,7 @@ type Wanted struct {
 	Cluster string
 	// Zones are the zones the cluster writes its names in.
 	Zones []Zone
-	// Domain is the zone of the domain when sync makes it and it is none of Zones: the cluster gets no right to write it.
+	// Domain is the zone of the domain when sync makes it. The cluster writes to it only when it is in Zones too.
 	Domain *Zone
 	// Manual are the infra records the operator makes, when the project names no infra provider.
 	Manual []Record
@@ -87,7 +87,7 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 				return w, fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
 			}
 			var err error
-			if zone, err = projectZone(d, name); err != nil {
+			if zone, err = projectZone(d, name, z.Provider, z.Parent); err != nil {
 				return w, err
 			}
 		}
@@ -112,29 +112,34 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 	return w, nil
 }
 
-// inOrder are all the zones, each after its parent, so a zone exists before a delegation is written into it.
+// inOrder are all the zones, each once: the domain's after the zones above it, which may hold its delegation, and before the rest.
 func (w Wanted) inOrder() []Zone {
-	left := slices.Clone(w.Zones)
-	if w.Domain != nil {
-		left = slices.Insert(left, 0, *w.Domain)
+	if w.Domain == nil {
+		return w.Zones
 	}
-	var order []Zone
-	for len(left) > 0 {
-		next := slices.IndexFunc(left, func(z Zone) bool {
-			return !slices.ContainsFunc(left, func(other Zone) bool { return other.Name == z.Parent && other.Provider == z.ParentProvider })
-		})
-		order = append(order, left[next])
-		left = slices.Delete(left, next, next+1)
+	var above, rest []Zone
+	for _, z := range w.Zones {
+		switch {
+		case strings.HasSuffix(w.Domain.Name, "."+z.Name):
+			above = append(above, z)
+		case !w.isDomain(z):
+			rest = append(rest, z)
+		}
 	}
-	return order
+	return slices.Concat(above, []Zone{*w.Domain}, rest)
 }
 
 // writer is the principal that sync grants the zone to, or "".
 func (w Wanted) writer(z Zone) string {
-	if w.Domain != nil && z.Name == w.Domain.Name {
+	if w.isDomain(z) && !slices.ContainsFunc(w.Zones, w.isDomain) {
 		return ""
 	}
 	return w.Writers[z.Provider]
+}
+
+// isDomain says the zone is the one sync makes for the domain.
+func (w Wanted) isDomain(z Zone) bool {
+	return w.Domain != nil && z.Name == w.Domain.Name && z.Provider == w.Domain.Provider
 }
 
 // held is each zone with the provider and the name it writes under.
@@ -189,8 +194,8 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 		z = Zone{Name: zone, Provider: d.Infra.Provider, Records: []Record{api}, Make: true, Parent: d.Infra.Zone, ParentProvider: d.Infra.Provider, DelegationOwner: clusterOwner(c.Name)}
 	}
 	w.Zones = append(w.Zones, z)
-	if z.Make && d.InfraParent() != "" && !slices.Contains(c.DNS.AppZones, d.Infra.Zone) {
-		domain, err := projectZone(d, d.Infra.Zone)
+	if z.Make && d.Infra.Parent != "" {
+		domain, err := projectZone(d, d.Infra.Zone, d.Infra.Provider, d.Infra.Parent)
 		if err != nil {
 			return err
 		}
@@ -199,13 +204,12 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 	return nil
 }
 
-// projectZone is a zone of dns.zones that sync makes, delegated from its parent.
-func projectZone(d project.DNS, name string) (Zone, error) {
-	z := d.Zones[name]
+// projectZone is a zone of the project that sync makes, delegated from its parent in dns.zones.
+func projectZone(d project.DNS, name, provider, parent string) (Zone, error) {
 	if _, err := markerName(name, "NS"); err != nil {
 		return Zone{}, err
 	}
-	return Zone{Name: name, Provider: z.Provider, Make: true, Parent: z.Parent, ParentProvider: d.Zones[z.Parent].Provider, DelegationOwner: projectOwner}, nil
+	return Zone{Name: name, Provider: provider, Make: true, Parent: parent, ParentProvider: d.Zones[parent].Provider, DelegationOwner: projectOwner}, nil
 }
 
 // apiRecord is the API's name with the public address of each host that runs a control plane.

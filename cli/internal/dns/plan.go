@@ -23,7 +23,9 @@ const ttl = 300
 // makes the changes, in the order Print shows them.
 type Plan struct {
 	cluster string
-	steps   []step
+	// domain is the name of the zone sync makes for the domain, or "".
+	domain string
+	steps  []step
 	// cleanups delete, last, the cluster's own marked sets that it no longer wants, by zone.
 	cleanups []zoneChanges
 	manual   []Record
@@ -87,6 +89,9 @@ type zoneChanges struct {
 // newPlan lists what the providers hold for each zone of w, through drivers, by provider, each logged in.
 func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, error) {
 	p := Plan{cluster: w.Cluster, manual: w.Manual}
+	if w.Domain != nil {
+		p.domain = w.Domain.Name
+	}
 	lists := &listings{}
 	wanted := map[place][]owned{} // the sets the cluster wants in each zone
 	for _, z := range w.inOrder() {
@@ -204,8 +209,8 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 		t.delegate = &delegation{parent: z.Parent, driver: drivers[z.ParentProvider], owner: z.DelegationOwner, nameServers: zone.GetNameServers()}
 		t.delegate.listed, err = lists.list(ctx, t.delegate.driver, z.Parent)
 		if notFound(err) && z.DelegationOwner == clusterOwner(p.cluster) && canStateParent(z.Parent) {
-			// The parent of the cluster's own zone is the zone of the domain, which sync makes when dns.zones gives it a parent.
-			return t, fmt.Errorf("there is no zone %s at %s: make it there and delegate it from its parent, or state it in dns.zones with the provider %s and a parent for sync to make it, then run sync again", z.Parent, z.ParentProvider, z.ParentProvider)
+			// The parent of the cluster's own zone is the zone of the domain, which sync makes with dns.infra.parent.
+			return t, fmt.Errorf("there is no zone %s at %s: make it there and delegate it from its parent, or set dns.infra.parent to a zone of dns.zones above it for sync to make it, then run sync again", z.Parent, z.ParentProvider)
 		}
 		if notFound(err) {
 			return t, missingZone(z.Parent, z.ParentProvider)
@@ -221,7 +226,7 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 		return t, err
 	}
 	listed, err := lists.list(ctx, d, z.Name)
-	if notFound(err) && (z.Below != "" || !d.Has(sdk.Zones) || !canStateParent(z.Name)) {
+	if notFound(err) && (z.Below != "" || !d.Has(sdk.Zones) || !canStateParent(z.Name) || z.Name == p.domain) {
 		return t, missingZone(z.Name, z.Provider)
 	}
 	if notFound(err) {

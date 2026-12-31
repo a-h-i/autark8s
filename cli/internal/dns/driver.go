@@ -208,7 +208,7 @@ func openAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluste
 		}
 	}
 	// The parent of the zone of the domain is written only when sync can make that zone.
-	if parent := d.InfraParent(); parent != "" && drivers[d.Infra.Provider] != nil && drivers[d.Infra.Provider].Has(sdk.Zones) {
+	if parent := d.Infra.Parent; parent != "" && drivers[d.Infra.Provider] != nil && drivers[d.Infra.Provider].Has(sdk.Zones) {
 		if err := open(d.Zones[parent].Provider); err != nil {
 			return nil, err
 		}

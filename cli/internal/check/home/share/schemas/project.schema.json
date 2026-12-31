@@ -104,13 +104,14 @@
           }
         },
         "infra": {
-          "description": "The domain every cluster's names are under, <cluster>.<zone>, which autark8s cluster sync writes to each cluster as DNS_DOMAIN, and the provider that serves it; without a provider autark8s cluster sync prints the infra records to make",
+          "description": "The domain every cluster's names are under, <cluster>.<zone>, which autark8s cluster sync writes to each cluster as DNS_DOMAIN, the provider that serves it, and the zone of dns.zones above it that autark8s cluster sync delegates it from when it makes the domain's zone; without a provider autark8s cluster sync prints the infra records to make, and without a parent the domain's zone is yours to make",
           "type": "object",
           "additionalProperties": false,
           "required": ["zone"],
           "properties": {
             "zone": { "$ref": "#/$defs/zoneName" },
-            "provider": { "$ref": "#/$defs/dnsProviderName" }
+            "provider": { "$ref": "#/$defs/dnsProviderName" },
+            "parent": { "$ref": "#/$defs/zoneName" }
           }
         },
         "providers": {
@@ -145,7 +146,7 @@
           }
         },
         "zones": {
-          "description": "The app zones clusters name in their dns.app_zones, and the zone of dns.infra.zone when autark8s makes it. A zone with a parent is made by autark8s cluster sync and delegated from it; one without exists already and gets only autark8s's marked records",
+          "description": "The app zones clusters name in their dns.app_zones. A zone with a parent is made by autark8s cluster sync and delegated from it; one without exists already and gets only autark8s's marked records",
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/zoneName" },
           "additionalProperties": {

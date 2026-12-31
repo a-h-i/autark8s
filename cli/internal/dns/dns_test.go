@@ -316,7 +316,7 @@ func TestSyncRefusesAMissingZoneWithTheWayOnThatWorks(t *testing.T) {
 		want                        string
 	}{
 		{"the domain's, on a driver that can make zones", "zones", "infra.example.com", nil,
-			"there is no zone infra.example.com at main: make it there and delegate it from its parent, or state it in dns.zones with the provider main and a parent for sync to make it, then run sync again"},
+			"there is no zone infra.example.com at main: make it there and delegate it from its parent, or set dns.infra.parent to a zone of dns.zones above it for sync to make it, then run sync again"},
 		{"the domain's, on a driver that can't", "", "infra.example.com", nil,
 			"there is no zone infra.example.com at main" + makeIt},
 		{"an app zone's parent", "zones", "example.com", []string{"dev.example.com"},
@@ -403,13 +403,14 @@ func TestSyncCleansUpAZoneOfOneNameAtEachProviderByItself(t *testing.T) {
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
-// withoutTheDomainsZone is the world without the zone of its domain, which dns.zones states with the parent example.com
-// at parentProvider.
+// withoutTheDomainsZone is the world without the zone of its domain, whose dns.infra.parent is example.com at
+// parentProvider.
 func withoutTheDomainsZone(t *testing.T, parentProvider string) *world {
 	t.Helper()
 	w := newWorld(t)
 	w.fake.RemoveZone(t, "infra.example.com")
-	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main", Parent: "example.com"}
+	w.dns.Infra.Parent = "example.com"
+	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main"}
 	w.dns.Zones["example.com"] = project.DNSZone{Provider: parentProvider}
 	return w
 }
@@ -468,7 +469,7 @@ func TestSyncMakesAnAppZoneBeforeTheDomainsZoneBelowIt(t *testing.T) {
 	w := withoutTheDomainsZone(t, "main")
 	dnstest.Capabilities(t, "fake", "zones")
 	w.dns.Infra.Zone, w.cluster.APIHostname = "infra.dev.example.com", "k8s.ci.infra.dev.example.com"
-	w.dns.Zones["infra.dev.example.com"] = project.DNSZone{Provider: "main", Parent: "dev.example.com"}
+	w.dns.Infra.Parent = "dev.example.com"
 	w.cluster.DNS.AppZones = []string{"dev.example.com"}
 	w.mustSync(t, true)
 	var made []string
@@ -482,20 +483,36 @@ func TestSyncMakesAnAppZoneBeforeTheDomainsZoneBelowIt(t *testing.T) {
 
 func TestSyncLeavesTheParentOfASharedInfraZoneAlone(t *testing.T) {
 	w := newWorld(t)
-	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main", Parent: "example.com"}
+	w.dns.Infra.Parent = "example.com"
 	w.dns.Zones["example.com"] = project.DNSZone{Provider: "gone"}
 	w.dns.Providers["gone"] = project.DNSProvider{Driver: "absent", Credentials: "dns/gone.sops.yaml"}
 	w.mustSync(t, true)
 	wantLines(t, w.fake.Sets(t, "example.com"))
 }
 
-func TestSyncIgnoresAParentStatedForTheDomainAtAnotherProvider(t *testing.T) {
-	w := newWorld(t)
-	dnstest.Capabilities(t, "fake", "zones")
+func TestSyncMakesTheDomainsZoneBesideAnAppZoneOfItsNameAtAnotherProvider(t *testing.T) {
+	const writer = "ci-writer"
+	w := withoutTheDomainsZone(t, "main")
+	dnstest.Capabilities(t, "fake", "zones", "writer-grants")
 	dnstest.Capabilities(t, "other", "zones")
-	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "aws", Parent: "example.com"}
+	aws := w.fake.Separate(t, "other")
+	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "aws"}
+	w.cluster.DNS.AppZones = []string{"infra.example.com"}
+	w.cluster.DNS.Writers = map[string]string{"main": writer}
+
+	want := "there is no zone infra.example.com at aws: make it there and delegate it from its parent, then run sync again"
+	if _, err := w.sync(t, true); err == nil || err.Error() != want {
+		t.Errorf("without the app zone: got  %v\nwant %s", err, want)
+	}
+
+	aws.AddZone(t, "infra.example.com")
 	w.mustSync(t, true)
-	wantLines(t, w.fake.Sets(t, "example.com"))
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"_autark8s-zone.infra.example.com TXT heritage=autark8s",
+		"ci.infra.example.com NS ns1.fake.test,ns2.fake.test")
+	wantLines(t, w.fake.Read(t).Zones["infra.example.com"].Grants)
+	wantLines(t, aws.Sets(t, "infra.example.com"))
 }
 
 func TestWantRefusesWhatNoCapabilityOrFallbackCovers(t *testing.T) {

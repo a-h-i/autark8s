@@ -70,12 +70,13 @@ func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 	}
 }
 
-// newDomainZoneProject is the DNS project without the zone of its domain, which dns.zones states as given.
-func newDomainZoneProject(t *testing.T, stated string) (syncProject, dnstest.Fake) {
+// newDomainZoneProject is the DNS project without the zone of its domain, with these keys in dns.infra and these zones.
+func newDomainZoneProject(t *testing.T, infra, stated string) (syncProject, dnstest.Fake) {
 	t.Helper()
 	p, fake := newDNSProject(t)
 	fake.RemoveZone(t, "infra.example.com")
-	p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "zones: { example.com:", "zones: { "+stated+"example.com:", 1))
+	settings := strings.Replace(dnsProject, "zone: infra.example.com, provider: main", "zone: infra.example.com, provider: main"+infra, 1)
+	p.write(t, "autark8s.yaml", strings.Replace(settings, "zones: { example.com:", "zones: { "+stated+"example.com:", 1))
 	return p, fake
 }
 
@@ -91,30 +92,26 @@ func dnsLines(out, prefix string) []string {
 }
 
 func TestSyncMakesTheZoneOfTheDomainBeforeTheClustersZone(t *testing.T) {
-	const domainWithParent = "infra.example.com: { provider: main, parent: example.com }, "
+	clusterZoneOnly := []string{
+		"make the zone infra.example.com at main",
+		"delegate infra.example.com from example.com at main, to the name servers it is made with",
+		"make the zone ci.infra.example.com at main",
+		"write k8s.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com",
+		"delegate ci.infra.example.com from infra.example.com at main, to the name servers it is made with",
+	}
 	for name, c := range map[string]struct {
-		appZone string
-		want    []string
+		stated, appZone string
+		want            []string
 	}{
-		"the domain is no app zone": {"dev.example.com", []string{
-			"make the zone infra.example.com at main",
-			"delegate infra.example.com from example.com at main, to the name servers it is made with",
-			"make the zone ci.infra.example.com at main",
-			"write k8s.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com",
-			"delegate ci.infra.example.com from infra.example.com at main, to the name servers it is made with",
+		"the domain is no app zone": {"", "dev.example.com", append(slices.Clone(clusterZoneOnly),
 			"make the zone dev.example.com at main",
 			"delegate dev.example.com from example.com at main, to the name servers it is made with",
-		}},
-		"the domain is an app zone too": {"infra.example.com", []string{
-			"make the zone infra.example.com at main",
-			"delegate infra.example.com from example.com at main, to the name servers it is made with",
-			"make the zone ci.infra.example.com at main",
-			"write k8s.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com",
-			"delegate ci.infra.example.com from infra.example.com at main, to the name servers it is made with",
-		}},
+		)},
+		"the domain is an app zone too":                        {"infra.example.com: { provider: main }, ", "infra.example.com", clusterZoneOnly},
+		"the domain is an app zone that states its parent too": {"infra.example.com: { provider: main, parent: example.com }, ", "infra.example.com", clusterZoneOnly},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, fake := newDomainZoneProject(t, domainWithParent)
+			p, fake := newDomainZoneProject(t, ", parent: example.com", c.stated)
 			dnstest.Capabilities(t, "fake", "zones")
 			p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "app_zones: [dev.example.com]", "app_zones: ["+c.appZone+"]", 1))
 			before := zones(t, fake)
@@ -154,18 +151,22 @@ func TestSyncMakesTheZoneOfTheDomainBeforeTheClustersZone(t *testing.T) {
 
 func TestSyncLeavesTheZoneOfTheDomainToTheAdopterWhenItCantMakeIt(t *testing.T) {
 	const makeIt = "there is no zone infra.example.com at main: make it there and delegate it from its parent, "
-	for name, c := range map[string]struct{ stated, capabilities, want string }{
-		"no parent":                    {"infra.example.com: { provider: main }, ", "zones", makeIt + "or state it in dns.zones with the provider main and a parent for sync to make it, then run sync again"},
-		"a driver that can't make one": {"infra.example.com: { provider: main, parent: example.com }, ", "", makeIt + "then run sync again"},
+	const orState = makeIt + "or set dns.infra.parent to a zone of dns.zones above it for sync to make it, then run sync again"
+	for name, c := range map[string]struct{ infra, stated, appZones, capabilities, want string }{
+		"no parent":                                 {"", "", "", "zones", orState},
+		"a parent as an app zone only":              {"", "infra.example.com: { provider: main, parent: example.com }, ", "infra.example.com", "zones", orState},
+		"a parent and a driver that can't make one": {", parent: example.com", "", "", "", makeIt + "then run sync again"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, fake := newDomainZoneProject(t, c.stated)
+			p, fake := newDomainZoneProject(t, c.infra, c.stated)
 			dnstest.Capabilities(t, "fake", c.capabilities)
-			p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "app_zones: [dev.example.com]", "app_zones: []", 1))
+			p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "app_zones: [dev.example.com]", "app_zones: ["+c.appZones+"]", 1))
 			before := zones(t, fake)
-			out, err := p.sync(t, noTerminal(), "--apply")
-			if err == nil || err.Error() != c.want {
-				t.Errorf("got  %v\nwant %s\n%s", err, c.want, out)
+			for _, args := range [][]string{nil, {"--apply"}} {
+				out, err := p.sync(t, noTerminal(), args...)
+				if err == nil || err.Error() != c.want {
+					t.Errorf("%v: got  %v\nwant %s\n%s", args, err, c.want, out)
+				}
 			}
 			if !reflect.DeepEqual(zones(t, fake), before) {
 				t.Error("the refused sync changed DNS")
@@ -429,7 +430,7 @@ func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *test
 }
 
 func TestSyncDoesNotServeAZoneOfTheDomainItOnlyMakes(t *testing.T) {
-	p, _ := newDomainZoneProject(t, "infra.example.com: { provider: main, parent: example.com }, ")
+	p, _ := newDomainZoneProject(t, ", parent: example.com", "")
 	dnstest.Capabilities(t, "fake", "zones")
 	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
 	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")

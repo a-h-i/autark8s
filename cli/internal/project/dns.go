@@ -16,13 +16,15 @@ import (
 
 // DNS is the project's DNS: its providers, its infra domain and its app zones.
 type DNS struct {
-	// Infra is the domain every cluster's infra zone is under, and the provider that serves it.
+	// Infra is the domain every cluster's infra zone is under, the provider that serves it, and the zone of Zones that
+	// sync delegates it from when it makes the domain's zone.
 	Infra struct {
 		Zone     string `yaml:"zone"`
 		Provider string `yaml:"provider"`
+		Parent   string `yaml:"parent"`
 	} `yaml:"infra"`
 	Providers map[string]DNSProvider `yaml:"providers"`
-	// Zones are the app zones, by name, and the zone of the domain when it is stated here.
+	// Zones are the app zones, by name.
 	Zones map[string]DNSZone `yaml:"zones"`
 
 	hasACMEEmail bool // a leftover acme_email key, also one with no value
@@ -40,7 +42,7 @@ type DNSProvider struct {
 	Image string `yaml:"image"`
 }
 
-// DNSZone is a zone of dns.zones. A zone with a parent is made by sync and delegated from it; one without exists already.
+// DNSZone is an app zone. A zone with a parent is made by sync and delegated from it; one without exists already.
 type DNSZone struct {
 	Provider string `yaml:"provider"`
 	Parent   string `yaml:"parent"`
@@ -94,15 +96,6 @@ func (d DNS) WrittenProviders(appZones []string) []string {
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
-}
-
-// InfraParent is the parent that dns.zones gives the zone of the domain at dns.infra.provider, or "" without one.
-func (d DNS) InfraParent() string {
-	z := d.Zones[d.Infra.Zone]
-	if z.Provider != d.Infra.Provider {
-		return ""
-	}
-	return z.Parent
 }
 
 // Held is a zone at a provider, with the name that the records written to it stay under.
@@ -167,6 +160,9 @@ func (d DNS) check() error {
 			return err
 		}
 	}
+	if err := d.checkInfraParent(); err != nil {
+		return err
+	}
 	for _, name := range slices.Sorted(maps.Keys(d.Zones)) {
 		z := d.Zones[name]
 		if err := checkZoneName(name); err != nil {
@@ -178,12 +174,39 @@ func (d DNS) check() error {
 		if z.Parent == "" {
 			continue
 		}
-		if _, ok := d.Zones[z.Parent]; !ok {
-			return fmt.Errorf("dns.zones.%s.parent: %s is not in dns.zones", name, z.Parent)
+		if err := d.checkParent("dns.zones."+name+".parent", name, z.Parent); err != nil {
+			return err
 		}
-		if !strings.HasSuffix(name, "."+z.Parent) {
-			return fmt.Errorf("dns.zones.%s.parent: %s is not below %s", name, name, z.Parent)
-		}
+	}
+	return nil
+}
+
+// checkInfraParent refuses a dns.infra.parent that can't hold the domain's delegation, or that the domain's own entry in dns.zones contradicts.
+func (d DNS) checkInfraParent() error {
+	infra := d.Infra
+	if infra.Parent == "" {
+		return nil
+	}
+	if infra.Provider == "" {
+		return fmt.Errorf("dns.infra.parent needs dns.infra.provider")
+	}
+	if err := d.checkParent("dns.infra.parent", infra.Zone, infra.Parent); err != nil {
+		return err
+	}
+	app := d.Zones[infra.Zone]
+	if app.Parent != "" && (app.Parent != infra.Parent || app.Provider != infra.Provider) {
+		return fmt.Errorf("dns.infra.parent is %s, and dns.zones.%s has the parent %s at %s: state the same parent and provider, or take the parent out of dns.zones.%s", infra.Parent, infra.Zone, app.Parent, app.Provider, infra.Zone)
+	}
+	return nil
+}
+
+// checkParent refuses a parent, stated at key, that is not a zone of dns.zones above the zone.
+func (d DNS) checkParent(key, zone, parent string) error {
+	if _, ok := d.Zones[parent]; !ok {
+		return fmt.Errorf("%s: %s is not in dns.zones", key, parent)
+	}
+	if !strings.HasSuffix(zone, "."+parent) {
+		return fmt.Errorf("%s: %s is not below %s", key, zone, parent)
 	}
 	return nil
 }
