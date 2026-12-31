@@ -345,6 +345,12 @@ e2e_machine_running() {
   [[ $(awk '$3 == "MachineStatus" { print $6 }' <<<"$1") == running ]]
 }
 
+# e2e_node_address <node>: its address, as the copy's cluster file states it.
+e2e_node_address() {
+  yq -er ".id as \$id | .node_pools[].nodes.\"$1\" | select(.) | \"10.32.\" + (\$id | tostring) + \".\" + (.ip_last_octet | tostring)" \
+    "$E2E_PROJECT/topology/clusters/small.yaml"
+}
+
 # e2e_etcd_waits <address>: a control plane's etcd has no data and waits, and the node takes a bootstrap.
 e2e_etcd_waits() {
   e2e_machine_running "$(e2e_adopter talosctl -n "$1" get machinestatus 2>&1)" && e2e_etcd_no_data "$(e2e_adopter talosctl -n "$1" service etcd 2>&1)" "$(e2e_adopter talosctl -n "$1" get etcdmembershipstatus 2>&1)"
@@ -462,12 +468,16 @@ e2e_restore_snapshot_beside() {
 autark8s cluster snapshot restore small \"\$snapshot\"$gone --apply"
 }
 
-# e2e_recover_etcd <stage> <cluster> <control plane's address> <control planes>: steps 1 to 3 of
+# e2e_recover_etcd <stage> <cluster> <control plane's address> <control planes>: once every control plane waits, steps 1 to 3 of
 # docs/procedures/start-etcd-from-a-snapshot.md as the adopter, with the credentials taken again from the recovered cluster.
 # The address is that of the first of the control planes, given as one word with spaces between them; the others join it.
 # A worker that left with its host (E2E_DROPPED_WORKER) has its node deleted once the API answers.
 e2e_recover_etcd() {
-  local stage=$1 cluster=$2 cp_ip=$3
+  local stage=$1 cluster=$2 cp_ip=$3 cp ip
+  for cp in $4; do
+    ip=$(e2e_node_address "$cp") || e2e_fail recover "the cluster file has no address of $cp"
+    e2e_wait 300 e2e_etcd_waits "$ip" || e2e_fail recover "etcd must wait without data on $cp ($(e2e_etcd_shown "$ip"))"
+  done
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$stage:recover"; then
     # shellcheck disable=SC2119 # no control plane is gone

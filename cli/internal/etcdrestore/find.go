@@ -145,7 +145,7 @@ func choose(planes []plane, node string, gone []string) (Target, error) {
 				absent = append(absent, fmt.Sprintf("%s does not answer: %v", p.name, p.why))
 				continue
 			}
-			refusals = append(refusals, fmt.Sprintf("%s does not answer, and may still run etcd: %v\nOnce the checks on the hosts show that it is gone, name it: --gone %s", p.name, p.why, p.name))
+			refusals = append(refusals, fmt.Sprintf("%s does not answer, and may still run etcd: %v\nIf it is starting, wait and run this again. Only when the checks on the hosts show that it is gone, name it: --gone %s", p.name, p.why, p.name))
 		case tooOld:
 			refusals = append(refusals, fmt.Sprintf("%s runs a Talos older than 1.15, such as 1.14, which this command can't restore on. The steps by hand are in %s", p.name, stepsByHand))
 		case hasEtcd:
