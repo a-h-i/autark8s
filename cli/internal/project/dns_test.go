@@ -74,6 +74,9 @@ func TestReadDNSRefusesANameItDoesNotState(t *testing.T) {
 		{"infra: { zone: infra.example.com, provider: gone }", `dns.infra.provider: "gone" is not in dns.providers`},
 		{"infra: { provider: main }", "dns.infra.provider needs dns.infra.zone"},
 		{"infra: { zone: Infra.example.com. }", "dns.infra.zone: \"Infra.example.com.\" is not a zone's name"},
+		{"infra: { zone: infra.example.com, parent: example.com }", "dns.infra.parent needs dns.infra.provider"},
+		{"infra: { zone: infra.example.com, provider: main, parent: example.net }", "dns.infra.parent: example.net is not in dns.zones"},
+		{"infra: { zone: infra.example.net, provider: main, parent: example.com }", "dns.infra.parent: infra.example.net is not below example.com"},
 		{"zones: { a.example.com: { provider: gone } }", `dns.zones.a.example.com.provider: "gone" is not in dns.providers`},
 		{"zones: { a.example.com: { provider: main, parent: example.net } }", "dns.zones.a.example.com.parent: example.net is not in dns.zones"},
 		{"zones: { example.net: { provider: main }, a.example.com: { provider: main, parent: example.net } }", "dns.zones.a.example.com.parent: a.example.com is not below example.net"},
@@ -96,6 +99,29 @@ func TestReadDNSRefusesANameItDoesNotState(t *testing.T) {
 		_, err := readDNSOf(t, text)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", tc.change, err, tc.want)
+		}
+	}
+}
+
+func TestReadDNSRefusesTwoParentsOfTheDomain(t *testing.T) {
+	const settings = `dns: { infra: { zone: a.dev.example.com, provider: main, parent: example.com },
+providers: { main: { driver: azure, credentials: dns/main.sops.yaml }, aws: { driver: route53, credentials: dns/aws.sops.yaml } },
+zones: { example.com: { provider: main }, dev.example.com: { provider: main }, a.dev.example.com: { DOMAIN } } }
+`
+	refusal := func(parent, provider string) string {
+		return "autark8s.yaml: dns.infra.parent is example.com, and dns.zones.a.dev.example.com has the parent " + parent + " at " + provider +
+			": state the same parent and provider, or take the parent out of dns.zones.a.dev.example.com"
+	}
+	for domain, want := range map[string]string{
+		"provider: main":                          "",
+		"provider: aws":                           "",
+		"provider: main, parent: example.com":     "",
+		"provider: main, parent: dev.example.com": refusal("dev.example.com", "main"),
+		"provider: aws, parent: example.com":      refusal("example.com", "aws"),
+	} {
+		_, err := readDNSOf(t, strings.Replace(settings, "DOMAIN", domain, 1))
+		if want == "" && err != nil || want != "" && (err == nil || err.Error() != want) {
+			t.Errorf("%s: got  %v\nwant %s", domain, err, want)
 		}
 	}
 }

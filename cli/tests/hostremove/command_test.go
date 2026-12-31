@@ -284,7 +284,7 @@ func (p *removalProject) changesNothing(t *testing.T, in io.Reader, args ...stri
 }
 
 // nextSteps is how every finished removal ends.
-const nextSteps = "atlas is out of the project: go on as docs/runbooks/remove-a-host-that-is-gone-for-good.md says for each cluster whose file or state changed, in an interrupted run too; a host may need `autark8s host configure` before a sync\n"
+const nextSteps = "atlas is out of the project: go on as https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/ says for each cluster whose file or state changed, in an interrupted run too; a host may need `autark8s host configure` before a sync\n"
 
 // everyChoice decides the three VMs of atlas.
 var everyChoice = []string{"--move", "ci/cp-1=borealis", "--destroy", "ci/worker-1", "--move", "obs/worker-1=borealis"}
@@ -426,7 +426,7 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 	rest := []string{"--destroy", "ci/worker-1", "--destroy", "obs/worker-1"}
 	neverBuilt := "\nif obs was never built, move topology/clusters/obs.yaml out of that folder, run the command again, and put it back without atlas in it"
 	noRoom := func(line string) string {
-		return "there is no room for these moves:\n  " + line + "\nmove a VM elsewhere, or drop it; `autark8s host capacity` shows what each host has"
+		return "there is no room for these moves:\n  " + line + "\nmove a VM elsewhere, or drop a worker; `autark8s host capacity` shows what each host has\na cluster in no vSwitch file keeps all its VMs on one host\nto keep a control plane that has no room, add a server first: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/#if-the-other-hosts-have-no-room"
 	}
 	for name, c := range map[string]struct {
 		change func(t *testing.T, p *removalProject)
@@ -626,7 +626,7 @@ func dataOf(t *testing.T, text string) map[string]any {
 
 func TestHostRemoveRefusesToLeaveAClusterWithNoVM(t *testing.T) {
 	t.Parallel()
-	const wayOut = ", and autark8s has no command to remove a cluster yet (https://github.com/a-h-i/autark8s/issues/932): move a VM of it to another host first, as with --move ci/cp-1=<host>"
+	const wayOut = ", and autark8s has no command to remove a cluster yet (https://github.com/a-h-i/autark8s/issues/932): move a VM of it to another host first, as with --move ci/cp-1=<host>; to add a server first: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/#if-the-other-hosts-have-no-room"
 	for name, c := range map[string]struct{ hosts, want string }{
 		"nor a host":          {"[atlas]", "ci would be left with no host and no VM" + wayOut},
 		"beside another host": {"[atlas, borealis]", "ci would be left with no VM" + wayOut},

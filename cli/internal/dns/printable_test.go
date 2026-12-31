@@ -36,7 +36,7 @@ func TestWhatAProviderHoldsReachesNoTerminalControl(t *testing.T) {
 		for _, apply := range []bool{false, true} {
 			out := w.mustSync(t, apply)
 			wantNoControl(t, out)
-			wantIn(t, out, "delete old.ci.infra.example.com TXT x?]52;c;aGk=??[2K??1A? from infra.example.com\n")
+			wantIn(t, out, "delete old.ci.infra.example.com TXT x?]52;c;aGk=??[2K??1A? from infra.example.com at main\n")
 		}
 	})
 	t.Run("a marker whose set is gone", func(t *testing.T) {
@@ -44,7 +44,7 @@ func TestWhatAProviderHoldsReachesNoTerminalControl(t *testing.T) {
 		w.fake.Put(t, zone, marker("_autark8s-a\x1b[2k-old\a.ci.infra.example.com", "cluster=ci"))
 		out := w.mustSync(t, false)
 		wantNoControl(t, out)
-		wantIn(t, out, "delete the marker of old?.ci.infra.example.com A?[2K, which is gone, from infra.example.com\n")
+		wantIn(t, out, "delete the marker of old?.ci.infra.example.com A?[2K, which is gone, from infra.example.com at main\n")
 	})
 	t.Run("a set the cluster changes", func(t *testing.T) {
 		w := newWorld(t)

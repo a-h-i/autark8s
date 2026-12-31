@@ -13,7 +13,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,7 +34,7 @@ type Passwords struct {
 	Ingest string
 	// Made are the users whose password the plan makes.
 	Made []string
-	// NoReceiver says the ingest's cluster has no LGTM yet.
+	// NoReceiver says the ingest's cluster has no LGTM yet, and gets none from this plan.
 	NoReceiver bool
 	// List is the ingest's list of users, relative to the project's root.
 	List string
@@ -77,7 +76,7 @@ type passwords struct {
 	list string
 	// known are the passwords to bring in, by user.
 	known map[string]string
-	// receives says the ingest is to have LGTM, whatever its files say.
+	// receives says the plan lists the ingest's LGTM, which its files do not yet.
 	receives bool
 	// hostsByHand says a cluster has the hosts' name, so their line in the list is a person's.
 	hostsByHand bool
@@ -160,19 +159,6 @@ func (p *Plan) makePassword(w writer) {
 	p.Changes = append(p.Changes, Change{Path: w.file, Action: action, secret: true})
 }
 
-// WithIngestList adds to a cluster's plan what brings its user into the list of the project's own ingest, or every user when the
-// cluster is the ingest. It refuses a password that has to go into a file no key here opens.
-func (p *Plan) WithIngestList(ctx context.Context, env tool.Env) error {
-	bring := p.sends
-	if p.cluster == p.ingest.Cluster {
-		var err error
-		if bring, err = p.writers(); err != nil {
-			return err
-		}
-	}
-	return p.bringIn(ctx, env, bring)
-}
-
 // ForWriters plans the missing passwords of every writer to the ingest, the hosts included, and the ingest's list. It is empty
 // for an ingest outside the project. The clusters are all those of the project.
 func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest, clusters []topology.Cluster) (Plan, error) {
@@ -191,7 +177,26 @@ func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest, cluste
 			p.makePassword(w)
 		}
 	}
-	return p, p.bringIn(ctx, env, writers)
+	err = p.bringInFor(ctx, env, writers)
+	return p, err
+}
+
+// bringInFor is bringIn, which makes the list of an ingest without LGTM when its stack waits for nothing else.
+func (p *Plan) bringInFor(ctx context.Context, env tool.Env, writers []writer) error {
+	runs, err := receives(p.root, p.ingest, false)
+	if err != nil {
+		return err
+	}
+	if runs || p.ingest.Cluster == "" || !onFlux(p.root, p.ingest.Cluster) {
+		return p.bringIn(ctx, env, writers)
+	}
+	stack := newPlan(p.root)
+	stack.ingest = p.ingest
+	if err := stack.examineStack(); err != nil {
+		return err
+	}
+	p.tried, err = p.tryList(ctx, env, writers, stack.Stack.waitsForNothing())
+	return err
 }
 
 // ForHosts plans the missing password of hosts that send to address, and their line in the ingest's list. It is empty when they have
@@ -208,16 +213,6 @@ func ForHosts(ctx context.Context, env tool.Env, ingest project.Ingest, address 
 	p.ingest = ingest
 	p.makePassword(hostsWriter)
 	return p, "", p.bringIn(ctx, env, nil)
-}
-
-// ForReceiver is For for the ingest's own cluster as if it ran LGTM, with the ingest's list from the passwords the writers have.
-func ForReceiver(ctx context.Context, env tool.Env, used *model.Resolved, dns []DNSProvider) (Plan, error) {
-	p := planOf(used)
-	p.passwords.receives = true
-	if err := p.planCluster(used, dns); err != nil {
-		return p, err
-	}
-	return p, p.WithIngestList(ctx, env)
 }
 
 // writers are all that send to the project's own ingest with a password: every cluster whose Alloy is derived, and the hosts.
@@ -278,7 +273,7 @@ func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error 
 	if err := p.leaveHostsLine(); err != nil {
 		return err
 	}
-	list := path.Join(LGTMFolder(p.ingest.Cluster), "ingest-htpasswd.sops.yaml")
+	list := listPath(p.ingest.Cluster)
 	there := exists(filepath.Join(p.root, list))
 	if !there {
 		lgtm, err := project.RunsLGTM(p.root, p.ingest.Cluster)

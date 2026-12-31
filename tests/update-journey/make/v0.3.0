@@ -13,7 +13,7 @@ project=$1
 components_obs=(
   infra:envoy-gateway infra:cloudnative-pg infra:external-secrets
   infra:openbao infra:image-automation infra:actions-runner-controller
-  app:lgtm app:radar app:zot app:buildkit app:arc-runners
+  app:radar app:zot app:buildkit app:arc-runners
   # Not app:forgejo: a starter app whose version is the adopter's.
 )
 components_edge=(infra:envoy-gateway)
@@ -57,6 +57,20 @@ sync_files
 autark8s observability set --cluster obs --url "https://observability.$zone" --apply
 yq -i '.telemetry.signals = ["metrics", "logs", "audit", "traces"]' topology/clusters/obs.yaml
 sync_files
+
+# The ingest's cluster gets LGTM once it has the gateway and what the folder of LGTM waits for.
+autark8s cluster component add obs infra:envoy-gateway
+lgtm=kubernetes/obs/apps/lgtm
+use_store
+lgtm_secret() {
+  autark8s secret new --k8s-secret "lgtm/$1" "$lgtm/$1.sops.yaml" "${@:2}"
+  fill_secret "$lgtm/$1.sops.yaml" "${@:2}"
+}
+lgtm_secret observability-s3 AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+lgtm_secret grafana-oidc client-secret
+lgtm_secret alertmanager-dead-mans-switch url
+sync_files
+yq -e '.resources | any_c(. == "lgtm")' kubernetes/obs/apps/kustomization.yaml >/dev/null
 
 said=$(mktemp)
 trap 'rm -f "$said"' EXIT

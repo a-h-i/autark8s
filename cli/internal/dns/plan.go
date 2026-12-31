@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
@@ -22,7 +23,9 @@ const ttl = 300
 // makes the changes, in the order Print shows them.
 type Plan struct {
 	cluster string
-	steps   []step
+	// domain is the name of the zone sync makes for the domain, or "".
+	domain string
+	steps  []step
 	// cleanups delete, last, the cluster's own marked sets that it no longer wants, by zone.
 	cleanups []zoneChanges
 	manual   []Record
@@ -86,25 +89,30 @@ type zoneChanges struct {
 // newPlan lists what the providers hold for each zone of w, through drivers, by provider, each logged in.
 func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, error) {
 	p := Plan{cluster: w.Cluster, manual: w.Manual}
+	if w.Domain != nil {
+		p.domain = w.Domain.Name
+	}
 	lists := &listings{}
-	wanted := map[string][]owned{} // the sets the cluster wants in each zone, by zone
-	for _, z := range w.Zones {
-		s, err := p.newStep(ctx, z, drivers, lists, w.Writers[z.Provider])
+	wanted := map[place][]owned{} // the sets the cluster wants in each zone
+	for _, z := range w.inOrder() {
+		s, err := p.newStep(ctx, z, drivers, lists, w.writer(z))
 		if err != nil {
 			return p, err
 		}
 		for _, r := range s.zone.Records {
-			wanted[z.Name] = append(wanted[z.Name], owned{r, clusterOwner(w.Cluster)})
+			at := place{z.Provider, z.Name}
+			wanted[at] = append(wanted[at], owned{r, clusterOwner(w.Cluster)})
 		}
 		if s.delegate != nil {
-			wanted[s.delegate.parent] = append(wanted[s.delegate.parent], owned{Record{Name: s.zone.Name, Type: "NS"}, s.delegate.owner})
+			at := place{s.delegate.driver.Provider, s.delegate.parent}
+			wanted[at] = append(wanted[at], owned{Record{Name: s.zone.Name, Type: "NS"}, s.delegate.owner})
 		}
 		p.steps = append(p.steps, s)
 	}
-	for _, zone := range lists.order {
-		c := cleanup(zone, w.Cluster, lists.sets[zone], wanted[zone])
+	for _, at := range lists.order {
+		c := cleanup(at, w.Cluster, lists.sets[at], wanted[at])
 		if !c.changes.empty() {
-			c.driver = lists.drivers[zone]
+			c.driver = drivers[at.provider]
 			p.cleanups = append(p.cleanups, c)
 		}
 	}
@@ -117,15 +125,17 @@ type owned struct {
 	owner string
 }
 
+// place is a zone at a provider: two providers can each hold a zone of one name.
+type place struct{ provider, zone string }
+
 // listings holds each zone's sets, read once.
 type listings struct {
-	sets    map[string][]*adiv1.RecordSet
-	drivers map[string]*Driver
-	order   []string
+	sets  map[place][]*adiv1.RecordSet
+	order []place
 }
 
 func (l *listings) list(ctx context.Context, d *Driver, zone string) ([]*adiv1.RecordSet, error) {
-	if sets, ok := l.sets[zone]; ok {
+	if sets, ok := l.sets[place{d.Provider, zone}]; ok {
 		return sets, nil
 	}
 	sets, err := d.Records(ctx, zone)
@@ -138,10 +148,11 @@ func (l *listings) list(ctx context.Context, d *Driver, zone string) ([]*adiv1.R
 
 func (l *listings) add(d *Driver, zone string, sets []*adiv1.RecordSet) {
 	if l.sets == nil {
-		l.sets, l.drivers = map[string][]*adiv1.RecordSet{}, map[string]*Driver{}
+		l.sets = map[place][]*adiv1.RecordSet{}
 	}
-	l.sets[zone], l.drivers[zone] = sets, d
-	l.order = append(l.order, zone)
+	at := place{d.Provider, zone}
+	l.sets[at] = sets
+	l.order = append(l.order, at)
 }
 
 func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, lists *listings, principal string) (step, error) {
@@ -196,7 +207,15 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 			return t, err
 		}
 		t.delegate = &delegation{parent: z.Parent, driver: drivers[z.ParentProvider], owner: z.DelegationOwner, nameServers: zone.GetNameServers()}
-		if t.delegate.listed, err = lists.list(ctx, t.delegate.driver, z.Parent); err != nil {
+		t.delegate.listed, err = lists.list(ctx, t.delegate.driver, z.Parent)
+		if notFound(err) && z.DelegationOwner == clusterOwner(p.cluster) && canStateParent(z.Parent) {
+			// The parent of the cluster's own zone is the zone of the domain, which sync makes with dns.infra.parent.
+			return t, fmt.Errorf("there is no zone %s at %s: make it there and delegate it from its parent, or set dns.infra.parent to a zone of dns.zones above it for sync to make it, then run sync again", z.Parent, z.ParentProvider)
+		}
+		if notFound(err) {
+			return t, missingZone(z.Parent, z.ParentProvider)
+		}
+		if err != nil {
 			return t, err
 		}
 		if t.create = zone == nil; t.create {
@@ -207,6 +226,9 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 		return t, err
 	}
 	listed, err := lists.list(ctx, d, z.Name)
+	if notFound(err) && (z.Below != "" || !d.Has(sdk.Zones) || !canStateParent(z.Name) || z.Name == p.domain) {
+		return t, missingZone(z.Name, z.Provider)
+	}
 	if notFound(err) {
 		return t, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
 	}
@@ -231,6 +253,17 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 	}
 	p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: the cluster's records go into %s, under %s, and its writer can write all of %s", z.Provider, z.Name, z.Below, z.Name))
 	return t, nil
+}
+
+// missingZone refuses a zone that sync needs and doesn't make.
+func missingZone(zone, provider string) error {
+	return fmt.Errorf("there is no zone %s at %s: make it there and delegate it from its parent, then run sync again", zone, provider)
+}
+
+// canStateParent says dns.zones can give the zone a parent: one of two labels or more, and a delegation there that can be marked.
+func canStateParent(zone string) bool {
+	_, err := markerName(zone, "NS")
+	return err == nil && strings.Count(zone, ".") >= 2
 }
 
 // planLines is what the step would do, in order.
@@ -291,8 +324,8 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) (batch, []string
 }
 
 // cleanup is the changes that delete the cluster's own marked sets in a zone that it no longer wants, with their markers.
-func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zoneChanges {
-	c := zoneChanges{zone: zone}
+func cleanup(at place, cluster string, listed []*adiv1.RecordSet, want []owned) zoneChanges {
+	c := zoneChanges{zone: at.zone}
 	for _, m := range listed {
 		name, kind, ok := markedSet(m.Name)
 		if !ok || m.Type != "TXT" || markerOwner(m.Values) != clusterOwner(cluster) {
@@ -303,9 +336,9 @@ func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zone
 		}
 		if have := find(listed, name, kind); have != nil {
 			c.changes.sets = append(c.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: have}})
-			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s", printable.Text(name), printable.Text(kind), held(have), zone))
+			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s at %s", printable.Text(name), printable.Text(kind), held(have), at.zone, at.provider))
 		} else {
-			c.lines = append(c.lines, fmt.Sprintf("delete the marker of %s %s, which is gone, from %s", printable.Text(name), printable.Text(kind), zone))
+			c.lines = append(c.lines, fmt.Sprintf("delete the marker of %s %s, which is gone, from %s at %s", printable.Text(name), printable.Text(kind), at.zone, at.provider))
 		}
 		c.changes.markers = append(c.changes.markers, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 	}

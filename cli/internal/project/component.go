@@ -47,8 +47,8 @@ type ComponentFiles struct {
 }
 
 // AddComponent plans adding a component of the platform to the cluster c of the project at root, whose folder under
-// kubernetes/ must be there, and writes nothing. It takes each file it changes from read, and asks for the ingest when the component
-// needs it.
+// kubernetes/ must be there, and writes nothing. It takes each file it changes from read, and asks for the ingest to say how the cluster
+// gets the LGTM that a component needs.
 func AddComponent(read topology.Reader, root string, c topology.Cluster, ingest func() (Ingest, error), name string) (ComponentFiles, error) {
 	if fact, ok := component.Removed(name); ok {
 		return ComponentFiles{}, fmt.Errorf("%s is not offered: %s", name, instead(fact, c.Name))
@@ -63,17 +63,8 @@ func AddComponent(read topology.Reader, root string, c topology.Cluster, ingest 
 	} else if err != nil {
 		return ComponentFiles{}, err
 	}
-	if err := checkFits(read, dir, c, added); err != nil {
+	if err := checkFits(read, root, c, added, ingest); err != nil {
 		return ComponentFiles{}, err
-	}
-	if name == "app:lgtm" {
-		stated, err := ingest()
-		if err != nil {
-			return ComponentFiles{}, err
-		}
-		if err := checkIngestCluster(stated, c.Name); err != nil {
-			return ComponentFiles{}, err
-		}
 	}
 	about := component.Project{Cluster: c.Name}
 	files := ComponentFiles{Guidance: added.Guidance(about)}
@@ -143,33 +134,48 @@ func instead(fact component.Fact, cluster string) string {
 		return "state where the project's telemetry goes with `autark8s observability set`, and `autark8s cluster sync` gives each cluster's Alloy its writer"
 	case component.Signals:
 		return fmt.Sprintf("run `autark8s cluster signal add %s traces`", cluster)
+	case component.Stack:
+		return fmt.Sprintf("state the cluster as where the project's telemetry goes with `autark8s observability set --cluster %s`, and `autark8s cluster sync %s` adds LGTM once nothing it waits for is missing", cluster, cluster)
 	case component.SelfSigned:
 		return fmt.Sprintf("list `selfsigned` under `certificates.issuers` in `topology/clusters/%s.yaml` (or run `autark8s update`), and `autark8s cluster sync` renders it", cluster)
 	}
 	return fmt.Sprintf("state `dns` in autark8s.yaml, and `autark8s cluster sync` makes the cluster's external-dns and DNS-01 issuer through its writer file (%s)", DNSDocs)
 }
 
-// checkIngestCluster refuses a cluster that is not the project's ingest: LGTM's listener and certificate take the ingest's name.
-func checkIngestCluster(ingest Ingest, cluster string) error {
-	if ingest.Cluster != cluster {
-		return fmt.Errorf("%s is not the cluster of observability.ingest in %s, whose name LGTM's listener and certificate take: run `autark8s observability set --cluster %s` first", cluster, File, cluster)
+// checkRunsLGTM refuses a cluster without LGTM, which the component needs, and says how the cluster gets it.
+func checkRunsLGTM(root, cluster, name string, ingest func() (Ingest, error)) error {
+	if runs, err := RunsLGTM(root, cluster); err != nil || runs {
+		return err
 	}
-	return nil
+	stated, err := ingest()
+	if err != nil {
+		return err
+	}
+	if stated.Cluster != cluster {
+		return fmt.Errorf("%s needs LGTM in %s: %s", name, cluster, instead(component.Stack, cluster))
+	}
+	return fmt.Errorf("%s needs LGTM, which %s does not run yet: `autark8s cluster sync %s` says what it waits for, and adds it", name, cluster, cluster)
 }
 
 // checkFits refuses a cluster that cannot take the component: it fails Requires, or lacks a component the new one needs.
-func checkFits(read topology.Reader, dir string, cluster topology.Cluster, c component.Component) error {
+func checkFits(read topology.Reader, root string, cluster topology.Cluster, c component.Component, ingest func() (Ingest, error)) error {
 	if c.Requires != nil {
 		if err := c.Requires(cluster); err != nil {
 			return err
 		}
 	}
 	for _, name := range c.Needs {
+		if name == component.LGTM.Name {
+			if err := checkRunsLGTM(root, cluster.Name, c.Name, ingest); err != nil {
+				return err
+			}
+			continue
+		}
 		o, ok := component.Find(name)
 		if !ok {
 			return fmt.Errorf("component %s names %s, which does not exist", c.Name, name)
 		}
-		has, err := hasComponent(read, dir, o)
+		has, err := hasComponent(read, topology.KubernetesDir(root, cluster.Name), o)
 		if err != nil {
 			return err
 		}

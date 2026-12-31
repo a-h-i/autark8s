@@ -45,8 +45,10 @@ func (z Zone) Writes() string { return cmp.Or(z.Below, z.Name) }
 // Wanted is a cluster's DNS.
 type Wanted struct {
 	Cluster string
-	// Zones are in the order sync makes them.
+	// Zones are the zones the cluster writes its names in.
 	Zones []Zone
+	// Domain is the zone of the domain when sync makes it. The cluster writes to it only when it is in Zones too.
+	Domain *Zone
 	// Manual are the infra records the operator makes, when the project names no infra provider.
 	Manual []Record
 	// Writers are the principals, by provider, that sync grants the cluster's zones to.
@@ -81,13 +83,13 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		}
 		zone := Zone{Name: name, Provider: z.Provider}
 		if z.Parent != "" {
-			if _, err := markerName(name, "NS"); err != nil {
-				return w, err
-			}
 			if !has(z.Provider, sdk.Zones) {
 				return w, fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
 			}
-			zone.Make, zone.Parent, zone.ParentProvider, zone.DelegationOwner = true, z.Parent, d.Zones[z.Parent].Provider, projectOwner
+			var err error
+			if zone, err = projectZone(d, name, z.Provider, z.Parent); err != nil {
+				return w, err
+			}
 		}
 		w.Zones = append(w.Zones, zone)
 	}
@@ -108,6 +110,36 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		w.Writers[p] = c.DNS.Writers[p]
 	}
 	return w, nil
+}
+
+// inOrder are all the zones, each once: the domain's after the zones above it, which may hold its delegation, and before the rest.
+func (w Wanted) inOrder() []Zone {
+	if w.Domain == nil {
+		return w.Zones
+	}
+	var above, rest []Zone
+	for _, z := range w.Zones {
+		switch {
+		case strings.HasSuffix(w.Domain.Name, "."+z.Name):
+			above = append(above, z)
+		case !w.isDomain(z):
+			rest = append(rest, z)
+		}
+	}
+	return slices.Concat(above, []Zone{*w.Domain}, rest)
+}
+
+// writer is the principal that sync grants the zone to, or "".
+func (w Wanted) writer(z Zone) string {
+	if w.isDomain(z) && !slices.ContainsFunc(w.Zones, w.isDomain) {
+		return ""
+	}
+	return w.Writers[z.Provider]
+}
+
+// isDomain says the zone is the one sync makes for the domain.
+func (w Wanted) isDomain(z Zone) bool {
+	return w.Domain != nil && z.Name == w.Domain.Name && z.Provider == w.Domain.Provider
 }
 
 // held is each zone with the provider and the name it writes under.
@@ -162,7 +194,22 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 		z = Zone{Name: zone, Provider: d.Infra.Provider, Records: []Record{api}, Make: true, Parent: d.Infra.Zone, ParentProvider: d.Infra.Provider, DelegationOwner: clusterOwner(c.Name)}
 	}
 	w.Zones = append(w.Zones, z)
+	if z.Make && d.Infra.Parent != "" {
+		domain, err := projectZone(d, d.Infra.Zone, d.Infra.Provider, d.Infra.Parent)
+		if err != nil {
+			return err
+		}
+		w.Domain = &domain
+	}
 	return nil
+}
+
+// projectZone is a zone of the project that sync makes, delegated from its parent in dns.zones.
+func projectZone(d project.DNS, name, provider, parent string) (Zone, error) {
+	if _, err := markerName(name, "NS"); err != nil {
+		return Zone{}, err
+	}
+	return Zone{Name: name, Provider: provider, Make: true, Parent: parent, ParentProvider: d.Zones[parent].Provider, DelegationOwner: projectOwner}, nil
 }
 
 // apiRecord is the API's name with the public address of each host that runs a control plane.

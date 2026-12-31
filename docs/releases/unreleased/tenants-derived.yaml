@@ -5,7 +5,7 @@ body: |-
 
   - **Slack is optional.** A tenant with no Slack webhook gets a config that sends nowhere: its alerts show in Grafana. LGTM now builds without `alertmanager-slack.sops.yaml`.
   - **A config of your own wins:** `apps/lgtm/alertmanager/<tenant>.yaml` is used as it is. For a writer from another project, that file is all that Grafana and the Alertmanager need.
-  - **The ingest's own cluster runs Alloy only once it runs LGTM.** Before, its Alloy had no stores to write to. An ingest cluster without LGTM loses its Alloy at its first `autark8s cluster sync`, and gets it back from `autark8s cluster component add <cluster> app:lgtm`.
+  - **The ingest's own cluster runs Alloy only once it runs LGTM.** Before, its Alloy had no stores to write to. An ingest cluster without LGTM loses its Alloy at its first `autark8s cluster sync`, and gets it back with LGTM, which the sync adds once its folder is filled in.
   - **A tenant that goes is named** by the sync, and leaves Grafana. What it stored and its alert rules stay in Mimir, Loki and Tempo.
 custom:
   Title: |-

@@ -46,7 +46,7 @@ func TestTheRefusalToTakeAlloyAwaySaysWhatTheClusterLacks(t *testing.T) {
 		},
 		"LGTM, as the ingest": {
 			func(t *testing.T, root string) { state(t, root, "{ cluster: t }") },
-			"the cluster t adds to Alloy, and it would run none until it runs LGTM, which `autark8s cluster component add t app:lgtm` adds: take drop out of " + ownFile + " first",
+			"the cluster t adds to Alloy, and it would run none until it runs LGTM, which waits: take drop out of " + ownFile + " first, and put it back once `autark8s cluster sync t` lists LGTM",
 		},
 		"the statement of its signals": {
 			func(t *testing.T, root string) {

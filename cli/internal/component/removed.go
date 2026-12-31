@@ -15,6 +15,8 @@ const (
 	Signals
 	// SelfSigned is a cluster's certificates.issuers entry for selfsigned.
 	SelfSigned
+	// Stack is the LGTM of the cluster that observability.ingest names.
+	Stack
 )
 
 var removed = map[string]Fact{
@@ -26,6 +28,7 @@ var removed = map[string]Fact{
 	"infra:alloy:write-remote":      Ingest,
 	"infra:alloy:traces":            Signals,
 	"infra:cert-manager:selfsigned": SelfSigned,
+	"app:lgtm":                      Stack,
 }
 
 // Removed is the fact a project states in place of the component, when the component left the catalogue.

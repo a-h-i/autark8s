@@ -47,9 +47,42 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
 
 4. **Accept what is lost.** The last writes may be only on the dead servers' disks. If you can't accept that, or don't know, stop: leave the project as it is, and keep the servers off, with their drives.
 
+### If the other hosts have no room
+
+`--move <cluster>/<vm>=<new-host>` needs `<new-host>` in the project. Describe and install a replacement server before step 2, under a name of its own. If a cluster has lost most or all of its control planes, do the section above first.
+
+- **A cluster in no vSwitch file keeps all its VMs on one host:** move all of them to the same one. To put a running cluster on a vSwitch, which means downtime, follow [putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md).
+- **A cluster on a vSwitch:** connect the new host in step 3 below, as [step 3 of that procedure](../procedures/put-a-cluster-on-a-vswitch.md#3-the-hosts) says.
+
+1. [Describe it](../procedures/describe-a-host.md), every step. Its `storage` block needs a volume group for each `storage_pool` of the VMs that move there.
+
+   ```sh
+   autark8s host add <new-host> --address <ip> --region <region> --read-hardware
+   ```
+
+   Add its `storage` block to `topology/hosts/<new-host>.yaml`, then:
+
+   ```sh
+   autark8s check --only topology-schema --only host-capacity
+   ```
+
+2. [Install it](../procedures/install-a-host.md), every step:
+
+   ```sh
+   autark8s host install <new-host>
+   autark8s host unlock <new-host>
+   autark8s host pull <new-host>
+   autark8s host configure <new-host>
+   autark8s host reboot <new-host>
+   ```
+
+   `unlock` is for an encrypted root only.
+
+3. Commit `topology/hosts/<new-host>.yaml` and `ansible/inventory/host_vars/<new-host>.sops.yaml`.
+
 ## 2. Take it out of the project
 
-The command asks where each VM of the host goes. Type the name of a host with room for it, or `--destroy` to drop it. `autark8s host capacity` shows the room on each host.
+The command asks where each VM of the host goes. Type the name of a host with room for it, or `--destroy` to drop it. The host must be in the project: [add a server](#if-the-other-hosts-have-no-room) first if none has room. `autark8s host capacity` shows the room on each host.
 
 - **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand. Where you can, choose a host without another control plane of that cluster.
 - **No room, etcd has lost quorum, one control plane still runs, and every lost one was on a dead host?** Then you can drop all of them, never only some. The cluster runs on the one that is left, with no spare: losing that one stops it.

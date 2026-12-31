@@ -118,11 +118,8 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err != nil {
 		return err
 	}
-	files, err := entail.For(used, d.Bridge())
+	files, err := entail.ForSync(cmd.Context(), env, used, d.Bridge())
 	if err != nil {
-		return err
-	}
-	if err := files.WithIngestList(cmd.Context(), env); err != nil {
 		return err
 	}
 	if files.Alloy.ByHand {
