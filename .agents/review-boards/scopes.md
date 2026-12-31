@@ -6,11 +6,11 @@ How the boards and the Renovate round in `.agents/skills/` run.
 - **A scope is what one run reads.** The automation that starts the run names it: "run the code board on `merged`". [`boards.json`](boards.json) has each board's scopes.
 - **A run is one board on one scope.** It is judged by what is better afterwards, never by what it found. Nothing found is a fine result.
 
-| Scope    | What the run reads                                                             | Why it exists                                                       |
-| -------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `merged` | The pull requests merged into `main` that the board has not read, oldest first | To catch a fault soon after it lands, while its author remembers it |
-| `rotate` | The next part of what the board covers, in turn                                | What no merge touches is otherwise never read, and never improves   |
-| `open`   | The board's own open pull requests and issues, and what waits                  | Work that is opened and not closed costs the maintainer attention   |
+| Scope    | What the run reads                                            | Why it exists                                                       |
+| -------- | ------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `merged` | What reached `main` that the board has not read, oldest first | To catch a fault soon after it lands, while its author remembers it |
+| `rotate` | The next part of what the board covers, in turn               | What no merge touches is otherwise never read, and never improves   |
+| `open`   | The board's own open pull requests and issues, and what waits | Work that is opened and not closed costs the maintainer attention   |
 
 The Renovate round has `bumps` and `lines` in place of the first two: Renovate's open pull requests, and the release branches.
 
@@ -21,11 +21,12 @@ scripts/board work <board> <scope>
 scripts/board record <board> <scope> --run <the run's comment> ...
 ```
 
-`work` gives the run what to read, and how many pull requests it may still open. `record` marks what was read and writes the dashboard. The script's header has each flag. What must come out the same every time is the script's, so none of it is a rule here.
+`work` gives the run what to read, and how many pull requests it may still open. `record` writes the dashboard, which in `merged` keeps the board's place on `main`: a bookmark. The script's header has each flag. What must come out the same every time is the script's, so none of it is a rule here.
 
 What is the run's own is judgement:
 
 - **Read what `work` gave, and say what you could not.** The dashboard will say it was read. Only the run's `Not checked` can say how much.
+- **An entry of `take` with only a `commit`** reached `main` without a pull request. Read it with `git show`, and name it by that commit in `--seen`.
 - **In `rotate`, the list groups the files and never decides whether they are read.** What no part has is in the last part, "everything else", and only what `leave_out` names is never read. When `rest` is more than one run can read, or `gone` is not empty, say so under `Beyond the scope`: the list needs an edit by the maintainer.
 - **A Go module's `go.mod` is judged against the whole module,** also when the part holds only some of its code.
 - **Check what waits.** `open`, and a scope of one author's pull requests, give every run the entries of the dashboard's Waiting table they cover, under `waiting`, with what each waits on. Check that, not the issue's activity: a blocker can move where GitHub shows nothing, such as a token's scope. Work the one whose blocker moved, and restate with `--waiting` the one whose wait has changed.
