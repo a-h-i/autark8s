@@ -1,9 +1,9 @@
 component: Added
 kind: cluster
 body: |-
-  `LokiTenantNearStreamLimit` warns when a tenant has held more than 80% of its limit of active log streams for 15 minutes, and names the tenant. Past the limit, 5,000 by default, Loki refuses new streams, and a node or host that sends one holds back its other logs too. The alert follows a limit you raise for one tenant ([Observability](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md#how-it-works)).
+  `LokiTenantNearStreamLimit` warns when a tenant has held more than 80% of its limit of active log streams for 15 minutes, and names the tenant. Past the limit, 5,000 by default, Loki refuses new streams, and a node or host that sends one holds back all its logs but the audit log. The alert follows a limit you raise for one tenant ([Observability](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md#how-it-works)).
 
   It is on the cluster that runs Loki, whose Loki restarts once with this release. `autark8s update` adds the alert to your copy of the stack's alerts, `configs/platform-monitoring/lgtm/mimir.yaml`. It stops where a change of yours conflicts with it, and shows both versions.
 custom:
   Title: |-
-    `LokiTenantNearStreamLimit` warns before a tenant reaches Loki's limit of active streams.
+    `LokiTenantNearStreamLimit` warns when a tenant nears Loki's limit of active streams.

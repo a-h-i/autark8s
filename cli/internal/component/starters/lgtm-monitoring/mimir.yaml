@@ -29,7 +29,7 @@ spec:
             severity: warning
           annotations:
             summary: A tenant is close to its limit of active log streams; past it, Loki refuses its new streams.
-            description: "Tenant {{ $labels.tenant }} holds {{ $value | humanizePercentage }} of its limit of active log streams. Past it, a node or host that sends a new stream stops sending its other logs too."
+            description: "Tenant {{ $labels.tenant }} holds {{ $value | humanizePercentage }} of its limit of active log streams. Past it, a new stream holds back all logs that share its writer on that node or host."
     - name: mimir
       rules:
         - alert: MimirDroppingSamples

@@ -31,8 +31,8 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
   - those that are gone from the node or host before Alloy gets to them, such as a busy pod's when its log file is rotated twice in the outage;
   - those the ingest refuses, for a wrong password for example. They are not sent again.
 - **A tenant over its limit of active log streams stops the logs of whole nodes.** Loki takes 5,000 streams per tenant by default, and refuses new ones past it. A node or host that sends one waits, with all its logs but the audit log, until the tenant is under the limit. The first lines of a new stream can be lost, as Loki sometimes accepts them and then discards them.
-  - **What counts:** a stream is one pod's container or one host's systemd unit, and counts until it has had no line for 30 minutes. A cluster whose pods come and go, such as CI runners, adds some with each pod, and all hosts share one tenant.
-  - **The alerts:** `LokiTenantNearStreamLimit` warns at 80% for 15 minutes and names the tenant. `AlloyLogsStopped` tells of a writer that has stopped.
+  - **What counts:** a stream is one set of labels, such as those of a pod's container or of a host's systemd unit. A container that restarts writes a new log file, which is a new stream. A stream counts until it has had no line for about 30 minutes. A cluster whose pods come and go, such as CI runners, adds some with each pod, and all hosts share one tenant.
+  - **The alerts:** `LokiTenantNearStreamLimit` warns after 15 minutes above 80%, and names the tenant. A tenant that fills up faster reaches the limit first. `AlloyLogsStopped` tells of a writer that has stopped.
   - **To raise one tenant's limit,** add a patch of Loki's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
     ```yaml
