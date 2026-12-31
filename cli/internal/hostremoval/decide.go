@@ -16,6 +16,17 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
+// Runbook is the published page for a host that is gone for good.
+const Runbook = "https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/"
+
+const (
+	addServerFirst   = Runbook + "#if-the-other-hosts-have-no-room"
+	moveControlPlane = "https://autark8s.org/docs/latest/runbooks/move-a-control-plane/"
+	removeWorker     = "https://autark8s.org/docs/latest/procedures/remove-a-worker/"
+	retireHost       = "https://autark8s.org/docs/latest/runbooks/retire-a-host/"
+	reusedAddress    = Runbook + "#2-take-it-out-of-the-project"
+)
+
 // VM is a cluster's VM: two clusters can have one of the same name.
 type VM struct{ Cluster, Name string }
 
@@ -138,8 +149,8 @@ func (s Seen) VMs() []VM {
 // Undecided lists the VMs the clusters' files have on the host that no choice names, and refuses a host that can't be removed or a choice that can't be made.
 func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 	if vms := s.VMs(); s.Answers && len(vms) > 0 {
-		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\nmove them off it first, in topology/clusters/ with %s still in `hosts`, and with `autark8s cluster sync`; `host remove` only forgets the VMs of a host that is off for good",
-			s.Host, s.Address, join(vms), s.Host)
+		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\n`host remove` only forgets the VMs of a host that is off for good. To retire a working host, follow %s, which wipes it. To take its VMs off it:%s",
+			s.Host, s.Address, join(vms), retireHost, s.waysOff(vms))
 	}
 	chosen := map[VM]Choice{}
 	for _, c := range choices {
@@ -163,6 +174,37 @@ func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 		}
 	}
 	return left, nil
+}
+
+// waysOff says what to check of the VMs the files don't place here, then names the page for each kind the files do give.
+func (s Seen) waysOff(vms []VM) string {
+	var doubts string
+	var controlPlane, worker bool
+	for _, vm := range vms {
+		i := slices.IndexFunc(s.Clusters, func(c Cluster) bool { return c.Name == vm.Cluster })
+		node, known := s.Clusters[i].node(vm.Name)
+		if !known {
+			doubts += fmt.Sprintf("\n  %s: the state records it on %s, no cluster file names it. Check where it is and what it is before anything else", vm, s.Host)
+			continue
+		}
+		if node.Host != s.Host {
+			doubts += fmt.Sprintf("\n  %s: the state records it on %s, its file puts it on %s. Check where it runs before anything else; if on %s, set its `host` back to %s",
+				vm, s.Host, node.Host, s.Host, s.Host)
+		}
+		controlPlane = controlPlane || node.ControlPlane
+		worker = worker || !node.ControlPlane
+	}
+	ways := doubts
+	if doubts != "" {
+		ways += fmt.Sprintf("\n  if %s is off for good and another machine has its address: %s", s.Host, reusedAddress)
+	}
+	if controlPlane {
+		ways += "\n  to move a control plane: " + moveControlPlane
+	}
+	if worker {
+		ways += "\n  to remove a worker: " + removeWorker + " (check first, before any move: no steps take away a cluster's last worker or last data disk)"
+	}
+	return ways
 }
 
 // check refuses a choice for a VM that isn't on the host, unless an earlier run made it, and a move to a host that can't take one.
@@ -332,7 +374,7 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 		return change, nil
 	}
 	if len(change.Drops) == len(c.Topology.Nodes) {
-		return change, c.leftEmpty(host, change.Drops[0])
+		return change, c.leftEmpty(host)
 	}
 	moves := map[string]string{}
 	for _, m := range change.Moves {
@@ -344,14 +386,17 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 	return change, c.held.Check()
 }
 
-// leftEmpty is the refusal to take the cluster's last VM out with the host; vm is one that could move instead.
-func (c Cluster) leftEmpty(host string, vm VM) error {
+// leftEmpty is the refusal to take the cluster's last VM out with the host; it names a VM to move instead, a control plane if there is one.
+func (c Cluster) leftEmpty(host string) error {
+	nodes := c.on(host)
+	i := max(0, slices.IndexFunc(nodes, func(n topology.Node) bool { return n.ControlPlane }))
+	vm := VM{c.Name, nodes[i].Name}
 	without := "no VM"
 	if !slices.ContainsFunc(c.Topology.Hosts, func(h string) bool { return h != host }) {
 		without = "no host and no VM"
 	}
 	return fmt.Errorf("%s would be left with %s, and autark8s has no command to remove a cluster yet (https://github.com/a-h-i/autark8s/issues/932): "+
-		"move a VM of it to another host first, as with --move %s=<host>", c.Name, without, vm)
+		"move a VM of it to another host first, as with --move %s=<host>; to add a server first: %s", c.Name, without, vm, addServerFirst)
 }
 
 func (c Change) makes(choice Choice) bool {

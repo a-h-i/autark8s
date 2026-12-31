@@ -8,6 +8,11 @@
 
 **Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. No [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) may be open: every node runs the file's `kubernetes_version`. Sync counts a control plane that moves as lost: it [starts no upgrade beside it](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version), and across a minor it refuses the plan.
 
+**The two hosts must be connected,** as the cluster has VMs on both during the move:
+
+- **A cluster named in a file under `topology/vswitches/`:** add `<new-host>` to its `hosts`, and connect it: [step 3 of putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md#3-the-hosts).
+- **A cluster in no vSwitch file** runs on one host. [Put the running cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md) first, every step. This means downtime.
+
 The old host's other VMs aren't covered. A new host that already runs exclusive-CPU VMs of this cluster was not run, and there are no steps for it yet: leave the control plane where it is.
 
 ```mermaid
@@ -80,19 +85,19 @@ Nothing changes in this step.
 
    - **You should see** both checks pass. Commit.
 
-2. **Set up the new host's API proxy.** The command shows its changes, then asks. Answer yes only to HAProxy, installed or changed, with `<new>` as its server and the other control planes' hosts as backups. A host new to the cluster also gets the cluster's bridge.
+2. **Set up the new host's API proxy.** The command shows the storage plan and its changes, then asks. Answer yes only when the plan's `actions` are empty, and only to HAProxy, installed or changed, with `<new>` as its server and the other control planes' hosts as backups. A host new to the cluster also gets the cluster's bridge.
 
    ```sh
-   autark8s host configure <new-host>
+   autark8s host configure <new-host> -- --diff
    ```
 
-3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first. It doesn't ask:
+3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first:
 
    ```sh
-   autark8s host configure <host> --apply
+   autark8s host configure <host> -- --diff
    ```
 
-   - **You should see** `<new-host>` added as a backup, and nothing else.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<new-host>` added to HAProxy as a backup.
 
 4. **Make the VM.** The command shows the DNS changes and the plan, then asks. Answer yes only when the lines are these:
 
@@ -241,18 +246,18 @@ Nothing changes in this step.
 4. **Wait five minutes,** the TTL of the API name. Then take the proxy off the old host:
 
    ```sh
-   autark8s host configure <old-host> --apply
+   autark8s host configure <old-host> -- --diff
    ```
 
-   - **You should see** HAProxy stopped and its config removed, unless another cluster has a control plane there.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the only changes are the proxy's: HAProxy stopped, and its config and port labels removed. Where another cluster has a control plane there, HAProxy stays.
 
 5. **Tell the other proxies.** Run this for each host that runs a control plane now:
 
    ```sh
-   autark8s host configure <host> --apply
+   autark8s host configure <host> -- --diff
    ```
 
-   - **You should see** `<old-host>` leave the backups.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<old-host>` leaving HAProxy's backups.
 
 ## 5. Check that the move is done
 
