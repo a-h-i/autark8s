@@ -204,7 +204,12 @@ func uplink(route, links, addresses, address string) (Uplink, string, error) {
 	}
 	card := nics[at]
 	if card.Linkinfo.Kind == "bridge" {
-		cards := slices.DeleteFunc(slices.Clone(nics), func(l link) bool { return l.Master != card.Ifname || l.Linkinfo.Kind != "" })
+		var cards []link
+		for _, port := range nics {
+			if port.Master == card.Ifname && port.Linkinfo.Kind == "" {
+				cards = append(cards, port)
+			}
+		}
 		if len(cards) != 1 {
 			return Uplink{}, bridgeWithoutOneCard(card.Ifname, cards), nil
 		}
