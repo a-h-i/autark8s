@@ -25,7 +25,7 @@ What is wanted and why is in [outline.md](outline.md), and what was decided in [
 Each is one pull request.
 
 1. **Take, decrypt and verify a local file:** built (#2091).
-2. **Restore a local file:** built (#2163). The pages keep the restarts of the kubelet and Cilium until the maintainer has judged its live runs. The check that a new pod starts stays.
+2. **Restore a local file:** built (#2163).
 3. **The schedule and its alert** are [built](../../etcd-snapshots.md).
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.

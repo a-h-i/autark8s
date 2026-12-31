@@ -494,8 +494,7 @@ e2e_recover_etcd() {
   e2e_recover_rest "$@"
 }
 
-# Step 3 of the procedure, with the arguments of e2e_recover_etcd. The page's restarts of the kubelet and Cilium are left out, to show that
-# what kept running follows the restored etcd by itself.
+# Step 3 of the procedure, with the arguments of e2e_recover_etcd.
 e2e_recover_rest() {
   local stage=$1 cp_ip=$3 cps
   read -ra cps <<<"$4"

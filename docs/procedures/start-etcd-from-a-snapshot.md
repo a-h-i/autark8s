@@ -51,34 +51,9 @@ Run every command from the project's root, in the shell the caller's page set up
 
    - **A worker you dropped with a dead host is still listed,** `NotReady`: the snapshot knows it. Delete it with `kubectl delete node <name>`, once you have checked that `topology/clusters/<cluster>.yaml` no longer names it.
    - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop.** Keep every control plane, its disk and every copy of the snapshot, and don't recover or bootstrap another one: there are no steps for this yet.
+   - **On Talos 1.14,** then [restart the kubelets and Cilium](#restart-the-kubelets-and-cilium-on-talos-114) before step 4.
 
-4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.
-
-   ```sh
-   talosctl -n <worker-ip> service kubelet restart
-   ```
-
-   - Expected: no error. Run it for each worker. Pods on the worker stop and start again.
-
-5. **Restart Cilium.** After the recovery, the worker's Cilium agent has no backend for the API's Service until it restarts. Without this step, the pods that reach the API through that address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
-
-   ```sh
-   kubectl -n kube-system rollout restart daemonset/cilium
-   ```
-
-   - Expected: no error.
-
-   Wait for the rollout:
-
-   ```sh
-   kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
-   ```
-
-   - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
-   - The pods that crashed come back by themselves, after a restart delay of up to five minutes.
-   - A node can turn `NotReady` for a minute meanwhile. Go on once `kubectl get nodes` shows every node `Ready` again.
-
-6. **Check that a new pod starts on each worker.** Nodes `Ready` and old pods running prove nothing here. Run it for one worker at a time, with `<worker>` its node name and any image your cluster can pull:
+4. **Check that a new pod starts on each worker.** Nodes `Ready` and old pods running prove nothing here. Run it for one worker at a time, with `<worker>` its node name and any image your cluster can pull:
 
    ```sh
    probe=$(kubectl -n default create -o name -f - <<'YAML'
@@ -101,9 +76,9 @@ Run every command from the project's root, in the shell the caller's page set up
    ```
 
    - Expected: the pod becomes `Ready` within two minutes, and is deleted. It has a name of its own, so no other pod is touched.
-   - **If a command fails, the pod stays for you to look at, and nothing deletes it.** Stop before the next worker. `Pending` alone does not show that the kubelet is at fault: read `kubectl -n default describe "$probe"` for scheduling and image events first, and repeat step 4 only when they point at the node. Delete the pod when you are done.
+   - **If a command fails, the pod stays for you to look at, and nothing deletes it.** Stop before the next worker. `Pending` alone does not show that the kubelet is at fault: read `kubectl -n default describe "$probe"` for scheduling and image events. Delete the pod when you are done. When the events point at the node, there are no steps for this yet.
 
-7. **Inspect the cluster.**
+5. **Inspect the cluster.**
 
    ```sh
    kubectl get nodes
@@ -112,6 +87,7 @@ Run every command from the project's root, in the shell the caller's page set up
    kubectl -n flux-system get kustomizations
    ```
 
+   - Flux's controllers, cert-manager and trust-manager can crash while the API is away. They come back by themselves, within about six minutes of the restore.
    - A Kustomization that says `dependency … is not ready` becomes `True` by itself within a few minutes.
    - What else you find is yours to judge.
 
@@ -145,3 +121,26 @@ talosctl -n <ip> service etcd
 
 - Expected: `STATE` is `Running`; repeat the command for a minute or two. Then go back to where you came from.
 - **Stop if `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot, and any other snapshot you have: there are no steps for this yet.
+
+### Restart the kubelets and Cilium, on Talos 1.14
+
+After step 3, before step 4. `talosctl` sends the snapshot with its old revision, so the kubelets and Cilium wait for changes that never reach them, until they restart.
+
+1. **Restart each worker's kubelet:**
+
+   ```sh
+   talosctl -n <worker-ip> service kubelet restart
+   ```
+
+   - Expected: no error. Run it for each worker. Pods on the worker stop and start again.
+
+2. **Restart Cilium,** then wait for the rollout:
+
+   ```sh
+   kubectl -n kube-system rollout restart daemonset/cilium &&
+     kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+   ```
+
+   - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
+   - Pods that crashed with `no route to host` come back by themselves, after a restart delay of up to five minutes.
+   - A node can turn `NotReady` for a minute meanwhile. Go on once `kubectl get nodes` shows every node `Ready` again.

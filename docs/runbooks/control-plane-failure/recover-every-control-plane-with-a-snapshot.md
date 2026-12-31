@@ -118,7 +118,7 @@ talosctl -n <ip> get machinestatus
 
 ## 4. Recover
 
-In this shell, follow all seven steps of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), then come back for step 5.
+In this shell, follow all five steps of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), then come back for step 5.
 
 ## 5. Check
 

@@ -12,11 +12,6 @@
 
 ## The commands
 
-### The pages keep both restarts until the command exists
-
-- **Decided (maintainer, 2026-12-31):** the restarts of the kubelet and Cilium leave the pages with the command, and only once the maintainer approves it.
-- **Why:** several control planes have not been run.
-
 ### The tests cover how we call the tools
 
 - **Decided (maintainer, 2026-12-30):** tests check our arguments, exit codes and cleanup, and one live round trip shows the whole. None checks that age or zstd works.

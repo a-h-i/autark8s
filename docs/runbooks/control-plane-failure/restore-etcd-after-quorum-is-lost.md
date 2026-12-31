@@ -192,7 +192,7 @@ If a Kubernetes upgrade was not finished, sync can refuse this plan, since it as
 
 ## 6. Check that the cluster is back
 
-**If etcd had no data or couldn't start,** the snapshot is older than what the nodes last saw. First follow steps 3 to 7 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md) in this shell, then reconcile the apps:
+**If etcd had no data or couldn't start,** the snapshot is older than what the nodes last saw. First follow steps 3 to 5 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md) in this shell, then reconcile the apps:
 
 ```sh
 flux reconcile kustomization apps
@@ -217,7 +217,7 @@ kubectl delete node <dropped>
 
    - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done.
 
-2. **Check that a new pod starts on each worker.** If you just followed steps 3 to 7 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), go to item 3. Otherwise, in this shell, do only step 6 of that page, then come back to item 3.
+2. **Check that a new pod starts on each worker.** If you just followed steps 3 to 5 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), go to item 3. Otherwise, in this shell, do only step 4 of that page, then come back to item 3.
 
 3. **Compare the cluster with the project.** If it asks, answer no.
 
