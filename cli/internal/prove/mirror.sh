@@ -23,7 +23,8 @@
 # - on UEFI, the firmware's boot order has an active entry for every system drive's
 #   member of the array under `/boot/efi`, and no entry that loads the installed
 #   system names a partition that is gone. Entries are told apart by partition id
-#   and file, never by label, so another system's or a USB stick's fails nothing;
+#   and file, never by label, so another system's or a USB stick's fails nothing. On a host with both boot
+#   loaders the file that the entry names is there too;
 # - on a host with both boot loaders, both are there: on UEFI the one for BIOS is proven too, as above,
 #   and on BIOS, where the boot entries can't be read, `EFI/BOOT/BOOTX64.EFI` is on the EFI partition.
 #   Such a host has a BIOS boot partition before the first megabyte, where only our install puts one;
@@ -425,6 +426,7 @@ prove_bios_boot() {
 }
 
 # prove_loader <drive id> <partition id>: the drive's entries agree on one loader of the installed system, and it is there.
+# With no drive taken out, entries that name none may start the file that UEFI falls back to.
 prove_loader() {
   local entry path loader=
   for entry in ${boot_order//,/ }; do
@@ -435,6 +437,7 @@ prove_loader() {
     [[ -z $loader || $loader == "$path" ]] || fail "the boot entries of $1 name two loaders: $loader and $path"
     loader=$path
   done
+  [[ -n $loader || -n $degraded ]] || loader='\efi\boot\bootx64.efi'
   [[ -n $loader ]] || fail "no boot entry of $1 names a loader of the installed system"
   [[ -n ${loader_file[$loader]:-} ]] || fail "the boot entry of $1 names $loader, which is not on the EFI partition"
 }
@@ -465,7 +468,7 @@ prove_uefi_boot() {
       [[ ${entry_part[$entry]:-} != "$efi_id" || -z ${entry_active[$entry]} ]] || in_order=$entry
     done
     [[ -n $in_order ]] || fail "no active entry in the firmware's boot order names the EFI partition $efi_part of $id"
-    [[ -z $degraded ]] || prove_loader "$id" "$efi_id"
+    [[ -z $degraded ]] && ! both_loaders || prove_loader "$id" "$efi_id"
   done
   [[ -z $degraded ]] || return 0
   for entry in "${boot_entries[@]}"; do
@@ -474,11 +477,12 @@ prove_uefi_boot() {
   done
 }
 
-# both_loaders: our install gave the host the boot loaders of BIOS and UEFI.
+# both_loaders: our install gave the host the boot loaders of BIOS and UEFI. A start that can't be read counts as its layout, whose proof then fails.
 both_loaders() {
   local id
   for id in "${want[@]}"; do
-    [[ ! ${bios_start[$id]:-} =~ ^[0-9]{1,4}$ ]] || ((10#${bios_start[$id]} >= 2048)) || return 0
+    [[ ${bios_part[$id]:-none} != none ]] || continue
+    [[ ${bios_start[$id]:-} =~ ^[0-9]+$ ]] && ((10#${bios_start[$id]} >= 2048)) || return 0
   done
   return 1
 }

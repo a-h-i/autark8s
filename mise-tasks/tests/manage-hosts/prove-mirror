@@ -630,6 +630,28 @@ both_says() {
   both_says 1 "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
 }
 
+@test "both boot loaders: on UEFI, names the drive whose boot entry starts a file that is gone" {
+  both uefi
+  edit '/^loader /d'
+  both_says 1 "FAIL: the boot entry of $d1 names \\efi\\almalinux\\shimx64.efi, which is not on the EFI partition"
+}
+
+@test "both boot loaders: on UEFI, an entry for the file UEFI falls back to is enough while that file is there" {
+  both uefi
+  edit 's/almalinux.shimx64.efi)*$/BOOT\\BOOTX64.EFI)/I'
+  edit '/^loader /d'
+  echo "loader /EFI/BOOT/BOOTX64.EFI" >>"$SCENARIO"
+  both_says 0 PASS
+  edit '/^loader /d'
+  both_says 1 "FAIL: the boot entry of $d1 names \\efi\\boot\\bootx64.efi, which is not on the EFI partition"
+}
+
+@test "both boot loaders: on UEFI, a BIOS boot partition whose start can't be read is not taken for a host with one" {
+  both uefi
+  edit -e 's/^\(biosboot .*\) 34 512/\1 ? 512/' -e 's/^\(boot440 .*\) 1 34/\1 0 34/'
+  both_says 1 "FAIL: no BIOS boot loader in the first 440 bytes of $d1"
+}
+
 @test "both boot loaders: on BIOS, names the drives whose EFI partition lacks the file that UEFI starts" {
   both bios
   edit '/^loader /d'
