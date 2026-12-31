@@ -7,7 +7,7 @@ body: |-
   - **The fallback address is gone.** Hosts no longer send to `https://observability.<dns.infra.zone>` in a project that states no ingest.
   - **A host in a project with no ingest stops sending at its next `autark8s host configure`,** which stops and disables its Alloy. The dry run shows it first. What was put on the host before stays there: Alloy's configuration, the password and the access to the audit log.
 
-  A project that still has `base_remote_url`, because it has not run `autark8s update` yet, counts as stating that ingest until it moves.
+  A project that still has `observability.base_remote_url` has not moved to the ingest. `autark8s host add` and the commands that run a playbook on a host refuse it and point to `autark8s update`, as `autark8s cluster sync` does.
 
   In a project that states an ingest outside itself and has no `alloy_ingest_password`, `autark8s host install` and `autark8s host configure` stop before the dry run and say how to make it; for an ingest of its own they make it. The password counts only in `ansible/inventory/group_vars/hosts.sops.yaml`. `autark8s host update` restarts an Alloy that runs when its version changed, and starts none that is off.
 custom:

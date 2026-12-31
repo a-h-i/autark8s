@@ -229,11 +229,8 @@ func TestHostsSendToTheStatedIngestAlone(t *testing.T) {
 	for text, want := range map[string]string{
 		"":                             "",
 		"{ ingest: { cluster: mon } }": "https://mon.infra.example.com",
-		"{ ingest: { url: https://x.example.com } }":     "https://x.example.com",
-		"{ base_remote_url: https://old.example.com/a }": "https://old.example.com/a",
+		"{ ingest: { url: https://x.example.com } }": "https://x.example.com",
 		"{ ingest: {} }": "refused",
-		"{ base_remote_url: http://old.example.com }":              "refused",
-		"{ base_remote_url: https://a.b, ingest: { cluster: c } }": "refused",
 	} {
 		if text != "" {
 			text = "observability: " + text
@@ -242,7 +239,7 @@ func TestHostsSendToTheStatedIngestAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := HostIngestAddress(file.Docs()[0], "infra.example.com")
+		got, err := HostIngestAddress(t.TempDir(), file.Docs()[0], "infra.example.com")
 		if (err != nil) != (want == "refused") || err == nil && got != want {
 			t.Errorf("%q gives %q, %v; want %s", text, got, err, want)
 		}
