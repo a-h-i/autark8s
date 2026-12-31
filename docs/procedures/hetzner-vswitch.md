@@ -40,7 +40,7 @@ autark8s hetzner vswitch status blue
 
 `sync` refuses a vSwitch with neither a `provider_id` nor a `vlan`.
 
-The preview makes no changes. Running `--apply` reads both sides fresh once (it does not use a saved plan), prints the preview, checks that local files did not change during the run, and applies without prompting. It saves the confirmed local fields, then requests exactly the union of the clusters' hosts. For example, ci uses A and B, prod uses B and C, and Robot has B, D and E. One batch adds A and C. As soon as Robot accepts it, another removes D and E, even if E is unmanaged. B stays. **Replacements may still be connecting when removals start.** For continuity, add the new hosts first, sync and verify readiness before removing old hosts from the topology and syncing again.
+The preview makes no changes. Running `--apply` reads both sides fresh once (it does not use a saved plan), prints the preview, checks that local files did not change during the run, and applies without prompting. It saves the confirmed local fields, then requests exactly the union of the clusters' hosts. For example, observability uses A and B, prod uses B and C, and Robot has B, D and E. One batch adds A and C. As soon as Robot accepts it, another removes D and E, even if E is unmanaged. B stays. **Replacements may still be connecting when removals start.** For continuity, add the new hosts first, sync and verify readiness before removing old hosts from the topology and syncing again.
 
 Queued means accepted. Check status until all wanted servers show `ready` and the others disappear. After full acceptance no second sync is needed. Robot limits each write endpoint to 100 requests per hour.
 

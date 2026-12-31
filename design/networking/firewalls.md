@@ -64,9 +64,9 @@ Talos's firewall guards only the nodes' own ports. Cilium handles pod and Servic
 Clusters listed in one vSwitch file share a layer-2 network. There:
 
 - **The host doesn't stand between them.** Another cluster's machines reach node and pod addresses directly.
-- **What keeps them apart:** the world deny, since another cluster's machines are `world` under their own addresses; strict ingress, which drops unencrypted traffic from one of this cluster's pod addresses to a pod; and default deny.
+- **What keeps them apart:** the world deny, since another cluster's machines are `world` under their own addresses; strict ingress, which drops unencrypted traffic from one of this cluster's pod addresses to a pod; default deny; and, for a node's own ports, Talos's firewall, which goes by source address.
 - **What still gets through:**
   - A machine that claims one of the cluster's node addresses is treated as that node, and any machine on the network can answer ARP for another's addresses.
   - Strict ingress guards pod addresses, not public ones. A Service with a public address sees a machine that claims a pod's address as that pod, so don't guard one with pod rules alone.
   - Not every service asks who is calling: Loki, Mimir and Tempo admit the cluster's nodes without a credential.
-- **Only separate vSwitches stop these.** Machines on one vSwitch trust each other, like machines on one LAN switch. Don't put a cluster that runs untrusted workloads on a vSwitch with one you need to protect.
+- **Only separate vSwitches keep another cluster's machines away from all of this.** Treat machines on one vSwitch as if they trusted each other, like machines on one LAN switch. Don't put a cluster that runs untrusted workloads on a vSwitch with one you need to protect.

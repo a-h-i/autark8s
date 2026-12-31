@@ -10,6 +10,8 @@ Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID,
 
 ## 1. The vSwitch
 
+Treat clusters on one vSwitch as if they trusted each other's machines: give a cluster that runs untrusted workloads, such as CI, [a vSwitch of its own](../../design/networking/firewalls.md#5-clusters-that-share-a-vswitch).
+
 <!-- tabs -->
 
 **Your provider**
@@ -30,8 +32,6 @@ Use the [Hetzner guide](hetzner-vswitch.md) to declare a new network locally or 
 
 ## 2. The cluster
 
-Clusters on one vSwitch trust each other's machines, so give a cluster that runs untrusted workloads, such as CI, [a vSwitch of its own](../../design/networking/firewalls.md#5-clusters-that-share-a-vswitch).
-
 Put the cluster on the vSwitch, with no public addresses:
 
 ```sh
@@ -46,7 +46,7 @@ autark8s vswitch address add <vswitch> <cluster> <address>/<prefix>...
 
 A bare address is one address, `/32`. `autark8s vswitch address remove <vswitch> <cluster> <address>/<prefix>...` takes blocks away again.
 
-To take a cluster off again, run `autark8s vswitch cluster remove <vswitch> <cluster>`.
+To take a cluster off again, run `autark8s vswitch cluster remove <vswitch> <cluster>`. To move it to another vSwitch, take it off the old one first: a cluster is on one at most.
 
 These commands write the file anew: its spacing, comments and order may change.
 
