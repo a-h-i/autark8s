@@ -14,6 +14,11 @@
 - **Why:** a drain that a PodDisruptionBudget blocks leaves the node cordoned with the new Talos set to start at any reboot ([findings](../cluster-versions/findings.md)). The plan needs a way on from there.
 - **Rejected:** middleware that changes the plan while it runs. `--apply` would then do what nobody saw.
 
+### Decorators around steps and gatherers, and nowhere else
+
+- **Proposed (the line lead, 2026-12-31):** the middleware of a step is a decorator, and gatherers get the same for a time limit and `--verbose`.
+- **Rejected:** decorating strategies, guards or plans. Behaviour would hide in a wrapper that a test of the pure function does not see.
+
 ### Steps that do not depend on a failed one go on
 
 - **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.

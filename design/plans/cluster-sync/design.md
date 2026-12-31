@@ -2,24 +2,50 @@
 
 Status: draft
 
-## The parts
+## The system
 
 ```mermaid
-flowchart LR
-  gather["Gather<br/>queries, at once"] --> facts[Facts]
-  facts --> strategies["Strategies<br/>pure"]
-  strategies --> builder["Builder<br/>graph, guards"]
-  builder --> plan["SyncPlan<br/>immutable"]
-  plan --> preview["Preview, one question"]
-  preview --> executor["Executor<br/>middleware around each step"]
+flowchart TB
+  subgraph commands["Commands: output and one question"]
+    sync["cluster sync"]
+    upgrade["cluster upgrade<br/>Kubernetes only"]
+  end
+  subgraph pure["Pure: values in, values out"]
+    facts[Facts] --> strategies["Strategies<br/>Kubernetes, DNS, files, machines, Talos"]
+    strategies --> builder["Builder<br/>graph and guards"]
+    builder --> plan["SyncPlan<br/>immutable"]
+  end
+  subgraph outside["Reaches the outside"]
+    gatherers["Gatherers<br/>queries, at once"]
+    executor["Executor<br/>steps, each in its middleware"]
+  end
+  sync --> gatherers
+  upgrade --> gatherers
+  gatherers --> facts
+  plan --> executor
+  gatherers -.-> world
+  executor -.-> world
+  world["The project's files, DNS drivers, OpenTofu,<br/>talosctl, kubectl"]
 ```
+
+| Package                    | Holds                                                                       | Imports                                                    |
+| -------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `cli/internal/syncplan`    | The graph, the builder, the executor, middleware, and the drawing of a plan | None of the packages below                                 |
+| `cli/internal/clustersync` | `Facts`, the gatherers, the strategies and their guards                     | `syncplan`, `model`, `dns`, `entail`, `tofu` and `upgrade` |
+| `cli/autark8s/cmd/cluster` | The flags, the question and the exit code                                   | both                                                       |
+
+`dns`, `entail`, `tofu` and `upgrade` keep what they do. They import neither of the new packages.
+
+## The parts
 
 - **Gather** runs queries only, at once, with a limited number of workers over standard channels. Every answer is kept with its own error. A node that does not answer is a fact, since recovering a cluster runs through sync. A fault in the project's files stops sync before anything else is asked.
 - **A strategy** is a pure function from the facts to a plan of its own type, or to nothing. All of them run: Kubernetes, DNS, files, machines, and later Talos.
 - **The builder** joins their plans into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a pure function that lets a step go on or refuses it with the way on. The version skew policy is one. The same guard judges the gathered facts before the question, and live ones before the step.
 - **The executor** runs the steps one at a time, in a fixed order that follows the graph. A step has a `Preview`, a query such as `talosctl`'s dry run, and a `Run`, a command.
-- **Middleware** is a chain around each step. It reads live state, then lets the step run, waits, tries again, stops it, or takes a branch.
+- **Middleware** is a chain of decorators around each step. It reads live state, then lets the step run, waits, tries again, stops it, or takes a branch.
+- **Gatherers are decorated too:** a time limit, and the lines of `--verbose`, wrap any gatherer and are written once.
+- **Strategies, guards and plans are not decorated.** They are pure, and what a wrapper would add to one belongs in it or in a guard, where it is seen.
 - **`cluster upgrade` stays a command.** It runs the Kubernetes strategy alone, with the same gatherers (those it needs), builder and executor.
 
 ## Rules
@@ -28,6 +54,45 @@ flowchart LR
 - **A command is not undone.** A cleanup, such as making a node schedulable again, is a step of its own. It also runs after Ctrl-C.
 - **Every step can be run again.** A sync that stopped is carried on by a new one, which gathers again.
 - **When a step fails, those that depend on it are held and the others go on.** Sync then exits 1, and names what is done, what is held and the way on.
+
+## One run
+
+```mermaid
+sequenceDiagram
+  actor O as Operator
+  participant C as cluster sync
+  participant G as Gatherers
+  participant B as Strategies and builder
+  participant E as Executor
+  participant W as Cluster and providers
+  O->>C: autark8s cluster sync ci
+  C->>G: gather
+  par at once
+    G->>W: node versions
+  and
+    G->>W: DNS records
+  and
+    G->>W: OpenTofu's plan
+  end
+  G-->>B: Facts
+  alt a guard refuses
+    B-->>O: every refusal, each with its way on, exit 1
+  else a plan
+    B-->>C: SyncPlan
+    C->>E: preview
+    E->>W: queries, such as talosctl's dry run
+    C-->>O: the graph and one question
+    O->>C: yes
+    loop each step whose needs are met
+      E->>W: read live state
+      E->>E: middleware and guards
+      E->>W: run the command
+    end
+    Note over E: a failed step holds those that depend on it
+    Note over E: Ctrl-C starts no new step but a cleanup
+    E-->>O: done, held, and the way on
+  end
+```
 
 ## What waits for what
 
@@ -52,6 +117,22 @@ ci: 4 changes
 
 - **Always named:** what deletes data or restarts a node. An OpenTofu change that sync does not know is printed as it is.
 - **`--verbose`** adds OpenTofu's whole plan and `talosctl`'s dry run. Without it, the steps of each node are folded into one box.
+
+## A Talos node, a first sketch
+
+The detail belongs to iteration 4. While `talosctl upgrade` installs, drains, reboots and uncordons in one command, the boxes from the install to the uncordon are that one step, and its exit takes the branch.
+
+```mermaid
+flowchart TB
+  mark["Annotate the node<br/>with the target version"] --> install["Install the new Talos<br/>beside the old"]
+  install --> cordon[Cordon] --> drain[Drain]
+  drain -- ok --> reboot[Reboot] --> wait{"Back and Ready?"}
+  wait -- yes --> uncordon["Uncordon<br/>clear the annotation"] --> next["The next node"]
+  drain -- blocked --> held["Stop the rollout: still on the old Talos,<br/>and a reboot starts the new one"]
+  wait -- no --> lost["Stop the rollout:<br/>name the node and its console"]
+  held --> report["Machines are held, the annotation stays,<br/>the way on is named"]
+  lost --> report
+```
 
 ## Markers on the nodes
 
