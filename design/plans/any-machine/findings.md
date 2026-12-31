@@ -6,6 +6,8 @@ The facts the design rests on. Three trials ran on 2026-12-30, on throwaway VMs 
 - **Trial 2, the segment:** two hosts, two bare-metal machines, a provider's router and a visitor, all on one machine. The hosts were network namespaces, the bare metal VMs. A second round had three bare-metal control planes and no host.
 - **Trial 3, the move:** the same kind of lab, with five Talos VMs on two hosts and an imitated vSwitch.
 
+**Bare metal** below is what the design calls a [native host](design.md#8-what-the-topology-says), and a "host" is a hypervisor. The trials' own words stay.
+
 **Read them as:** what works and in which order, not how fast. All machines shared one busy processor, and no real network was involved. Cilium ran with the platform's base values, encryption and strict modes on, unless a line says otherwise.
 
 **Where the labs differed from the platform:**

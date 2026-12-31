@@ -4,7 +4,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Goal:** your cluster runs on any machines you have, wherever they are.
 
-**Tracked in:** [#1931](https://github.com/a-h-i/autark8s/issues/1931), the plan's issue. Its parts are [#134](https://github.com/a-h-i/autark8s/issues/134) (the network between machines), [#1932](https://github.com/a-h-i/autark8s/issues/1932) (public IPs) and [#135](https://github.com/a-h-i/autark8s/issues/135) (bare metal). Where things stand is there.
+**Tracked in:** [#1931](https://github.com/a-h-i/autark8s/issues/1931), the plan's issue. Its parts are [#134](https://github.com/a-h-i/autark8s/issues/134) (the network between machines), [#1932](https://github.com/a-h-i/autark8s/issues/1932) (public IPs) and [#135](https://github.com/a-h-i/autark8s/issues/135) (native hosts). Where things stand is there.
 
 | File                         | Holds                                                                  |
 | ---------------------------- | ---------------------------------------------------------------------- |

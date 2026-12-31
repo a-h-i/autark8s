@@ -1,6 +1,6 @@
 # A cluster on any machine: outline
 
-Status: draft
+Status: approved 2026-12-31
 
 **v0.4 stands for:** your cluster runs on any machines you have, wherever they are.
 
@@ -10,7 +10,7 @@ Status: draft
 
 Agreed by the maintainer on 2026-12-30:
 
-1. **Every mix works the same:** hypervisor hosts, machines that run Talos themselves, or both, over a vSwitch or a mesh.
+1. **Every mix works the same:** hypervisors, [native hosts](design.md#8-what-the-topology-says), which run Talos themselves, or both, over a vSwitch or a mesh.
 2. **A public IP isn't tied to the pods on its machine.** Traffic to it is spread over the Service's pods on any machine.
 3. **Services behave as in Kubernetes:** `Cluster`, `Local`, and NodePort on the machines' own addresses, behind the firewall.
 4. **The client's address can be kept** in at least one mode on every kind of cluster.

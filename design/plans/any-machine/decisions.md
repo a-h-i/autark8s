@@ -22,20 +22,25 @@
 - **Why:** two kinds of network would be run and tested for good. A trial moved a running cluster with no failed new request in the first three steps.
 - **Rejected:** leaving clusters on a vSwitch as they are.
 
-### On the host for VMs, in Talos for bare metal
+### On the hypervisor for VMs, in Talos on a native host
 
 - **Decided (the maintainer, 2026-12-31).**
-- **Why:** no VM changes its address when its cluster moves, and two hosts need one tunnel.
-- **Rejected:** in Talos for VMs too. It is one way everywhere and encrypts up to the node. But two hosts with five VMs needed 21 tunnels, and pods on a moved worker were away for up to 95 seconds or more.
-- **Accepted:** two ways to maintain, and a filter on the host that becomes a security boundary.
+- **Why:** no VM changes its address when its cluster moves, and two hypervisors need one tunnel.
+- **Rejected:** in Talos for VMs too. It is one way everywhere and encrypts up to the node. But two hypervisors with five VMs needed 21 tunnels, and pods on a moved worker were away for up to 95 seconds or more.
+- **Accepted:** two ways to maintain, and a filter on the hypervisor that becomes a security boundary.
 
 ### Only the mesh encrypts
 
 - **Decided (the maintainer, 2026-12-31):** Cilium's encryption and its strict modes go once a cluster is on the mesh.
 - **Why:** encrypting twice took more than half of the speed in the trial, and the mesh covers more.
 - **Accepted:** a node that was broken into can read or change its own cluster's traffic that has no TLS ([the keys](design.md#6-the-keys)).
-- **What limits it on bare metal:** Cilium's strict ingress is what refuses a forged pod or Geneve packet there, and it exists only with Cilium's encryption on. The plan keeps both on such clusters until something else refuses those packets. Whether that stands is [question D](questions.md#for-the-maintainer).
-- **Rejected:** keeping both.
+- **Rejected:** keeping both for good.
+
+### Clusters with native hosts keep Cilium's encryption for now
+
+- **Decided (the maintainer, 2026-12-31):** until something else is shown to refuse forged packets there. The goal that only the mesh encrypts stays.
+- **Why:** Cilium's strict ingress is what refuses a forged pod or Geneve packet at a native host, and it exists only with Cilium's encryption on.
+- **Accepted:** less speed on such clusters.
 
 ### No rolling restart of Talos nodes
 
@@ -63,21 +68,21 @@
 - **Rejected:**
   - **Translating to a private address at the edge.** With the pod on another machine, either the client's address is lost or the reply leaves by the wrong machine.
   - **The machines' IPs listed on every Service.** Sharing them forces `Cluster`, and the list changes with every machine.
-  - **BGP from Cilium to the hosts.** It needs a routing daemon on every host, and doesn't bring the reply back by itself.
+  - **BGP from Cilium to the hypervisors.** It needs a routing daemon on every one, and doesn't bring the reply back by itself.
   - **MetalLB.** It does what Cilium already does here.
   - **A proxy in the cluster.** Pods lose the client's address unless they speak its protocol, and UDP is harder.
-  - **Cilium or our own eBPF on the hosts.** A cluster would control its host's network, or we would feed it every Service.
-  - **A central gateway for all IPs,** as the base. It is one more thing to fail, and bare metal has no host to run it on. It can be an add-on later.
+  - **Cilium or our own eBPF on the hypervisors.** A cluster would control its hypervisor's network, or we would feed it every Service.
+  - **A central gateway for all IPs,** as the base. It is one more thing to fail, and a cluster of native hosts has no hypervisor to run it on. It can be an add-on later.
 
 ### A Service with one IP goes dark with its machine
 
 - **Decided (the maintainer, 2026-12-30).** Who needs more lists a second IP, on another machine.
 - **Why:** the provider sends the IP to that machine only.
-- **What it takes:** most of the control planes still up. Without the API no node may announce an IP, so a second one on two hosts doesn't survive the host that holds the majority.
+- **What it takes:** most of the control planes still up. Without the API no node may announce an IP, so a second one on two machines doesn't survive the one that holds the majority.
 
-### `Local` on an IP rented with bare metal
+### `Local` on an IP rented with a native host
 
-- **Decided (the maintainer, 2026-12-30):** it serves only when the pod is on that machine, and the user is warned.
+- **Decided (the maintainer, 2026-12-30):** it serves only when the pod is on that host, and the user is warned.
 - **Why:** that is what `Local` means in Kubernetes, and `Cluster` with direct server return keeps the client's address too.
 - **Rejected:** taking the provider's card out of Cilium, because replies then left with the pod's private address. A second router beside Cilium on each machine, because nobody has needed it yet.
 
@@ -87,17 +92,25 @@
 - **Why:** existing manifests stay as they are, and a chart's `LoadBalancer` Service takes no public IP by accident.
 - **Rejected:** names for sets of IPs, because Cilium's annotation covers who needs a certain one. No label.
 
-## Bare metal
+## Native hosts
 
-### A host file that says it runs Talos
+### `type: hypervisor | native` in the host's file
 
-- **Decided (the maintainer, 2026-12-30):** a bare-metal machine has a file in `topology/hosts/`, and a cluster places a node on it without sizes.
+- **Decided (the maintainer, 2026-12-31):** the field says what the host is, as [the design](design.md#8-what-the-topology-says) defines it. Left out, it means `hypervisor`, and `host add` writes it for new hosts.
+- **Why:** it names both kinds, it has room for a third, and existing files stay as they are.
+- **Rejected:**
+  - **`runs: talos`.** It says less, and has no room for a third kind.
+  - **`baremetal` as the value.** Hypervisors are bare metal too, and it is wrong for a rented VM that runs Talos.
+
+### A native host has a host file
+
+- **Decided (the maintainer, 2026-12-30):** it has a file in `topology/hosts/`, and a cluster places a node on it without sizes.
 - **Rejected:** a folder of its own. Address, region and hardware are the same facts for both kinds.
 
 ### Control planes run no apps
 
-- **Decided (the maintainer, 2026-12-30):** the taint stays on every kind of machine. A bare-metal machine can be a control plane or a worker.
-- **Why:** a small setup mixes: its control planes are VMs, and its bare metal takes the apps.
+- **Decided (the maintainer, 2026-12-30):** the taint stays on every kind of machine. A native host can be a control plane or a worker.
+- **Why:** a small setup mixes: its control planes are VMs, and its native hosts take the apps.
 
 ## The work
 
@@ -105,3 +118,13 @@
 
 - **Decided (the maintainer, 2026-12-30):** every kind of cluster works before one is developed further.
 - **Why:** a part built to the end on its own can break the direction of another.
+
+### v0.4.0 is iterations 1 to 7
+
+- **Decided (the maintainer, 2026-12-31):** the install command, drive encryption, metrics, the single encryption and the vSwitch come later in v0.4.x.
+- **Why:** with 1 to 7 every kind of cluster works, but for the one mix of 13, and it can change while it serves.
+
+### Two servers are rented once iteration 1 works
+
+- **Decided (the maintainer, 2026-12-31):** at about €17 to 21 a month each, plus an extra public IP each. The exact price goes to the maintainer before anything is ordered. Whether the model can have an extra IP is checked then too.
+- **Why:** a real path shows the MTU, the speed and what a provider filters, while there is still time to change the design. [The lab](../remote-test-servers/README.md) plans to rent two anyway.
