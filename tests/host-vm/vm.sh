@@ -299,7 +299,7 @@ vm_arrays() {
 }
 
 vm_boot_alone() {
-  local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") firmware=$HOST_VM_FIRMWARE arrays n i drive file start
+  local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") native=$HOST_VM_FIRMWARE arrays n i drive file start
   vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
   arrays=$(vm_arrays)
   [[ $arrays == *"0 system"* && $arrays != *[1-9]* ]] || vm_die "an array lacks a member before a drive is taken away: $arrays"
@@ -329,7 +329,7 @@ vm_boot_alone() {
         || vm_die "not every array runs on ${HOST_VM_SYSTEM_SERIALS[n]} alone: $(vm_ssh cat /proc/mdstat)"
     done
     vm_stop
-    HOST_VM_FIRMWARE=$firmware
+    HOST_VM_FIRMWARE=$native
     rm -f "$state/stopping" "$state"/alone-*.qcow2
   done
   vm_say "starting the host with all its drives again"
