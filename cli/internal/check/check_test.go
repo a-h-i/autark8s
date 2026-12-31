@@ -17,6 +17,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestAnInterruptedCheckLeavesNoToolRunningThatIgnoredSIGTERM(t *testing.T) {
@@ -75,9 +76,7 @@ func TestAnInterruptStopsTheBuildsTheChecksShare(t *testing.T) {
 		filepath.Join(folder, "kustomization.yaml"): "",
 		filepath.Join(bin, "kustomize"):             "#!/bin/sh\ntrap '' TERM\nsleep 60 &\necho $! >" + pidFile + "\nwait\n",
 	} {
-		if err := os.WriteFile(file, []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		tooltest.WriteProgram(t, file, text)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -185,9 +185,7 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 	t.Cleanup(server.Close)
 	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
 	scan := "#!/bin/sh\necho \"$*\" >" + calls + "\ncase \"$*\" in *silent*) exit 0 ;; esac\necho '# banner'\necho '[git.example.com]:2222 ssh-mldsa44-ed25519 AAAA'\necho '[git.example.com]:2222 " + a.text() + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh-keyscan"), []byte(scan), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "ssh-keyscan"), scan)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	env, github := tooltest.Env(t, t.TempDir()), release.GitHub{API: server.URL}
 

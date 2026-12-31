@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package tool
+package tool_test
 
 import (
 	"context"
@@ -12,21 +12,19 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func script(t *testing.T, dir, name, body string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(dir, name), "#!/bin/sh\n"+body+"\n")
 }
 
-func forProject(t *testing.T, root string) Env {
+func forProject(t *testing.T, root string) tool.Env {
 	t.Helper()
-	env, err := For(root)
+	env, err := tool.For(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +81,7 @@ func TestForFailsWithWhatMiseSaidWhenItCannotGiveThePath(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "mise.toml"), nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := For(root); err == nil || !strings.Contains(err.Error(), "mise.toml is not trusted") {
+			if _, err := tool.For(root); err == nil || !strings.Contains(err.Error(), "mise.toml is not trusted") {
 				t.Errorf("got %v", err)
 			}
 		})

@@ -57,10 +57,10 @@ func command(t *testing.T, root string, stubs map[string]string, args ...string)
 	tools, runtimeDir := t.TempDir(), t.TempDir()
 
 	for name, script := range tooltest.RuntimeDirStubs {
-		write(t, filepath.Join(tools, "bin", name), script, 0o755)
+		tooltest.WriteProgram(t, filepath.Join(tools, "bin", name), script)
 	}
 	for name, script := range stubs {
-		write(t, filepath.Join(tools, "bin", name), "#!/bin/sh\n"+script+"\n", 0o755)
+		tooltest.WriteProgram(t, filepath.Join(tools, "bin", name), "#!/bin/sh\n"+script+"\n")
 	}
 	cmd = exec.Command(binary, append([]string{"--project", root}, args...)...)
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(tools, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "XDG_RUNTIME_DIR="+runtimeDir)
@@ -493,6 +493,13 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 	for _, command := range []string{"status", "sync", "delete"} {
 		press(nested, "blue\n:4\n", "ShellCompDirectiveNoFileComp", "hetzner", "vswitch", command, "")
 	}
+	write(t, filepath.Join(root, "topology", "vswitches", "red.yaml"), "name: red\nclusters: {ci: {addresses: [{ip: 192.0.2.2, prefix: 32}]}}\n", 0o644)
+	for _, command := range []string{"add", "remove"} {
+		press(nested, "red\n:4\n", "ShellCompDirectiveNoFileComp", "vswitch", "address", command, "")
+		press(nested, "ci\n:4\n", "ShellCompDirectiveNoFileComp", "vswitch", "address", command, "red", "")
+	}
+	press(nested, ":4\n", "ShellCompDirectiveNoFileComp", "vswitch", "address", "add", "red", "ci", "")
+	press(nested, "192.0.2.2/32\n:4\n", "ShellCompDirectiveNoFileComp", "vswitch", "address", "remove", "red", "ci", "")
 	press(nested, "bob\n:4\n", "ShellCompDirectiveNoFileComp", "admin", "remove", "")
 	press(nested, "dns\n:4\n", "ShellCompDirectiveNoFileComp", "tofu", "")
 	press(nested, ":0\n", "ShellCompDirectiveDefault", "host", "configure", "atlas", "--", "")

@@ -58,10 +58,8 @@ e2e_full_cluster() {
   gateway=$(autark8s-dev vswitch ls --namespace "$E2E_NS" --json | jq -er '.vswitches[0].gateways[0]') || e2e_fail full-cluster "the namespace has no vSwitch"
   gateway=${gateway%/*}
   network=${gateway%.*}
-  e2e_adopter autark8s vswitch add public --vlan 4000 --cluster small
-  GATEWAY=$gateway NETWORK=$network.$((${gateway##*.} - 1)) ADDRESS=$network.$((${gateway##*.} + 1)) yq -i '
-    .subnets = [{"ip": strenv(NETWORK), "mask": 28, "gateway": strenv(GATEWAY)}] |
-    .clusters.small.addresses = [{"ip": strenv(ADDRESS), "prefix": 32}]' "$p/topology/vswitches/public.yaml"
+  e2e_adopter autark8s vswitch add public --vlan 4000 --cluster small --subnet "$network.$((${gateway##*.} - 1))/28=$gateway"
+  e2e_adopter autark8s vswitch address add public small "$network.$((${gateway##*.} + 1))/32"
   e2e_adopter autark8s cluster component add small infra:envoy-gateway
   e2e_adopter autark8s cluster signal add small traces --apply
   key=$(e2e_service dns | jq -c .key)

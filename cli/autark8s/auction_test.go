@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 type processFeed string
@@ -75,9 +77,7 @@ func TestAuctionProcess(t *testing.T) {
 		t.Run(tc.mode+" "+tc.args, func(t *testing.T) {
 			dir := t.TempDir()
 			for _, name := range []string{"open", "xdg-open"} {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 17\n"), 0700); err != nil {
-					t.Fatal(err)
-				}
+				tooltest.WriteProgram(t, filepath.Join(dir, name), "#!/bin/sh\nexit 17\n")
 			}
 			path := filepath.Join(dir, "hetzner-auction-watch")
 			if err := os.Mkdir(path, 0700); err != nil {

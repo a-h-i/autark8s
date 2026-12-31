@@ -146,7 +146,7 @@ func (e *Engine) dnsUnitUp(ctx context.Context, ns namespaceRecord, restart bool
 
 // unitUp brings a service's unit up inside its namespace's network, and says whether it started its container. One that runs is kept, and started
 // again when restart says so; one systemd is starting again after a failure is kept once it is ready, and started
-// afresh when it does not get ready.
+// afresh when it does not get ready, and one that is stopping once it has stopped.
 func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceKind, c Container, restart bool, ready func(context.Context) error) (bool, error) {
 	unit := serviceUnit(name, kind)
 	state, err := e.serviceState(ctx, unit)
@@ -157,7 +157,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 	if running && !restart {
 		return false, nil
 	}
-	if running || state == protocol.ServiceStarting {
+	if running || state == protocol.ServiceStarting || state == protocol.ServiceStopping {
 		if err := e.stopUnit(ctx, unit); err != nil {
 			return false, err
 		}

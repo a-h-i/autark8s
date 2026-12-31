@@ -61,9 +61,7 @@ func newCluster(t *testing.T) testCluster {
 
 	bin := t.TempDir()
 	stub := func(name, script string) {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/usr/bin/env bash\nS="+c.state+"\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		tooltest.WriteProgram(t, filepath.Join(bin, name), "#!/usr/bin/env bash\nS="+c.state+"\n"+script)
 	}
 	stub("helm", "echo \"helm $*\" >>$S/calls\n")
 	stub("sops", "[[ ! -e $S/no-key ]] || { echo no age key >&2; exit 1; }\ncase \"$*\" in *flux_deploy_key*) echo KEY ;; *cluster_age_key*) echo AGE ;; esac\n")
