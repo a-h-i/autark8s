@@ -6,7 +6,7 @@ name: check
 # line coverage and minimum. The LCOV files of the unit tests and of the integration tests are stored as one artifact:
 # `coverage` on a pull request, for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
 # update journey runs here too, replayed the same way. The parts run side by side, each in a job with a task cache of its
-# own (scripts/check-part), and so do the integration tests of cluster signals and the ingest.
+# own (scripts/check-part), and so do the suites of the CLI's integration tests.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
@@ -154,15 +154,21 @@ jobs:
         run: scripts/check-stored "$RUNNER_TEMP/run.log"
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'
-  signals-ingest:
+  # Each suite of the CLI's integration tests, by its task in mise-tasks/integration/.
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [signals-ingest, host-remove]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
+      SUITE: ${{ matrix.suite }}
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       # A folder of its own, as each part of the check job has.
-      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-signals-ingest
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-${{ matrix.suite }}
       MISE_TASK_CACHE_MAX_SIZE: 256MiB
-      KUBECONFORM_CACHE: /tmp/mise-tasks-signals-ingest/kubeconform
+      KUBECONFORM_CACHE: /tmp/mise-tasks-${{ matrix.suite }}/kubeconform
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,14 +189,14 @@ jobs:
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
-      - name: Integration tests of cluster signals and the ingest
+      - name: The suite's tests
         env:
           MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
           TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
           TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
         run: |
           set -o pipefail
-          mise run integration:signals-ingest 2>&1 | tee "$RUNNER_TEMP/run.log"
+          mise run "integration:$SUITE" 2>&1 | tee "$RUNNER_TEMP/run.log"
       # Only when the tests ran in this job: a replayed pass has no times.
       - name: Time of the Go tests that ran
         if: ${{ !cancelled() }}
@@ -205,7 +211,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-part-signals-ingest
+          name: coverage-part-${{ matrix.suite }}
           path: .cache/coverage/*.lcov
           include-hidden-files: true
           overwrite: true
@@ -217,7 +223,7 @@ jobs:
         if: always() && env.UNCACHED != 'true'
   # The coverage files of every job above, in one artifact.
   coverage:
-    needs: [check, signals-ingest]
+    needs: [check, integration]
     if: ${{ !cancelled() && !inputs.uncached }}
     runs-on: ubuntu-latest
     steps:

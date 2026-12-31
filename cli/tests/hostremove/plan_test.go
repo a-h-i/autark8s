@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package hostremoval_test
+package hostremove
 
 import (
 	"bytes"
@@ -229,19 +229,5 @@ func TestAVMThatAMergeBringsInStopsTheRemovalBeforeItStarts(t *testing.T) {
 	_, err := p.changesNothing(t, strings.NewReader(""), append([]string{"--apply"}, everyChoice...)...)
 	if want := "topology/clusters/ci.yaml can't be edited: take atlas out of it by hand, then run the command again; nothing was changed"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
-	}
-}
-
-func TestLookRefusesAHostWithoutAFileAndANameThatIsAPath(t *testing.T) {
-	t.Parallel()
-	p := &removalProject{root: t.TempDir()}
-	p.write(t, "topology/hosts/borealis.yaml", "{}\n")
-	for host, want := range map[string]string{
-		"atlas":          "no host file for atlas: topology/hosts/atlas.yaml",
-		"../hosts/atlas": `"../hosts/atlas" is not a host's name: lower-case letters, digits and dashes, starting with a letter`,
-	} {
-		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), model.Open(p.root), host); err == nil || err.Error() != want {
-			t.Errorf("got %v, want %s", err, want)
-		}
 	}
 }

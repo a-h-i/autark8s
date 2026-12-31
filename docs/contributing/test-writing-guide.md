@@ -34,7 +34,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
   | A change to                             | Adds or extends                                                                    |
   | --------------------------------------- | ---------------------------------------------------------------------------------- |
-  | Go code                                 | The package's `*_test.go` ([§5](#5-go-tests))                                      |
+  | Go code                                 | The package's `*_test.go`, or a suite in `cli/tests/` ([§5](#5-go-tests))          |
   | A script                                | Its script test ([§4](#4-script-tests))                                            |
   | A filter plugin of the host collection  | `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests))          |
   | An action plugin of the host collection | Its interface test in `tests/unit/plugins/action/` ([§6](#6-python-unit-tests))    |
@@ -197,6 +197,21 @@ The forms that work with both:
 ## 5. Go tests
 
 The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage. The CLI's tests also run under Go's race detector each night (`mise run unit:cli-race`), so a test of code that goroutines share calls it from more than one.
+
+### Unit or integration, in the CLI
+
+|           | Unit test                             | Integration test                                                                                        |
+| --------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Checks    | What one package computes             | A command, or a flow across packages                                                                    |
+| May use   | Files it writes in a temporary folder | A whole project, stub programs, the real tools                                                          |
+| Lives     | Beside the code                       | In its area's suite: `cli/tests/ingest/` or `cli/tests/hostremove/`                                     |
+| Runs with | `mise run unit:cli`                   | `mise run integration:signals-ingest` or `integration:host-remove`, all with `mise run 'integration:*'` |
+
+- **A test that runs a command, starts a stub program or drives a project through several packages is an integration test.** The other areas' command tests are still beside the commands, in `cli/autark8s/cmd/`, and run with the unit tests.
+- **A new suite** is a folder in `cli/tests/`, a task in `mise-tasks/integration/`, a name in the matrix of the `integration` job of [check.yaml](../../.github/workflows/check.yaml), and a folder that `unit:cli` leaves out.
+- **Coverage is reported apart** ([testing.md](testing.md#2-where-they-run)). Only the unit tests have a minimum.
+
+### Writing one
 
 - **A unit test may test a package's internals directly,** helpers included, to verify their behaviour. A test of what a command or step does goes through the package's interface, so it survives a refactor.
 - **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.

@@ -91,6 +91,18 @@ suite() {
   diff <(expected) "$lcov"
 }
 
+@test "--without leaves every suite named unrun, and --only takes one" {
+  module
+  suite
+  cp -R m/tests/s m/tests/z
+  run scripts/go-coverage m m --without tests/s tests/z
+  [ "$status" -eq 0 ]
+  diff <(expected) "$lcov"
+  run scripts/go-coverage m m --only tests/s tests/z
+  [ "$status" -eq 2 ]
+  [[ $output == *usage* ]]
+}
+
 @test "--only runs the suite's tests alone, with their times and failures, and a failure leaves no coverage" {
   module
   suite
