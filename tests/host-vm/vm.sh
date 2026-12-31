@@ -18,8 +18,10 @@
 #                              and waits until its boot has ended well
 #   vm_new_hardware <tree>     shuts the installed system down and starts it with one more drive and a second card, both
 #                              before the uplink's, opens its root and waits until its boot has ended well
+#   vm_boot_other <tree>       shuts the installed system down and starts it with the other firmware: BIOS after UEFI, UEFI after BIOS
 #   vm_boot_alone <tree>       shuts the installed system down and starts it from each system drive with the other one gone, on
-#                              throwaway copies: its boot must end well, on arrays that lack one member. Then starts it whole again
+#                              throwaway copies and with both firmwares: each boot must end well, on arrays that lack one member.
+#                              Then starts it whole again
 #   vm_ssh <command...>        runs a command on the VM as root
 #   vm_stop                    stops the VM, if one runs
 #   vm_keep_logs <passed>      once the VM has stopped, removes all of $HOST_VM_STATE but its logs and the markers that end its
@@ -105,7 +107,7 @@ vm_free_port() {
 
 # vm_add_drive <name> <qcow2> <serial>: one more drive of the VM, on the variant's bus, which frees what the VM discards.
 vm_add_drive() {
-  local device=nvme
+  local device="nvme,bus=port-$1"
   [[ $HOST_VM_BUS == nvme ]] || device=virtio-blk-pci
   vm_drives+=(-drive "file=$2,if=none,id=$1,format=qcow2,discard=unmap" -device "$device,drive=$1,serial=$3")
 }
@@ -130,13 +132,17 @@ vm_prepare() {
 
 # No drive has a bootindex: UEFI firmware keeps the boot order the install leaves in its variables.
 # graphics=off has SeaBIOS print on the serial console, and GRUB through it.
+# Each NVMe drive has a PCIe port of its own: Ubuntu's SeaBIOS starts none that sits on the root bus.
 vm_launch() {
-  local firmware=()
+  local firmware=() ports=() word
+  for word in "${vm_drives[@]}"; do
+    [[ ! $word =~ ,bus=(port-[a-z0-9]+), ]] || ports+=(-device "pcie-root-port,id=${BASH_REMATCH[1]},chassis=$((${#ports[@]} / 2 + 1))")
+  done
   [[ $HOST_VM_FIRMWARE == bios ]] || firmware=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$VM_OVMF_CODE"
     -drive "if=pflash,format=raw,unit=1,file=$HOST_VM_STATE/vars.fd")
   qemu-system-x86_64 -name "host-vm-$HOST_VM_NAME" -machine q35,accel=kvm,graphics=off -cpu host -smp 2 -m 4096 \
     -display none -nodefaults -no-user-config "${firmware[@]}" \
-    "${vm_drives[@]}" \
+    "${ports[@]}" "${vm_drives[@]}" \
     -netdev "user,id=uplink,hostfwd=tcp:127.0.0.1:$VM_PORT-:22,hostfwd=tcp:127.0.0.1:$VM_API_PORT-:6443" \
     -device "virtio-net-pci,netdev=uplink,mac=$HOST_VM_MAC" \
     -chardev "file,id=console,path=$HOST_VM_STATE/console.log,append=on" -serial chardev:console \
@@ -240,6 +246,33 @@ vm_power_off() {
   ! kill -0 "$pid" 2>/dev/null || vm_fail "the VM did not power off within 120 seconds"
 }
 
+# vm_start <tree>: starts the installed system, which must then run on the firmware the VM has.
+vm_start() {
+  local runs
+  vm_launch
+  vm_unlock "$1"
+  vm_booted
+  runs=$(vm_ssh 'if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi')
+  [[ $runs == "$HOST_VM_FIRMWARE" ]] || vm_die "the host started with $runs, not $HOST_VM_FIRMWARE"
+}
+
+# vm_other_firmware: the next start takes the other firmware. UEFI that has never run on this VM knows no boot entry.
+vm_other_firmware() {
+  if [[ $HOST_VM_FIRMWARE == uefi ]]; then
+    HOST_VM_FIRMWARE=bios
+  else
+    HOST_VM_FIRMWARE=uefi
+    [[ -e $HOST_VM_STATE/vars.fd ]] || cp "$VM_OVMF_VARS" "$HOST_VM_STATE/vars.fd"
+  fi
+}
+
+vm_boot_other() {
+  vm_power_off
+  vm_other_firmware
+  vm_say "starting the host with $HOST_VM_FIRMWARE"
+  vm_start "$1"
+}
+
 vm_new_hardware() {
   local tree=$1
   vm_power_off
@@ -266,15 +299,15 @@ vm_arrays() {
 }
 
 vm_boot_alone() {
-  local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") arrays n i drive file
+  local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") firmware=$HOST_VM_FIRMWARE arrays n i drive file start
   vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
   arrays=$(vm_arrays)
   [[ $arrays == *"0 system"* && $arrays != *[1-9]* ]] || vm_die "an array lacks a member before a drive is taken away: $arrays"
   vm_power_off
-  [[ $HOST_VM_FIRMWARE == bios ]] || cp "$state/vars.fd" "$state/vars.whole.fd"
+  [[ ! -e $state/vars.fd ]] || cp "$state/vars.fd" "$state/vars.whole.fd"
   for n in "${!HOST_VM_SYSTEM_SERIALS[@]}"; do
-    vm_say "starting the host with ${HOST_VM_SYSTEM_SERIALS[n]} as its only system drive"
-    [[ $HOST_VM_FIRMWARE == bios ]] || cp "$state/vars.whole.fd" "$state/vars.fd"
+    rm -f "$state/vars.fd"
+    [[ ! -e $state/vars.whole.fd ]] || cp "$state/vars.whole.fd" "$state/vars.fd"
     # vm_drives holds four arguments for each drive: -drive file=<image>,<options> -device <options>.
     vm_drives=()
     for ((i = 0; i < ${#whole[@]}; i += 4)); do
@@ -284,20 +317,26 @@ vm_boot_alone() {
       qemu-img create -q -f qcow2 -b "$file" -F qcow2 "$state/alone-${file##*/}"
       vm_drives+=(-drive "file=$state/alone-${file##*/},${drive#*,}" "${whole[@]:i+2:2}")
     done
-    vm_launch
-    vm_unlock "$tree"
-    vm_booted
-    [[ $(vm_arrays) == "${arrays//0 system/1 system}" ]] \
-      || vm_die "not every array runs on ${HOST_VM_SYSTEM_SERIALS[n]} alone: $(vm_ssh cat /proc/mdstat)"
+    # The second start is on the same copy: only the first waits minutes for the member that is gone.
+    for start in first second; do
+      [[ $start == first ]] || {
+        vm_power_off
+        vm_other_firmware
+      }
+      vm_say "starting the host with ${HOST_VM_SYSTEM_SERIALS[n]} as its only system drive, with $HOST_VM_FIRMWARE"
+      vm_start "$tree"
+      [[ $(vm_arrays) == "${arrays//0 system/1 system}" ]] \
+        || vm_die "not every array runs on ${HOST_VM_SYSTEM_SERIALS[n]} alone: $(vm_ssh cat /proc/mdstat)"
+    done
     vm_stop
+    HOST_VM_FIRMWARE=$firmware
     rm -f "$state/stopping" "$state"/alone-*.qcow2
   done
   vm_say "starting the host with all its drives again"
-  [[ $HOST_VM_FIRMWARE == bios ]] || mv "$state/vars.whole.fd" "$state/vars.fd"
+  rm -f "$state/vars.fd"
+  [[ ! -e $state/vars.whole.fd ]] || mv "$state/vars.whole.fd" "$state/vars.fd"
   vm_drives=("${whole[@]}")
-  vm_launch
-  vm_unlock "$tree"
-  vm_booted
+  vm_start "$tree"
 }
 
 vm_keep_logs() {
