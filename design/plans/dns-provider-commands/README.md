@@ -12,3 +12,4 @@
 | [findings.md](findings.md)                                                                           | What was read and tried, with its source                       |
 | [iterations/3-cluster-dns-writer-add-scenarios.md](iterations/3-cluster-dns-writer-add-scenarios.md) | The acceptance scenarios of iteration 3, which is built        |
 | [iterations/5-dns-zone-add-scenarios.md](iterations/5-dns-zone-add-scenarios.md)                     | The acceptance scenarios of iteration 5                        |
+| [iterations/6-cluster-dns-add-scenarios.md](iterations/6-cluster-dns-add-scenarios.md)               | The acceptance scenarios of iteration 6                        |

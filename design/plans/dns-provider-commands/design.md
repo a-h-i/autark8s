@@ -79,7 +79,7 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 ### What a command file is left with
 
 - **`cluster dns add`, `remove` and `writer remove` are the flow that exists with a different change in it:** resolve, plan the files that follow, show, ask, check, save (`edit` in `cli/autark8s/cmd/cluster/edit.go`).
-- **`cluster dns add` saves `autark8s.yaml` first, then the cluster.** A run cut short between the two leaves a zone nobody uses, and one cut short in the cluster's files can leave a writer file without its identity. The same command finishes both, so it needs no undo: it asks for the identity whenever the driver can grant and none is stated, also when the writer file is there.
+- **`cluster dns add` saves `autark8s.yaml` first, then the cluster.** A run cut short between the two leaves a zone nobody uses, and one cut short in the cluster's files can leave a writer file without its identity. The same command finishes both, so it needs no undo: with `--writer` it states an identity that is missing. It [asks nothing about a writer whose file is there](decisions.md#a-writer-file-that-is-there-is-not-asked-about).
 
 ### `dns provider add`
 
@@ -144,7 +144,7 @@ Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what 
 - **7. The remove verbs:** a zone leaves a cluster and the project, and the command says what stays at the provider. `cluster dns remove` names `cluster dns writer remove`, so both are in one pull request. An identity is taken out with its writer, then the writer is added again without one. Watch: with no provider left, `entail` drops the `external-dns` namespace while a kept writer file is still listed there. It keeps the namespace for the TSIG file only ([findings](findings.md#in-the-cli)).
 - **8. The `list` commands:** what the project and its clusters have, with no secret decrypted and no provider reached.
 - **9. The notices:** `cluster add` and `cluster sync` name the command to type next, not the file that is missing.
-- **10. The page:** journeys first, the files by hand after, for a driver that can't describe itself.
+- **10. The page:** journeys first, the files by hand after, for a driver that can't describe itself. It also says what the CLI does not: a Route 53 IAM user holds about 7 zones, and a Google zone that existed before needs `roles/dns.reader` on the project.
 
 **Left out:** removing a provider, ACME issuers (#1676), raising a driver's pin in `autark8s update`, deleting anything at a provider.
 
