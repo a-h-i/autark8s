@@ -50,11 +50,11 @@ ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalc
 ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-part<n> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
 ```
 
-- `mdadm: added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS` (or `WARNING: ...` before `PASS` if a member lists unreadable places), on BIOS and on UEFI.
+- `mdadm: added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS`, on BIOS and on UEFI.
 - **Don't reboot before `boot` and `esp` show `[UU]`.** GRUB and the firmware may read the member that isn't copied yet, and the host then stops at `grub rescue>`.
 - **`mdadm` can't add it, or the array loses it again:** treat the drive as failed.
 
-**Places that can't be read.** An array shows `[UU]` also when a drive has places it couldn't read or copy: it only lists them. On a mirrored system, `autark8s host prove mirror <host>` prints `WARNING: the array <array> lists places it can't read in <partition> on <drive>: <n>`, then still prints `PASS` and exits 0. Each line of `/sys/block/<array>/md/dev-<partition>/bad_blocks` is a first sector and a length; `<n>` is the count of non-empty lines (ranges), unlike `autark8s host replace-drive`, which reports the total size in KiB.
+**Places that can't be read.** An array shows `[UU]` also when a drive has places it couldn't read or copy: it only lists them. On a mirrored system, `autark8s host prove mirror <host>` prints `WARNING: the array <array> lists places it can't read in <partition> on <drive>: <n>`, then still prints `PASS` and exits 0. Each line of `/sys/block/<array>/md/dev-<partition>/bad_blocks` is a first sector and a length; `<n>` is the number of such lines.
 
 - **The other drive doesn't list the place:** nothing is lost, and the array reads it from there. Replace the drive that lists it.
 - **Both drives list the same place:** what was there is gone, and no repair of the array brings it back. The app on it restores from its replicas or its backup. When it is the host's own system, [install the host again](../procedures/install-a-host.md).
@@ -167,7 +167,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
   - a stray partition on a system drive, which the plan would delete.
 - **A LUKS volume, LVM or an array on a whole system drive** can refuse the plan too, with "a removal would reach the system drive /dev/<drive>; nothing was planned". The note, where the plan prints one, says what the drive holds.
 - **A failing drive that still answers but reads badly** refuses the whole plan instead of holding it, and the `host` play stops at the storage role. The refusals say two tools disagree about a device on that drive, such as "wipefs finds a partition table (…) on /dev/<drive>, and sfdisk reads none", or "mdadm --detail of /dev/<array> names …, and mdadm --examine --scan names …". The device they name is on the failing drive. Nothing is changed while the plan refuses. Take its members out of the arrays (step 2 of the procedure), and have it swapped or wipe it: once the drive is gone or blank, the plan holds with its note and the play runs.
-- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loader (on UEFI, each drive's boot entry) and `mdadm.conf` are as they should be (printing `WARNING: ...` before `PASS` and still exiting 0 if a member lists unreadable places); `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
+- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loader (on UEFI, each drive's boot entry) and `mdadm.conf` are as they should be; `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
 
 **Rebuilding:** a member was added back, and the array copies to it.
 
