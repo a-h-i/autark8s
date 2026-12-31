@@ -3,7 +3,6 @@
     "title": "Code board",
     "dashboard": 718,
     "label": "agent/code-board",
-    "seen": "seen/code-board",
     "open_pull_requests": 25,
     "scopes": {
       "merged": {
@@ -178,7 +177,6 @@
     "title": "Docs board",
     "dashboard": 662,
     "label": "agent/docs-board",
-    "seen": "seen/docs-board",
     "open_pull_requests": 5,
     "scopes": {
       "merged": {
@@ -256,7 +254,6 @@
     "title": "Security board",
     "dashboard": 885,
     "label": "agent/security-board",
-    "seen": "seen/security-board",
     "open_pull_requests": 10,
     "scopes": {
       "merged": {
