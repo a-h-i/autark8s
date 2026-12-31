@@ -70,17 +70,17 @@ func ReadTo(ctx context.Context, path, plain string, identities Identities) (Sna
 	if err := checkWhole(ctx, plain); err != nil {
 		return Snapshot{}, named(path, err)
 	}
-	found, err := readDatabase(plain)
+	found, err := readDatabase(ctx, plain)
 	return found, named(path, err)
 }
 
 // readDatabase reads a plain snapshot whose checksum matches. etcd's reader panics on some databases that were damaged before it.
-func readDatabase(plain string) (Snapshot, error) {
+func readDatabase(ctx context.Context, plain string) (Snapshot, error) {
 	status, err := snapshot.NewV3(zap.NewNop()).Status(plain)
 	if err != nil {
 		return Snapshot{}, libraryFault(err)
 	}
-	last, err := lastValues(plain)
+	last, err := lastValues(ctx, plain)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -105,7 +105,7 @@ func libraryFault(err error) error {
 }
 
 // lastValues are the values at the last revision of the keys that say whose a snapshot is.
-func lastValues(plain string) (map[string][]byte, error) {
+func lastValues(ctx context.Context, plain string) (map[string][]byte, error) {
 	database, err := bolt.Open(plain, 0o400, &bolt.Options{ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -119,6 +119,9 @@ func lastValues(plain string) (map[string][]byte, error) {
 		}
 		// The revisions are in their order, so a later value of a key replaces an earlier one.
 		return revisions.ForEach(func(revision, raw []byte) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			var stored mvccpb.KeyValue
 			if err := proto.Unmarshal(raw, &stored); err != nil {
 				return notWhole{err.Error()}

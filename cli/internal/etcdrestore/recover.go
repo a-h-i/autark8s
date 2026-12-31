@@ -14,8 +14,11 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
-// StartLimit is how long etcd has to start from the snapshot; a test shortens it.
-var StartLimit = 5 * time.Minute
+// SendLimit is how long sending the snapshot may take, and StartLimit how long etcd then has to start; a test shortens them.
+var (
+	SendLimit  = 30 * time.Minute
+	StartLimit = 5 * time.Minute
+)
 
 // askEvery is short enough to meet a refusal before the next try to join is added to it, which takes Talos three seconds.
 const askEvery = time.Second
@@ -23,7 +26,9 @@ const askEvery = time.Second
 // Recover sends the plain snapshot to the target once, and waits until etcd runs from it. Its error says whether nothing changed,
 // etcd refused the snapshot, or nobody knows.
 func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
-	_, sent := t.run(ctx, target.Address, "bootstrap", "--recover-from="+plain)
+	sending, cancel := context.WithTimeout(ctx, SendLimit)
+	defer cancel()
+	_, sent := t.run(sending, target.Address, "bootstrap", "--recover-from="+plain)
 	if sent != nil && ctx.Err() == nil && notTaken(sent) {
 		return fmt.Errorf("%s did not take the snapshot, and nothing changed: %w", target.Name, sent)
 	}
@@ -50,8 +55,7 @@ func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
 		"The outcome is unknown: %s may have taken the snapshot, and then holds the cluster's state. Don't restore again, and don't wipe or reset any control plane.\n"+
 		"These commands only look, and the restore is done once the last one says Running and OK:\n"+
 		"  export TALOSCONFIG=\"$(autark8s cluster talosconfig %s)\"\n"+
-		"  talosctl -n %s get etcdmembershipstatus\n"+
-		"  talosctl -n %s service etcd", why, target.Name, t.cluster.Name, target.Address, target.Address)
+		"  talosctl -n %s service etcd", why, target.Name, t.cluster.Name, target.Address)
 }
 
 // notTaken says whether talosctl's error shows that the node started no recovery; a connection that broke doesn't.

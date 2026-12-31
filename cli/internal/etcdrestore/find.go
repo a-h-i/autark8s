@@ -91,10 +91,16 @@ type Target struct {
 	Name, Address string
 	// Time is the node's.
 	Time time.Time
-	// Gone says of each control plane that was named as gone how it doesn't answer.
-	Gone []string
+	// Gone are the control planes that were named as gone and don't answer.
+	Gone []Absent
 	// said is the error its membership status showed before the restore.
 	said string
+}
+
+// Absent is a control plane without an answer.
+type Absent struct {
+	Name string
+	Why  error
 }
 
 // Find asks every control plane, and gives the one named node, or without a name the first that waits for a bootstrap. It refuses
@@ -131,7 +137,8 @@ func (t Talos) Find(ctx context.Context, node string, gone []string) (Target, er
 // choose picks the control plane to restore on, or refuses.
 func choose(planes []plane, node string, gone []string) (Target, error) {
 	var target *plane
-	var absent, refusals []string
+	var absent []Absent
+	var refusals []string
 	for i, p := range planes {
 		named := node == p.name
 		switch p.state {
@@ -142,14 +149,14 @@ func choose(planes []plane, node string, gone []string) (Target, error) {
 			continue
 		case silent:
 			if !named && slices.Contains(gone, p.name) {
-				absent = append(absent, fmt.Sprintf("%s does not answer: %v", p.name, p.why))
+				absent = append(absent, Absent{p.name, p.why})
 				continue
 			}
 			refusals = append(refusals, fmt.Sprintf("%s does not answer, and may still run etcd: %v\nIf it is starting, wait and run this again. Only when the checks on the hosts show that it is gone, name it: --gone %s", p.name, p.why, p.name))
 		case tooOld:
 			refusals = append(refusals, fmt.Sprintf("%s runs a Talos older than 1.15, such as 1.14, which this command can't restore on. The steps by hand are in %s", p.name, stepsByHand))
 		case hasEtcd:
-			refusals = append(refusals, p.name+" has an etcd already, which runs or has data. A restore beside it makes a second cluster")
+			refusals = append(refusals, fmt.Sprintf("%s has an etcd already, which runs or has data. A restore beside it makes a second cluster. If you restored on it just now, look at `talosctl -n %s service etcd`: Running and OK means that the restore is done", p.name, p.address))
 		case notReady:
 			refusals = append(refusals, p.name+" still installs or starts: wait until its machine stage is running and its etcd waits to join, then run this again")
 		default:

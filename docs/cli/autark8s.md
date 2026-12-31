@@ -844,9 +844,7 @@ Starts etcd from a snapshot, encrypted or plain, on one control plane, and says 
 
 It checks the file as `autark8s cluster snapshot verify` does. Then every control plane has to wait for a bootstrap, and it restores on the first by name, or on the one `--node` names; the others join it. It refuses beside an etcd that runs or has data, and beside a control plane that doesn't answer unless `--gone` names it, since a restore there makes a second cluster. It needs Talos 1.15 or newer on the nodes.
 
-etcd starts at a revision above any the cluster had, the node's time in milliseconds, so that the kubelets and controllers that kept running read everything again.
-
-In a terminal it asks before it restores; elsewhere it restores nothing without `--apply`. It waits up to five minutes for etcd. When it says that the outcome is unknown, don't restore or wipe again: it names the commands that only look. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read. The file you give stays as it is.
+In a terminal it asks before it restores; elsewhere it restores nothing without `--apply`. Sending the snapshot may take up to 30 minutes, and etcd then has five to start. When it says that the outcome is unknown, don't restore or wipe again: it names the commands that only look. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read. The file you give stays as it is.
 
 ```text
 autark8s cluster snapshot restore <cluster> <file> [flags]
