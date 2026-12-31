@@ -22,6 +22,8 @@ type Files struct {
 	held map[string]*heldText
 	// order is the paths that were changed, as they came.
 	order []string
+	// shared holds what several Files read, so that they read each file once; nil for one that reads for itself.
+	shared *Files
 }
 
 // heldText is a file's text as it was read, and as it is to be; nil is no file.
@@ -34,7 +36,7 @@ func NewFiles() *Files { return &Files{held: map[string]*heldText{}} }
 func (f *Files) Text(path string) ([]byte, error) {
 	held, ok := f.held[path]
 	if !ok {
-		raw, err := os.ReadFile(path)
+		raw, err := f.read(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -45,6 +47,13 @@ func (f *Files) Text(path string) ([]byte, error) {
 		return nil, &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
 	}
 	return held.now, nil
+}
+
+func (f *Files) read(path string) ([]byte, error) {
+	if f.shared != nil {
+		return f.shared.Text(path)
+	}
+	return os.ReadFile(path)
 }
 
 // hold takes text as what was read of the file at path, unless the file is held already.
@@ -171,6 +180,9 @@ func (f *Files) Save() (Saved, error) {
 				return err
 			}
 			held.was = held.now
+			if f.shared != nil {
+				f.shared.held[path] = &heldText{held.now, held.now}
+			}
 			*done = append(*done, path)
 		}
 		return nil

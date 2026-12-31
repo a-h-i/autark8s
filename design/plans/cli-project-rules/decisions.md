@@ -28,11 +28,17 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
   - A command states what it uses, and `topology` decides whether a finding blocks it.
   - A problem in what it uses refuses before anything is written.
   - A problem elsewhere gives one warning line that points at `autark8s check`.
-  - Repair commands ask for the lenient read by name: `host remove`, `host pull`, the refresh in `hetzner vswitch sync`, `admin remove`, `repo set`, `observability unset` and `update`.
+  - Repair commands ask for the lenient read by name: `host remove`, `host pull`, the refresh in `hetzner vswitch sync`, `admin remove`, `repo set` and `update`.
   - `check` lists every failure. Tab stays best effort.
 - **Why:** a refusal for any problem anywhere locks out the person who is repairing the project. Silence writes files from a project nobody understood.
 - **Rejected:** every command loads and checks the whole project first. Simpler for callers, but an unrelated mistake stops every command. Reopen for an explicit audit of a whole project.
 - **Rejected:** a flag that skips validation. It says nothing about what is still checked.
+
+### `observability unset` is no repair
+
+- **Decided (the maintainer, 2026-12-31):** "Refuse before any write". An unknown section of `autark8s.yaml` stops `observability unset`, as it stops `set`.
+- **Why:** `unset` writes the files of every cluster from the settings, and a misspelt section could be one of those it reads.
+- **Rejected:** a named repair that goes past the section with a warning line.
 
 ### A misspelt section of `autark8s.yaml` blocks
 

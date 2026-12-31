@@ -29,8 +29,6 @@ type Settings struct {
 	yaml    *yamledit.File
 	root    *yamledit.Node
 	changed []string // the sections a change touched
-	// repairing says that the change made is one that an unknown field at the top of the file does not stop.
-	repairing bool
 }
 
 // AdminRemoved is what removing an admin did.
@@ -80,13 +78,8 @@ func (s *Settings) uses(sections ...string) error {
 	return nil
 }
 
-// known refuses an unknown field at the top of the file, unless the change made is a repair.
-func (s *Settings) known() error {
-	if s.repairing {
-		return nil
-	}
-	return topology.CheckKnownSettings(s.raw)
-}
+// known refuses an unknown field at the top of the file.
+func (s *Settings) known() error { return topology.CheckKnownSettings(s.raw) }
 
 // repairs notes an unknown field at the top of the file and a fault outside the sections, and refuses neither.
 func (s *Settings) repairs(sections ...string) {
@@ -405,6 +398,9 @@ func (s *Settings) SetIngest(to project.Ingest) (IngestChange, error) {
 
 // UnsetIngest takes the ingest out. The name of its cluster is not judged.
 func (s *Settings) UnsetIngest() (IngestChange, error) {
+	if err := s.known(); err != nil {
+		return IngestChange{}, err
+	}
 	from, err := project.ReplacedIngest(s.project.root, s.root)
 	if err != nil {
 		return IngestChange{}, err
@@ -415,8 +411,7 @@ func (s *Settings) UnsetIngest() (IngestChange, error) {
 	if err := s.stateIngest(from, project.Ingest{}); err != nil {
 		return IngestChange{}, err
 	}
-	s.repairs("observability")
-	s.repairing = true
+	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, "observability"))
 	return change, nil
 }
 

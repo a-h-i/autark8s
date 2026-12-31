@@ -1,9 +1,9 @@
 component: Fixed
 kind: cli
 body: |-
-  With a misspelt section in `autark8s.yaml`, a command that writes the secrets read it as an empty one. With `admns:` for `admins:`, `autark8s admin add --age` re-encrypted every secret to the new admin alone, and the other admins could no longer read them. With `clustrs:` for `clusters:`, `autark8s secret sync` took the clusters' rules out of `.sops.yaml`. Now `admin add`, `admin check`, `secret sync` with or without `--check`, `repo host-keys` and `observability set` refuse a section they don't know, and name it.
+  With a misspelt section in `autark8s.yaml`, a command that writes the secrets read it as an empty one. With `admns:` for `admins:`, `autark8s admin add --age` re-encrypted every secret to the new admin alone, and the other admins could no longer read them. With `clustrs:` for `clusters:`, `autark8s secret sync` took the clusters' rules out of `.sops.yaml`. Now `admin add`, `admin check`, `secret sync` with or without `--check`, `repo host-keys` and `observability set` and `unset` refuse a section they don't know, and name it.
 
-  `admin remove`, `repo set` and `observability unset` still work on such a file, so you can take access away. `admin remove` then stops before the secrets: it says which section to correct, and `autark8s secret sync` finishes the removal.
+  `admin remove` and `repo set` still work on such a file, so you can take access away. `admin remove` then stops before the secrets: it says which section to correct, and `autark8s secret sync` finishes the removal.
 custom:
   Title: |-
     A misspelt section of `autark8s.yaml` no longer locks admins out of the secrets.
