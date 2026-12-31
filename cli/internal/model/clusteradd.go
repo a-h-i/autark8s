@@ -204,6 +204,7 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *R
 	if err != nil {
 		return added, err
 	}
+	before[len(before)-1].wrote = map[string][]byte{settings.path: settings.raw}
 	files.hold(settings.path, settings.raw)
 	keys, err := settings.Keys()
 	if err != nil {

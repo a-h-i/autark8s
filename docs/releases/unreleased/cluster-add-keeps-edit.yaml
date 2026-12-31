@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When `autark8s cluster add` failed after it had written `autark8s.yaml`, it put the file back as it was before the run, and an edit saved to it in between was lost. It now keeps the edited file and says so. What the run added to it, such as `clusters.<name>.age_key`, is then still there: remove it before you add the cluster again.
+custom:
+  Title: |-
+    `autark8s cluster add` that fails keeps an edit of `autark8s.yaml` made meanwhile.

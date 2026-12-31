@@ -749,6 +749,27 @@ func TestWhatAnAddedClusterEntailsIsPlannedFromAllClustersAndItsWrittenFiles(t *
 	}
 }
 
+func TestAddClusterThatFailsKeepsAnEditOfTheSettingsMadeSinceItWroteThem(t *testing.T) {
+	root := addable(t)
+	before := tree(t, root)
+	var edited string
+	_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(used *Resolved) (Entailed, error) {
+		if err := used.Files().Check(); err != nil {
+			t.Errorf("the settings as they were saved: %v", err)
+		}
+		edited = textOf(t, root, project.File) + "# saved meanwhile\n"
+		writeFile(t, root, project.File, edited)
+		return stubEntailed{write: used.Files().Check}, nil
+	})
+	settings := filepath.Join(root, project.File)
+	refused(t, err, settings+" changed during operation")
+	refused(t, err, "undo: "+settings+" changed since this run wrote it, and is kept as it is now")
+	before[settings] = edited
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("the project is not the one before plus the edited settings")
+	}
+}
+
 func TestAddClusterRefusesAFileItPlannedFromThatChanged(t *testing.T) {
 	root := addable(t)
 	host := filepath.Join(root, "topology/hosts/host-1.yaml")

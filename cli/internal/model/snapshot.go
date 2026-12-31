@@ -7,6 +7,7 @@ package model
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +20,8 @@ type snapshot struct {
 	paths []string
 	// content has no entry for a path that did not exist.
 	content map[string][]byte
+	// wrote is the text a path got since; with any other text the path is left as it is. A path without an entry is always put back.
+	wrote map[string][]byte
 	// folders are those above the paths that existed.
 	folders map[string]bool
 }
@@ -48,7 +51,13 @@ func (k snapshot) restore() error {
 			failed = append(failed, os.RemoveAll(path), removeNewParents(k.root, filepath.Dir(path), k.folders))
 			continue
 		}
-		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, content) {
+		now, err := os.ReadFile(path)
+		wrote, written := k.wrote[path]
+		switch {
+		case err == nil && bytes.Equal(now, content):
+		case err == nil && written && !bytes.Equal(now, wrote):
+			failed = append(failed, fmt.Errorf("%s changed since this run wrote it, and is kept as it is now", path))
+		default:
 			failed = append(failed, os.WriteFile(path, content, 0o644))
 		}
 	}
