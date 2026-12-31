@@ -140,13 +140,13 @@ EOF
   [ "$(yq -p json '.hosts.hosts.b.uplink_mac' <<<"$output")" = 02:00:00:00:00:02 ]
 }
 
-@test "uplink_gateway is the host file's hardware.uplink.gateway, or null" {
+@test "uplink_gateway is the host file's hardware.uplink.gateway, and absent without one" {
   yq -i '.hardware.uplink.gateway = "192.0.2.62"' "$fx/topology/hosts/a.yaml"
   yq -i 'del(.hardware.uplink.gateway)' "$fx/topology/hosts/b.yaml"
   run generated_inventory
   [ "$status" -eq 0 ]
   [ "$(yq -p json '.hosts.hosts.a.uplink_gateway' <<<"$output")" = 192.0.2.62 ]
-  [ "$(yq -p json '.hosts.hosts.b.uplink_gateway' <<<"$output")" = null ]
+  [ "$(yq -p json '.hosts.hosts.b | has("uplink_gateway")' <<<"$output")" = false ]
 }
 
 @test "a host with clusters and no hardware.uplink.mac fails, naming it" {
