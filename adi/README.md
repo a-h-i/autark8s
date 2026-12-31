@@ -38,14 +38,14 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 
      ```go
      type settings struct {
-     	Server string `json:"server" help:"Host name or address of the server"`
-     	Port   uint16 `json:"port" adi:"optional" help:"Port of the server; 53 when absent"`
+         Server string `json:"server" help:"Host name or address of the server"`
+         Port   uint16 `json:"port" adi:"optional" help:"Port of the server; 53 when absent"`
      }
 
      type credentials struct {
-     	User string `json:"user" help:"Name of the account"`
-     	password // a way of signing in, the first one offered
-     	keyFile  // another
+         User string `json:"user" help:"Name of the account"`
+         password // a way of signing in, the first one offered
+         keyFile  // another
      }
      ```
 
