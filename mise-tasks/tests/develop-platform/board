@@ -395,6 +395,14 @@ titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.
   grep -Eq '^\| `merged` \| \[[0-9]{4}-[0-9]{2}-[0-9]{2}\]\(https://example.test/1\) \| #1 \| 2 pull requests \|$' "$GH/body.md"
 }
 
+@test "record merged labels every pull request of a --seen given more than once" {
+  echo "[$(merged 1 2026-01-01 owner a.go),$(merged 2 2026-01-02 owner a.go)]" >"$GH/merged.json"
+  board record test-board merged --run https://example.test/1 --seen 1 --seen 2
+  [ "$status" -eq 0 ]
+  [ "$(grep '^pr edit' "$GH/calls")" = "$(printf 'pr edit %s --add-label seen/test-board\n' 1 2)" ]
+  grep -Eq '\| #1, #2 \| 0 pull requests \|$' "$GH/body.md"
+}
+
 @test "a run of one scope keeps what the other scopes recorded" {
   board record test-board rotate --run https://example.test/1 --part first
   board record test-board open --run https://example.test/2

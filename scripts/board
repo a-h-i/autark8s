@@ -362,7 +362,7 @@ def main():
     parser.add_argument("board")
     parser.add_argument("scope")
     parser.add_argument("--run")
-    parser.add_argument("--seen", type=int, nargs="*", default=[])
+    parser.add_argument("--seen", type=int, nargs="*", action="extend", default=[])
     parser.add_argument("--part")
     parser.add_argument("--read")
     parser.add_argument("--waiting", action="append", default=[], metavar="N=ON")
