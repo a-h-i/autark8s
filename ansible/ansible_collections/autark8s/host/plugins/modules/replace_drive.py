@@ -75,6 +75,7 @@ waiting:
 """
 
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -376,8 +377,8 @@ class Host:
         md = ("sys/block", name, "md")
         members = {}
         for entry in self.names(*md):
-            if entry.startswith("dev-"):
-                members[entry[len("dev-") :]] = self._member(name, entry)
+            if entry.startswith("dev-") and (member := self._member(name, entry)):
+                members[entry[len("dev-") :]] = member
         array = {
             "state": self.text(*md, "array_state"),
             "uuid": _plain(udev.get(name, {}).get("MD_UUID")),
@@ -396,7 +397,9 @@ class Host:
         }
 
     def _member(self, array, entry):
+        """Returns what the kernel says of a member, or None when it has left the array since the folder was read."""
         folder = ("sys/block", array, "md", entry)
+        before = len(self.problems)
         lost = self.text(*folder, "bad_blocks", empty=True) or ""
         lines = lost.splitlines()
         # A list as long as the kernel can show may end inside a line.
@@ -407,12 +410,25 @@ class Host:
         if not all(len(place) == 2 and place[1].isdigit() for place in places):
             self.problems.append(f"{self.path(*folder, 'bad_blocks')}: it is not a list of places")
             places = []
-        return {
+        member = {
             "state": self.text(*folder, "state"),
             "gone": not os.path.exists(self.path(*folder, "block")),
             "unreadable": sum(int(length) for _start, length in places) * 512,
             "unreadable_cut": cut,
         }
+        if len(self.problems) > before and self._has_left(folder):
+            del self.problems[before:]
+            return None
+        return member
+
+    def _has_left(self, folder):
+        """Whether the kernel has taken a member out of its array: its files then answer ENODEV, until its folder goes."""
+        try:
+            with open(self.path(*folder, "state"), "rb") as file:
+                file.read()
+        except OSError as error:
+            return error.errno == errno.ENODEV or not os.path.exists(self.path(*folder))
+        return False
 
     def _mapping(self, name):
         return {"name": self.text("sys/block", name, "dm/name"), "holders": self.names("sys/block", name, "holders")}
