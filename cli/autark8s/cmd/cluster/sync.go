@@ -213,7 +213,7 @@ func nameUnstated(cmd *cobra.Command, cluster string, files entail.Plan, unstate
 		if slices.Contains(files.Unwritten, p) {
 			continue
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "info: dns.writers.%s is unset; grant zones automatically with `autark8s cluster dns writer add %s %s --writer <principal>` (leave unset for a pre-granted writer or Route 53 role)\n", p, cluster, p)
+		fmt.Fprintf(cmd.OutOrStdout(), "info: dns.writers.%s is unset; grant zones automatically with `autark8s cluster dns writer add %s %s --writer <principal>` (leave unset if the writer already has its rights)\n", p, cluster, p)
 	}
 }
 

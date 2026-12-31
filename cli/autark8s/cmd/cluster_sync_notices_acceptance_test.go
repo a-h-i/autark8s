@@ -13,7 +13,7 @@ import (
 
 const (
 	missingWriterNotice  = "dns: no external-dns or DNS-01 solver for main: run `autark8s cluster dns writer add ci main`\n"
-	unsetIdentityNotice  = "info: dns.writers.main is unset; grant zones automatically with `autark8s cluster dns writer add ci main --writer <principal>` (leave unset for a pre-granted writer or Route 53 role)\n"
+	unsetIdentityNotice  = "info: dns.writers.main is unset; grant zones automatically with `autark8s cluster dns writer add ci main --writer <principal>` (leave unset if the writer already has its rights)\n"
 	unsetIdentityOpening = "info: dns.writers"
 )
 

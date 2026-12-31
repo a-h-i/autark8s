@@ -76,6 +76,11 @@
 - **Decided (the lead, 2026-12-31):** `--provider` is optional, and the output says which provider was taken. With several providers a terminal asks, and elsewhere the command refuses and lists them.
 - **Why:** low friction, and [design.md](design.md#where-each-rule-lives) already makes the only provider the default. The tree in [journeys.md](journeys.md#command-tree) shows the flag as required; the rule table wins.
 
+## The CLI says nothing of one driver
+
+- **Decided (the lead, 2026-12-31):** the `info:` line of `cluster sync` for an unset `dns.writers` ends "leave unset if the writer already has its rights", in place of the journeys' mention of a Route 53 role. Driver-specific hints stay out of the CLI, as in iteration 6.
+- **Why:** the line shows for every driver that can grant, and the driver is the one home of what is its own.
+
 ## The lead's calls, which the maintainer can overturn
 
 Taken on 2026-12-31 from rules that exist.

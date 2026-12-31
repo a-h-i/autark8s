@@ -15,7 +15,7 @@ Scenario: a cluster that needs a writer and has none
 Scenario: a writer with no identity stated
   Given "ci" has its writer for "main", whose driver can grant a writer its zones, and dns.writers.main is unset
   When the adopter runs `autark8s cluster sync ci`
-  Then one `info:` line names `autark8s cluster dns writer add ci main --writer <principal>`, and says when to leave it unset
+  Then one `info:` line names `autark8s cluster dns writer add ci main --writer <principal>`, and says to leave it unset if the writer already has its rights
     and with the identity stated, or with a driver that can't grant, there is no such line
 ```
 
