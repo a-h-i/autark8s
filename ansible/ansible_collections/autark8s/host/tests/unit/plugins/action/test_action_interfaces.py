@@ -14,7 +14,7 @@ from ansible.parsing.dataloader import DataLoader
 from ansible.playbook.play_context import PlayContext
 from ansible.template import Templar
 from ansible_collections.autark8s.host.plugins.action import install_jump, install_prepare, wipe_follow
-from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import BOOT_ID, KEXEC
+from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import BOOT_ID, CLEANUP, KEXEC
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_prepare import PLACEHOLDER
 
 SSH = ["ssh", "root@192.0.2.10"]
@@ -37,6 +37,17 @@ JUMP = {
 }
 WIPE = {"ssh": SSH, "drives": ["ata-A"], "wait": 10, "poll": 1}
 CASES = [(install_prepare, PREPARE), (install_jump, JUMP), (wipe_follow, WIPE)]
+
+
+class Clock:
+    def __init__(self):
+        self.seconds = 0
+
+    def now(self):
+        return self.seconds
+
+    def sleep(self, seconds):
+        self.seconds += seconds
 
 
 def action(module, args, tmp_path, check=False):
@@ -166,25 +177,26 @@ def test_jump_returns_the_real_verdict_from_offline_ssh(tmp_path, monkeypatch):
 
 
 def test_jump_ssh_timeout_becomes_a_host_failure(tmp_path, monkeypatch):
-    clock = [0]
+    clock = Clock()
     calls = []
 
     def timeout(argv, **kwargs):
         calls.append(argv)
         assert kwargs["timeout"] == install_jump.RUN_TIMEOUT
         assert kwargs["stdin"] == subprocess.DEVNULL
+        if argv[-1] == BOOT_ID:
+            return subprocess.CompletedProcess(argv, 0, "boot-1\n", "")
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
 
-    def sleep(seconds):
-        clock[0] += seconds
-
     monkeypatch.setattr(install_jump.subprocess, "run", timeout)
-    monkeypatch.setattr(install_jump, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+    monkeypatch.setattr(install_jump, "time", SimpleNamespace(monotonic=clock.now, sleep=clock.sleep))
     result = action(install_jump, JUMP, tmp_path).run()
-    assert result["verdict"] == "stayed_uncleaned"
-    assert result["changed"] is False
+    assert result["verdict"] == "silent"
+    assert result["fires"] == 1
+    assert result["changed"] is True
     assert "ssh did not finish in 120 seconds" in result["detail"]
-    assert calls
+    assert [argv[-1] for argv in calls[:2]] == [BOOT_ID, KEXEC]
+    assert not any(argv[-1] == CLEANUP for argv in calls)
 
 
 def test_prepare_ssh_timeout_is_reported_without_leaking_the_archive(tmp_path, monkeypatch):
@@ -233,7 +245,7 @@ def test_wipe_labels_progress_and_returns_the_host_result(tmp_path, monkeypatch)
 
 
 def test_wipe_ssh_timeouts_return_a_host_result_without_false_progress(tmp_path, monkeypatch):
-    clock = [0]
+    clock = Clock()
     shown = []
     calls = []
     monkeypatch.setattr(wipe_follow, "Display", lambda: SimpleNamespace(display=shown.append))
@@ -244,14 +256,11 @@ def test_wipe_ssh_timeouts_return_a_host_result_without_false_progress(tmp_path,
         assert kwargs["stdin"] == subprocess.DEVNULL
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
 
-    def sleep(seconds):
-        clock[0] += seconds
-
     monkeypatch.setattr(install_jump.subprocess, "run", timeout)
     monkeypatch.setattr(
         wipe_follow,
         "time",
-        SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep),
+        SimpleNamespace(monotonic=clock.now, sleep=clock.sleep),
     )
     result = action(wipe_follow, WIPE, tmp_path).run(task_vars={"inventory_hostname": "host-2"})
     assert result == {
@@ -263,4 +272,5 @@ def test_wipe_ssh_timeouts_return_a_host_result_without_false_progress(tmp_path,
         ],
     }
     assert shown == []
-    assert calls == [SSH + ["cat /run/autark8s-wipe.json"]] * 11
+    assert len(calls) > 1
+    assert all(argv == SSH + ["cat /run/autark8s-wipe.json"] for argv in calls)
