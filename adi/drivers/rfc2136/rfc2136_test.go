@@ -128,10 +128,6 @@ func TestAnInvalidAccountIsRefused(t *testing.T) {
 	}
 }
 
-func TestEveryDescribedKeyDecodes(t *testing.T) {
-	conformance.Decodes(t, Driver("test").Description, &settings{}, &credentials{})
-}
-
 func TestDescribeWithEveryKey(t *testing.T) {
 	// A host that no name server has: without the port, nothing on this machine's port 53 is asked.
 	a := account(t, "dns.invalid", "10053", keyName, secret)

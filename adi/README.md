@@ -51,7 +51,7 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 
    - **A key is required** unless its tag `adi` says `optional`. A credential whose value can have several lines says `multiline`.
    - **An embedded struct is a way of signing in.** An account uses exactly one of them, and each needs at least one required key.
-   - **`sdk.Describe` takes flat structs only:** exported fields that are strings or numbers, each with its key alone in the tag `json`, and in the credentials embedded structs of such fields, with no tag. On anything else the driver panics when it starts, also where `Decode` would refuse a key as described.
+   - **`sdk.Describe` takes flat structs only:** exported fields that are strings or numbers, each with its key alone in the tag `json`, and in the credentials embedded structs of such fields, with no tag. The driver panics when it starts on a field of another type, on a missing tag, and on a tag with which `Decode` refuses the key as described, such as `json:"port,string"`.
    - **A driver that needs more,** such as a setting that is neither text nor a number, writes its `Description` out, with a kind of its own. A caller that does not know the kind can't ask for the setting.
    - **Without a `Description`** the driver speaks ADI 1.0 and 1.1 only, and does not pass the conformance test.
 2. Implement `sdk.Provider`. Embed `sdk.Unimplemented` for the capabilities it lacks.
@@ -76,7 +76,7 @@ It also holds what `describe` says against the account it is given: each key the
 
 **`conformance.Omissions` is a test of its own,** which `Run` never calls. It leaves out each key in turn, and the driver must refuse the account exactly when the key is required. Without an optional key the driver sends its login wherever its default points, such as another port or host. So run it on a fake, or on an account whose credentials may go there. The built-in drivers run it on their fakes only.
 
-It writes and deletes records in the zone it is given: use a zone nothing else depends on. A call that fails with a retryable unavailable is sent again, for up to 3 minutes; `Omissions` sends each of its calls once.
+It writes and deletes records in the zone it is given: use a zone nothing else depends on. A call that fails with a retryable unavailable is sent again, for up to 3 minutes; `Omissions` sends each of its `records-list` calls once.
 
 ## The built-in drivers
 

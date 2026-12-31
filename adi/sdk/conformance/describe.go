@@ -61,41 +61,17 @@ func describe(t *testing.T, driver grpc.ClientConnInterface) *adiv1.DescribeResp
 // omissionFault gives what is wrong with a driver's answer to an account that it should, or should not, refuse as
 // incomplete. A complete one can still fail at the provider.
 func omissionFault(refused bool, err error) string {
-	code := sdk.Code("")
-	if failure := sdk.AsError(err); failure != nil {
-		code = failure.Code
+	if refused {
+		if err == nil || sdk.AsError(err).Code != sdk.InvalidArgument {
+			return fmt.Sprintf("the key is described as required, and the driver gives %v, want %s", err, sdk.InvalidArgument)
+		}
+		return ""
 	}
-	atProvider := []sdk.Code{"", sdk.NotFound, sdk.Unauthenticated, sdk.PermissionDenied, sdk.Unavailable}
-	switch {
-	case refused && code != sdk.InvalidArgument:
-		return fmt.Sprintf("the key is described as required, and the driver gives %v, want %s", err, sdk.InvalidArgument)
-	case !refused && !slices.Contains(atProvider, code):
+	atProvider := []sdk.Code{sdk.NotFound, sdk.Unauthenticated, sdk.PermissionDenied, sdk.Unavailable}
+	if err != nil && !slices.Contains(atProvider, sdk.AsError(err).Code) {
 		return fmt.Sprintf("the account has every required key, and the driver gives %v", err)
 	}
 	return ""
-}
-
-// Decodes tests that sdk.Decode takes every key of a description into the structs a driver decodes its accounts into,
-// each given by its pointer.
-func Decodes(t *testing.T, description *adiv1.DescribeResponse, settings, credentials any) {
-	t.Helper()
-	values, secrets := map[string]any{}, map[string]string{}
-	for _, setting := range description.GetSettings() {
-		values[setting.GetName()] = map[string]any{sdk.Text: "x", sdk.Number: 1}[setting.GetKind()]
-	}
-	taken := description.GetCredentials()
-	for _, group := range description.GetCredentialGroups() {
-		taken = slices.Concat(taken, group.GetCredentials())
-	}
-	for _, credential := range taken {
-		secrets[credential.GetName()] = "x"
-	}
-	if err := sdk.Decode(values, settings); err != nil {
-		t.Errorf("the settings %v: %v", slices.Sorted(maps.Keys(values)), err)
-	}
-	if err := sdk.Decode(secrets, credentials); err != nil {
-		t.Errorf("the credentials %v: %v", slices.Sorted(maps.Keys(secrets)), err)
-	}
 }
 
 // malformed gives what is wrong with a description by itself.

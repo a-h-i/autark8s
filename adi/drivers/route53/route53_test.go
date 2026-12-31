@@ -681,10 +681,6 @@ func federated(file string) *adiv1.Provider {
 	return &adiv1.Provider{Credentials: map[string]string{"role_arn": "arn:aws:iam::" + accountID + ":role/dns", "web_identity_token_file": file}}
 }
 
-func TestEveryDescribedKeyDecodes(t *testing.T) {
-	conformance.Decodes(t, Driver("test").Description, &settings{}, &credentials{})
-}
-
 func TestDescribeWithEachWayToSignIn(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {

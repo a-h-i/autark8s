@@ -66,8 +66,11 @@ func TestADescriptionThatIsMalformed(t *testing.T) {
 }
 
 func TestWhatAnOmissionMayGive(t *testing.T) {
+	if required, optional := omissionFault(true, nil) == "", omissionFault(false, nil) == ""; required || !optional {
+		t.Errorf("success: allowed %t without a required key and %t without an optional one, want false and true", required, optional)
+	}
 	for code, want := range map[sdk.Code]struct{ required, optional bool }{
-		"":                   {false, true},
+		"":                   {false, false},
 		sdk.InvalidArgument:  {true, false},
 		sdk.NotFound:         {false, true},
 		sdk.Unauthenticated:  {false, true},
@@ -78,10 +81,7 @@ func TestWhatAnOmissionMayGive(t *testing.T) {
 		sdk.Internal:         {false, false},
 		"made-up":            {false, false},
 	} {
-		var err error
-		if code != "" {
-			err = sdk.Errorf(code, "x")
-		}
+		err := &sdk.Error{Code: code}
 		if required, optional := omissionFault(true, err) == "", omissionFault(false, err) == ""; required != want.required || optional != want.optional {
 			t.Errorf("%q: allowed %t without a required key and %t without an optional one, want %t and %t", code, required, optional, want.required, want.optional)
 		}

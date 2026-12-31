@@ -770,10 +770,6 @@ func TestLogin(t *testing.T) {
 	}
 }
 
-func TestEveryDescribedKeyDecodes(t *testing.T) {
-	conformance.Decodes(t, Driver("test").Description, &settings{}, &credentials{})
-}
-
 func TestDescribeWithAnExternalAccount(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
