@@ -17,16 +17,16 @@ import (
 func described() *adiv1.DescribeResponse {
 	return &adiv1.DescribeResponse{
 		Settings: []*adiv1.Setting{
-			{Name: "host", Kind: "text", Required: true, Help: "x"},
-			{Name: "port", Kind: "number", Help: "x"},
-			{Name: "tags", Kind: "list", Help: "x"},
+			{Name: "host", DataType: "string", Required: true, Help: "x"},
+			{Name: "port", DataType: "number", Help: "x"},
+			{Name: "note", DataType: "multiline-text", Help: "x"},
 		},
 		CredentialTypes: []*adiv1.CredentialType{
 			{Name: "secret", Fields: []*adiv1.CredentialField{
-				{Name: "user", Required: true, Help: "x"}, {Name: "secret", Required: true, Help: "x"},
+				{Name: "user", DataType: "string", Required: true, Help: "x"}, {Name: "secret", DataType: "string", Required: true, Help: "x"},
 			}},
 			{Name: "key file", Fields: []*adiv1.CredentialField{
-				{Name: "user", Required: true, Help: "x"}, {Name: "file", Required: true, Help: "x"}, {Name: "hint", Help: "x"},
+				{Name: "user", DataType: "string", Required: true, Help: "x"}, {Name: "file", DataType: "string", Required: true, Help: "x"}, {Name: "hint", DataType: "string", Help: "x"},
 			}},
 		},
 	}
@@ -35,7 +35,7 @@ func described() *adiv1.DescribeResponse {
 func working() *adiv1.Provider {
 	return &adiv1.Provider{
 		Settings: &structpb.Struct{Fields: map[string]*structpb.Value{
-			"host": structpb.NewStringValue("h"), "port": structpb.NewNumberValue(1), "tags": structpb.NewListValue(&structpb.ListValue{}),
+			"host": structpb.NewStringValue("h"), "port": structpb.NewNumberValue(1), "note": structpb.NewStringValue("a\nb"),
 		}},
 		Credentials: map[string]string{"user": "u", "file": "f"},
 	}
@@ -46,9 +46,17 @@ func TestADescriptionThatIsMalformed(t *testing.T) {
 		edit func(*adiv1.DescribeResponse)
 		want []string
 	}{
-		"none":              {func(*adiv1.DescribeResponse) {}, nil},
-		"no name":           {func(d *adiv1.DescribeResponse) { d.Settings[0].Name = "" }, []string{"a key has no name"}},
-		"no kind":           {func(d *adiv1.DescribeResponse) { d.Settings[0].Kind = "" }, []string{"host has no kind"}},
+		"none":    {func(*adiv1.DescribeResponse) {}, nil},
+		"no name": {func(d *adiv1.DescribeResponse) { d.Settings[0].Name = "" }, []string{"a key has no name"}},
+		"a setting without a data type": {func(d *adiv1.DescribeResponse) { d.Settings[0].DataType = "" },
+			[]string{`host has the data type "", want one of ["string" "number" "multiline-text"]`}},
+		"a setting of another data type": {func(d *adiv1.DescribeResponse) { d.Settings[0].DataType = "yes-no" },
+			[]string{`host has the data type "yes-no", want one of ["string" "number" "multiline-text"]`}},
+		"a field without a data type": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[1].DataType = "" },
+			[]string{`secret has the data type "", want one of ["string" "multiline-text"]`}},
+		"a field that is a number": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[1].DataType = "number" },
+			[]string{`secret has the data type "number", want one of ["string" "multiline-text"]`}},
+		"a multiline field": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[1].DataType = "multiline-text" }, nil},
 		"no help":           {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[0].Help = " " }, []string{"user lacks one line of help"}},
 		"help of two lines": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[0].Fields[0].Help = "a\nb" }, []string{"user lacks one line of help"}},
 		"a field with a setting's name": {func(d *adiv1.DescribeResponse) { d.CredentialTypes[1].Fields[2].Name = "host" },
@@ -113,7 +121,7 @@ func TestAnAccountThatIsNotAsDescribed(t *testing.T) {
 		"none": {func(*adiv1.DescribeResponse, *adiv1.Provider) {}, nil},
 		"optional keys left out": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) {
 			delete(p.Settings.Fields, "port")
-			delete(p.Settings.Fields, "tags")
+			delete(p.Settings.Fields, "note")
 		}, nil},
 		"a setting not described": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) { d.Settings = d.Settings[1:] },
 			[]string{"the setting host of the account is not described"}},
@@ -123,14 +131,15 @@ func TestAnAccountThatIsNotAsDescribed(t *testing.T) {
 			[]string{"the setting host is required, and the account works without it"}},
 		"a field that is not required": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) { d.CredentialTypes[1].Fields[2].Required = true },
 			[]string{`the account has all the required fields of 0 credential types [], want 1`}},
-		"text for a number": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) {
+		"a string for a number": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) {
 			p.Settings.Fields["port"] = structpb.NewStringValue("1")
 		}, []string{"the setting port is not a number in the account"}},
-		"a number for text": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) {
+		"a number for a string": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) {
 			p.Settings.Fields["host"] = structpb.NewNumberValue(1)
-		}, []string{"the setting host is not a text in the account"}},
-		"a list for text": {func(d *adiv1.DescribeResponse, _ *adiv1.Provider) { d.Settings[2].Kind = "text" },
-			[]string{"the setting tags is not a text in the account"}},
+		}, []string{"the setting host is not a string in the account"}},
+		"a list for text": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) {
+			p.Settings.Fields["note"] = structpb.NewListValue(&structpb.ListValue{})
+		}, []string{"the setting note is not a multiline-text in the account"}},
 		"a credential of two types": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) { p.Credentials["secret"] = "s" },
 			[]string{`the account has all the required fields of 2 credential types ["secret" "key file"], want 1`}},
 		"a credential of no type": {func(_ *adiv1.DescribeResponse, p *adiv1.Provider) { delete(p.Credentials, "file") },

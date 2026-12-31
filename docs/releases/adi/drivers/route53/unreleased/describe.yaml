@@ -1,6 +1,6 @@
 component: Added
 body: |-
-  `autark8s-dns-route53 describe </dev/null` prints them as JSON, with a line of help for each: the optional `region`, and the fields of each of its two credential types, an access key and a role. It needs no account and reaches no provider. The driver speaks ADI 1.2, and still 1.0 and 1.1.
+  `autark8s-dns-route53 describe </dev/null` prints them as JSON, each with its data type (`string`, `number` or `multiline-text`) and a line of help: the optional `region`, and the fields of each of its two credential types, an access key and a role. It needs no account and reaches no provider. The driver speaks ADI 1.2, and still 1.0 and 1.1.
 custom:
   Title: |-
     The driver lists the settings and the types of credential it takes.

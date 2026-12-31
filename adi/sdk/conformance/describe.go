@@ -81,7 +81,7 @@ func omissionFault(refused bool, err error) string {
 // malformed gives what is wrong with a description by itself.
 func malformed(description *adiv1.DescribeResponse) []string {
 	var faults []string
-	check := func(seen map[string]bool, name, help string) {
+	check := func(seen map[string]bool, name, help, dataType string, allowed ...string) {
 		switch {
 		case name == "":
 			faults = append(faults, "a key has no name")
@@ -92,13 +92,13 @@ func malformed(description *adiv1.DescribeResponse) []string {
 		if strings.TrimSpace(help) == "" || strings.Contains(help, "\n") {
 			faults = append(faults, name+" lacks one line of help")
 		}
+		if !slices.Contains(allowed, dataType) {
+			faults = append(faults, fmt.Sprintf("%s has the data type %q, want one of %q", name, dataType, allowed))
+		}
 	}
 	settings := map[string]bool{}
 	for _, setting := range description.GetSettings() {
-		check(settings, setting.GetName(), setting.GetHelp())
-		if setting.GetKind() == "" {
-			faults = append(faults, setting.GetName()+" has no kind")
-		}
+		check(settings, setting.GetName(), setting.GetHelp(), setting.GetDataType(), sdk.String, sdk.Number, sdk.MultilineText)
 	}
 	types := description.GetCredentialTypes()
 	if len(types) == 0 {
@@ -116,7 +116,7 @@ func malformed(description *adiv1.DescribeResponse) []string {
 		names[name] = true
 		seen := maps.Clone(settings)
 		for _, field := range credentialType.GetFields() {
-			check(seen, field.GetName(), field.GetHelp())
+			check(seen, field.GetName(), field.GetHelp(), field.GetDataType(), sdk.String, sdk.MultilineText)
 		}
 		if len(required(credentialType)) == 0 {
 			faults = append(faults, fmt.Sprintf("the credential type %q has no required field", name))
@@ -163,8 +163,8 @@ func mismatches(description *adiv1.DescribeResponse, account *adiv1.Provider) []
 		switch {
 		case !given && setting.GetRequired():
 			faults = append(faults, "the setting "+name+" is required, and the account works without it")
-		case given && !hasKind(value, setting.GetKind()):
-			faults = append(faults, "the setting "+name+" is not a "+setting.GetKind()+" in the account")
+		case given && !hasDataType(value, setting.GetDataType()):
+			faults = append(faults, "the setting "+name+" is not a "+setting.GetDataType()+" in the account")
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(settings)) {
@@ -183,15 +183,14 @@ func mismatches(description *adiv1.DescribeResponse, account *adiv1.Provider) []
 	return faults
 }
 
-// hasKind says whether a value is of a kind, as far as the kind is one that every caller knows.
-func hasKind(value *structpb.Value, kind string) bool {
+func hasDataType(value *structpb.Value, dataType string) bool {
 	switch value.GetKind().(type) {
 	case *structpb.Value_StringValue:
-		return kind != sdk.Number
+		return dataType == sdk.String || dataType == sdk.MultilineText
 	case *structpb.Value_NumberValue:
-		return kind != sdk.Text
+		return dataType == sdk.Number
 	}
-	return kind != sdk.Text && kind != sdk.Number
+	return false
 }
 
 // typeOf gives the type of the account's credential, the one whose required fields are all there, or what is wrong.

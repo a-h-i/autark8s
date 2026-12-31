@@ -723,9 +723,9 @@ func (x *DescribeResponse) GetCredentialTypes() []*CredentialType {
 type Setting struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// What its value is: `text` or `number`, or a word of the driver's own for anything else. A caller never guesses what
-	// a kind it does not know takes.
-	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// What its value is, one of three: `string`, `number` or `multiline-text`, which is a string that can have several
+	// lines.
+	DataType string `protobuf:"bytes,2,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
 	// Whether an account must have it. The help of one that is not required says what holds without it.
 	Required bool `protobuf:"varint,3,opt,name=required,proto3" json:"required,omitempty"`
 	// One line for a person: what it is.
@@ -771,9 +771,9 @@ func (x *Setting) GetName() string {
 	return ""
 }
 
-func (x *Setting) GetKind() string {
+func (x *Setting) GetDataType() string {
 	if x != nil {
-		return x.Kind
+		return x.DataType
 	}
 	return ""
 }
@@ -849,14 +849,15 @@ func (x *CredentialType) GetFields() []*CredentialField {
 	return nil
 }
 
-// A key of Provider.credentials. Its value is always text, and always secret.
+// A key of Provider.credentials. Its value is always a string, and always secret.
 type CredentialField struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// What its value is: `string`, or `multiline-text` when it can have several lines, such as a key file's text. Never
+	// `number`: a credential is kept as text.
+	DataType string `protobuf:"bytes,2,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
 	// Whether a credential of this type must have it. The help of one that is not required says what holds without it.
-	Required bool `protobuf:"varint,2,opt,name=required,proto3" json:"required,omitempty"`
-	// Whether the value can have several lines, such as a key file's text.
-	Multiline bool `protobuf:"varint,3,opt,name=multiline,proto3" json:"multiline,omitempty"`
+	Required bool `protobuf:"varint,3,opt,name=required,proto3" json:"required,omitempty"`
 	// One line for a person: what it is.
 	Help          string `protobuf:"bytes,4,opt,name=help,proto3" json:"help,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -900,16 +901,16 @@ func (x *CredentialField) GetName() string {
 	return ""
 }
 
+func (x *CredentialField) GetDataType() string {
+	if x != nil {
+		return x.DataType
+	}
+	return ""
+}
+
 func (x *CredentialField) GetRequired() bool {
 	if x != nil {
 		return x.Required
-	}
-	return false
-}
-
-func (x *CredentialField) GetMultiline() bool {
-	if x != nil {
-		return x.Multiline
 	}
 	return false
 }
@@ -2173,19 +2174,19 @@ const file_autark8s_adi_v1_adi_proto_rawDesc = "" +
 	"\x0fDescribeRequest\"\x94\x01\n" +
 	"\x10DescribeResponse\x124\n" +
 	"\bsettings\x18\x01 \x03(\v2\x18.autark8s.adi.v1.SettingR\bsettings\x12J\n" +
-	"\x10credential_types\x18\x02 \x03(\v2\x1f.autark8s.adi.v1.CredentialTypeR\x0fcredentialTypes\"a\n" +
+	"\x10credential_types\x18\x02 \x03(\v2\x1f.autark8s.adi.v1.CredentialTypeR\x0fcredentialTypes\"j\n" +
 	"\aSetting\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
+	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x1a\n" +
 	"\brequired\x18\x03 \x01(\bR\brequired\x12\x12\n" +
 	"\x04help\x18\x04 \x01(\tR\x04help\"^\n" +
 	"\x0eCredentialType\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x128\n" +
-	"\x06fields\x18\x02 \x03(\v2 .autark8s.adi.v1.CredentialFieldR\x06fields\"s\n" +
+	"\x06fields\x18\x02 \x03(\v2 .autark8s.adi.v1.CredentialFieldR\x06fields\"r\n" +
 	"\x0fCredentialField\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
-	"\brequired\x18\x02 \x01(\bR\brequired\x12\x1c\n" +
-	"\tmultiline\x18\x03 \x01(\bR\tmultiline\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
+	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x1a\n" +
+	"\brequired\x18\x03 \x01(\bR\brequired\x12\x12\n" +
 	"\x04help\x18\x04 \x01(\tR\x04help\"L\n" +
 	"\x13CapabilitiesRequest\x125\n" +
 	"\bprovider\x18\x01 \x01(\v2\x19.autark8s.adi.v1.ProviderR\bprovider\":\n" +

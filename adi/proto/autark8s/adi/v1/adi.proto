@@ -187,9 +187,9 @@ message DescribeResponse {
 // A key of Provider.settings.
 message Setting {
   string name = 1;
-  // What its value is: `text` or `number`, or a word of the driver's own for anything else. A caller never guesses what
-  // a kind it does not know takes.
-  string kind = 2;
+  // What its value is, one of three: `string`, `number` or `multiline-text`, which is a string that can have several
+  // lines.
+  string data_type = 2;
   // Whether an account must have it. The help of one that is not required says what holds without it.
   bool required = 3;
   // One line for a person: what it is.
@@ -206,13 +206,14 @@ message CredentialType {
   repeated CredentialField fields = 2;
 }
 
-// A key of Provider.credentials. Its value is always text, and always secret.
+// A key of Provider.credentials. Its value is always a string, and always secret.
 message CredentialField {
   string name = 1;
+  // What its value is: `string`, or `multiline-text` when it can have several lines, such as a key file's text. Never
+  // `number`: a credential is kept as text.
+  string data_type = 2;
   // Whether a credential of this type must have it. The help of one that is not required says what holds without it.
-  bool required = 2;
-  // Whether the value can have several lines, such as a key file's text.
-  bool multiline = 3;
+  bool required = 3;
   // One line for a person: what it is.
   string help = 4;
 }

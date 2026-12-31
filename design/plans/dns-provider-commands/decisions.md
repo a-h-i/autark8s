@@ -26,6 +26,14 @@
 
 - **Replaces** a list of shared credentials beside groups of the others. The cost is that a field several types have, such as Azure's `tenant_id`, is in each.
 
+### A key has one of three data types
+
+- **Decided (the maintainer, 2026-12-31):** settings and credential fields have a `data_type`, in place of a setting's `kind` and a field's `multiline`.
+
+  > data_type: string|number|multiline-text. Use it for fields as well instead of the multiline true|false
+
+- **Rejected:** a word of the driver's own for anything else. The cost is that a driver can't describe a list, a nested setting or a yes-or-no one.
+
 ### Credentials come from a hidden prompt, a file or stdin
 
 - **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. The command warns to delete a file it was given. autark8s itself writes no plain file.
@@ -68,3 +76,4 @@
 6. **`--same-credentials` always warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file: Google's does so inside its JSON.
 7. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
 8. **No type's fields, required or optional, contain all the required fields of another type.** A given credential is of the type whose required fields are all there, and without this rule one could fit two. Refusing only equal sets of required fields leaves that open. The conformance test checks it.
+9. **A credential field is never a `number`.** Credentials are kept as strings, in a Kubernetes Secret and in a flat sops file, and `Provider.credentials` holds only strings.

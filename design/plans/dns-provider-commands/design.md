@@ -67,20 +67,20 @@ flowchart LR
 
 `autark8s-dns-<driver> describe </dev/null` lists what the driver takes. Its request is empty: it needs no settings and no credentials, and reaches no provider. The answer has two parts, never mixed:
 
-- **`settings`:** each with its `name`, its `kind` (`text` or `number`), whether it is `required`, and a line of `help`. They are flat, and go to `autark8s.yaml` in clear.
-- **`credential_types`,** in JSON `credentialTypes`: at least one, in the order to offer them. Each has a short `name` for a person and its `fields`, all that one credential of that type holds. A field has its `name`, whether it is `required`, whether it can be `multiline`, and a line of `help`. Fields are always strings, and always secret. One that several types have is in each.
+- **`settings`:** each with its `name`, its `data_type` (`string`, `number` or `multiline-text`), whether it is `required`, and a line of `help`. They are flat, and go to `autark8s.yaml` in clear.
+- **`credential_types`,** in JSON `credentialTypes`: at least one, in the order to offer them. Each has a short `name` for a person and its `fields`, all that one credential of that type holds. A field has its `name`, its `data_type` (`string` or `multiline-text`), whether it is `required`, and a line of `help`. Fields are never numbers, and always secret. One that several types have is in each.
 
 | Driver  | Settings                             | Credential types, and their fields                                                                                          |
 | ------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | route53 | `region`, optional                   | access key: `access_key_id`, `secret_access_key`; role: `role_arn`, `web_identity_token_file`                               |
 | azure   | `subscription_id`, `resource_group`  | client secret: `tenant_id`, `client_id`, `client_secret`; federated token: `tenant_id`, `client_id`, `federated_token_file` |
-| google  | `project_id`                         | service account or external account JSON: `credentials_json`, multiline                                                     |
+| google  | `project_id`                         | service account or external account JSON: `credentials_json`, `multiline-text`                                              |
 | rfc2136 | `server`; `port`, a number, optional | TSIG key: `tsig_key_name`, `tsig_secret`; `tsig_algorithm`, optional                                                        |
 
 - **The input chooses the type:** the one whose required fields are all there. No type's fields, required or optional, contain all the required fields of another, so a credential of one type never fits a second. One that fits several is refused, and so is a field that its type does not have.
 - **When no type is whole,** the prompt completes the first type that has every field given, or without a terminal the command names what that type lacks. With none given, the prompt offers the types by name, in the driver's order.
 - **An optional value that is not given is left out,** so the driver's default holds. What a value means stays the driver's to judge.
-- **A driver that needs more than this,** such as a nested setting or a yes-or-no one, declares a kind the command does not know. The command refuses it and points to the by-hand page. It never guesses a type.
+- **The data types are a closed set.** In JSON the name is `dataType`. A nested setting or a yes-or-no one can't be described. The command refuses an answer with any other data type and points to the by-hand page. It never guesses one.
 - **It is an operation every driver of 1.2 has,** not a capability. The baseline callers ask for stays 1.0, so older drivers go on working in `cluster sync` and in clusters. A driver advertises 1.0, 1.1 and 1.2; one built on the new SDK without a description leaves out 1.2.
 - **A driver too old to answer is refused, with no fallback.** The command reads `version` first, and calls neither `describe` on such a driver nor `capabilities` before the settings are whole. The message gives the driver and its version, says that it can't name its settings and credentials, and says to pin a version that speaks ADI 1.2 in `mise.toml`, then `mise lock` and `mise install`. The by-hand way in [DNS](../../../docs/project/dns.md#the-drivers-and-their-credentials) still works.
 

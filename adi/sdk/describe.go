@@ -12,16 +12,17 @@ import (
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 )
 
-// Kinds of a setting that every caller knows.
+// The data types of a setting. A credential's field has String or MultilineText.
 const (
-	Text   = "text"
-	Number = "number"
+	String        = "string"
+	Number        = "number"
+	MultilineText = "multiline-text"
 )
 
 // Describe gives the description of the structs a driver passes to Decode, so a key it reads is a key it describes.
 //
 // Each field has its name in the tag json and its line of help in the tag help. It is required unless the tag adi has
-// the word optional. A credential's field whose value can have several lines has the word multiline there.
+// the word optional. A string whose value can have several lines has the word multiline there.
 //
 // A struct embedded in credentials is one credential type, named by the tag type of its field. It also has the fields
 // outside the embedded structs. The structs' order is the order to offer the types in. Without an embedded struct,
@@ -36,10 +37,7 @@ func Describe(settings, credentials any, typeName ...string) *adiv1.DescribeResp
 	for i := range given.NumField() {
 		field := given.Field(i)
 		k := readKey(field)
-		if k.multiline {
-			panic(k.name + " is a setting, which can't be multiline")
-		}
-		description.Settings = append(description.Settings, &adiv1.Setting{Name: k.name, Kind: kind(field), Required: k.required, Help: k.help})
+		description.Settings = append(description.Settings, &adiv1.Setting{Name: k.name, DataType: dataType(field, k), Required: k.required, Help: k.help})
 	}
 	taken := reflect.TypeOf(credentials)
 	description.CredentialTypes = credentialTypes(taken, typeName)
@@ -95,10 +93,11 @@ func credentialFields(credentials reflect.Type, own int) []*adiv1.CredentialFiel
 
 func credentialField(field reflect.StructField) *adiv1.CredentialField {
 	k := readKey(field)
-	if kind(field) != Text {
-		panic(k.name + " is a credential's field, which can only be text")
+	t := dataType(field, k)
+	if t == Number {
+		panic(k.name + " is a credential's field, which can't be a number")
 	}
-	return &adiv1.CredentialField{Name: k.name, Required: k.required, Multiline: k.multiline, Help: k.help}
+	return &adiv1.CredentialField{Name: k.name, DataType: t, Required: k.required, Help: k.help}
 }
 
 // mustDecode panics unless Decode takes every key of a description into the structs it was made from.
@@ -106,7 +105,7 @@ func mustDecode(description *adiv1.DescribeResponse, settings, credentials refle
 	values := map[string]any{}
 	for _, setting := range description.GetSettings() {
 		values[setting.GetName()] = "x"
-		if setting.GetKind() == Number {
+		if setting.GetDataType() == Number {
 			values[setting.GetName()] = 1
 		}
 	}
@@ -124,16 +123,22 @@ func mustDecode(description *adiv1.DescribeResponse, settings, credentials refle
 	}
 }
 
-func kind(field reflect.StructField) string {
+func dataType(field reflect.StructField, k key) string {
 	switch field.Type.Kind() {
 	case reflect.String:
-		return Text
+		if k.multiline {
+			return MultilineText
+		}
+		return String
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
+		if k.multiline {
+			panic(k.name + " is a number, which can't be multiline")
+		}
 		return Number
 	}
-	panic(fmt.Sprintf("%s is a %s, which is neither text nor a number", field.Name, field.Type))
+	panic(fmt.Sprintf("%s is a %s, which is neither a string nor a number", field.Name, field.Type))
 }
 
 // key is what a field's tags say.

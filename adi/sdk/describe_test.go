@@ -32,24 +32,26 @@ func TestDescribeGivesWhatDecodeReads(t *testing.T) {
 		Host  string  `json:"host" help:"The host"`
 		Port  uint16  `json:"port" adi:"optional" help:"The port"`
 		Ratio float64 `json:"ratio" help:"The ratio"`
+		Zones string  `json:"zones" adi:"optional,multiline" help:"The zones"`
 	}
 	want := &adiv1.DescribeResponse{
 		Settings: []*adiv1.Setting{
-			{Name: "host", Kind: "text", Required: true, Help: "The host"},
-			{Name: "port", Kind: "number", Help: "The port"},
-			{Name: "ratio", Kind: "number", Required: true, Help: "The ratio"},
+			{Name: "host", DataType: "string", Required: true, Help: "The host"},
+			{Name: "port", DataType: "number", Help: "The port"},
+			{Name: "ratio", DataType: "number", Required: true, Help: "The ratio"},
+			{Name: "zones", DataType: "multiline-text", Help: "The zones"},
 		},
 		CredentialTypes: []*adiv1.CredentialType{
 			{Name: "secret", Fields: []*adiv1.CredentialField{
-				{Name: "user", Required: true, Help: "The user"},
-				{Name: "secret", Required: true, Help: "The secret"},
-				{Name: "key", Multiline: true, Help: "The key"},
+				{Name: "user", DataType: "string", Required: true, Help: "The user"},
+				{Name: "secret", DataType: "string", Required: true, Help: "The secret"},
+				{Name: "key", DataType: "multiline-text", Help: "The key"},
 			}},
 			{Name: "key file", Fields: []*adiv1.CredentialField{
-				{Name: "user", Required: true, Help: "The user"},
-				{Name: "key", Multiline: true, Help: "The key"},
-				{Name: "file", Required: true, Help: "The file"},
-				{Name: "hint", Help: "The hint"},
+				{Name: "user", DataType: "string", Required: true, Help: "The user"},
+				{Name: "key", DataType: "multiline-text", Help: "The key"},
+				{Name: "file", DataType: "string", Required: true, Help: "The file"},
+				{Name: "hint", DataType: "string", Help: "The hint"},
 			}},
 		},
 	}
@@ -64,7 +66,7 @@ func TestDescribeGivesWhatDecodeReads(t *testing.T) {
 
 func TestDescribeWithoutAnEmbeddedStructGivesOneType(t *testing.T) {
 	want := &adiv1.DescribeResponse{CredentialTypes: []*adiv1.CredentialType{
-		{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", Required: true, Help: "x"}}},
+		{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", DataType: "string", Required: true, Help: "x"}}},
 	}}
 	if got := Describe(struct{}{}, login{}, "password"); !proto.Equal(got, want) {
 		t.Errorf("got  %v\nwant %v", got, want)
@@ -72,8 +74,8 @@ func TestDescribeWithoutAnEmbeddedStructGivesOneType(t *testing.T) {
 }
 
 func TestATypesNameGoesWithItsStruct(t *testing.T) {
-	password := &adiv1.CredentialType{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", Required: true, Help: "x"}}}
-	token := &adiv1.CredentialType{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", Required: true, Help: "x"}}}
+	password := &adiv1.CredentialType{Name: "password", Fields: []*adiv1.CredentialField{{Name: "user", DataType: "string", Required: true, Help: "x"}}}
+	token := &adiv1.CredentialType{Name: "token", Fields: []*adiv1.CredentialField{{Name: "token", DataType: "string", Required: true, Help: "x"}}}
 	for name, tc := range map[string]struct {
 		credentials any
 		want        []*adiv1.CredentialType
@@ -115,15 +117,15 @@ func TestDescribeRefusesWhatItCannotDescribe(t *testing.T) {
 		names                 []string
 		want                  string
 	}{
-		"a setting of another kind": {struct {
+		"a setting of another type": {struct {
 			Fast bool `json:"fast" help:"x"`
-		}{}, none{}, nil, "neither text nor a number"},
-		"a multiline setting": {struct {
-			Text string `json:"text" adi:"multiline" help:"x"`
+		}{}, none{}, nil, "neither a string nor a number"},
+		"a multiline number": {struct {
+			Port int `json:"port" adi:"multiline" help:"x"`
 		}{}, none{}, nil, "can't be multiline"},
 		"a credential that is a number": {none{}, struct {
 			Pin int `json:"pin" help:"x"`
-		}{}, nil, "can only be text"},
+		}{}, nil, "can't be a number"},
 		"no name": {struct {
 			Host string `help:"x"`
 		}{}, none{}, nil, "lacks the tag json or help"},
