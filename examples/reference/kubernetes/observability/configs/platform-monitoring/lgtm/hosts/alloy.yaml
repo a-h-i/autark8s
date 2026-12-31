@@ -9,13 +9,19 @@ spec:
       rules:
         - alert: AlloyLogsStopped
           # Logs and metrics leave through different writers, so this can fire while metrics flow.
-          expr: sum by (host) (rate(loki_write_sent_entries_total[10m])) == 0
+          # Each log writer has a queue of its own, and one with nothing to send is silent too, so a single silent writer counts only while it retries.
+          expr: |
+            sum by (host, component_id) (rate(loki_write_sent_entries_total[10m])) == 0
+            and
+            sum by (host, component_id) (rate(loki_write_batch_retries_total[10m])) > 0
+            or on (host)
+            sum by (host) (rate(loki_write_sent_entries_total[10m])) == 0
           for: 15m
           labels:
             severity: warning
           annotations:
-            summary: Logs have stopped arriving while metrics still do.
-            description: "Alloy on {{ $labels.host }} has sent no log line for 15 minutes."
+            summary: Logs, or the audit log alone, have stopped arriving while metrics still do.
+            description: "Alloy on {{ $labels.host }} has sent no log line for 15 minutes{{ with $labels.component_id }} through {{ . }}{{ end }}."
         - alert: AlloyDroppingData
           expr: |
             sum by (host) (increase(loki_write_dropped_entries_total[10m])) > 0
