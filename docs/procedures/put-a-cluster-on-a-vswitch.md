@@ -10,6 +10,8 @@ Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID,
 
 ## 1. The vSwitch
 
+Treat clusters on one vSwitch as if they trusted each other's machines: give a cluster that runs untrusted workloads, such as CI, [a vSwitch of its own](../../design/networking/firewalls.md#5-clusters-that-share-a-vswitch).
+
 <!-- tabs -->
 
 **Your provider**
@@ -39,6 +41,8 @@ clusters:
 
 Use `{ addresses: [] }` when the cluster takes no public addresses (`addresses` is required).
 
+To move a cluster to another vSwitch, take it out of the old one's file first: a cluster is on one at most.
+
 Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 
 For a cluster with public addresses, run `autark8s cluster sync <cluster> --files-only` and commit its `lb-pools.yaml`: the `cluster-files` check fails while it is out of date.
@@ -58,6 +62,8 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
 <!-- /tabs -->
 
 ## 4. A running cluster's VMs
+
+**Moving from another vSwitch,** a move nobody has run yet: the cluster can go down from step 4.1, not only in 4.3. Where no other cluster on a host uses the old vSwitch, 4.1 removes the old bridge's VLAN port, and the nodes lose each other across hosts until their NICs move. So tell the users (4.2) first, and go straight on to 4.3. At Hetzner, sync the old vSwitch only after this section: that sync disconnects the servers it no longer needs.
 
 1. **The new bridges:** `autark8s host configure <each host> --apply`.
    - Expected: `br-vlan<vlan>` exists, with the port `vlan<vlan>` on the uplink, MTU 1400.

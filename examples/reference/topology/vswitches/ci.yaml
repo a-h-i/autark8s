@@ -1,0 +1,7 @@
+# The CI cluster's own vSwitch: it runs code nobody reviewed, so it shares no
+# network with the other clusters. It has no subnets, since ci takes no public
+# address. See docs/project/topology.md of autark8s.
+name: ci
+vlan: 4001
+clusters:
+  ci: { addresses: [] }
