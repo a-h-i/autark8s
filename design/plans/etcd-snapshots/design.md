@@ -49,7 +49,7 @@ Each is one pull request. Iterations 1 to 4 update their own runbooks and releas
 2. **Restore a local file.**
    - **Shown by:** on the dev platform, a cluster that wrote thousands of revisions after its snapshot is restored twice from the same file. After each, with nothing restarted, a new pod starts on the worker, and Flux and cert-manager work again.
    - **Also shown:** a damaged file and another cluster's are refused, and a good one is restored after.
-   - **Replaces** the recovery command in the three pages that restore, and their restarts of the kubelet and Cilium. The check that a new pod starts stays.
+   - **Replaces** the recovery command in the three pages that restore, and, once the maintainer approves it on what this iteration's runs show, their restarts of the kubelet and Cilium. The check that a new pod starts stays.
    - **Watch:** a revision this high has not run on a cluster yet: the live runs stayed at 2,000,000,000, which still fits in 32 bits ([findings](findings.md#raising-the-revision)). Several control planes have not run either: the others join the raised one.
 3. **The bucket.** `etcd.backups` holds the recipients, the bucket and its credential, and `take` uploads there.
    - **Shown by:** a restore from a downloaded object.

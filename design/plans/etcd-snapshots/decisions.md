@@ -29,6 +29,12 @@
 - **Decided (maintainer, 2026-12-31):** the restore raises it, not `take` or `decrypt`. That it goes to the time in milliseconds is proposed with the design.
 - **Why:** a raised file is good for one restore ([findings](findings.md#raising-the-revision)), and a snapshot that is kept stays as etcd wrote it.
 - **Rejected:** a fixed step, which fails at the second restore; and a counter, which would have to survive the loss that the restore is for.
+- **Goes away** if Talos raises the revision itself ([asked for](https://github.com/siderolabs/talos/issues/15440)).
+
+### The pages keep both restarts until the command exists
+
+- **Decided (maintainer, 2026-12-31):** the restarts of the kubelet and Cilium leave the pages with the command, and only once the maintainer approves it.
+- **Why:** several control planes have not been run.
 
 ### The tests cover how we call the tools
 
