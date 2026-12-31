@@ -14,6 +14,7 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -145,8 +146,12 @@ func (e *Engine) RemoveRecord(ctx context.Context, namespace, given string) (pro
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	z, name, old, err := e.recordTarget(ctx, namespace, given)
-	if err != nil || len(old.addresses) == 0 {
+	if err != nil {
 		return protocol.RecordChange{Name: name}, err
+	}
+	if len(old.addresses) == 0 {
+		serve.NothingRemoved(ctx)
+		return protocol.RecordChange{Name: name}, nil
 	}
 	update := new(dns.Msg).SetUpdate(dns.Fqdn(z.Name))
 	var removed []string

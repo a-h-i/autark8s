@@ -462,15 +462,14 @@ func TestAClustersKubernetesFolderVerifiesNoArtifactAtAnotherAddress(t *testing.
 	}
 }
 
-func TestTheRunnersAndLGTMBringTheirAlertsIntoTheClustersMonitoringFolder(t *testing.T) {
+func TestTheRunnersBringTheirAlertsIntoTheClustersMonitoringFolder(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	for _, layer := range []string{"configs", "apps"} {
 		if err := writeNew(filepath.Join(root, "kubernetes", "a", layer, "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	statesIngest(t, root, Ingest{Cluster: "a"})
-	for _, name := range []string{"infra:actions-runner-controller", "app:arc-runners", "app:lgtm"} {
+	for _, name := range []string{"infra:actions-runner-controller", "app:arc-runners"} {
 		if _, err := addComponent(root, "a", name); err != nil {
 			t.Fatal(name, err)
 		}
@@ -480,12 +479,12 @@ func TestTheRunnersAndLGTMBringTheirAlertsIntoTheClustersMonitoringFolder(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"  - lgtm\n", "  - path: arc-runners/volume-filling-up-patch.yaml\n    target:\n      kind: PrometheusRule\n      name: volumes\n      namespace: monitoring\n"} {
+	for _, want := range []string{"  - path: arc-runners/volume-filling-up-patch.yaml\n    target:\n      kind: PrometheusRule\n      name: volumes\n      namespace: monitoring\n"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("no %q in:\n%s", want, raw)
 		}
 	}
-	for _, file := range []string{"lgtm/hosts/kustomization.yaml", "lgtm/watchdog.yaml", "arc-runners/volume-filling-up-patch.yaml"} {
+	for _, file := range []string{"arc-runners/volume-filling-up-patch.yaml"} {
 		if _, err := os.Stat(filepath.Join(monitoring, file)); err != nil {
 			t.Error(err)
 		}
@@ -569,12 +568,12 @@ func TestCheckFitsRefusesWhatARequirementOrNeedForbids(t *testing.T) {
 	}
 	for name, want := range map[string]string{"app:arc-runners": "infra:actions-runner-controller", "infra:openbao": "infra:external-secrets"} {
 		c, _ := component.Find(name)
-		if err := checkFits(os.ReadFile, topology.KubernetesDir(root, "a"), cluster, c); err == nil || !strings.Contains(err.Error(), want) {
+		if err := checkFits(os.ReadFile, root, cluster, c, nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want a refusal naming %s", name, err, want)
 		}
 	}
 	c, _ := component.Find("infra:envoy-gateway")
-	if err := checkFits(os.ReadFile, topology.KubernetesDir(root, "a"), cluster, c); err != nil {
+	if err := checkFits(os.ReadFile, root, cluster, c, nil); err != nil {
 		t.Errorf("a component with no need was refused: %v", err)
 	}
 }
@@ -693,5 +692,27 @@ func TestAComponentGivesNoClusterItsWriter(t *testing.T) {
 				t.Errorf("%s changed a file", name)
 			}
 		}
+	}
+}
+
+func TestRadarSaysHowItsClusterGetsLGTM(t *testing.T) {
+	const wants = "autark8s observability set --cluster a"
+	for name, c := range map[string]struct {
+		ingest Ingest
+		want   string
+	}{
+		"no ingest":       {Ingest{}, wants},
+		"another cluster": {Ingest{Cluster: "b"}, wants},
+		"the ingest":      {Ingest{Cluster: "a"}, "`autark8s cluster sync a` says what it waits for"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := clusterWithLayers(t, editedKustomization)
+			if c.ingest.Stated() {
+				statesIngest(t, root, c.ingest)
+			}
+			if _, err := addComponent(root, "a", "app:radar"); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want a refusal that names %s", err, c.want)
+			}
+		})
 	}
 }

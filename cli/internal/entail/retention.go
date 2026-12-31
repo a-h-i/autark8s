@@ -250,10 +250,10 @@ func (p *Plan) planRetention(used *model.Resolved) error {
 	if err != nil {
 		return err
 	}
-	p.Retention = notesOn(stated, all, stacks)
-	if p.passwords.receives {
-		p.Retention.Unapplied = false
+	if p.Stack.Listed {
+		all, stacks = append(all, p.cluster), append(stacks, p.cluster)
 	}
+	p.Retention = notesOn(stated, all, stacks)
 	if own := stated.Tenants[c.Name]; own != nil && !p.Alloy.ByHand {
 		if p.Retention.Unsent, err = unsent(c, own); err != nil {
 			return err
@@ -269,8 +269,12 @@ func (p *Plan) planRetention(used *model.Resolved) error {
 		}
 	}
 	for _, stack := range stacks {
-		if err := p.noteShorter(stack, c); err != nil {
-			return err
+		// A stack that was never listed has no data that a shorter period deletes.
+		isNew := p.Stack.Listed && stack == p.cluster && !exists(filepath.Join(p.root, LGTMFolder(stack), Folder, RetentionPatch))
+		if !isNew {
+			if err := p.noteShorter(stack, c); err != nil {
+				return err
+			}
 		}
 		if stack == p.ingest.Cluster {
 			continue
@@ -489,7 +493,11 @@ func (p *Plan) deriveStack(stack string) error {
 // checkStorePatches refuses what Refused has for the cluster's LGTM, and notes a patch of what Tempo holds every tenant to
 // that does not reach a cluster. periods are those that reach the LGTM.
 func (p *Plan) checkStorePatches(stack string, periods Periods) error {
-	patches, err := storepatch.Read(p.root, stack, path.Join(LGTMFolder(stack), Folder))
+	folders := []string{path.Join("kubernetes", stack, "apps")}
+	if p.Stack.Listed && stack == p.cluster {
+		folders = append(folders, LGTMFolder(stack))
+	}
+	patches, err := storepatch.Read(p.root, path.Join(LGTMFolder(stack), Folder), folders...)
 	if err != nil {
 		return err
 	}

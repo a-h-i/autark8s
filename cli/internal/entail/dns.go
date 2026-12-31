@@ -602,7 +602,7 @@ func instanceFiles(generated string, d DNSProvider, all []DNSProvider) []entaile
 // written are the providers whose writer file the plan leaves in the cluster's controllers folder, and the names of the others.
 func (p *Plan) written(controllers string, providers []DNSProvider) (with []DNSProvider, without []string, err error) {
 	for _, provider := range providers {
-		there, err := p.has(path.Join(controllers, fmt.Sprintf(project.DNSWriterFile, provider.Name)))
+		there, err := p.holds(path.Join(controllers, fmt.Sprintf(project.DNSWriterFile, provider.Name)))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -616,8 +616,8 @@ func (p *Plan) written(controllers string, providers []DNSProvider) (with []DNSP
 	return with, without, nil
 }
 
-// has says whether the plan leaves a file at rel.
-func (p *Plan) has(rel string) (bool, error) {
+// holds says whether the plan leaves a file at rel.
+func (p *Plan) holds(rel string) (bool, error) {
 	_, err := p.text(rel)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -639,7 +639,7 @@ func (p *Plan) refuseMissingWriters(own string) error {
 		if ok, _ := path.Match(fmt.Sprintf(project.DNSWriterFile, "*"), path.Clean(v)); !ok {
 			continue
 		}
-		there, err := p.has(path.Join(path.Dir(own), v))
+		there, err := p.holds(path.Join(path.Dir(own), v))
 		if err != nil {
 			return err
 		}

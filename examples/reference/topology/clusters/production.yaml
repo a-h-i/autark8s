@@ -98,3 +98,11 @@ telemetry:
 # Certificate issuers this cluster runs: names from certificates.issuers in autark8s.yaml, and/or selfsigned.
 certificates:
   issuers: [letsencrypt-dns01]
+# Encrypted etcd snapshots on a schedule, in UTC. The bucket's own lifecycle rules decide how long they are kept.
+etcd:
+  backups:
+    schedule: "17 2 * * *"
+    s3:
+      bucket: production-etcd-snapshots
+      endpoint: https://s3.region-1.example.com
+      region: region-1

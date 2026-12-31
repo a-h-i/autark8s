@@ -20,7 +20,8 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   cd "$BATS_TEST_TMPDIR"
-  mkdir scripts head base
+  mkdir -p scripts head base mise-tasks/integration
+  touch mise-tasks/integration/{hosts,signals}
   cp "$repo/scripts/coverage-report" "$repo/scripts/check-coverage" scripts/
   printf '# areas\nm 50\nnoisy 50 1.5\n' >scripts/coverage-minimums
 }
@@ -61,10 +62,12 @@ has() {
   comment
   diff <(echo "$output") - <<'EXPECTED'
 <!-- coverage -->
-## Line coverage
+## Line coverage of the unit tests
 
 > [!WARNING]
 > Coverage dropped in `m` (-10.0). Every area is still at or above its minimum.
+
+Each area's unit tests run together, and are measured on the area's own code. A line counts when any of them ran it. The integration suites below are not in these figures.
 
 | State | Area | Coverage | Against `main` | Minimum |
 | --- | --- | ---: | ---: | ---: |
@@ -95,7 +98,44 @@ Coverage of `1111111111`. Compared with `main` at `2222222222`, in points. A dro
 | `noisy` | 90.0% | = | 900 of 1000 |
 
 </details>
+
+## Line coverage of the CLI's integration tests
+
+Each suite's tests in `cli/tests/` run alone. A suite's figure counts the CLI's packages except the programs and the test helpers that the suite doesn't use, so totals differ between suites. The CLI's unit figure counts those too. The last row counts the lines of every suite together. A line is covered only when it ran in the test's own process. There is no minimum.
+
+| Suite | Coverage | Against `main` | Lines covered |
+| --- | ---: | ---: | ---: |
+| `hosts` | no figures | — | — |
+| `signals` | no figures | — | — |
+| **Every suite** | no figures | — | — |
 EXPECTED
+}
+
+@test "every suite together counts a line that any suite ran, once, and is in no area's figure" {
+  both m 800 800
+  both noisy 900 900
+  lcov base/hosts.lcov cli/a 1 10
+  lcov base/signals.lcov cli/b 2 10
+  lcov head/hosts.lcov cli/a 3 10
+  lcov head/signals.lcov cli/a 5 10
+  lcov head/signals.lcov cli/b 1 10
+  comment
+  has '| `hosts` | 30.0% | +20.0 | 3 of 10 |'
+  has '| `signals` | 30.0% | +10.0 | 6 of 20 |'
+  has '| **Every suite** | 30.0% | +15.0 | 6 of 20 |'
+  has '<summary>Every integration suite — 30.0%</summary>'
+  has '| `cli/a` | 50.0% | +40.0 | 5 of 10 |'
+  has '| 🟢 ok | `m` | 80.0% | = | 50% |'
+}
+
+@test "a suite without a file has no figures, and neither have the suites together" {
+  both m 800 800
+  both noisy 900 900
+  lcov head/signals.lcov cli/b 1 10
+  comment
+  has '| `hosts` | no figures | — | — |'
+  has '| `signals` | 10.0% | — | 1 of 10 |'
+  has '| **Every suite** | no figures | — | — |'
 }
 
 @test "better coverage is fine, and its area is marked up" {

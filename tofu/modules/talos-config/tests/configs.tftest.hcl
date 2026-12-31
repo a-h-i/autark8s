@@ -32,6 +32,7 @@ variables {
     }
     controlplane_ips      = ["10.99.0.10"]
     first_controlplane_ip = "10.99.0.10"
+    etcd_backups          = false
   }
 
   vms = {
@@ -768,6 +769,7 @@ run "public_routes" {
       }
       controlplane_ips      = ["10.99.0.10"]
       first_controlplane_ip = "10.99.0.10"
+      etcd_backups          = false
     }
   }
 
@@ -856,6 +858,7 @@ run "two_controlplanes" {
       }
       controlplane_ips      = ["10.99.0.10", "10.99.0.11"]
       first_controlplane_ip = "10.99.0.10"
+      etcd_backups          = false
     }
   }
 

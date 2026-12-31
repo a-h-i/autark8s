@@ -1,0 +1,19 @@
+name: strace
+# Ubuntu's strace stops now and then with "ptrace(PTRACE_LISTEN): Input/output error" when a process ends
+# (github.com/strace/strace/issues/433, fixed in 7.4). This is conda-forge's build: one binary, for x86_64.
+description: Installs strace 7.4 as /usr/local/bin/strace
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        URL: https://conda.anaconda.org/conda-forge/linux-64/strace-7.4-hebe6cf0_0.conda
+        SHA256: 4171b62f94708d123f5517a284a3a6627eb3a36f9e8dc582a359890d06c7c402
+      run: |
+        set -o pipefail
+        curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/strace.conda" "$URL"
+        echo "$SHA256  $RUNNER_TEMP/strace.conda" | sha256sum --check
+        unzip -p "$RUNNER_TEMP/strace.conda" 'pkg-*.tar.zst' | tar --zstd -xO bin/strace >"$RUNNER_TEMP/strace"
+        sudo install -m 755 "$RUNNER_TEMP/strace" /usr/local/bin/strace
+        [[ $(command -v strace) == /usr/local/bin/strace ]]
+        strace --version | head -n 1

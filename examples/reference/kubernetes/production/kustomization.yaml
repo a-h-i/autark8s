@@ -6,3 +6,5 @@ resources:
   - lb-pools.yaml
   - ../settings
   - production.autark8s.yaml
+  # Takes etcd snapshots while the topology states etcd.backups, written by `autark8s cluster sync`.
+  - etcd-backup.yaml

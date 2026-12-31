@@ -32,20 +32,22 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 	})
 
 	out := p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply")
-	saysAll(t, out, "autark8s host configure host-1", "autark8s cluster component add mon app:lgtm")
+	saysAll(t, out, "autark8s host configure host-1", "mon does not run LGTM yet", "autark8s cluster sync mon")
 	if n := strings.Count(out, "generated/observability-vars.yaml"); n > 2 {
 		t.Errorf("names the shared settings %d times:\n%s", n, out)
 	}
-	p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+	p.bringsUpLGTM(t, "mon")
 
 	out = p.must(t, "observability", "set", "--cluster", "later", "--apply")
 	saysAll(t, out, ingestOutside+", the cluster mon", "https://later."+ingestZone+", the cluster later",
-		"autark8s cluster add later", "mon still runs LGTM", "created "+p.credential("mon"), "the ingest learns the password of mon when LGTM is added to later")
+		"autark8s cluster add later", "mon still runs LGTM", "created "+p.credential("mon"), "the ingest learns the password of mon once later runs LGTM")
 	p.states(t, map[string]any{"cluster": "later"})
 
 	p.must(t, "observability", "set", "--cluster", "ci", "--apply")
 	p.runs(t, "ci", noAlloy)
-	p.must(t, "cluster", "component", "add", "ci", "app:lgtm")
+	p.takesLineOut(t, appsOf("mon"))
+	p.takesLineOut(t, alertsOf("mon"))
+	p.bringsUpLGTM(t, "ci")
 	p.runs(t, "ci", localAlloy)
 	p.must(t, "observability", "set", "--cluster", "later", "--apply")
 
@@ -53,10 +55,10 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 	saysAll(t, out, "states https://later."+ingestZone+", the cluster later already", "autark8s cluster add later")
 
 	for want, args := range map[string][]string{
-		"at least one of the flags":  {"set"},
-		"is not a cluster's name":    {"set", "--cluster", "Mon_1"},
-		"observability.ingest.url":   {"set", "--url", "http://plain.example.com"},
-		"the cluster mon runs LGTM,": {"unset", "--apply"},
+		"at least one of the flags": {"set"},
+		"is not a cluster's name":   {"set", "--cluster", "Mon_1"},
+		"observability.ingest.url":  {"set", "--url", "http://plain.example.com"},
+		"the cluster ci runs LGTM,": {"unset", "--apply"},
 	} {
 		p.unchanged(t, func() {
 			if out, err := p.says(t, nil, append([]string{"observability"}, args...)...); err == nil || !strings.Contains(err.Error(), want) {
@@ -78,12 +80,10 @@ func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
 		}
 		return lines
 	}
-	addLGTM := func(cluster string) string {
-		return "add LGTM to " + cluster + ", which receives the telemetry: autark8s cluster component add " + cluster + " app:lgtm"
-	}
+	// Each want is how a line starts.
 	is := func(when string, got []string, want ...string) {
 		t.Helper()
-		if !slices.Equal(got, want) {
+		if !slices.EqualFunc(got, want, strings.HasPrefix) {
 			t.Errorf("%s leaves:\n%s\nwant:\n%s", when, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
@@ -92,13 +92,17 @@ func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
 		return left(p.must(t, append([]string{"observability", "set", "--apply"}, args...)...))
 	}
 
-	is("a new ingest", set("--cluster", "mon"), configure, addLGTM("mon"))
-	p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+	is("a new ingest", set("--cluster", "mon"), configure,
+		"mon does not run LGTM yet", "infra:envoy-gateway", lgtmOf("mon")+grafanasKey, lgtmOf("mon")+theStore, lgtmOf("mon")+theStoreRoute, lgtmOf("mon")+theStoresKey, lgtmOf("mon")+theSwitch,
+		"kubernetes/settings/operator-oidc-vars.yaml", lgtmOf("mon")+"alertmanager-egress.yaml")
+	p.bringsUpLGTM(t, "mon")
 	is("the same ingest", set("--cluster", "mon"), configure)
 	is("the address it has already", set("--cluster", "mon", "--url", "https://mon."+ingestZone), configure)
 	p.states(t, map[string]any{"cluster": "mon", "url": "https://mon." + ingestZone})
-	is("another cluster", set("--cluster", "ci"), configure, addLGTM("ci"),
-		"mon still runs LGTM, under the new address, and is not the ingest: take lgtm out of kubernetes/mon/apps/kustomization.yaml when you no longer need it")
+	is("another cluster", set("--cluster", "ci"), configure,
+		"ci does not run LGTM yet", "mon still lists an LGTM, and a project runs one at a time: take `lgtm`, or your folder that takes it in, out of "+appsOf("mon"),
+		"infra:envoy-gateway", lgtmOf("ci")+grafanasKey, lgtmOf("ci")+theStore, lgtmOf("ci")+theStoreRoute, lgtmOf("ci")+theStoresKey, lgtmOf("ci")+theSwitch,
+		"kubernetes/settings/operator-oidc-vars.yaml", lgtmOf("ci")+"alertmanager-egress.yaml")
 }
 
 func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {

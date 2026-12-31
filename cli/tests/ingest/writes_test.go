@@ -118,11 +118,11 @@ func TestSignalAddRefusesAGeneratedFileThatIsACredentialBeforeItsFirstChange(t *
 	p.refusesOneFile(t, credential, vars, "cluster", "signal", "add", "ci", "traces", "--apply")
 }
 
-func TestComponentAddRefusesAGeneratedFileThatIsTheIngestsListBeforeItsFirstChange(t *testing.T) {
+func TestTheIngestsSyncRefusesAGeneratedFileThatIsTheIngestsListBeforeItsFirstChange(t *testing.T) {
 	const vars = "kubernetes/mon/cluster-vars.yaml"
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, nil)
 	p.hasCredential(t, "ci", "ci", "a-password")
 	p.linked(t, ingestList, vars, p.text(t, ingestList))
-	p.refusesOneFile(t, ingestList, vars, "cluster", "component", "add", "mon", "app:lgtm")
+	p.refusesOneFile(t, ingestList, vars, "cluster", "sync", "mon", "--files-only")
 }

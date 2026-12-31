@@ -63,6 +63,7 @@ data "talos_machine_configuration" "this" {
       pod_cidr        = var.cluster.pod_cidr
       user_namespaces = local.user_namespaces
       handler         = each.value.user_namespaces
+      etcd_backups    = var.cluster.etcd_backups
     })],
     local.extra_all,
     local.extra_role[each.value.role],

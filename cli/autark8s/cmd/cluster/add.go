@@ -7,6 +7,7 @@ package cluster
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -109,10 +110,8 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			var files entail.Plan
 			added, err := planned.Save(cmd.Context(), env, func(used *model.Resolved) (model.Entailed, error) {
 				var err error
-				if files, err = entail.For(used, nil); err != nil {
-					return files, err
-				}
-				return files, files.WithIngestList(cmd.Context(), env)
+				files, err = entail.ForSync(cmd.Context(), env, used, nil)
+				return files, err
 			})
 			if err != nil {
 				return err
@@ -172,7 +171,7 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added mod
 	}
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
 	fmt.Fprintf(out, "  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure %s\n", strings.Join(c.Topology.Hosts, " "))
-	lines := append(report.Alloy(name, files.Alloy), report.Passwords(files.Passwords)...)
+	lines := slices.Concat(report.Stack(files.Stack, files.Tenants), report.Alloy(name, files.Alloy), report.Passwords(files.Passwords))
 	lines = append(lines, report.Tenants(files.Tenants)...)
 	if line := report.Resent(files.Resent); line != "" {
 		lines = append(lines, line)

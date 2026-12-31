@@ -30,6 +30,8 @@ output "cluster" {
     }
     controlplane_ips      = local.controlplane_ips
     first_controlplane_ip = try(local.controlplane_ips[0], null)
+    # Whether the cluster takes etcd snapshots on a schedule.
+    etcd_backups = try(local.raw.etcd.backups, null) != null
   }
 
   precondition {

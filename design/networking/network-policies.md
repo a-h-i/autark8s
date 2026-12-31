@@ -46,7 +46,8 @@ Nothing offline proves that a policy lets the right traffic through. Verify with
 
 - **By name where the set of hosts is fixed:** `toFQDNs` on 443 to the hosts the component calls. A name list limits what a compromised pod, a data source's URL or a plugin can reach; pods that hold keys gain most. A host outside the list fails visibly, and is added when it does.
   - `*` matches one DNS label; `**.` matches one or more, but never the bare domain.
-- **`world` on 80 and 443 only where the set is open-ended:** CI runners and BuildKit, whose jobs pull from mirrors and CDNs that change, so a list would break with every new Dockerfile, and cert-manager and external-dns, whose DNS provider is yours to choose.
+- **`world` on 80 and 443 only where the set is open-ended:** CI runners and BuildKit, whose jobs pull from mirrors and CDNs that change, so a list would break with every new Dockerfile.
+- **`world` on every port for what talks to DNS providers:** cert-manager, external-dns and the ADI bridge's drivers. The provider is yours to choose, and its API or server can use any port; cert-manager also asks DNS servers on 53 whether a record is there.
 - **An object store belongs to the app that uses it,** not to the platform. One cluster can use several, hosted or its own, so there is no shared store and no label for one. Each app names its store and writes the egress to it beside itself, in the cluster's folder, by host name on 443. The store's credentials decide which buckets. `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is the example.
 
 ## 5. Host-network pods

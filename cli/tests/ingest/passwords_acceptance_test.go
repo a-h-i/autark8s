@@ -31,7 +31,7 @@ import (
 
 const (
 	ingestList    = "kubernetes/mon/apps/lgtm/ingest-htpasswd.sops.yaml"
-	addLGTMToMon  = `autark8s cluster component add mon app:lgtm`
+	monsLGTM      = `(?i)\blgtm\b.*\bmon\b|\bmon\b.*\blgtm\b`
 	tenantRunbook = `add-an-observability-tenant`
 	question      = "make these changes"
 
@@ -68,10 +68,7 @@ func (p ingestProject) hasIngest(t *testing.T, ingest map[string]any, synced ...
 func (p ingestProject) hasReceiver(t *testing.T, users map[string]string) {
 	t.Helper()
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
-	p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
-	if _, err := os.Stat(p.path(ingestList)); os.IsNotExist(err) {
-		p.must(t, "secret", "new", "--k8s-secret", "lgtm/ingest-htpasswd", ingestList, ".htpasswd")
-	}
+	p.bringsUpLGTM(t, "mon")
 	var lines strings.Builder
 	for _, user := range slices.Sorted(maps.Keys(users)) {
 		lines.WriteString(user + ":" + hashed(users[user]) + "\n")
@@ -267,11 +264,11 @@ func TestPasswordsAcceptanceAWriterBeforeTheReceiver(t *testing.T) {
 			p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
 			stubPlaybook(t)
 			for _, args := range [][]string{{"cluster", "sync", "ci", "--apply"}, {"host", "configure", "host-1", "--apply"}} {
-				names(t, p.must(t, args...), addLGTMToMon)
+				names(t, p.must(t, args...), monsLGTM)
 			}
 		}},
 		"mon does not exist, `observability set`": {[]string{"ci"}, func(t *testing.T, p ingestProject) {
-			names(t, p.must(t, "observability", "set", "--cluster", "mon", "--apply"), addLGTMToMon)
+			names(t, p.must(t, "observability", "set", "--cluster", "mon", "--apply"), monsLGTM)
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -288,7 +285,7 @@ func TestPasswordsAcceptanceAWriterBeforeTheReceiver(t *testing.T) {
 			if !slices.Contains(c.clusters, "mon") {
 				p.must(t, ingestClusterArgs("mon")...)
 			}
-			out := p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+			out := p.bringsUpLGTM(t, "mon")
 			p.accepts(t, map[string]string{"ci": ci, "hosts": hosts})
 			if p.passwordOf(t, "ci") != ci || p.hostsPassword(t) != hosts {
 				t.Error("a password is another than before LGTM was added")

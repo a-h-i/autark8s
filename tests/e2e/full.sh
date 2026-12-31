@@ -153,14 +153,32 @@ e2e_full_alerting() {
   e2e_full_secret lgtm/alertmanager-dead-mans-switch "$F_LGTM/alertmanager-dead-mans-switch.sops.yaml" url "$F_ALERTS/watchdog"
 }
 
+# e2e_full_lists <kustomization>: whether it lists the stack.
+e2e_full_lists() {
+  yq -e '.resources // [] | any_c(. == "lgtm")' "$E2E_PROJECT/kubernetes/small/$1/kustomization.yaml" >/dev/null 2>&1
+}
+
+# e2e_full_waits <output>: the stack waits: nothing lists it, and the output names each thing it waits for.
+e2e_full_waits() {
+  local file layer
+  for layer in apps configs/platform-monitoring; do
+    ! e2e_full_lists "$layer" || e2e_fail observability "$layer lists a stack whose folder is not filled in"
+  done
+  for file in object-storage.yaml object-storage-egress.yaml observability-s3.sops.yaml grafana-oidc.sops.yaml alertmanager-dead-mans-switch.sops.yaml; do
+    grep -qE "^ *(lgtm: +)?$F_LGTM/$file " "$1" || e2e_fail observability "the output does not name $file, which the stack waits for"
+  done
+}
+
 # Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets. The commands make the hosts' password and the ingest's list.
 e2e_full_observability() {
-  local p=$E2E_PROJECT bucket endpoint
+  local p=$E2E_PROJECT bucket endpoint layer
   for bucket in "${F_BUCKETS[@]}"; do
     autark8s-dev bucket add "$bucket" --namespace "$E2E_NS" >/dev/null
   done
-  e2e_adopter autark8s observability set --cluster small --apply
-  e2e_adopter autark8s cluster component add small app:lgtm
+  e2e_adopter autark8s observability set --cluster small --apply | tee "$E2E_WORK/ingest-set.out"
+  e2e_full_waits "$E2E_WORK/ingest-set.out"
+  e2e_adopter autark8s cluster sync small --files-only | tee "$E2E_WORK/ingest-waits.out"
+  e2e_full_waits "$E2E_WORK/ingest-waits.out"
   endpoint=$(e2e_s3 .endpoint)
   endpoint=${endpoint#https://}
   ENDPOINT=$endpoint MIMIR=${F_BUCKETS[0]} LOKI=${F_BUCKETS[1]} TEMPO=${F_BUCKETS[2]} yq -i '.data = {
@@ -175,6 +193,9 @@ e2e_full_observability() {
   e2e_full_secret lgtm/grafana-oidc "$F_LGTM/grafana-oidc.sops.yaml" client-secret unused
   e2e_full_requests
   e2e_adopter autark8s cluster sync small --files-only
+  for layer in apps configs/platform-monitoring; do
+    e2e_full_lists "$layer" || e2e_fail observability "one sync does not list the stack in $layer once its folder is filled in"
+  done
   git -C "$p" add -A
   e2e_adopter autark8s check || e2e_fail observability "the project with observability fails its checks"
   if e2e_broken full:certificates; then
@@ -476,6 +497,38 @@ e2e_judge_full_alerts() {
   e2e_wait "$limit" e2e_full_alerted "$F_TENANT" "e2e cluster metric" || e2e_fail alerts "an alert on the cluster's metrics is not delivered"
   e2e_wait "$limit" e2e_full_alerted "$F_TENANT" "e2e cluster log" || e2e_fail alerts "an alert of Loki's ruler is not delivered"
   e2e_wait "$limit" e2e_full_alerted hosts "e2e hosts metric" || e2e_fail alerts "an alert of the hosts is not delivered"
+}
+
+# e2e_full_snapshot_alert no | yes <since>: whether the expression of EtcdSnapshotMissing holds in the cluster's metrics. Yes is through the
+# last four minutes, longer than from one run to the next, and all of them after <since>, in seconds, since it holds too while there is no job.
+e2e_full_snapshot_alert() {
+  local expr answer
+  [[ $1 == no ]] || (($(date +%s) - $2 > 240)) || return 1
+  expr=$(kubectl --request-timeout=30s -n etcd-backup get prometheusrules -o json | jq -er '[.items[].spec.groups[].rules[] | select(.alert == "EtcdSnapshotMissing") | .expr] | select(length == 1) | .[0]') || return 1
+  [[ $1 == no ]] || expr="count_over_time(($expr)[4m:30s]) >= 8"
+  answer=$(e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode "query=$expr") || return 1
+  jq -e --arg want "$1" '.status == "success" and (.data.result | length > 0) == ($want == "yes")' <<<"$answer"
+}
+
+e2e_full_snapshot_succeeded() {
+  e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode 'query=kube_cronjob_status_last_successful_time{cronjob="etcd-backup"}' | jq -e '.data.result | length > 0'
+}
+
+# The alert's two hours are promtool's to show: here the metrics it reads are there, and say the same of a good job and of a broken one.
+e2e_judge_full_snapshots() {
+  local since
+  e2e_schedule_on
+  e2e_wait 900 e2e_full_snapshot_succeeded || e2e_fail snapshots "the metrics show no snapshot that succeeded"
+  e2e_wait 300 e2e_full_snapshot_alert no || e2e_fail snapshots "the alert's expression is true for a job that succeeds"
+  if ! e2e_broken full:snapshots; then
+    e2e_schedule_credential wrong wrong
+    e2e_push "Break the snapshots' credential"
+    flux --timeout=5m reconcile kustomization flux-system --with-source
+  fi
+  since=$(date +%s)
+  e2e_wait 900 e2e_full_snapshot_alert yes "$since" || e2e_fail snapshots "the alert's expression is not true for a job with a wrong credential"
+  kubectl --request-timeout=30s -n etcd-backup get jobs,pods
+  e2e_schedule_off
 }
 
 # e2e_full_browser <jar> <curl argument...>: a request with a browser's cookies, its certificate checked against the user's root alone.
@@ -867,7 +920,8 @@ e2e_full_stage() {
   e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
   e2e_cluster_stage
   e2e_step observability "$E2E_WORK/observability.log" e2e_full_observability
-  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends retention host-stops; do
+  e2e_schedule_names
+  for step in certificates ingest cluster-sends alerts snapshots sign-in tenants host-sends retention host-stops; do
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_full_${step//-/_}"
   done
   e2e_say "full: every step passed"

@@ -68,11 +68,8 @@ func (e *edit) plan() (*model.Resolved, entail.Plan, error) {
 	if err != nil {
 		return nil, entail.Plan{}, err
 	}
-	files, err := entail.For(used, d.Bridge())
-	if err != nil {
-		return nil, entail.Plan{}, err
-	}
-	return used, files, files.WithIngestList(e.cmd.Context(), env)
+	files, err := entail.ForSync(e.cmd.Context(), env, used, d.Bridge())
+	return used, files, err
 }
 
 // show names the files that follow, and what they do in the cluster.

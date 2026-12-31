@@ -44,7 +44,7 @@ func TestEveryCommandThatDerivesThePeriodsNamesAShorterOne(t *testing.T) {
 	for name, args := range map[string][]string{
 		"observability set":     {"observability", "set", "--cluster", "mon", "--apply"},
 		"cluster add":           ingestClusterArgs("prod"),
-		"cluster component add": {"cluster", "component", "add", "mon", "app:lgtm"},
+		"cluster sync":          {"cluster", "sync", "mon", "--files-only"},
 		"cluster signal add":    {"cluster", "signal", "add", "dev", "traces", "--apply"},
 		"cluster signal remove": {"cluster", "signal", "remove", "dev", "audit", "--apply"},
 	} {

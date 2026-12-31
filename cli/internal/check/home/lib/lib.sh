@@ -62,12 +62,12 @@ cluster_tree() {
 
 # cluster_builds: every folder Flux builds for every cluster on Flux whose tree is laid out, as
 # "<cluster>\t<the folder in the project>\t<the folder in the tree>": the cluster's own folder and
-# its controllers, configs and apps.
+# its controllers, configs, apps and etcd-backup.
 cluster_builds() {
   local c tree layer d
   for c in $(flux_clusters); do
     tree=$(cluster_tree "$c") || continue
-    for layer in "" /controllers /configs /apps; do
+    for layer in "" /controllers /configs /apps /etcd-backup; do
       d=kubernetes/$c$layer
       [[ -f $tree/$d/kustomization.yaml ]] && printf '%s\t%s\t%s\n' "$c" "$d" "$tree/$d"
     done
