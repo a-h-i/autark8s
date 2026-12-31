@@ -1,7 +1,7 @@
 component: Fixed
 kind: host
 body: |-
-  Alloy on a host dropped a batch of logs after 10 attempts, about 6 minutes, when the ingest was down or could not be reached. The journal and the SELinux audit log are among those logs. It now tries until the ingest answers. Logs are still lost when Alloy or the host restarts during the outage, when they are gone from the host before Alloy gets to them, such as an audit log rotated twice, and when the ingest refuses them, for a wrong password for example.
+  Alloy on a host dropped a batch of logs after 10 attempts, about 6 minutes, when the ingest was down or could not be reached. The journal and the SELinux audit log are among those logs. It now tries until the ingest answers. Logs are still lost when Alloy or the host restarts during the outage, when they are gone from the host before Alloy gets to them, such as an audit log rotated twice, and when the ingest refuses them, for a wrong password for example. While the tenant `hosts` is over Loki's limit of active streams, 5,000 by default, all logs of a host that sends a new stream now wait; before, only the refused batch was dropped.
 custom:
   Title: |-
     A host's logs wait for an ingest that is down, however long that takes.
