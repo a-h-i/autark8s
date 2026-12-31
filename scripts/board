@@ -178,9 +178,9 @@ def merged_into_main(since, search):
     oldest = ["--base", "main", "--search", f"{search} sort:created-asc"]
     found = json.loads(gh("pr", "list", "--state", "merged", *oldest, *limit))
     more = len(found) >= MOST
-    # One that reached main from a stack keeps the branch below it as its base. The newest come first: the release
-    # branches' pull requests are in this list too, never get the board's label, and would fill it.
-    newest = ["--search", f"-base:main {search} sort:created-desc"]
+    # One that reached main from a stack keeps the branch below it as its base. The last updated come first, and a merge
+    # is an update: the release branches' pull requests are listed too, never get the board's label, and would fill it.
+    newest = ["--search", f"-base:main {search} sort:updated-desc"]
     others = json.loads(gh("pr", "list", "--state", "merged", *newest, *limit))
     if others:
         commits = f"repos/{{owner}}/{{repo}}/commits?sha=main&since={since}&per_page=100"
