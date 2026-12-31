@@ -230,7 +230,7 @@ func (d Doctor) ageKey() string {
 
 // ageKeyFix says how to give sops the admin's age key when there is none at ageKey.
 func (d Doctor) ageKeyFix() string {
-	const makeOne = "make it as docs/runbooks/set-up-a-workstation.md says (4. Your age key)"
+	const makeOne = "make it as https://autark8s.org/docs/latest/runbooks/set-up-a-workstation/ says (4. Your age key)"
 	if d.Env.Get("SOPS_AGE_KEY_FILE") != "" {
 		return "correct or unset SOPS_AGE_KEY_FILE, which names this path; if you have no key yet, " + makeOne
 	}

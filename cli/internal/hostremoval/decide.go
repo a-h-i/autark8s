@@ -16,6 +16,15 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
+// Runbook is the published page for a host that is gone for good.
+const Runbook = "https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/"
+
+const (
+	addServerFirst   = Runbook + "#if-the-other-hosts-have-no-room"
+	moveControlPlane = "https://autark8s.org/docs/latest/runbooks/move-a-control-plane/"
+	removeWorker     = "https://autark8s.org/docs/latest/procedures/remove-a-worker/"
+)
+
 // VM is a cluster's VM: two clusters can have one of the same name.
 type VM struct{ Cluster, Name string }
 
@@ -138,8 +147,8 @@ func (s Seen) VMs() []VM {
 // Undecided lists the VMs the clusters' files have on the host that no choice names, and refuses a host that can't be removed or a choice that can't be made.
 func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 	if vms := s.VMs(); s.Answers && len(vms) > 0 {
-		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\nmove them off it first, in topology/clusters/ with %s still in `hosts`, and with `autark8s cluster sync`; `host remove` only forgets the VMs of a host that is off for good",
-			s.Host, s.Address, join(vms), s.Host)
+		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\n`host remove` only forgets the VMs of a host that is off for good. Take them off this one first:%s",
+			s.Host, s.Address, join(vms), s.waysOff(vms))
 	}
 	chosen := map[VM]Choice{}
 	for _, c := range choices {
@@ -163,6 +172,25 @@ func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 		}
 	}
 	return left, nil
+}
+
+// waysOff names the page for each kind of VM among vms; a VM no cluster's file has may be of either.
+func (s Seen) waysOff(vms []VM) string {
+	var controlPlane, worker bool
+	for _, vm := range vms {
+		i := slices.IndexFunc(s.Clusters, func(c Cluster) bool { return c.Name == vm.Cluster })
+		node, known := s.Clusters[i].node(vm.Name)
+		controlPlane = controlPlane || !known || node.ControlPlane
+		worker = worker || !known || !node.ControlPlane
+	}
+	var ways string
+	if controlPlane {
+		ways += "\n  to move a control plane: " + moveControlPlane
+	}
+	if worker {
+		ways += "\n  to remove a worker: " + removeWorker
+	}
+	return ways
 }
 
 // check refuses a choice for a VM that isn't on the host, unless an earlier run made it, and a move to a host that can't take one.
@@ -351,7 +379,7 @@ func (c Cluster) leftEmpty(host string, vm VM) error {
 		without = "no host and no VM"
 	}
 	return fmt.Errorf("%s would be left with %s, and autark8s has no command to remove a cluster yet (https://github.com/a-h-i/autark8s/issues/932): "+
-		"move a VM of it to another host first, as with --move %s=<host>", c.Name, without, vm)
+		"move a VM of it to another host first, as with --move %s=<host>; to add a server first: %s", c.Name, without, vm, addServerFirst)
 }
 
 func (c Change) makes(choice Choice) bool {

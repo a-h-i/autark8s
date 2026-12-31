@@ -97,5 +97,5 @@ func (p Plan) refuseFull(rooms map[string]capacity.Room) error {
 	if len(full) == 0 {
 		return nil
 	}
-	return fmt.Errorf("there is no room for these moves:\n  %s\nmove a VM elsewhere, or drop it; `autark8s host capacity` shows what each host has", strings.Join(full, "\n  "))
+	return fmt.Errorf("there is no room for these moves:\n  %s\nmove a VM elsewhere, or drop a worker; `autark8s host capacity` shows what each host has\nto add a server first, or before you drop a control plane: %s", strings.Join(full, "\n  "), addServerFirst)
 }
