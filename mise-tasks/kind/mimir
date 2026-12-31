@@ -5,6 +5,7 @@
 #MISE   "mise.lock",
 #MISE   "tests/kind/lib.sh",
 #MISE   "tests/kind/flux-policy.yaml",
+#MISE   "tests/kind/requests-policy.yaml",
 #MISE   "tests/kind/receiver.py",
 #MISE   "dev-platform/internal/engine/s3.go",
 #MISE   "kubernetes/configs/security/**",
@@ -21,6 +22,8 @@
 #MISE ]
 #MISE outputs=[".cache/kind/mimir"]
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# Runs by itself, not beside another kind test: it needs the machine's memory.
+#MISE tags=["alone"]
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -36,8 +39,7 @@ s3_image=$(sed -n 's/^const S3Image = "\(.*\)"$/\1/p' dev-platform/internal/engi
   exit 1
 }
 sample=fixture-projects/forgejo/kubernetes/observability/apps/lgtm
-# Two workers, since Mimir's pods reserve more than one node has.
-start mimir 2 lgtm trust-manager cert-manager
+start mimir lgtm trust-manager cert-manager
 
 apply 180 kubernetes/controllers/gateway-api-crds kubernetes/controllers/prometheus-operator-crds kubernetes/controllers/cert-manager
 released prometheus-operator-crds prometheus-operator-crds

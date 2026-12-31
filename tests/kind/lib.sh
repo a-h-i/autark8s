@@ -9,11 +9,10 @@
 
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 
-# start <component> <workers> <namespace>...: the cluster. The namespaces are the ones a failure reports the logs of.
+# start <component> <namespace>...: the cluster, of one node. The namespaces are the ones a failure reports the logs of.
 start() {
   component=$1
-  local workers=$2
-  shift 2
+  shift
   namespaces=("$@" flux-system)
   name=kt-$component-$$-$RANDOM
   work=$(mktemp -d)
@@ -31,11 +30,16 @@ start() {
   {
     printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\n'
     printf 'networking: { disableDefaultCNI: true, kubeProxyMode: none, podSubnet: 10.200.0.0/16 }\n'
+    # One node holds every pod of a component: its images are pulled side by side.
+    printf 'kubeadmConfigPatches:\n  - "kind: KubeletConfiguration\\nserializeImagePulls: false"\n'
     printf 'nodes:\n  - role: control-plane\n'
-    local worker
-    for ((worker = 0; worker < workers; worker++)); do echo '  - role: worker'; done
   } >"$work/kind.yaml"
   kind create cluster --quiet --name "$name" --image "$node_image" --config "$work/kind.yaml"
+
+  step "pods reserve next to nothing"
+  kubectl apply -f tests/kind/requests-policy.yaml >/dev/null
+  # The API server takes a moment to enforce a new policy.
+  eventually 60 "a new pod's reservation is lowered" reservation_is_lowered
 
   step "Cilium is installed"
   # The four settings kind forces: the API server's address and port, the network card, and the way to kind's DNS.
@@ -59,6 +63,12 @@ start() {
   apply 120 kubernetes/configs/security kubernetes/controllers/cilium/policies
   # The volumes' provisioner calls the API server.
   kubectl label namespace local-path-storage autark8s.org/api-server-access=true >/dev/null
+}
+
+reservation_is_lowered() {
+  [[ $(kubectl -n kube-system run reservation --image=none --dry-run=server \
+    --overrides='{"spec":{"containers":[{"name":"reservation","image":"none","resources":{"requests":{"memory":"1Gi"}}}]}}' \
+    -o jsonpath='{.spec.containers[0].resources.requests.memory}') == 1Mi ]]
 }
 
 step() {

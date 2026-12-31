@@ -63,7 +63,9 @@ A component's kind test runs it from our own manifests in a throwaway cluster, w
 - **One task for each component,** in [mise-tasks/kind/](../../mise-tasks/kind/): `mise run kind:mimir`. It needs docker, takes minutes, and removes its cluster and containers when it ends.
 - **What each cluster has:** Cilium with the platform's values, the platform's network policies, and Flux's source and helm controllers ([tests/kind/lib.sh](../../tests/kind/lib.sh)).
 - **A pass is stored,** so a change runs only the components whose sources it touches.
-- **In CI** each is a job of `check`, on pull requests, on `main` and at night. The pre-push hook and `mise run test` leave them out.
+- **In CI** one job of `check` runs them all, on pull requests, on `main` and at night ([scripts/kind-tests](../../scripts/kind-tests)). The pre-push hook and `mise run test` leave them out.
+- **Three run side by side,** then each test tagged `alone` by itself.
+- **Pods reserve next to nothing** ([tests/kind/requests-policy.yaml](../../tests/kind/requests-policy.yaml)), so one node holds a component as a cluster sizes it.
 - **Every component in `kubernetes/` has one or is left out** for a reason, in [tests/kind/left-out](../../tests/kind/left-out): the `kind-components` check.
 
 ## 3. What the tests can't show
@@ -71,7 +73,7 @@ A component's kind test runs it from our own manifests in a throwaway cluster, w
 Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run, as [live-proofs.md](live-proofs.md) says.
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
-- **What a kind test leaves out:** an upgrade with data in place, a certificate authority outside the cluster, and what kind forces: its own node image instead of Talos, and four of Cilium's settings. Mimir's test makes its own Secrets, so a key missing from a project's secret file passes. It leaves out the gateway objects, the certificates and the other stores, and builds the manifests itself in place of Flux's wiring in `kubernetes/cluster`.
+- **What a kind test leaves out:** an upgrade with data in place, a certificate authority outside the cluster, what kind forces: its own node image instead of Talos, and four of Cilium's settings; and whether the pods' reservations fit a cluster's nodes. Mimir's test makes its own Secrets, so a key missing from a project's secret file passes. It leaves out the gateway objects, the certificates and the other stores, and builds the manifests itself in place of Flux's wiring in `kubernetes/cluster`.
 - **What a kubeconfig from a lost control plane's cluster can do.** `kubeconfig-containers` shows that real Talos takes `127.0.0.1` as the control plane that took the connection, that `cluster kubeconfig` gets a kubeconfig through the proxy's config with the first one gone, and that the request without `--nodes 127.0.0.1` fails. Only [`tests/e2e/run lost3`](dev-platform-tests.md#the-lost3-stage) shows:
   - that the kubeconfig works, as `kubectl get nodes` answers;
   - that etcd keeps quorum and the lost control plane can be replaced;

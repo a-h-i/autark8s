@@ -5,6 +5,7 @@
 #MISE   "mise.lock",
 #MISE   "tests/kind/lib.sh",
 #MISE   "tests/kind/flux-policy.yaml",
+#MISE   "tests/kind/requests-policy.yaml",
 #MISE   "kubernetes/configs/security/**",
 #MISE   "kubernetes/controllers/cilium/**",
 #MISE   "kubernetes/controllers/gateway-api-crds/**",
@@ -23,7 +24,7 @@
 set -euo pipefail
 # shellcheck source=tests/kind/lib.sh
 source tests/kind/lib.sh
-start cert-manager 0 cert-manager prometheus-operator-crds web
+start cert-manager cert-manager prometheus-operator-crds web
 
 apply 180 kubernetes/controllers/gateway-api-crds kubernetes/controllers/prometheus-operator-crds kubernetes/controllers/cert-manager
 released prometheus-operator-crds prometheus-operator-crds
