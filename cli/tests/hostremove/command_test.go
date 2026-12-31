@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package hostremoval_test
+// Package hostremove tests `autark8s host remove` through the command, on throwaway projects with the real OpenTofu.
+package hostremove
 
 import (
 	"bytes"
@@ -84,16 +85,23 @@ var builtOnce struct {
 }
 
 var (
-	ciFile      = testdata("ci.yaml.txt")
-	obsFile     = testdata("obs.yaml.txt")
+	ciFile      = unitTestdata("ci.yaml.txt")
+	obsFile     = unitTestdata("obs.yaml.txt")
 	removalRoot = testdata("root.tf")
 	removalHost = testdata("host.tf")
 	removalVM   = testdata("vm.tf")
 )
 
 // testdata is the text of a file in testdata/.
-func testdata(name string) string {
-	raw, err := os.ReadFile(filepath.Join("testdata", name))
+func testdata(name string) string { return textOf(filepath.Join("testdata", name)) }
+
+// unitTestdata is the text of a file that the unit tests of internal/hostremoval read too.
+func unitTestdata(name string) string {
+	return textOf(filepath.Join("..", "..", "internal", "hostremoval", "testdata", name))
+}
+
+func textOf(path string) string {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		panic(err)
 	}
@@ -101,7 +109,7 @@ func testdata(name string) string {
 }
 
 func removalHostFile(name, address string, memory int, pools string) string {
-	return fmt.Sprintf(testdata("host.yaml.txt"), name, address, address, memory, pools)
+	return fmt.Sprintf(unitTestdata("host.yaml.txt"), name, address, address, memory, pools)
 }
 
 func newRemovalProject(t *testing.T) *removalProject {
