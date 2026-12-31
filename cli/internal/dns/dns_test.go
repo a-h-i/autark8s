@@ -448,6 +448,16 @@ func TestARecordWhoseDeleteFailedKeepsItsMarker(t *testing.T) {
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
 }
 
+func TestSyncNamesTheMarkerItDeletesWhenItsRecordIsGone(t *testing.T) {
+	w := newWorld(t)
+	w.mustSync(t, true)
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "_autark8s-a-old.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}})
+	const says = "delete the marker of old.ci.infra.example.com A, which is gone, from infra.example.com\n"
+	wantIn(t, w.mustSync(t, false), "dns: would "+says)
+	wantIn(t, w.mustSync(t, true), "dns: done: "+says)
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+}
+
 func TestSyncRefusesACNAMEAtTheAPIName(t *testing.T) {
 	w := newWorld(t)
 	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "CNAME", Ttl: 60, Values: []string{"elsewhere.example.net"}})
