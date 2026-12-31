@@ -122,6 +122,10 @@ func TestClusterIssuersRefusesModifiedOrUnexpectedLegacyPatch(t *testing.T) {
 			strings.Replace(legacyPatch, "- op: add", "- op: replace", 1),
 			"unexpected patch (replace /spec/acme/solvers/-)",
 		},
+		"a broken second document": {
+			legacyPatch + "---\nx: [\n",
+			"clusterissuer-patch.yaml: yaml: cannot read line",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
