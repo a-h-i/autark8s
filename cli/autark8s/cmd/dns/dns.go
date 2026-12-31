@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -40,8 +41,9 @@ func setCommand() *cobra.Command {
 		Use:   "set",
 		Short: "Set the project's domain and the provider that serves it",
 		Long: "Sets `dns.infra` in `" + project.File + "`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. A flag you leave out keeps its value.\n\n" +
-			"It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, and a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of. " +
-			"It writes no cluster's files: it ends with the clusters to sync.\n\n" +
+			"It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. " +
+			"It writes no cluster's files: it ends with the clusters to sync. " +
+			"When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example: "  autark8s dns infra set --zone infra.example.com\n" +
 			"  autark8s dns infra set --provider main\n" +
@@ -87,6 +89,9 @@ func set(cmd *cobra.Command, zone, provider string) error {
 	}
 	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
 	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)
+	if err := warnResent(cmd, root, change); err != nil {
+		return err
+	}
 	yes, err := interact.New(cmd).Confirm("write this to "+project.File+"?", "nothing changed")
 	if err != nil || !yes {
 		return err
@@ -99,6 +104,18 @@ func set(cmd *cobra.Command, zone, provider string) error {
 		fmt.Fprintf(out, "next: `autark8s cluster sync %s`\n", cluster)
 	}
 	return nil
+}
+
+// warnResent names the passwords that a moved ingest address will be sent.
+func warnResent(cmd *cobra.Command, root string, change model.InfraChange) error {
+	if change.IngestMovedTo == "" {
+		return nil
+	}
+	resent, err := entail.ResentTo(root, change.Ingest, change.IngestMovedTo)
+	if line := report.Resent(resent); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+	return err
 }
 
 // show prints the change of one setting, if it changes.

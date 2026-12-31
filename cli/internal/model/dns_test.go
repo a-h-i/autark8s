@@ -87,3 +87,24 @@ func TestTheProvidersAreNamedInOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingInfraRefusesTheClustersOwnZoneNameAtTwoProviders(t *testing.T) {
+	settings := strings.Replace(twoProviders, "apps.example.com:", "demo.infra.example.com:", 1)
+	root := withClusters(t, settings, "dns: { app_zones: [demo.infra.example.com] }\n")
+	_, s := openSettings(t, root)
+	_, err := s.SetInfra("", "other")
+	refused(t, err, "topology/clusters/demo.yaml: dns.zones: demo.infra.example.com at other and demo.infra.example.com at main hold the same name")
+	if got := textOf(t, root, project.File); got != settings {
+		t.Errorf("the file changed:\n%s", got)
+	}
+}
+
+// Whether the infra zone's own name is held depends on what the driver can do, which sync asks.
+func TestSettingTheProviderAllowsAnAppZoneThatIsTheInfraZone(t *testing.T) {
+	settings := strings.Replace(twoProviders, "apps.example.com:", "infra.example.com:", 1)
+	root := withClusters(t, settings, "dns: { app_zones: [infra.example.com] }\n")
+	_, s := openSettings(t, root)
+	if _, err := s.SetInfra("", "other"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -20,6 +20,9 @@ type InfraChange struct {
 	WasZone, Zone         string
 	WasProvider, Provider string
 	Clusters              []string
+	// Ingest and IngestMovedTo are the ingest and its new address, when the zone moves it.
+	Ingest        project.Ingest
+	IngestMovedTo string
 }
 
 // Changes says whether the change changes anything.
@@ -30,7 +33,7 @@ func (s *Settings) DNSProviders() []string {
 	return slices.Sorted(slices.Values(s.root.Get("dns", "providers").Keys()))
 }
 
-// SetInfra states the project's domain and its provider, keeping what is empty, and refuses a change that would stop a cluster's sync.
+// SetInfra states the domain and its provider, keeping what is empty, and refuses a change that a cluster's API name, writers or own zone name do not fit.
 func (s *Settings) SetInfra(zone, provider string) (InfraChange, error) {
 	var change InfraChange
 	if err := s.known(); err != nil {
@@ -64,8 +67,27 @@ func (s *Settings) SetInfra(zone, provider string) (InfraChange, error) {
 	if err := s.uses("dns"); err != nil {
 		return change, err
 	}
-	change.Clusters, err = s.project.checkInfra(dns)
+	if change.Clusters, err = s.project.checkInfra(dns); err != nil {
+		return change, err
+	}
+	if change.Zone != change.WasZone {
+		err = s.movedIngest(&change)
+	}
 	return change, err
+}
+
+// movedIngest notes the address of an ingest that is named by its cluster under the zone.
+func (s *Settings) movedIngest(change *InfraChange) error {
+	ingest, err := project.ParseIngest(s.root)
+	if err != nil {
+		return fmt.Errorf("%s: %w", project.File, err)
+	}
+	if ingest.Cluster == "" || ingest.URL != "" {
+		return nil
+	}
+	change.Ingest = ingest
+	change.IngestMovedTo, err = ingest.Address(change.Zone)
+	return err
 }
 
 func (s *Settings) hasProvider(name string) error {
@@ -83,7 +105,7 @@ func (s *Settings) hasProvider(name string) error {
 	return fmt.Errorf("%s: dns.infra.provider: %q is not in dns.providers: %s", project.File, name, known)
 }
 
-// checkInfra refuses what dns would stop in any cluster, naming each, and gives the names of the clusters.
+// checkInfra checks the API name, writers and own zone name of every cluster, naming each that fails, and gives the clusters' names.
 func (p *Project) checkInfra(dns project.DNS) ([]string, error) {
 	names, err := p.Clusters()
 	if err != nil {
@@ -104,6 +126,9 @@ func (p *Project) checkInfra(dns project.DNS) ([]string, error) {
 		if err := dns.CheckInfraName(name, stated.APIHostname); err != nil {
 			stops = append(stops, fmt.Errorf("%s: %w", c.rel, err))
 		}
+		if err := checkOwnZoneName(dns, name, stated.DNS.AppZones); err != nil {
+			stops = append(stops, fmt.Errorf("%s: %w", c.rel, err))
+		}
 		written := dns.WrittenProviders(stated.DNS.AppZones)
 		for _, writer := range slices.Sorted(maps.Keys(stated.DNS.Writers)) {
 			if !slices.Contains(written, writer) {
@@ -112,4 +137,19 @@ func (p *Project) checkInfra(dns project.DNS) ([]string, error) {
 		}
 	}
 	return names, errors.Join(stops...)
+}
+
+// checkOwnZoneName refuses an app zone that is the cluster's own zone name at a provider other than the infra zone's.
+func checkOwnZoneName(dns project.DNS, cluster string, appZones []string) error {
+	if dns.Infra.Provider == "" {
+		return nil
+	}
+	own := cluster + "." + dns.Infra.Zone
+	held := []project.Held{{Name: own, Writes: own, Provider: dns.Infra.Provider}}
+	for _, name := range appZones {
+		if zone, ok := dns.Zones[name]; ok {
+			held = append(held, project.Held{Name: name, Writes: name, Provider: zone.Provider})
+		}
+	}
+	return project.CheckSharedNames(held)
 }

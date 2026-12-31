@@ -76,7 +76,10 @@ certificates:
 
 - the provider is not under `dns.providers`;
 - a cluster's `api_hostname` is not below `<cluster>.<zone>`;
-- a cluster has a `dns.writers` entry for a provider it would write no zone of. Take the entry out of the cluster's file first.
+- a cluster has a `dns.writers` entry for a provider it would write no zone of. Take the entry out of the cluster's file first;
+- a cluster names an app zone `<cluster>.<zone>` at another provider than the one for the infra zone.
+
+When the zone moves the address of the ingest ([Project settings](settings.md#observabilityingest)), it names the passwords the new address will be sent.
 
 ## The cluster's file
 

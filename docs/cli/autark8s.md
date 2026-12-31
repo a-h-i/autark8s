@@ -999,7 +999,7 @@ Set the project's domain and the provider that serves it
 
 Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. A flag you leave out keeps its value.
 
-It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, and a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of. It writes no cluster's files: it ends with the clusters to sync.
+It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. It writes no cluster's files: it ends with the clusters to sync. When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
 
