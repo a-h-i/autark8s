@@ -32,6 +32,7 @@ A host is mirrored when `storage.system.on` in its host file names an array. The
   - `autark8s-boot-loaders.service` runs the repair at each boot, so it also follows a plain `dnf update`. `autark8s host configure` and `host update` start it too. It only reports UEFI's files: `dnf` keeps those current, and putting them back needs the network. The two commands do that with `dnf reinstall`.
   - The dry run of `host configure` shows what is not current.
   - A member that is gone from the arrays is not under `/boot`, and fails nothing.
+  - **`host prove mirror` sees less than the check:** it compares only the files in `/boot`, so it doesn't warn when an update changes nothing but `kernel.img`, of which the core image is made.
   - It doesn't watch the package's files, and doesn't run at shutdown: a write that a power-off cuts short is the one thing that can break a loader that worked.
 - **Hosts from v0.2 or earlier have one boot loader,** and keep it: partition 1 is the EFI partition on UEFI, or the BIOS boot partition on BIOS, and there is no partition 4. Nothing converts them. Every command treats them as before.
 - **Choice: metadata 1.0 for the EFI partition.** It sits at the member's end, so firmware that knows nothing of md reads each member as a plain EFI partition.
