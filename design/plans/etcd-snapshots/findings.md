@@ -70,7 +70,14 @@ Read from the snapshots of the cluster above with [auger](https://github.com/etc
 
 - **Talos 1.14 knows the document too** ([its source](https://github.com/siderolabs/talos/blob/release-1.14/pkg/machinery/config/types/k8s/talos_api_access.go)).
 
-Not checked: whether the age version it is built with takes post-quantum recipients.
+It is built with age 1.3.2. Not checked: that it takes post-quantum recipients, and a mix of both kinds, which age refuses.
+
+## age with both kinds of key
+
+Run on 2026-12-31 with `filippo.io/age` 1.4.0. A project's admins may have classic and post-quantum keys side by side.
+
+- **`age.Encrypt` refuses a mix:** `can't mix post-quantum and classic recipients`.
+- **It takes them when each recipient is wrapped in a type that has only `Wrap`,** and either key then opens the file. The file is as strong as the weakest key, as the project's other secrets are ([secrets](../../../docs/concepts/secrets.md)).
 
 ## The job on the platform
 

@@ -90,9 +90,14 @@ func TestTakeLeavesOneSnapshotHereThatOnlyItsOwnerReads(t *testing.T) {
 }
 
 func TestTakeEncryptsTheSnapshotForEveryAdmin(t *testing.T) {
-	for name, make := range map[string]func(*testing.T) keyHolder{"classic keys": classicAdmin, "post-quantum keys": postQuantumAdmin} {
+	type maker = func(*testing.T) keyHolder
+	for name, admins := range map[string][2]maker{
+		"classic keys":      {classicAdmin, classicAdmin},
+		"post-quantum keys": {postQuantumAdmin, postQuantumAdmin},
+		"one of each":       {classicAdmin, postQuantumAdmin},
+	} {
 		t.Run(name, func(t *testing.T) {
-			p := newSnapshotProjectOf(t, make(t), make(t))
+			p := newSnapshotProjectOf(t, admins[0](t), admins[1](t))
 			for _, plane := range planes {
 				writeFile(t, filepath.Join(p.answers, planeIP[plane], "snapshot"), string(p.saved["small-cp-1"]))
 			}
