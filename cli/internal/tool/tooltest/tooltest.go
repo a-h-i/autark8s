@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -25,13 +26,25 @@ func Env(t *testing.T, root string) tool.Env {
 	return env
 }
 
+// WriteProgram writes text to path as an executable, making its folder. No process is forked while the file is open for
+// writing, so running it can't fail with "text file busy" (go.dev/issue/22315).
+func WriteProgram(t testing.TB, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Stub puts first on PATH a tool called name with the shell script as its body.
 func Stub(t *testing.T, name, script string) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	WriteProgram(t, filepath.Join(dir, name), "#!/bin/sh\n"+script+"\n")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

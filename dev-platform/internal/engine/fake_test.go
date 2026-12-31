@@ -987,6 +987,9 @@ func (c *fakeContainers) Start(ctx context.Context, unit string, in Entry, ct Co
 	if c.missing {
 		return errNoPodman
 	}
+	if u, ok := c.units[unit]; ok && u.state != protocol.ServiceFailed {
+		return fmt.Errorf("Failed to start transient service unit: Unit %s was already loaded or has a fragment file.", unit)
+	}
 	if c.startFailure != nil && (c.failing == "" || c.failing == ct.Image) {
 		c.units[unit] = &fakeService{state: protocol.ServiceStarting, in: in, container: ct}
 		return c.startFailure

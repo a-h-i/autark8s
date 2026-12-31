@@ -34,7 +34,7 @@ func newProject(t *testing.T) (root, broken string) {
 	for _, r := range []string{"clusters/c", "dns"} {
 		write(t, filepath.Join(root, "tofu", r, "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
 	}
-	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\n[ ! -e "+broken+" ] || { echo 'no key' >&2; exit 1; }\nprintf 'stub-%s' \"$3\" | tr -d '[]\"'\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(bin, "sops"), "#!/bin/sh\n[ ! -e "+broken+" ] || { echo 'no key' >&2; exit 1; }\nprintf 'stub-%s' \"$3\" | tr -d '[]\"'\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	tooltest.RuntimeDir(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
@@ -111,7 +111,7 @@ func answerWith(t *testing.T, passphrase string) {
 	t.Helper()
 	bin := t.TempDir()
 	write(t, filepath.Join(bin, "passphrase"), passphrase, 0o644)
-	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\ncat "+bin+"/passphrase\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(bin, "sops"), "#!/bin/sh\ncat "+bin+"/passphrase\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

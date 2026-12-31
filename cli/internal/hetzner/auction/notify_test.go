@@ -14,15 +14,15 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestAnOpenerInTheForegroundIsLeftRunning(t *testing.T) {
 	dir := t.TempDir()
 	opener := filepath.Join(dir, "opener")
 	script := "#!/bin/sh\ncd \"$1\"\necho $$ > pid.new\nmv pid.new pid\nwhile [ ! -e close ]; do sleep 0.02; done\ntouch closed\n"
-	if err := os.WriteFile(opener, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, opener, script)
 	appears := func(name string) {
 		t.Helper()
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -75,9 +75,7 @@ func TestPlayerFailure(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("CALLS", filepath.Join(dir, "calls"))
-	if err := os.WriteFile(filepath.Join(dir, "player"), []byte("#!/bin/sh\necho play >> \"$CALLS\"\nexit 17\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(dir, "player"), "#!/bin/sh\necho play >> \"$CALLS\"\nexit 17\n")
 	var out, diagnostics bytes.Buffer
 	r := New(&out, &diagnostics, nil)
 	r.Play = func(ctx context.Context, kind string, n int) error { return playBatch(ctx, "player", kind, n) }

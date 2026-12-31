@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-30 (the maintainer decided the shape; two design reviews)
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Of it, [the base layer](#1-the-base-layer-cliinternalyamledit) is built, with `admin remove` on it, and the facade is started: `VSwitch`, the `vswitch` and `hetzner vswitch` commands on it, the warning line, `Settings` with `admin`, `repo`, `observability` and `secret`, `Cluster` with its commands but for `Resolve`, and `Host` with the `host` and `hetzner host` commands but for the plays. The rest is not.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Every pull request of [the order](#3-the-order) is built. `observability set` and `unset` are left.
 
 ```mermaid
 flowchart TB
@@ -31,7 +31,14 @@ It reads YAML, holds it, changes it and writes it, on `go.yaml.in/yaml/v4`, with
 - On a node: `Get(keys...)`, `Items()`, `Decode(v)`, `Set(value, keys...)`, `Append(value, keys...)`, `Remove()`
 - `Marshal(value)`, and `Quoted`, a string that is always written in quotes
 
-It promises nothing about spacing, blank lines or comments, and checks nothing about them. Its first caller is `admin remove`, which also settles [#1938](https://github.com/a-h-i/autark8s/issues/1938).
+It also keeps a few node functions, on the same options: `Decode`, `DecodeNode`, `Read`, `Edit`, `Encode`, and small lookups in a node. `update`'s steps, `kustomization`, `component` and `storepatch` use them, for two things a `File` does not give:
+
+- **Moving a value with its comments, or finding where it stands in the text.** A `File` holds data, and its interface gives no comments and no positions.
+- **Reading an old project.** `Parse` refuses a key that a map has twice, and `kustomize` accepts one, so a project can have it. `update` still has to read that project.
+
+Nothing is added to them. A new caller uses `File`.
+
+A `File` promises nothing about spacing, blank lines or comments, and checks nothing about them. Its first caller is `admin remove`, which also settles [#1938](https://github.com/a-h-i/autark8s/issues/1938).
 
 It uses v4 as [strategy 3 of the migration guide](https://github.com/yaml/go-yaml/blob/main/docs/v3-to-v4-migration.md) says: `Load` and `Dump`, functional options, and the line of an error from `*yaml.LoadErrors`.
 
@@ -113,17 +120,17 @@ It stays under the facade and shrinks.
 
 Each row is one pull request, with its release note where an adopter sees a refusal. The numbers of the last column are those of [the plan](design.md#the-iterations).
 
-| PR  | Brings                                                                                                                                                                                                     | After | Settles                                  |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------- |
-| 1   | The base layer, with `admin remove`                                                                                                                                                                        |       | #1938                                    |
-| 2   | Built: the facade, with `VSwitch`, `vswitch cluster add` and `remove`, and the warning line                                                                                                                | 1     | The rules on a vSwitch's clusters        |
-| 3   | Built: the rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`. How `sync` reads clusters and hosts, and its guard on them, came with 6                                        | 2     | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
-| 4   | Built: `Settings`, with `admin`, `repo`, `observability` and `secret`. `cluster signal` and `component add` of LGTM came with 5, `cluster sync` and `cluster add` with 7                                   | 2     | 4.4 for its commands                     |
-| 5   | Built: `Cluster` and `WholeCluster`, with `cluster signal`, `component`, `patch`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig`                                                                   | 2     | 4.1, 5 (the signal plan)                 |
-| 6   | Built: `Host`, and `RemoveHost` of `Cluster`: `host add`, `pull`, `remove`, `unlock`, `passphrase`, `prove`, `replace-drive`, and `hetzner host`, with the clusters and hosts `hetzner vswitch sync` reads | 3, 5  | 4.2, 5 (`host remove`, Hetzner decoding) |
-| 7   | Built: `Resolve`: `cluster sync` and `cluster add`, with `dns` and `entail`                                                                                                                                | 4, 6  | 4.4 with #1511, 4.5, 4.6 for cluster IDs |
-| 8   | Built: the whole project: the host plays with their inventory, `check` and Tab                                                                                                                             | 7     | 5 (missing host file), 6                 |
-| 9   | What no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools. The old functions of `yamledit` go                                                                                   | 8     | The last `gopkg.in/yaml.v3`              |
+| PR  | Brings                                                                                                                                                                                                                    | After | Settles                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------- |
+| 1   | The base layer, with `admin remove`                                                                                                                                                                                       |       | #1938                                    |
+| 2   | Built: the facade, with `VSwitch`, `vswitch cluster add` and `remove`, and the warning line                                                                                                                               | 1     | The rules on a vSwitch's clusters        |
+| 3   | Built: the rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`. How `sync` reads clusters and hosts, and its guard on them, came with 6                                                       | 2     | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
+| 4   | Built: `Settings`, with `admin`, `repo`, `observability` and `secret`. `cluster signal` and `component add` of LGTM came with 5, `cluster sync` and `cluster add` with 7                                                  | 2     | 4.4 for its commands                     |
+| 5   | Built: `Cluster` and `WholeCluster`, with `cluster signal`, `component`, `patch`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig`                                                                                  | 2     | 4.1, 5 (the signal plan)                 |
+| 6   | Built: `Host`, and `RemoveHost` of `Cluster`: `host add`, `pull`, `remove`, `unlock`, `passphrase`, `prove`, `replace-drive`, and `hetzner host`, with the clusters and hosts `hetzner vswitch sync` reads                | 3, 5  | 4.2, 5 (`host remove`, Hetzner decoding) |
+| 7   | Built: `Resolve`: `cluster sync` and `cluster add`, with `dns` and `entail`                                                                                                                                               | 4, 6  | 4.4 with #1511, 4.5, 4.6 for cluster IDs |
+| 8   | Built: the whole project: the host plays with their inventory, `check` and Tab                                                                                                                                            | 7     | 5 (missing host file), 6                 |
+| 9   | Built: what no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools and the tests. The node functions of `yamledit` with no caller go, and [the rest stay](#1-the-base-layer-cliinternalyamledit) | 8     | The last `gopkg.in/yaml.v3`              |
 
 Known limit: a cluster, host or vSwitch file with a key at its top level that is anchored or not a string is refused whole, by every command that reads it, since the YAML layer reads no name from such a map.
 
@@ -141,7 +148,7 @@ Pull request 7 was a stack of three:
 - **`Resolve`, built:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability` ([the project model](../../the-project-model.md#how-a-clusters-commands-read-and-write-its-files)). It takes a cluster with no host and no VM, which the schema refuses, as `cluster sync` did.
 - **`cluster add`, built:** `p.AddCluster` plans the cluster in memory and resolves it before an artifact is verified or a secret is made, and `Save` writes all of it or nothing. `Settings` has `SetClusterKey`, `DefaultState` and `SetDefaultState` for it. `project` no longer uses `gopkg.in/yaml.v3`.
 
-Known limit: `cluster add` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and stays that way ([decisions.md](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes)). `update` saves topology and tenant files as it goes, and pull request 9 takes it.
+Known limit: `cluster add` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and stays that way ([decisions.md](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes)). `update` saves topology and tenant files as it goes, and pull request 9 left that as it is.
 
 Pull request 8 is a stack of three:
 
@@ -155,16 +162,16 @@ Known limit: the secrets of a plan are written together, just before its other f
 
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 
-- **#1903 added YAML code that moves too:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, with `kustomization`, whose nodes they share; its changes to `project/component.go` in 5, and to `entail` in 7. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.
-- **The update step that states a cluster's periods is on the facade already:** `update/retention.go` calls `AddRetention`. An unknown field at the top of that topology file stops the update, which names the field and the periods to state. What the step reads under `kubernetes/` moves in 9.
+- **#1903 added YAML code that moves too:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, built, with `kustomization`, whose nodes they share; its changes to `project/component.go` in 5, and to `entail` in 7. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.
+- **The update step that states a cluster's periods is on the facade already:** `update/retention.go` calls `AddRetention`. An unknown field at the top of that topology file stops the update, which names the field and the periods to state. What the step reads under `kubernetes/` goes through the node functions.
 - **Iterations 4 to 6 are no longer work of their own.** A refusal of iteration 4 needs a place where every command reads, and the facade is that place. Built first, each would change the readers that the adoption then deletes. What a command prints, the repairs and the decisions stay as [design.md](design.md) has them.
 - **A command gets a checked read** from `p.WholeCluster(name)`, or from `p.Cluster(name)` for the parts it reads. So the scenarios of 4.1 ([#1943](https://github.com/a-h-i/autark8s/pull/1943)) hold for pull request 5: what is printed and refused stays, and their interface section gives way to this page.
-- **The last import of `gopkg.in/yaml.v3`** in `cli/` goes with pull request 9, and with it the line in `cli/go.mod`. Until then `yamledit` has both sets of functions. `adi/bridge`, `scripts/diagrams` and `scripts/playbook-docs` are modules of their own, and are not part of this.
+- **No import of `gopkg.in/yaml.v3`** is left in `cli/`, and no line in `cli/go.mod`. The tests and the update journey's tool read with `go.yaml.in/yaml/v4` itself, so what they compare does not depend on the layer they test. `adi/bridge`, `scripts/diagrams` and `scripts/playbook-docs` are modules of their own, and are not part of this.
 
 **Watch:**
 
 - v4 loses the error an `UnmarshalYAML` hook returns: decode to plain data, and check that.
-- An error of the library can quote a value, and in v4 its words differ. A message takes only its line, as `topology.NearLine` does.
+- An error of the library can quote a value, and in v4 its words differ. A message takes its line, and what is wrong only when that is one of the fixed messages `yamledit` lists.
 - `component` and `kustomization` are imported by `project`, so they can't import the facade. `component` is given the cluster it asks about.
 
 ## Calls made without the maintainer

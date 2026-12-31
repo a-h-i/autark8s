@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func write(t *testing.T, path, text string, mode os.FileMode) {
@@ -34,7 +35,7 @@ func newFakeMise(t *testing.T) fakeMise {
 	t.Helper()
 	bin, state := t.TempDir(), t.TempDir()
 	m := fakeMise{root: t.TempDir(), bin: bin, log: filepath.Join(state, "log"), old: filepath.Join(state, "old")}
-	write(t, filepath.Join(bin, "mise"), `#!/bin/sh
+	tooltest.WriteProgram(t, filepath.Join(bin, "mise"), `#!/bin/sh
 echo "$*" >>`+m.log+`
 if [ -e `+m.old+` ] && [ "$1" = ls ]; then
 	echo 'mise ERROR mise version 2099.1.1 is required, but you are using 2026.12.7' >&2
@@ -49,7 +50,7 @@ case "$*" in
 	"self-update --yes") rm `+m.old+` ;;
 	lock) touch mise.lock ;;
 esac
-`, 0o755)
+`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SOPS_AGE_KEY_FILE", "")
@@ -150,7 +151,7 @@ func newUnlockedMise(t *testing.T, list string) fakeMise {
 	t.Helper()
 	m := newFakeMise(t)
 	uv := filepath.Join(t.TempDir(), "uv")
-	write(t, filepath.Join(m.bin, "mise"), `#!/bin/sh
+	tooltest.WriteProgram(t, filepath.Join(m.bin, "mise"), `#!/bin/sh
 echo "$*" >>`+m.log+`
 case "$*" in
 	"ls --local --current --json") echo '`+list+`' ;;
@@ -160,7 +161,7 @@ case "$*" in
 		touch mise.lock ;;
 	"install --locked "*) [ -e mise.lock ] ;;
 esac
-`, 0o755)
+`)
 	return m
 }
 

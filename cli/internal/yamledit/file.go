@@ -11,6 +11,7 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
@@ -100,23 +101,32 @@ func (f *File) Bytes() ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
+	text, err := dump(f.docs)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.readsBack(text); err != nil {
+		return nil, err
+	}
+	return text, nil
+}
+
+// dump is the text of the documents, whose nodes it leaves as they are.
+func dump(docs []*yaml.Node) ([]byte, error) {
 	var out bytes.Buffer
 	dumper, err := yaml.NewDumper(&out, options())
 	if err != nil {
 		return nil, quiet(err)
 	}
-	for _, doc := range f.docs {
-		out := clone(doc, map[*yaml.Node]*yaml.Node{})
-		uncomment(out)
-		if err := dumper.Dump(out); err != nil {
+	for _, doc := range docs {
+		copied := clone(doc, map[*yaml.Node]*yaml.Node{})
+		uncomment(copied)
+		if err := dumper.Dump(copied); err != nil {
 			return nil, quiet(err)
 		}
 	}
 	if err := dumper.Close(); err != nil {
 		return nil, quiet(err)
-	}
-	if err := f.readsBack(out.Bytes()); err != nil {
-		return nil, err
 	}
 	return out.Bytes(), nil
 }
@@ -550,7 +560,37 @@ func deref(n *yaml.Node) *yaml.Node {
 
 func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null" }
 
-// quiet is the library's error without its text, which can quote the file; errors.As still reaches it.
+// reasons are the library's messages that an error of the layer repeats; none of them can quote the file.
+var reasons = []string{
+	"block sequence entries are not allowed in this context",
+	"did not find expected ',' or ']'",
+	"did not find expected ',' or '}'",
+	"did not find expected '-' indicator",
+	"did not find expected <document start>",
+	"did not find expected key",
+	"did not find expected node content",
+	"found a tab character that violates indentation",
+	"found character that cannot start any token",
+	"found unexpected end of stream",
+	"found unknown escape character",
+	"mapping values are not allowed in this context",
+}
+
+// keyTwice is the reason for a key that a map has twice, whose name the library quotes.
+const keyTwice = "a key is already defined in this map"
+
+// reason is what is wrong in fixed words, or empty for a message that is not one of the known ones.
+func reason(message string) string {
+	if slices.Contains(reasons, message) {
+		return message
+	}
+	if strings.HasPrefix(message, "mapping key ") && strings.Contains(message, " already defined at line ") {
+		return keyTwice
+	}
+	return ""
+}
+
+// quiet is the library's error without text of the file, which it can quote; errors.As still reaches it.
 func quiet(err error) error {
 	if err == nil {
 		return nil
@@ -565,7 +605,11 @@ func (e quietError) Unwrap() error { return e.err }
 func (e quietError) Error() string {
 	var load *yaml.LoadError
 	if errors.As(e.err, &load) && load.Mark.Line > 0 {
-		return fmt.Sprintf("yaml: cannot read line %d", load.Mark.Line)
+		text := fmt.Sprintf("yaml: cannot read line %d", load.Mark.Line)
+		if why := reason(load.Message); why != "" {
+			text += ": " + why
+		}
+		return text
 	}
 	return "yaml: cannot read a value"
 }

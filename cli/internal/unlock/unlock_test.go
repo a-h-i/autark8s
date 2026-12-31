@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const passphrase = "fake pass phrase-123"
@@ -53,9 +55,7 @@ func stubs(t *testing.T, mode, after string) stub {
 	t.Helper()
 	bin := t.TempDir()
 	s := stub{args: filepath.Join(bin, "args"), sent: filepath.Join(bin, "sent")}
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(sshStub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "ssh"), sshStub)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("ARGS", s.args)
 	t.Setenv("SENT", s.sent)

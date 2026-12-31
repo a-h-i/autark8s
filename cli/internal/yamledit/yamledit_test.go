@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func write(t *testing.T, content string, mode os.FileMode) string {
@@ -127,24 +127,15 @@ func TestEditNamesTheFileItCannotRead(t *testing.T) {
 
 func TestEnsureAddsWhatIsMissingAndRefusesAWrongKind(t *testing.T) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte("a: x\nm:\n  k: v\nl: [1]\n"), &doc); err != nil {
+	if err := yaml.Unmarshal([]byte("a: x\nl: [1]\n"), &doc); err != nil {
 		t.Fatal(err)
 	}
 	root := doc.Content[0]
-	if m, err := EnsureMap(root, "m"); err != nil || Scalar(m, "k") != "v" {
-		t.Errorf("existing mapping: %v, %v", m, err)
-	}
 	if l, err := EnsureSeq(root, "l"); err != nil || len(l.Content) != 1 {
 		t.Errorf("existing list: %v, %v", l, err)
 	}
-	if _, err := EnsureMap(root, "new"); err != nil || Get(root, "new") == nil {
-		t.Errorf("new mapping: %v", err)
-	}
 	if _, err := EnsureSeq(root, "newer"); err != nil || Get(root, "newer").Kind != yaml.SequenceNode {
 		t.Errorf("new list: %v", err)
-	}
-	if _, err := EnsureMap(root, "l"); err == nil || !strings.Contains(err.Error(), "l is not a mapping") {
-		t.Errorf("list as mapping: %v", err)
 	}
 	if _, err := EnsureSeq(root, "a"); err == nil || !strings.Contains(err.Error(), "a is not a list") {
 		t.Errorf("scalar as list: %v", err)
@@ -175,9 +166,6 @@ func TestEnsureRefusesANodeThatIsNotAMappingAndLeavesItAlone(t *testing.T) {
 	}
 	root := doc.Content[0]
 	for _, n := range []*yaml.Node{Get(root, "s"), Get(root, "l"), nil} {
-		if _, err := EnsureMap(n, "k"); err == nil {
-			t.Errorf("EnsureMap on %v: no error", n)
-		}
 		if _, err := EnsureSeq(n, "k"); err == nil {
 			t.Errorf("EnsureSeq on %v: no error", n)
 		}
@@ -278,5 +266,16 @@ func TestEveryLineBreakOfYAMLStaysOne(t *testing.T) {
 		if got, _ := file.Docs()[0].Get("q").Text(); got != want {
 			t.Errorf("Parse of %q: %q, want %q", text, got, want)
 		}
+	}
+}
+
+func TestDecodeAndEncodeKeepAKeyThatAMapHasTwice(t *testing.T) {
+	text := "# kept\na: 1\nb: x # why\na: 2\n"
+	docs, err := Decode([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := Encode(docs); err != nil || string(out) != text {
+		t.Errorf("%q, %v", out, err)
 	}
 }

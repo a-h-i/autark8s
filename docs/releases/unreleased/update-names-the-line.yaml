@@ -1,0 +1,11 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s update` now reads every YAML document of a file whose settings it moves. A broken document after the first one stops the update before it writes that file. This concerns `kubernetes/settings/repo-vars.yaml`, a cluster's certificate issuer files, and the `kustomization.yaml` files with Alloy's components. Before, the update read the first document, and could write the file anew without the rest.
+
+  The message for a file that is not valid YAML has new words, such as `yaml: cannot read line 4: did not find expected ',' or ']'`. For a key that a map has twice, it names the line of the second one and not the key: `yaml: cannot read line 6: a key is already defined in this map`. For a rare fault it names only the line.
+custom:
+  Title: |-
+    `autark8s update` stops at a broken YAML document that it skipped before.
+  Action: |-
+    Correct the line the command names, and run the update again.

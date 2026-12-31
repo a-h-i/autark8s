@@ -17,6 +17,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // hostProject records playbook arguments for the requested project hosts.
@@ -211,11 +212,8 @@ func TestHostInstallInATerminalAsksForAHostWhosePassphraseItWouldMake(t *testing
 	root, runs := hostProject(t, "a")
 	tools := t.TempDir()
 	// The guard of an encrypted root: a dry run refuses a host with no passphrase unless one is planned for it.
-	writeFile(t, filepath.Join(tools, "ansible-playbook"), "#!/bin/sh\necho \"$*\" >>"+runs+"\n"+
+	tooltest.WriteProgram(t, filepath.Join(tools, "ansible-playbook"), "#!/bin/sh\necho \"$*\" >>"+runs+"\n"+
 		`case "$*" in *--check*) case "$*" in *'"install_passphrase_planned":["a"]'*) ;; *) exit 2 ;; esac ;; esac`+"\n")
-	if err := os.Chmod(filepath.Join(tools, "ansible-playbook"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	secret := filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml")
 
@@ -260,10 +258,7 @@ func TestAHostVerbRefusesAHostWithoutAFile(t *testing.T) {
 func TestAFailedDryRunStopsBeforeAsking(t *testing.T) {
 	root, runs := hostProject(t, "a")
 	tools := t.TempDir()
-	writeFile(t, filepath.Join(tools, "ansible-playbook"), "#!/bin/sh\necho \"$*\" >>"+runs+"\nexit 2\n")
-	if err := os.Chmod(filepath.Join(tools, "ansible-playbook"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(tools, "ansible-playbook"), "#!/bin/sh\necho \"$*\" >>"+runs+"\nexit 2\n")
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a")
 	if err == nil {

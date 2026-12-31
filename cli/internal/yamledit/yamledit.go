@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package yamledit changes YAML files through their node tree, keeping their comments.
+// Package yamledit reads, changes and writes YAML: a File holds data, and the node functions move values with their comments and read old projects.
 package yamledit
 
 import (
@@ -13,12 +13,10 @@ import (
 	"os"
 	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
-// Edit decodes every document of the file at path and calls change with them. When change says it
-// changed something, Edit writes the documents back at indent 2. An empty file is passed as one document
-// without content.
+// Edit lets change move values with their comments in the documents of an old project's file at path, and writes them back when it says it changed something.
 func Edit(path string, change func(docs []*yaml.Node) (changed bool, err error)) error {
 	docs, err := Read(path)
 	if err != nil {
@@ -34,23 +32,21 @@ func Edit(path string, change func(docs []*yaml.Node) (changed bool, err error))
 	return os.WriteFile(path, out, 0o644)
 }
 
-// Encode writes the documents at indent 2.
+// Encode writes documents whose values moved with their comments, and checks that they read back the same, unless they hold what Parse refuses in an old project.
 func Encode(docs []*yaml.Node) ([]byte, error) {
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	for _, doc := range docs {
-		if err := enc.Encode(doc); err != nil {
-			return nil, err
-		}
-	}
-	if err := enc.Close(); err != nil {
+	text, err := dump(docs)
+	if err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	f := &File{docs: docs}
+	if _, err := f.data(); err == nil {
+		err = f.readsBack(text)
+		return text, err
+	}
+	return text, nil
 }
 
-// Read decodes every document of the file at path. An empty file is one document without content.
+// Read is Decode of an old project's file at path, with an empty file as one document without content.
 func Read(path string) ([]*yaml.Node, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -66,22 +62,28 @@ func Read(path string) ([]*yaml.Node, error) {
 	return docs, nil
 }
 
-// Decode decodes every document of raw, with each line break as LF.
+// Decode reads the documents of an old project with their comments, each line break as LF, and takes a key that a map has twice.
 func Decode(raw []byte) ([]*yaml.Node, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(WithLF(raw)))
+	loader, err := yaml.NewLoader(bytes.NewReader(WithLF(raw)), options())
+	if err != nil {
+		return nil, quiet(err)
+	}
 	var docs []*yaml.Node
 	for {
 		var doc yaml.Node
-		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+		if err := loader.Load(&doc); errors.Is(err, io.EOF) {
 			return docs, nil
 		} else if err != nil {
-			return nil, err
+			return nil, quiet(err)
 		}
 		docs = append(docs, &doc)
 	}
 }
 
-// WithLF is text with each of YAML's line breaks, CRLF, CR and LF, as one LF. UTF-16, where these bytes can be half a character, stays as it is.
+// DecodeNode reads a node of an old project into v, with the errors of the layer.
+func DecodeNode(node *yaml.Node, v any) error { return quiet(node.Decode(v)) }
+
+// WithLF is text with each of YAML's line breaks, CRLF, CR and LF, as one LF, and UTF-16 as it is.
 func WithLF(text []byte) []byte {
 	if !utf8.Valid(text) {
 		return text
@@ -130,27 +132,18 @@ func entry(m *yaml.Node, key string) (k, v *yaml.Node) {
 	return nil, nil
 }
 
-// EnsureMap is the mapping under key in m, added empty when m lacks the key.
-func EnsureMap(m *yaml.Node, key string) (*yaml.Node, error) {
-	return ensure(m, key, yaml.MappingNode, "a mapping")
-}
-
 // EnsureSeq is the sequence under key in m, added empty when m lacks the key.
 func EnsureSeq(m *yaml.Node, key string) (*yaml.Node, error) {
-	return ensure(m, key, yaml.SequenceNode, "a list")
-}
-
-func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, error) {
 	if m == nil || m.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("cannot add %s: not inside a mapping", key)
 	}
 	if v := Get(m, key); v != nil {
-		if v.Kind != kind {
-			return nil, fmt.Errorf("%s is not %s", key, what)
+		if v.Kind != yaml.SequenceNode {
+			return nil, fmt.Errorf("%s is not a list", key)
 		}
 		return v, nil
 	}
-	v := &yaml.Node{Kind: kind}
+	v := &yaml.Node{Kind: yaml.SequenceNode}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, v)
 	return v, nil
 }
@@ -164,9 +157,7 @@ func LineStart(doc []byte, line int) int {
 	return offset
 }
 
-// EndOfMapping returns the byte offset of the end of the last line a block mapping holds, and the column
-// its keys start at. It fails for a mapping written in flow style or ending in a value that goes on past its
-// first line; a flow list or mapping that closes on the line it opens on counts as one line.
+// EndOfMapping is where in an old project's text the block mapping m ends, and the column of its keys; it refuses one in flow style, or whose last value is not on one line.
 func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
 	if m.Kind != yaml.MappingNode || m.Style&yaml.FlowStyle != 0 || len(m.Content) == 0 {
 		return 0, 0, fmt.Errorf("line %d: expected a block mapping", m.Line)
@@ -204,14 +195,14 @@ func lastValue(m *yaml.Node) *yaml.Node {
 // wholeOn reports whether text, the rest of n's first line from n on, holds all of n: it parses to a node of
 // n's kind, with n's value for a scalar.
 func wholeOn(text []byte, n *yaml.Node) bool {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(text, &doc); err != nil {
+	docs, err := Decode(text)
+	if err != nil {
 		return false
 	}
-	if len(doc.Content) == 0 {
+	if len(docs) == 0 || len(docs[0].Content) == 0 {
 		return n.Kind == yaml.ScalarNode && n.Value == ""
 	}
-	parsed := doc.Content[0]
+	parsed := docs[0].Content[0]
 	return parsed.Kind == n.Kind && (n.Kind != yaml.ScalarNode || parsed.Value == n.Value)
 }
 

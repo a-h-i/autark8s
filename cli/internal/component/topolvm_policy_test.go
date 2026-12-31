@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/google/cel-go/cel"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // admission holds every field that the policies and bindings may set: the decoder refuses one the test does not evaluate.

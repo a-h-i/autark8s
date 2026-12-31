@@ -22,7 +22,7 @@ import (
 	"time"
 
 	talosx509 "github.com/siderolabs/crypto/x509"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"

@@ -18,12 +18,13 @@ import (
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -573,9 +574,7 @@ func archiveMiseControl(t *testing.T, project string, releaseBuild bool) {
 	}
 	write(t, dir, "mise.toml", input)
 	write(t, dir, ".mise/autark8s.toml", read(t, project, ".mise/autark8s.toml"))
-	if err := os.WriteFile(filepath.Join(dir, "autark8s"), []byte("#!/bin/sh\necho local-dev-cli\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(dir, "autark8s"), "#!/bin/sh\necho local-dev-cli\n")
 	args := []string{"exec", "--", "autark8s", "--version"}
 	if releaseBuild {
 		args = []string{"ls", "--current", "--json", "python"}

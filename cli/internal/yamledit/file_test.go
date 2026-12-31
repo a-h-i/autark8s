@@ -288,6 +288,27 @@ func TestAnErrorNamesTheLineAndNoValueOfTheFile(t *testing.T) {
 	}
 }
 
+func TestAnErrorSaysWhatIsWrongOnlyInFixedWords(t *testing.T) {
+	for text, want := range map[string]string{
+		"a: 1\nb: [x}\n":            "yaml: cannot read line 2: did not find expected ',' or ']'",
+		"a: {b: 1]\n":               "yaml: cannot read line 1: did not find expected ',' or '}'",
+		"a: [\n":                    "yaml: cannot read line 2: did not find expected node content",
+		"a: 1\n- b\n":               "yaml: cannot read line 2: did not find expected key",
+		"- a\nb: 1\n":               "yaml: cannot read line 2: did not find expected '-' indicator",
+		"a: 1\n b: 2\n":             "yaml: cannot read line 2: mapping values are not allowed in this context",
+		"a:\n\tb: 1\n":              "yaml: cannot read line 2: found character that cannot start any token",
+		"a: 'x\n":                   "yaml: cannot read line 2: found unexpected end of stream",
+		"hunter2: 1\nhunter2: 2\n":  "yaml: cannot read line 2: a key is already defined in this map",
+		"a: *hunter2\n":             "yaml: cannot read line 1",
+		"a: !!binary hunter2!\n":    "yaml: cannot read line 1",
+		"a: 1\n---\nb: 1\n---\n[\n": "yaml: cannot read line 6: did not find expected node content",
+	} {
+		if _, err := Parse([]byte(text)); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %s", text, err, want)
+		}
+	}
+}
+
 func TestAMapWithKeysThatAreNotPlainStringsIsNeitherReadNorChanged(t *testing.T) {
 	for _, text := range []string{
 		"{!!binary YQ==: b}\n",

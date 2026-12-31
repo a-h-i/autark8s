@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -159,11 +159,11 @@ func (k alloyConfigs) winner(folder string, signals []string, seen map[string]bo
 func readConfigs(folder string) (alloyConfigs, error) {
 	var k alloyConfigs
 	file := kustomization.File(folder)
-	raw, err := os.ReadFile(file)
+	docs, err := yamledit.Read(file)
 	if err != nil {
 		return k, err
 	}
-	if err := yaml.Unmarshal(raw, &k); err != nil {
+	if err := yamledit.DecodeNode(docs[0], &k); err != nil {
 		return k, fmt.Errorf("%s: %w", file, err)
 	}
 	return k, nil

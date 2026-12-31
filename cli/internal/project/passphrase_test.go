@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
@@ -27,9 +27,7 @@ func stubSOPS(t *testing.T) string {
 	args := filepath.Join(bin, "args")
 	stub := "#!/bin/sh\nprintf '%s\\n' \"$@\" >>" + args + "\ncat >/dev/null\n" +
 		"[ \"$3\" = encrypt ] && printf 'luks_passphrase: ENC[stub]\\nsops:\\n    mac: stub\\n'\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(bin, "sops"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "sops"), stub)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return args
 }
