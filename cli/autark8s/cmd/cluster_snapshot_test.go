@@ -31,14 +31,14 @@ func TestVerifySaysWhenTheSnapshotNamesAnotherClusterOrID(t *testing.T) {
 }
 
 func TestTakeLeavesNoCredentialOfTheClusterBehind(t *testing.T) {
-	for name, fails := range map[string]bool{"a snapshot that is taken": false, "one that talosctl fails": true} {
+	for name, fault := range map[string]string{"a snapshot that is taken": "", "one that talosctl fails": "etcd gave no snapshot"} {
 		t.Run(name, func(t *testing.T) {
 			p := newSnapshotProject(t)
-			if fails {
-				p.saves(t, "exit 1\n")
+			if fault != "" {
+				p.saves(t, "echo '"+fault+"' >&2\nexit 1\n")
 			}
 			said, err := p.command(t, "take", "small")
-			if (err != nil) != fails {
+			if (err != nil) != (fault != "") || !strings.Contains(said, fault) {
 				t.Fatalf("it ends with %v:\n%s", err, said)
 			}
 			for path := range files(t, p.runtime) {
