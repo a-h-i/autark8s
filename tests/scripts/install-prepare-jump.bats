@@ -7,6 +7,8 @@
 # curl and kexec are stubs: curl serves a tree with an initrd of the length a test asks for,
 # and kexec keeps the initrd it was given.
 
+load linux-only
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   work=$BATS_TEST_TMPDIR/work
@@ -122,6 +124,7 @@ RULES
 }
 
 @test "the hook removes the rules for a drive labelled OEMDRV and keeps the others" {
+  linux_only "the hook runs in AlmaLinux's initrd, with GNU sed, and this test runs it here"
   unpack
   udev_rules
   run_hook
@@ -131,6 +134,7 @@ RULES
 }
 
 @test "the hook stops an install whose rule for the label it could not remove" {
+  linux_only "the hook runs in AlmaLinux's initrd, with GNU sed, and this test runs it here"
   [ "$(id -u)" -ne 0 ] || skip "root writes to a read-only folder"
   unpack
   udev_rules
