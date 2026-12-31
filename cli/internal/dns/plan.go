@@ -105,7 +105,7 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 		p.steps = append(p.steps, s)
 	}
 	for _, at := range lists.order {
-		c := cleanup(at.zone, w.Cluster, lists.sets[at], wanted[at])
+		c := cleanup(at, w.Cluster, lists.sets[at], wanted[at])
 		if !c.changes.empty() {
 			c.driver = drivers[at.provider]
 			p.cleanups = append(p.cleanups, c)
@@ -315,8 +315,8 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) (batch, []string
 }
 
 // cleanup is the changes that delete the cluster's own marked sets in a zone that it no longer wants, with their markers.
-func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zoneChanges {
-	c := zoneChanges{zone: zone}
+func cleanup(at place, cluster string, listed []*adiv1.RecordSet, want []owned) zoneChanges {
+	c := zoneChanges{zone: at.zone}
 	for _, m := range listed {
 		name, kind, ok := markedSet(m.Name)
 		if !ok || m.Type != "TXT" || markerOwner(m.Values) != clusterOwner(cluster) {
@@ -327,9 +327,9 @@ func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zone
 		}
 		if have := find(listed, name, kind); have != nil {
 			c.changes.sets = append(c.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: have}})
-			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s", printable.Text(name), printable.Text(kind), held(have), zone))
+			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s at %s", printable.Text(name), printable.Text(kind), held(have), at.zone, at.provider))
 		} else {
-			c.lines = append(c.lines, fmt.Sprintf("delete the marker of %s %s, which is gone, from %s", printable.Text(name), printable.Text(kind), zone))
+			c.lines = append(c.lines, fmt.Sprintf("delete the marker of %s %s, which is gone, from %s at %s", printable.Text(name), printable.Text(kind), at.zone, at.provider))
 		}
 		c.changes.markers = append(c.changes.markers, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 	}

@@ -393,7 +393,9 @@ func TestSyncCleansUpAZoneOfOneNameAtEachProviderByItself(t *testing.T) {
 	}
 	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "aws"}
 	w.cluster.DNS.AppZones = []string{"infra.example.com"}
-	w.mustSync(t, true)
+	const line = "delete ci.infra.example.com NS old.test from infra.example.com at aws\n"
+	wantIn(t, w.mustSync(t, false), "dns: would "+line)
+	wantIn(t, w.mustSync(t, true), "dns: done: "+line)
 	wantLines(t, aws.Sets(t, "infra.example.com"))
 	wantLines(t, w.fake.Sets(t, "infra.example.com"),
 		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
@@ -617,7 +619,7 @@ func TestSyncNamesTheMarkerItDeletesWhenItsRecordIsGone(t *testing.T) {
 	w := newWorld(t)
 	w.mustSync(t, true)
 	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "_autark8s-a-old.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}})
-	const says = "delete the marker of old.ci.infra.example.com A, which is gone, from infra.example.com\n"
+	const says = "delete the marker of old.ci.infra.example.com A, which is gone, from infra.example.com at main\n"
 	wantIn(t, w.mustSync(t, false), "dns: would "+says)
 	wantIn(t, w.mustSync(t, true), "dns: done: "+says)
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
