@@ -309,7 +309,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
-- **Its record is SQLite,** in `$XDG_STATE_HOME/autark8s-dev/engine.db`, by default `~/.local/state/autark8s-dev/engine.db`. The record carries its schema's version, and the engine refuses a record of a newer version. It also refuses one an earlier build of the dev platform made, and says to remove the record's folder. The folder is the user's alone (mode 0700), and one engine at a time holds the record: another one started on it exits, saying so.
+- **Its record is SQLite,** in `$XDG_STATE_HOME/autark8s-dev/engine.db`, by default `~/.local/state/autark8s-dev/engine.db`. The record carries its schema's version, and the engine refuses a record of a newer version. It also refuses one an earlier build of the dev platform made, and says to remove the record's folder. A request that reads a service of a kind only a newer engine knows fails, and says to run a newer engine. The folder is the user's alone (mode 0700), and one engine at a time holds the record: another one started on it exits, saying so.
 - **A namespace is a network namespace of the user's,** with its bridges, its servers' taps, its vSwitches and its services in it ("A namespace's network", below). On the workstation there is one link to it, and no bridge, tap, VLAN interface or port of it.
 - **Changes run one at a time,** each to its end or its timeout, whether or not the caller stays, so a stop whose caller gave up still happens when its turn comes, up to 10 minutes later. The timeout is 75 seconds; 10 minutes for a server's stop and for a request that may pull a service's image; and 30 minutes for one that may copy a server's image. A server's 10-minute timeout covers both the wait for other requests and the stop itself: the guest keeps its full 30 seconds while the wait stays under 9 minutes 30 seconds, a longer wait cuts that grace period short, and a wait that hits 10 minutes fails the stop without stopping the VM. Each is safe to repeat.
 
@@ -719,7 +719,7 @@ A failure answers as the network daemon's do, with the same codes, and with a `s
 
 `autark8s-dev <command> --help`, or `autark8s-dev help <command>`, says what a command does and takes, and `autark8s-dev --version` prints the package's version (an unstamped source build prints `autark8s-dev devel (not a release)`). The flags come after the command's name, in any place among its arguments.
 
-The package sets up Tab completion for bash, zsh and fish: commands, flags, fixed values and the names the engine holds. A shell that was already open has it after a new one is started.
+The package sets up Tab completion for bash, zsh and fish: commands, flags, fixed values and the names the engine holds. A shell that was already open has it after a new one is started. For manual or unpackaged setup, including PowerShell, `autark8s-dev completion bash|zsh|fish|powershell` prints the completion script.
 
 - **bash** needs the `bash-completion` package, which the package recommends, so dnf and apt install it unless told to leave recommendations out.
 - **zsh** on Fedora, AlmaLinux and Debian needs its completion system switched on, by this line in `~/.zshrc`:
@@ -746,6 +746,7 @@ autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
 ```sh
 autark8s-dev --version
 autark8s-dev help [<command>]
+autark8s-dev completion bash|zsh|fish|powershell
 autark8s-dev status [--namespace <name>]
 autark8s-dev namespace create <name> [--gateway <address/prefix> ...] [--json]
 autark8s-dev namespace ls [--json]
