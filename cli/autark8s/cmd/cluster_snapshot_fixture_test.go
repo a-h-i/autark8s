@@ -29,9 +29,9 @@ import (
 	"go.etcd.io/etcd/server/v3/storage/backend"
 	"go.etcd.io/etcd/server/v3/storage/mvcc"
 	"go.uber.org/zap"
+	"go.yaml.in/yaml/v4"
 	"golang.org/x/crypto/nacl/secretbox"
 	"google.golang.org/protobuf/encoding/protowire"
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
