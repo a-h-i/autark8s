@@ -197,6 +197,8 @@ If you dropped a control plane, or `kubernetes_version` is not what the last syn
 
 If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and once the cluster is back set it forward and sync, which finishes the upgrade.
 
+**If a control plane was dropped with none lost (leaving one control plane) and `kubernetes_version` is a minor ahead (not tested):** `sync` sees quorum on that one control plane and runs the upgrade dry run before step 6 deletes the dropped node's object. If the dry run fails on a dropped node, stop and leave the cluster as it is: there are no steps for this yet.
+
 ## 6. Check that the cluster is back
 
 **If etcd had no data or couldn't start,** the snapshot is older than what the nodes last saw. First follow steps 3 to 7 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md) in this shell, then reconcile the apps:
