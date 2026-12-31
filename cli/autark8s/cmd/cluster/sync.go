@@ -60,7 +60,7 @@ func syncCommand() *cobra.Command {
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
 			"Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run, checks and listing, and then applies the plan it showed. " +
-			"It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. " +
+			"It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. " +
 			"It starts no upgrade beside a lost node or without etcd's quorum, never goes back a version and skips no minor. " +
 			"Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy and says the way on; within a minor it refuses nothing, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
@@ -385,6 +385,7 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, version)
 	}
 	u.kept = "no version changed" + none
+	u.failedDry = skew.HeldFix()
 	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
 	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", s.cluster, s.cluster)
 	u.again = "Run " + wayOn
