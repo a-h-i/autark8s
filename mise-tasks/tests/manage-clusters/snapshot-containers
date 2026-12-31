@@ -88,7 +88,8 @@ verifies() {
   local taken=${1##*/small-}
   run there autark8s cluster snapshot verify small "$1"
   echo "$output"
-  [ "$status" -eq 0 ] && [ "${lines[-1]}" = "taken: ${taken%.snap.zst.age}, by the file's name" ]
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "taken: ${taken%.snap.zst.age}, by the file's name" ]
 }
 
 @test "verify accepts our own snapshot, and verify and decrypt take talos-backup's for either kind of age key" {
@@ -113,6 +114,7 @@ verifies() {
     run there autark8s cluster snapshot decrypt "${files[0]}"
     echo "$output"
     [ "$status" -eq 0 ]
-    [ "$output" = "${files[0]%.zst.age}" ] && [ -s "$output" ]
+    [ "$output" = "${files[0]%.zst.age}" ]
+    [ -s "$output" ]
   done
 }
