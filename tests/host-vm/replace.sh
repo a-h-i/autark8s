@@ -173,7 +173,10 @@ replace_new() {
   replace_root "echo 2000 >/proc/sys/dev/raid/speed_limit_max; mdadm /dev/\$m --fail /dev/\$p --remove /dev/\$p; mdadm --zero-superblock /dev/\$p; mdadm /dev/\$m --add /dev/\$p; udevadm settle; echo write_error >/sys/block/\$m/md/dev-\$p/state" >&2
   replace_run passes "is whole on both drives" --new "$new"
   vm_ssh 'echo 200000 >/proc/sys/dev/raid/speed_limit_max'
+  # The copy ends within one round of the playbook's wait, which then has to see that it did.
+  echo "replace_drive_patience: 900" >"$tree/ansible/inventory/host_vars/$HOST_VM_NAME/patience.yml"
   replace_run passes "$HOST_VM_NAME can start from either drive, and may be rebooted." --new "$new" --apply
+  rm "$tree/ansible/inventory/host_vars/$HOST_VM_NAME/patience.yml"
   replace_ended
   [[ $(replace_root "cat /sys/block/\$m/md/dev-\$p/state") == *write_error* ]] || vm_die "the write error was not noted while --new waited"
   [[ $(replace_outside) == "$before" ]] || vm_die "host replace-drive --new changed the good drive outside its arrays"
