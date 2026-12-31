@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-31
 
 # 2 · Restore a local file: scenarios
 
