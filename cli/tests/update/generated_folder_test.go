@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package update_test
+package update
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
+	"github.com/a-h-i/autark8s/cli/internal/update/updatetest"
 )
 
 const (
@@ -165,7 +166,7 @@ func TestAClusterWhoseOnlyPatchWasTopoLVMsIsLeftWithoutPatches(t *testing.T) {
 	if _, err := (update.GeneratedFolder{}).Apply(update.Env{Root: root}); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Replace(rest, topolvmEntries, v023Entry, 1) + after
+	want := strings.Replace(rest, topolvmEntries, updatetest.V023Entry, 1) + after
 	if got := read(t, root, ownControllers); got != want {
 		t.Errorf("left:\n%s\nwant:\n%s", got, want)
 	}

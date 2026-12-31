@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package update_test
+package update
 
 import (
 	"bytes"
@@ -178,7 +178,7 @@ func buildProject(t *testing.T, root, tools string, clusters ...string) {
 		if folder != "" {
 			data["Collection"] = filepath.Join(folder, "..", "dist", "autark8s-host-0.0.0.tar.gz")
 		}
-		tmpl := template.Must(template.New(file).Delims("[[", "]]").ParseFiles(filepath.Join("testdata", file)))
+		tmpl := template.Must(template.New(file).Delims("[[", "]]").ParseFiles(filepath.Join("..", "..", "internal", "update", "testdata", file)))
 		var out bytes.Buffer
 		if err := tmpl.Execute(&out, data); err != nil {
 			t.Fatal(err)
@@ -262,8 +262,6 @@ func TestUpdateFromV011AddsTheCompleteV020DashboardTree(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-var read, write = updatetest.Read, updatetest.Write
 
 type outcome struct {
 	out   string
@@ -1601,13 +1599,13 @@ func TestTheMoveToEmbeddedToolsLocksWithoutTheArchivesComments(t *testing.T) {
 	root := newProject(t, "v0.1.1")
 	before := read(t, root, "mise.toml")
 	clean := before
-	for _, comment := range update.StarterArchiveComments {
+	for _, comment := range updatetest.StarterArchiveComments {
 		if strings.Count(clean, comment) != 1 {
 			t.Fatalf("the project's mise.toml has no %q", comment)
 		}
 		clean = strings.Replace(clean, comment, "", 1)
 	}
-	before = strings.Replace(before, update.StarterArchiveComments[pins], note+"# Keep both on the release the include above names.\n", 1)
+	before = strings.Replace(before, updatetest.StarterArchiveComments[pins], note+"# Keep both on the release the include above names.\n", 1)
 	migrated := func(content string) string {
 		t.Helper()
 		write(t, root, "mise.toml", content)
