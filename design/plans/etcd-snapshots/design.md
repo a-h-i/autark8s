@@ -71,6 +71,7 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
    - **Watch:** the job [stays off the control planes](#how-the-job-reaches-the-talos-api).
    - **Tests it brings:** cases for `promtool` on the alert (by the hour, by the week, never succeeded, overdue, no metrics); a live stage `schedule` with a run every few minutes, once with a post-quantum key; and the alert's expression asked in the stage `full`, the only one with a metrics store.
    - **Watch:** a snapshot holds its own Job as still running, so a restore may bring that Job back.
+   - **In CI,** [a restore on Talos in containers](iterations/ci-snapshot-containers-scenarios.md) keeps `talos-backup` and our commands together. It lands in parts, from iteration 1 on.
    - **Closed by** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
