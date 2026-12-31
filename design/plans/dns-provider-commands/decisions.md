@@ -1,46 +1,53 @@
-# DNS providers by command: decisions
+# DNS by command: decisions
 
 ## The maintainer's
 
-### Three commands, and the writer is one of its own
+### The commands follow zones, in the tree of the journeys
 
-- **Decided (the maintainer, 2026-12-31):** `dns provider add`, a command that sets `dns.infra`, and `cluster dns-writer add`. `--same-credentials` gives a cluster the project's credentials.
-- **Why:** a project adds a provider once and a writer per cluster. A writer has credentials of its own unless the adopter asks otherwise.
-- **Rejected:** one command for both files, and only better prompts in `secret new`.
+- **Decided (the maintainer, 2026-12-31):** the command tree of [journeys.md](journeys.md#command-tree): "Yes, plan the iterations from it".
+- **Why:** an adopter knows which zone a cluster needs. Three commands shaped after three files left the zones, the app zones and the writers to be edited by hand.
+- **Rejected:** the earlier three commands, `dns provider add`, `dns infra set` and `cluster dns-writer add`, as the whole design; one command for both credentials files; only better prompts in `secret new`.
+
+### `cluster dns add` does not create a provider
+
+- **Decided (the maintainer, 2026-12-31):** it refuses a provider the project lacks, and names the `dns provider add` command.
+- **Why:** it would need two credentials on one stdin, and an undo over `mise.toml`, `dns/`, `autark8s.yaml` and the cluster's files.
+
+### `dns provider add` also sets the domain for the first provider
+
+- **Decided (the maintainer, 2026-12-31):** with flags and a prompt. `dns infra set` stays for later changes.
+- **Cost accepted:** two commands can write `dns.infra`.
+
+### The domain's parent is `dns.infra.parent`
+
+- **Decided (the maintainer, 2026-12-31):** "dns.infra.parent: beside the domain; dns.zones stays for app zones". It names a zone of `dns.zones`. Sync makes the domain's zone and delegates it from that parent when the driver of `dns.infra.provider` can make zones.
+- **In the commands:** `--parent` on `dns infra set`, and `--infra-parent` on `dns provider add`, beside `--infra-zone`.
+- **Rejected:** an entry for the domain itself in `dns.zones`, with a `parent`.
+
+### autark8s does not make writer identities
+
+- **Decided (the maintainer, 2026-12-31):** "Not for v0.3.0; revisit after the journeys ship".
+- **Why:** the project's credentials would need the right to create users, and no driver implements it.
+
+### v0.3.0 waits for every iteration
+
+- **Decided (the maintainer, 2026-12-31):** "All of them, 3 to 10".
+- **Rejected:** releasing with 3 to 6, which leave the main journey with no hand edit, and the rest after it.
 
 ### The driver names its settings and credentials
 
-- **Decided (the maintainer, 2026-12-31):** the driver tells the CLI. The CLI has no table of driver keys.
+- **Decided (the maintainer, 2026-12-31):** the driver tells the CLI, through `describe` of ADI 1.2 ([#2097](https://github.com/a-h-i/autark8s/pull/2097)). The CLI has no table of driver keys.
+  - **A setting** has a `data_type`: `string`, `number` or `multiline-text`.
+  - **A type of credential** has a name and fields. A field is always a string, with `multiline` true or false.
 - **Why:** it also covers a driver of one's own.
-- **Rejected:** a table in the CLI, and key names typed by the adopter. The cost accepted is a new ADI operation and a release of all four drivers before v0.3.0.
-
-### A driver's answer is settings and credential types
-
-- **Decided (the maintainer, 2026-12-31):** `describe` answers `settings` and `credential_types`. A credential type has a name and the complete list of its fields, and every driver has at least one type.
-
-  > The names credentials and credentialGroups don't make a lot of sense
-
-  > what we are kinda talking about is config + credential types
-
-  > Yes: settings and credential_types
-
-- **Replaces** a list of shared credentials beside groups of the others. The cost is that a field several types have, such as Azure's `tenant_id`, is in each.
-
-### A setting has one of three data types
-
-- **Decided (the maintainer, 2026-12-31):** a setting has a `data_type`, in place of `kind`: `string`, `number` or `multiline-text`. A credential field has none: it is always a string, and keeps `multiline`.
-
-  > Ok let's do the data_type as described for settings.kind replacement. Lets make field omit a datatype and documented to be string only and keep the multiline true|false
-
-- **Rejected:** a word of the driver's own for anything else. The cost is that a driver can't describe a list, a nested setting or a yes-or-no one.
+- **Rejected:** a table in the CLI, and key names typed by the adopter. The cost accepted is a release of all four drivers before v0.3.0.
 
 ### Credentials come from a hidden prompt, a file or stdin
 
-- **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. The command warns to delete a file it was given. autark8s itself writes no plain file.
+- **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. A plain file is allowed, with a warning to delete it. autark8s itself writes no plain file.
 
   > We can't only prompt for credentials in terminals, we must also be able to accept a file with the credentials as well
 
-- **It replaces** "no credential is in a plain file" of #2082, for a file the adopter makes.
 - **Rejected:** environment variables.
 
 ### The commands replace the files they write
@@ -49,14 +56,12 @@
 
   > even if was made by hand, running the commands overwrites
 
-- **Rejected:** refusing a file that exists.
+- **`dns provider add` replaces the provider too,** settings and credentials. An optional one left out is dropped. A credentials file of another name stays, unused, and the command says so.
 - **One refusal stays:** a file that a provider of another name uses, since replacing it would break that provider.
 
-### `dns provider add` replaces a provider that exists
+### Rules and checks are in the facade
 
-- **Decided (the maintainer, 2026-12-31):** it replaces the provider, settings and credentials, shown in the preview.
-- **All settings and credentials are given again.** An optional one left out is dropped.
-- **A credentials file of another name stays in the project, unused,** and the command says so in one line.
+- **Decided (the maintainer, 2026-12-30 and 2026-12-31):** they are in `cli/internal/model`, with `project` and `topology`. A command file only asks, shows and confirms ([the decision it follows](../cli-project-rules/decisions.md#one-base-layer-on-v4-of-the-library-a-facade-on-top-then-every-command)).
 
 ### No command for ACME issuers
 
@@ -66,13 +71,31 @@
 
 - **Decided (the maintainer, 2026-12-30):** formatting and comments are not promised ([the decision](../cli-project-rules/decisions.md#formatting-and-comments-are-not-promised)). Entries that are not the command's are always kept.
 
-## Calls made without the maintainer
+## The lead's calls, which the maintainer can overturn
 
-1. **The command is `autark8s dns infra set`,** after the setting it writes.
-2. **The driver lists more than one type of credential.** Route 53 takes a key or a role, and Azure a secret or a token file, so "required or optional" alone can't say what to ask for.
-3. **mise edits `mise.toml`,** by `mise config set`. The facade and the YAML layer hold YAML only, and mise keeps the comments.
-4. **The pin is the driver's newest release,** written as `<major>.<minor>`. So the CLI holds no driver version either.
-5. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool, and `doctor` would take it for a whole one.
-6. **`--same-credentials` always warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file: Google's does so inside its JSON.
-7. **The writer comes before the provider command.** It is smaller, and it brings the credentials input without the pin and its undo.
-8. **No type's fields, required or optional, contain all the required fields of another type.** A given credential is of the type whose required fields are all there, and without this rule one could fit two. Refusing only equal sets of required fields leaves that open. The conformance test checks it.
+Taken on 2026-12-31 from rules that exist.
+
+1. **Piped credentials need `--apply`,** as every change without a terminal does. Without it the run is a dry run that checks them.
+2. **Removing a cluster's last zone at a provider keeps the writer file,** and names the command that removes it. `cluster signal remove` keeps its credential file the same way.
+3. **`--parent` adds a parent zone that is missing** to `dns.zones`, at the same provider, `--infra-parent` too, and the preview shows it.
+4. **The verb for a writer is `add`, also when it replaces,** as for `admin add` and `dns provider add`.
+5. **Every value has a named flag, and a driver's settings a repeatable `--setting key=value`.** There is no `--params`: it would hide the options from `--help` and from Tab.
+6. **`cluster dns writer add` refuses a cluster that writes no zone at the provider,** and names `cluster dns add <cluster> <zone>`. The facade already refuses a `dns.writers` entry for such a provider. A cluster always writes its own zone at `dns.infra.provider`, so that provider is never refused for this.
+
+## Still the maintainer's to decide
+
+He approved the journeys on 2026-12-31 and delegated the rest: "yes we agreed on the journey, merge it yourself unless you feel like there is something in the scenarios I need to decide on". One choice stays with him:
+
+- **What `cluster dns writer remove` does while the cluster still writes a zone there,** for iteration 7. Recommended: do it, after a preview that says the cluster's names stop being updated.
+
+## Calls made in planning
+
+1. **mise edits `mise.toml`,** by `mise config set`. The facade holds YAML only, and mise keeps the comments.
+2. **The pin is the driver's newest release,** as `<major>.<minor>`, so the CLI holds no driver version.
+3. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool.
+4. **`--same-credentials` warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file.
+5. **`dns.writers` is spoken of only when the driver can grant** ([#2139](https://github.com/a-h-i/autark8s/pull/2139)). Sync refuses the entry elsewhere, so advice to add it would break the next sync.
+6. **`--infra-zone` and `--infra-parent` imply `--set-infra`.** A domain given while adding a provider is that provider's. `--set-infra` alone is for a project that has its domain set.
+7. **`--writer` alone, for a cluster that has its writer file, changes the identity and keeps the credentials.** Sync advises that very command, and asking for credentials again would replace ones that work.
+8. **The rules that need a driver stay in `internal/dns`.** The facade can't import it, and a second copy would drift.
+9. **The writer command comes before the provider command.** It brings the credentials input without the pin and its undo.

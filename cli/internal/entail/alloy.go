@@ -419,7 +419,7 @@ func (p *Plan) compareIngest(url string) error {
 		return err
 	}
 	if url != "" && url != had {
-		if p.Resent, err = ResentTo(p.root, p.ingest, url); err != nil {
+		if p.Resent, err = model.Open(p.root).ResentTo(p.ingest, url); err != nil {
 			return err
 		}
 	}

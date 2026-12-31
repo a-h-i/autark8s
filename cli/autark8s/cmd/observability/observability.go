@@ -152,7 +152,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	}
 	resent := shared.Resent
 	if to.Stated() && was != is {
-		if resent, err = entail.ResentTo(root, to, is); err != nil {
+		if resent, err = p.ResentTo(to, is); err != nil {
 			return err
 		}
 	}

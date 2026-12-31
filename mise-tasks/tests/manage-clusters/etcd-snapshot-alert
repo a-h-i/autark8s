@@ -1,0 +1,230 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Acceptance tests for the alert EtcdSnapshotMissing"
+#MISE depends=["build:cli"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "autark8s.yaml",
+#MISE   "fixture-projects/small/**",
+#MISE   "kubernetes/**",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-etcd-snapshot-alert"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The acceptance tests of scenario 7 of the schedule of etcd snapshots: `promtool test rules`
+# on the alert EtcdSnapshotMissing as a cluster with a schedule gets it. The series are those of kube-state-metrics 2.21.0
+# (internal/store/cronjob.go). The other scenarios are in cli/autark8s/cmd/cluster_sync_etcd_backup_acceptance_test.go.
+# Whoever builds the iteration does not change this file.
+
+setup_file() {
+  local repo
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  source "$repo/scripts/lib/lib.sh"
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  export AUTARK8S_PLATFORM=$repo/kubernetes REPO_ROOT=$BATS_FILE_TMPDIR/project
+  cp -R "$repo/fixture-projects/small" "$REPO_ROOT"
+  cd "$BATS_FILE_TMPDIR" || return
+  # setup reports what is missing, so that each test fails for it.
+  backup_of_the_cluster >"$BATS_FILE_TMPDIR/backup.yaml" 2>"$BATS_FILE_TMPDIR/problem" || return 0
+  yq 'select(.kind == "PrometheusRule") | .spec' backup.yaml >rules.yaml
+}
+
+setup() {
+  cd "$BATS_FILE_TMPDIR" || return
+  [[ $(yq -N '.groups[].rules[].alert' rules.yaml 2>/dev/null) == *EtcdSnapshotMissing* ]] || {
+    echo "a cluster with a schedule has no alert EtcdSnapshotMissing: $(cat problem)"
+    return 1
+  }
+  cronjob=$(yq -N 'select(.kind == "CronJob") | .metadata.name' backup.yaml)
+  [[ -n $cronjob && $cronjob != *$'\n'* ]] || {
+    echo "the backup has not one CronJob but: $cronjob"
+    return 1
+  }
+}
+
+# backup_of_the_cluster: gives the project's cluster a schedule, and prints what its Flux Kustomization etcd-backup applies.
+backup_of_the_cluster() {
+  local credential=kubernetes/small/etcd-backup/etcd-backup-s3.sops.yaml tree=$BATS_FILE_TMPDIR/tree key path vars
+  export SOPS_AGE_KEY_FILE=$REPO_ROOT/age.key
+  autark8s --project "$REPO_ROOT" secret new --k8s-secret etcd-backup/etcd-backup-s3 "$credential" access-key-id secret-access-key >/dev/null || return 1
+  for key in access-key-id secret-access-key; do
+    sops set "$REPO_ROOT/$credential" "[\"stringData\"][\"$key\"]" '"throwaway"' || return 1
+  done
+  cat >>"$REPO_ROOT/topology/clusters/small.yaml" <<'YAML'
+etcd:
+  backups:
+    schedule: "17 * * * *"
+    s3: { bucket: small-etcd-snapshots, endpoint: https://s3.region-1.example.com, region: region-1 }
+YAML
+  autark8s --project "$REPO_ROOT" cluster sync small --files-only >/dev/null || return 1
+  compose_cluster "$tree" || return 1
+  kustomize build "$tree/kubernetes/small" >entry.yaml || return 1
+  # The cluster's Flux Kustomization autark8s may add components to the platform's own.
+  yq -o=json 'select(.kind == "Kustomization" and .metadata.name == "autark8s") | {"components": (.spec.components // [])}' entry.yaml >added.json
+  yq -i '.components += load("added.json").components' "$tree/kubernetes/autark8s/cluster/kustomization.yaml"
+  kustomize build "$tree/kubernetes/autark8s/cluster" >platform.yaml || return 1
+  mapfile -t vars < <(yq -N 'select(.kind == "ConfigMap") | .data | to_entries | .[] | .key + "=" + .value' entry.yaml | grep -E '^[A-Z_0-9]+=')
+  path=$(yq -N 'select(.kind == "Kustomization" and .metadata.name == "etcd-backup") | .spec.path' entry.yaml platform.yaml | env -i "${vars[@]}" "$(command -v flux)" envsubst)
+  [[ -n $path ]] || {
+    echo "the cluster has no Flux Kustomization etcd-backup" >&2
+    return 1
+  }
+  kustomize build "$tree/$path" | env -i "${vars[@]}" "$(command -v flux)" envsubst
+}
+
+# series <metric{labels}> <minute>:<value>...: the series, which has each value from its minute on, until minute $until.
+# A value of _ is no sample, and stale ends the series as a scrape without it does.
+series() {
+  local metric=$1 values='' from value to n
+  shift
+  while (($#)); do
+    from=${1%%:*} value=${1#*:}
+    shift
+    to=$until
+    (($# == 0)) || to=${1%%:*}
+    n=$(((to - from) / step))
+    ((n > 0)) || continue
+    case $value in
+      _) values+=" _x$n" ;;
+      stale)
+        values+=" stale"
+        ((n == 1)) || values+=" _x$((n - 1))"
+        ;;
+      *) values+=" ${value}x$((n - 1))" ;;
+    esac
+  done
+  printf "      - series: '%s'\n        values: '%s'\n" "$metric" "${values# }"
+}
+
+# runs <namespace> <name> <minutes between runs> <first run> [fails=<from>-<to>] [stopped=<from>-<to>] [suspended=<minute>] [gone=<minute>]:
+# the metrics of a CronJob made at minute 0, whose runs take $step minutes. The runs due in fails fail, those in stopped are
+# never started, and after suspended none is. From gone on there are no metrics.
+runs() {
+  local namespace=$1 name=$2 every=$3 first=$4 fails=0-0 stopped=0-0 suspended=$until gone=$until run labels metric
+  local scheduled=(0:_) succeeded=(0:_) next=("0:$(($4 * 60))") constant=()
+  shift 4
+  (($# == 0)) || local "$@"
+  for ((run = first; run < until && run < suspended && run < gone; run += every)); do
+    ((run < ${stopped%%-*} || run > ${stopped#*-})) || continue
+    scheduled+=("$run:$((run * 60))")
+    next+=("$run:$(((run + every) * 60))")
+    ((run >= ${fails%%-*} && run <= ${fails#*-})) || succeeded+=("$((run + step)):$(((run + step) * 60))")
+  done
+  # kube-state-metrics gives a suspended CronJob no next run.
+  ((suspended == until)) || next+=("$suspended:stale")
+  if ((gone < until)); then
+    scheduled+=("$gone:stale") succeeded+=("$gone:stale") next+=("$gone:stale") constant=("$gone:stale")
+  fi
+  labels="namespace=\"$namespace\",cronjob=\"$name\",job=\"kube-state-metrics\",instance=\"10.0.0.1:8080\""
+  series "kube_cronjob_info{$labels,schedule=\"the schedule\",concurrency_policy=\"Forbid\",timezone=\"\"}" 0:1 "${constant[@]}"
+  series "kube_cronjob_created{$labels}" 0:0 "${constant[@]}"
+  series "kube_cronjob_status_active{$labels}" 0:0 "${constant[@]}"
+  if ((suspended < until)); then
+    series "kube_cronjob_spec_suspend{$labels}" 0:0 "$suspended:1"
+  else
+    series "kube_cronjob_spec_suspend{$labels}" 0:0 "${constant[@]}"
+  fi
+  series "kube_cronjob_status_last_schedule_time{$labels}" "${scheduled[@]}"
+  series "kube_cronjob_status_last_successful_time{$labels}" "${succeeded[@]}"
+  series "kube_cronjob_next_schedule_time{$labels}" "${next[@]}"
+}
+
+# holds <quiet|fires> <from> <to>...: promtool finds the alert quiet, or firing, at every step after minute <from> up to <to>.
+# The series are on stdin. A healthy CronJob of another part is always there.
+holds() {
+  local state from to n
+  {
+    printf 'rule_files: [rules.yaml]\nevaluation_interval: %sm\ntests:\n  - interval: %sm\n    input_series:\n' "$step" "$step"
+    cat
+    runs openbao openbao-snapshot 60 $((3 * step))
+    printf '    promql_expr_test:\n'
+    while (($#)); do
+      state=$1 from=$2 to=$3
+      shift 3
+      n=$((to - from))
+      printf '      - expr: count_over_time(max(ALERTS{alertname="EtcdSnapshotMissing", alertstate="firing"})[%sm:%sm])\n        eval_time: %sm\n' "$n" "$step" "$to"
+      if [[ $state == quiet ]]; then
+        printf '        exp_samples: []\n'
+      else
+        printf '        exp_samples: [{ labels: "{}", value: %s }]\n' "$((n / step))"
+      fi
+    done
+  } >"$BATS_TEST_TMPDIR/test.yaml"
+  cp rules.yaml "$BATS_TEST_TMPDIR/"
+  promtool test rules "$BATS_TEST_TMPDIR/test.yaml"
+}
+
+# hourly, weekly [<what goes wrong>...]: the backup's CronJob, whose first run is due after 17 minutes, or after three days.
+hourly() { runs etcd-backup "$cronjob" 60 17 "$@"; }
+weekly() { runs etcd-backup "$cronjob" 10080 4320 "$@"; }
+
+# Minutes. The runs of the hourly schedule are due at 17, 77, 137, 197, 257, 317, 377, 437, 497, 557 and so on, and those of
+# the weekly one at 4320, 14400 and 24480. A test leaves a quarter of an hour around each two hours for the alert's own steps.
+
+@test "a healthy schedule by the hour is quiet" {
+  step=1 until=1440
+  hourly | holds quiet 0 1439
+}
+
+@test "a healthy schedule by the week is quiet, also before its first run" {
+  step=5 until=28800
+  weekly | holds quiet 0 28795
+}
+
+@test "nothing fires in the first two hours, whatever is wrong" {
+  step=1 until=119
+  hourly fails=0-119 | holds quiet 0 118
+  hourly stopped=0-119 | holds quiet 0 118
+  holds quiet 0 118 </dev/null
+}
+
+@test "a job that fails every hour fires two hours after the first run that failed, and goes on" {
+  step=1 until=900
+  hourly fails=257-900 | holds quiet 0 372 fires 392 899
+}
+
+@test "a job by the hour stops firing after the next good snapshot" {
+  step=1 until=900
+  hourly fails=257-497 | holds fires 392 556 quiet 573 899
+}
+
+@test "a job by the week that failed fires two hours later and until the next good snapshot, a week on" {
+  step=5 until=28800
+  weekly fails=14400-14400 | holds quiet 0 14515 fires 14535 24480 quiet 24500 28795
+}
+
+@test "a job that never succeeded fires, until its first good snapshot" {
+  step=1 until=900
+  hourly fails=0-497 | holds quiet 0 132 fires 152 556 quiet 573 899
+}
+
+@test "a run that is not started fires two hours after it was due, until the next good snapshot" {
+  step=1 until=900
+  hourly stopped=257-497 | holds quiet 0 372 fires 392 556 quiet 573 899
+}
+
+@test "a job of which no run was ever started fires" {
+  step=1 until=900
+  hourly stopped=0-900 | holds quiet 0 132 fires 152 899
+}
+
+@test "a suspended job fires at the latest two hours after its next run was due" {
+  step=1 until=900
+  hourly suspended=210 | holds fires 392 899
+}
+
+@test "a job whose metrics are gone fires after two hours" {
+  step=1 until=900
+  hourly gone=210 | holds quiet 0 325 fires 345 899
+}
+
+@test "a job that never had metrics fires after two hours" {
+  step=1 until=900
+  holds fires 135 899 </dev/null
+}

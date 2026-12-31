@@ -102,6 +102,7 @@ type Cluster struct {
 	Nodes             []Node   // sorted by name
 	HasDataDisks      bool     // a node of the cluster has a data disk
 	DNS               ClusterDNS
+	EtcdBackups       *EtcdBackups // nil when the cluster takes no etcd snapshots on a schedule
 
 	path         string
 	telemetry    *yamledit.Node
@@ -122,6 +123,7 @@ type Node struct {
 	Host         string
 	ControlPlane bool
 	IPLastOctet  int
+	Tainted      bool       // a taint keeps off, or evicts, a pod that does not tolerate it
 	StoragePool  string     // the system disk's
 	DataDisks    []DataDisk // sorted by key
 }
@@ -191,8 +193,14 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 		Kubernetes  string     `yaml:"kubernetes_version"`
 		Hosts       []string   `yaml:"hosts"`
 		DNS         ClusterDNS `yaml:"dns"`
-		NodePools   map[string]struct {
-			Role  string `yaml:"role"`
+		Etcd        struct {
+			Backups *EtcdBackups `yaml:"backups"`
+		} `yaml:"etcd"`
+		NodePools map[string]struct {
+			Role   string `yaml:"role"`
+			Taints []struct {
+				Effect string `yaml:"effect"`
+			} `yaml:"taints"`
 			Nodes map[string]struct {
 				Host        string `yaml:"host"`
 				StoragePool string `yaml:"storage_pool"`
@@ -206,7 +214,7 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 	if err := root.Decode(&file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, Hosts: file.Hosts, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools)), path: path}
+	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, Hosts: file.Hosts, DNS: file.DNS, EtcdBackups: file.Etcd.Backups, Pools: make([]string, 0, len(file.NodePools)), path: path}
 	if telemetry := root.Get("telemetry"); telemetry.Exists() {
 		c.telemetry = telemetry
 	}
@@ -215,8 +223,12 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 	}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)
+		tainted := false
+		for _, taint := range p.Taints {
+			tainted = tainted || taint.Effect != "PreferNoSchedule"
+		}
 		for name, node := range p.Nodes {
-			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet, StoragePool: node.StoragePool}
+			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet, Tainted: tainted, StoragePool: node.StoragePool}
 			for key, disk := range node.DataDisks {
 				n.DataDisks = append(n.DataDisks, DataDisk{Key: key, Pool: cmp.Or(disk.StoragePool, node.StoragePool)})
 			}

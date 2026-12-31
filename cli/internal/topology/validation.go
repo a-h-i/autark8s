@@ -116,6 +116,9 @@ func validateWhole(path string, raw []byte, schema func() (*jsonschema.Schema, e
 	if err := checkRetention(path, doc); err != nil {
 		return nil, err
 	}
+	if err := checkEtcdBackups(path, doc); err != nil {
+		return nil, err
+	}
 	return doc, nil
 }
 
@@ -226,10 +229,14 @@ func field(s string) string {
 	return "<key>"
 }
 
-// versionExamples are what to write for each version of a cluster's topology file, by its path.
-var versionExamples = map[string]string{
-	"/kubernetes_version": "kubernetes_version: v1.37.4",
-	"/talos_version":      "talos_version: v1.15.0",
+// patternHints are what to write for a value whose pattern says little, by its path.
+var patternHints = map[string]string{
+	"/kubernetes_version":       "must be a version that starts with v, for example kubernetes_version: v1.37.4",
+	"/talos_version":            "must be a version that starts with v, for example talos_version: v1.15.0",
+	"/etcd/backups/schedule":    "must be five cron fields, in UTC, for example schedule: \"17 2 * * *\" for each night at 02:17",
+	"/etcd/backups/s3/endpoint": "must be an https URL, for example endpoint: https://s3.example.com",
+	"/etcd/backups/s3/bucket":   "must be 3 to 63 lower-case letters, digits, dots and hyphens, starting and ending with a letter or digit",
+	"/etcd/backups/s3/region":   "must be lower-case letters, digits, dashes and dots, starting with a letter",
 }
 
 func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
@@ -254,8 +261,8 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 	case *kind.InvalidJsonValue:
 		add("invalid JSON value")
 	case *kind.Pattern:
-		if example, ok := versionExamples[path]; ok {
-			add("must be a version that starts with v, for example " + example)
+		if hint, ok := patternHints[path]; ok {
+			add(hint)
 		} else {
 			add("failed pattern validation")
 		}

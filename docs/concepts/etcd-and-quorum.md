@@ -44,7 +44,7 @@ flowchart LR
 - **etcd goes on by itself** when enough voters come back.
 - **If one doesn't come back,** don't wipe or restore anything yet. See [a control plane has failed](../troubleshooting/control-plane-failed.md).
 
-**Quorum isn't a backup.** A Secret deleted by mistake is gone from every member. Only a snapshot, a copy of etcd's data in one file, still has it.
+**Quorum isn't a backup.** A Secret deleted by mistake is gone from every member. Only a snapshot, a copy of etcd's data in one file, still has it. A cluster can [take them on a schedule](../procedures/schedule-etcd-snapshots.md).
 
 ## See it on your cluster
 

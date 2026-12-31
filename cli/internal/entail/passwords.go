@@ -56,11 +56,6 @@ type ByHand struct {
 // Resent are the credentials that a new address of the ingest will be sent; the zero value is none.
 type Resent = model.Resent
 
-// ResentTo are the credentials the project has, for an ingest whose address is new.
-func ResentTo(root string, ingest project.Ingest, address string) (Resent, error) {
-	return model.Open(root).ResentTo(ingest, address)
-}
-
 // writer is a cluster that sends to the project's own ingest, or the hosts together.
 type writer struct {
 	user, file string

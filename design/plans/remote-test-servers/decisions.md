@@ -40,7 +40,7 @@ The decisions in force, by topic.
 
 - **Decided (Ahmed, 2026-12-11):** the lab must not assume a provider's vSwitch. The platform supports providers without one by replacing it with a VXLAN/Geneve overlay or similar, so an adopter is not locked into Hetzner. Sovereignty is the platform's promise, and a provider's private network is not part of it.
 - **Consequence (lead):** the overlay is a platform feature; it is built on the dev platform first, and the lab proves the real-internet part in phase 2.
-- **Open:** where the overlay's design lives and who writes it. See [Q8](questions.md).
+- **The design:** [a cluster on any machine](../any-machine/README.md). It is a VXLAN segment for each cluster, over a WireGuard mesh.
 
 ### The overlay is built on the dev platform first
 

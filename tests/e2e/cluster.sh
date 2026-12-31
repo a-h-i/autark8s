@@ -427,6 +427,44 @@ e2e_runbook_repeats() {
   printf '%s\n' "$out"
 }
 
+# e2e_take_snapshot <step> [<control plane>]: the small cluster's snapshot, or that of a control plane without a leader. Its path is in $E2E_WORK/snapshot.
+e2e_take_snapshot() {
+  local said path
+  said=$(e2e_runbook "autark8s cluster snapshot take small${2:+ --node $2}" 2>&1) || e2e_fail "$1" "the snapshot could not be taken: $(tail -n 2 <<<"$said")"
+  printf '%s\n' "$said"
+  path=${said##*$'\n'}
+  [[ $path == "$E2E_PROJECT"/small-*.snap.zst.age && -s $path ]] || e2e_fail "$1" "the command printed no snapshot in the project's root: $path"
+  [[ -z ${2:-} || $said == *"warning: etcd on $2 has no leader"* ]] || e2e_fail "$1" "the command did not say that $2 has no leader"
+  echo "$path" >"$E2E_WORK/snapshot"
+}
+
+# e2e_check_snapshot <step>: the pages' check of the snapshot, and the plain file they restore from. Any refusal stops the stage here.
+e2e_check_snapshot() {
+  local snapshot
+  snapshot=$(<"$E2E_WORK/snapshot")
+  e2e_runbook "snapshot='$snapshot'
+autark8s cluster snapshot verify small \"\$snapshot\"" || e2e_fail "$1" "the snapshot is missing or refused: the page stops before it changes anything"
+  e2e_runbook "snapshot='$snapshot'
+autark8s cluster snapshot decrypt \"\$snapshot\"" || e2e_fail "$1" "the snapshot could not be decrypted: the page stops before it changes anything"
+}
+
+# e2e_from_snapshot <command>: the pages' wipe or recovery, which runs only once the plain snapshot has passed its check again.
+e2e_from_snapshot() {
+  e2e_runbook "snapshot='$(<"$E2E_WORK/snapshot")'
+autark8s cluster snapshot verify small \"\${snapshot%.zst.age}\" &&
+  $1"
+}
+
+# e2e_wipe_etcd <address>: the pages' wipe of a control plane whose snapshot was checked.
+e2e_wipe_etcd() {
+  e2e_from_snapshot "talosctl -n $1 reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
+}
+
+# e2e_bootstrap_snapshot <address>: the pages' recovery of a control plane whose etcd waits.
+e2e_bootstrap_snapshot() {
+  e2e_from_snapshot "talosctl -n $1 bootstrap --recover-from=\"\${snapshot%.zst.age}\""
+}
+
 # e2e_recover_etcd <stage> <cluster> <control plane's address> <control planes> <worker's address>: steps 1 to 5 of
 # docs/procedures/start-etcd-from-a-snapshot.md as the adopter, with the credentials taken again from the recovered cluster.
 # The address is that of the first of the control planes, given as one word with spaces between them; the others join it.
@@ -435,8 +473,7 @@ e2e_recover_etcd() {
   local stage=$1 cluster=$2 cp_ip=$3
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$stage:recover"; then
-    e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $cluster)\" &&
-  talosctl -n $cp_ip bootstrap --recover-from=\"\$folder/etcd.snapshot\""
+    e2e_bootstrap_snapshot "$cp_ip"
   fi
   e2e_wait 300 eval '[[ $(e2e_etcd_state "$cp_ip") == Running ]]' || e2e_fail recover "etcd is not Running within 5 minutes of the recovery ($(e2e_etcd_shown "$cp_ip"))"
   e2e_runbook "talosctl -n $cp_ip service etcd"

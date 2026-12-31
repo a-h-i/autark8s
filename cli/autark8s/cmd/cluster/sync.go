@@ -48,6 +48,7 @@ func syncCommand() *cobra.Command {
 			"For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
 			"The cluster that `observability.ingest` names gets LGTM from sync. Sync writes the starter files of its folders, `apps/lgtm/` and `configs/platform-monitoring/lgtm/`, where there is none, and never over a file of yours. It lists them once the cluster has `infra:envoy-gateway`, every file the folder's kustomization names is there with its values, and no other cluster of the project lists an LGTM. Until then it lists nothing and says what is missing. Nothing takes an LGTM out. " +
 			"It also writes how long every LGTM of the project keeps its telemetry, from `observability.retention` in `autark8s.yaml` and `telemetry.retention` in each cluster's topology file, and names each period that becomes shorter: older data is deleted for good once Flux applies it. " +
+			"While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. " +
 			"When the ingest's address is new, sync names every credential that will be sent there. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
@@ -135,6 +136,9 @@ func checkFiles(cluster string, files entail.Plan) error {
 		return nil
 	}
 	var stale strings.Builder
+	if files.Snapshots.Rekeyed {
+		stale.WriteString("\n  its etcd snapshots still go to the old age keys, not to those of " + report.SnapshotKeys(files.Snapshots))
+	}
 	for _, c := range files.Changes {
 		fmt.Fprintf(&stale, "\n  would %s %s", c.Action, c.Path)
 	}
@@ -162,6 +166,7 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
+	nameSnapshots(cmd, cluster, files.Snapshots, true)
 	nameTenants(cmd, files)
 }
 
@@ -243,6 +248,13 @@ func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
 	}
 }
 
+// nameSnapshots says that the files add the etcd snapshots' schedule to the cluster, take it out, or change who can open one.
+func nameSnapshots(cmd *cobra.Command, cluster string, snapshots entail.Snapshots, filesOnly bool) {
+	for _, line := range report.Snapshots(cluster, snapshots, filesOnly) {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+}
+
 // write makes the changes to the files and names each it made.
 func write(cmd *cobra.Command, env tool.Env, files entail.Plan) error {
 	return report.Save(cmd.Context(), cmd.OutOrStdout(), env, files)
@@ -292,6 +304,7 @@ func (s sync) run() error {
 		nameRemoval(s.cmd, s.cluster)
 	}
 	nameTrustRoots(s.cmd, s.cluster, s.files.TrustRoots)
+	nameSnapshots(s.cmd, s.cluster, s.files.Snapshots, false)
 
 	root, err := tofu.OpenCluster(ctx, s.env, s.cluster)
 	if err != nil {

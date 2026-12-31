@@ -18,6 +18,7 @@ The install starts from whatever Linux the server runs: the system installed on 
 **Needs:**
 
 - Root over SSH with your key, and a POSIX shell as root's login shell on the server (bash, dash or busybox sh).
+- The host's address and default route on the network card itself, or on a bridge that the card is in, as Proxmox sets it up. The new system has them on the card. A bond or a VLAN is refused: start from a rescue system instead. Do the same when the bridge itself tags the host's traffic with a VLAN (`bridge vlan show`), which the install doesn't see: its installer would have no network, erase nothing, and leave the server silent until a reset starts the old system again.
 - `lsblk` and `ip`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
 - `kexec`, `curl` and `sha256sum`: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
 - A workstation that reaches `install_tree`: the install reads the tree's `.treeinfo` there, in the dry run too, and stops if it cannot.
@@ -27,6 +28,7 @@ The install starts from whatever Linux the server runs: the system installed on 
 How it behaves:
 
 - The installer and the new system take the address and gateway the running system has on its uplink, as static settings: the network needs no DHCP. They ask the resolvers the running system's `/etc/resolv.conf` names, or the host's resolvers from the project ([topology.md](../project/topology.md)) where it names only its loopback, as systemd-resolved's `127.0.0.53`; `information` says so.
+- When the host file names another gateway than the server's, `information` names both: this can be the wrong server, or one that moved. The install goes on with the server's.
 - A server that is stuck, or whose system the install refuses, starts from a rescue system, where the provider has one. Without one, see [the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back).
 
 To start from a rescue system instead:

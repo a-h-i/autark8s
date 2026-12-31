@@ -35,24 +35,25 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - Expected: no error, which shows that the Talos secrets decrypt. **If it prints an error, run nothing below.**
 
-Then look at the snapshot, taken as [taking an etcd snapshot](../../procedures/take-an-etcd-snapshot.md) says:
+Then check the snapshot, encrypted or plain. `<file>` is its path, in a private folder of your own:
 
 ```sh
-snapshot=
-if folder="$(autark8s cluster runtime-folder <cluster>)"; then
-  snapshot="$folder/etcd.snapshot"
-  test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"
-else
-  echo "STOP: no runtime folder"
-fi
+snapshot=<file>
+autark8s cluster snapshot verify <cluster> "$snapshot"
 ```
 
-- Expected: the snapshot is listed, with a size and a date.
-- **Say which cluster it is from and when it was taken.** The date `ls` shows is not proof: a copy gets the date it was made. If you didn't take it, ask who did. If you can't say both, stop. Everything changed since it was taken is lost.
-- **If you can't establish that the snapshot command finished successfully, and that any copy completed intact, stop.** A copy cut short passes this check. Keep the original as it is.
-- **On `STOP: no runtime folder`, stop** and copy nothing: fix the error printed above it, then run the block again.
-- **On `STOP: no snapshot`, look for a snapshot kept elsewhere:** your own private copy, or one taken before a reboot or an upgrade. Copy it to `"$snapshot"`, the path the block sets, with `cp`, and run the block again.
-- **No command here shows that the file is whole.** Damage can surface late: a damaged file passes the recovery's first command and is found only by `service etcd` after it ([step 4](#4-recover)). Keep the original and the node as they are, whatever that shows.
+- Expected: it is whole, a Secret in it opens with the cluster's key, and it was taken when you think. Everything changed since then is lost.
+- **If it says `taken: unknown`,** ask who took it. If nobody can say when that was, stop.
+- **If it prints an error, stop.** Keep the file as it is, and see [what the error means](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot).
+
+If its name ends in `.age`, decrypt it. A plain one is ready:
+
+```sh
+autark8s cluster snapshot decrypt "$snapshot"
+```
+
+- Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
+- **On an error, stop.** If it says that the plain file `already exists`, keep both files. Copy the encrypted one to an empty folder of your own, set `snapshot` to that copy, and start this section again.
 
 ## 2. Where it comes back
 
@@ -136,7 +137,7 @@ flux reconcile kustomization apps
 
 Expected: it ends with an applied revision.
 
-`cluster sync` ends with `<cluster> matches its topology: nothing changed`, and has nothing to apply: the state needed no help. **If it asks a question, answer `no`. If it shows a change, or the apply before it failed, stop:** keep the snapshot. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
+`cluster sync` ends with `<cluster> matches its topology: nothing changed`, and has nothing to apply: the state needed no help. **If it asks a question, answer `no`. If it shows a change, or the apply before it failed, stop:** keep the snapshot. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md): if the question is only `upgrade <cluster> to Kubernetes <version>?`, answer `no` here (it ends with `nothing changed: <cluster> still runs Kubernetes <old>`) and run the upgrade once every check in this step has passed; if it adds `and then make these changes`, answer `no` and stop.
 
 ```sh
 autark8s cluster sync <cluster>
@@ -148,4 +149,4 @@ Every volume claim made before the snapshot is `Bound`; read a file you know in 
 kubectl get pvc -A
 ```
 
-Remove the snapshot when it is no longer needed, and only after all three checks.
+Only after all three checks, delete the plain snapshot, and the encrypted one when it is no longer needed.
