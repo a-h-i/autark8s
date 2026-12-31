@@ -32,6 +32,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s check](#autark8s-check)	 - Run the static checks on the project's files
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
 * [autark8s doctor](#autark8s-doctor)	 - Check that this workstation is ready to work on the project
 * [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
@@ -947,6 +948,91 @@ autark8s cluster upgrade <cluster> [flags]
 **SEE ALSO**
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s dns
+
+Say what serves the project's DNS
+
+**Options**
+
+```text
+  -h, --help   help for dns
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+
+## autark8s dns infra
+
+Say which domain the clusters' names are under, and what serves it
+
+**Options**
+
+```text
+  -h, --help   help for infra
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
+* [autark8s dns infra set](#autark8s-dns-infra-set)	 - Set the project's domain and the provider that serves it
+
+## autark8s dns infra set
+
+Set the project's domain and the provider that serves it
+
+**Synopsis**
+
+Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. A flag you leave out keeps its value.
+
+It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, and a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of. It writes no cluster's files: it ends with the clusters to sync.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns infra set [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns infra set --zone infra.example.com
+  autark8s dns infra set --provider main
+  autark8s dns infra set --zone infra.example.com --provider main --apply
+```
+
+**Options**
+
+```text
+      --apply             make the change without asking; outside a terminal the change is made only with it
+  -h, --help              help for set
+      --provider string   the entry of dns.providers that serves the domain
+      --zone string       the domain the clusters' names are under, such as infra.example.com
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
 
 ## autark8s doctor
 

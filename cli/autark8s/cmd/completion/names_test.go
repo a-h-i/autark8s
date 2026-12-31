@@ -187,3 +187,10 @@ func TestTheBlocksThatAClusterCanLose(t *testing.T) {
 	wantOffers(t, "remove after a bare address", cmd, RemoveBlocks, []string{"ingress", "ci", "192.0.2.2"}, []string{"192.0.2.8/30"})
 	wantOffers(t, "add", cmd, AddBlocks, []string{"ingress", "ci"}, nil)
 }
+
+func TestTheDNSProvidersOfTheProject(t *testing.T) {
+	cmd := inProject(t, map[string]string{"autark8s.yaml": "dns: {providers: {main: {}, aws: {}}}\n"})
+	wantOffers(t, "providers", cmd, Value(DNSProvider), nil, []string{"aws", "main"})
+	broken := inProject(t, map[string]string{"autark8s.yaml": "dns: [\n"})
+	wantOffers(t, "a broken project file", broken, Value(DNSProvider), nil, nil)
+}

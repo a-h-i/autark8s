@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s dns infra set --zone <domain> --provider <name>` writes `dns.infra` in `autark8s.yaml`, so no edit by hand is needed. A flag you leave out keeps its value. It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, and a change that leaves a cluster's `dns.writers` entry for a provider it then writes no zone of. It ends with the clusters to run `autark8s cluster sync` for ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#autark8syaml)).
+custom:
+  Title: |-
+    `autark8s dns infra set` sets the project's domain and the provider that serves it.

@@ -42,6 +42,9 @@ var Component Kind = components
 // Admin is the kind of an admin's name.
 var Admin Kind = admins
 
+// DNSProvider is the kind of a DNS provider's name.
+var DNSProvider Kind = dnsProviders
+
 // Root is the kind of an OpenTofu root, by its path under tofu/.
 var Root Kind = tofu.Roots
 
@@ -347,6 +350,18 @@ func admins(root string) ([]string, error) {
 		return nil, err
 	}
 	return settings.Admins()
+}
+
+// dnsProviders lists the DNS providers of the project file.
+func dnsProviders(root string) ([]string, error) {
+	if err := plain(filepath.Join(root, project.File)); err != nil {
+		return nil, err
+	}
+	settings, err := model.Open(root).Settings()
+	if err != nil {
+		return nil, err
+	}
+	return settings.DNSProviders(), nil
 }
 
 // switches is the kind of a vSwitch whose file is valid and that check does not refuse.

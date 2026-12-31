@@ -13,7 +13,7 @@ dns:
     cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
 ```
 
-The `dns` block also declares DNS providers, infra zones, and app zones; see [DNS](dns.md).
+The `dns` block also declares DNS providers, infra zones, and app zones; see [DNS](dns.md). Set the infra zone and its provider with `autark8s dns infra set --zone <domain> --provider <name>`.
 
 Resolvers follow two independent three-tier chains—one for hosts and one for clusters. A later tier wins, and a tier always specifies both `primary` and `secondary` (each an IPv4 or IPv6 address):
 

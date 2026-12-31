@@ -4,7 +4,7 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 
 ## Give a cluster DNS
 
-1. **State it in `autark8s.yaml`,** once for the project: your domain, the providers and app zones under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
+1. **State it in `autark8s.yaml`,** once for the project: the providers and app zones under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Then set your domain and the provider that serves it: `autark8s dns infra set --zone infra.example.com --provider main`. Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
 2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
 3. **Pin each provider's driver** in `mise.toml`, make its credentials file, and fill it in ([below](#the-drivers-and-their-credentials)).
 4. **State it in the cluster's file:** the app zones it writes, the writer it writes them as, and the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
@@ -71,6 +71,12 @@ certificates:
 | `dns.providers.<name>.credentials` | The encrypted file of the driver's credentials, in `dns/`, which only the admins can decrypt.                                                                                                                                                                                                                                                                                                                 |
 | `dns.providers.<name>.image`       | Required for a driver of your own; for a built-in one, names a mirror: the repository of the driver's image, such as `registry.example.com/acme/adi-driver-acme`, without a tag. The image holds the driver as `/usr/local/bin/autark8s-dns-<driver>`; sync tags it with the installed driver's version, without a `v`. Left out for the four built-in drivers.                                               |
 | `dns.zones.<zone>`                 | An app zone, which clusters name in their `dns.app_zones`, with its `provider`, and its `parent` when sync makes it. A parent is a zone of `dns.zones` above it.                                                                                                                                                                                                                                              |
+
+`autark8s dns infra set` writes `dns.infra`: `--zone`, `--provider` or both, and a flag you leave out keeps its value. It asks before it writes (`--apply` outside a terminal) and lists the clusters to sync. It writes nothing when:
+
+- the provider is not under `dns.providers`;
+- a cluster's `api_hostname` is not below `<cluster>.<zone>`;
+- a cluster has a `dns.writers` entry for a provider it would write no zone of. Take the entry out of the cluster's file first.
 
 ## The cluster's file
 

@@ -1,0 +1,92 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package model
+
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
+)
+
+const twoProviders = `dns:
+  infra: { zone: infra.example.com, provider: main }
+  providers:
+    main: { driver: rfc2136, credentials: dns/main.sops.yaml }
+    other: { driver: rfc2136, credentials: dns/other.sops.yaml }
+  zones:
+    apps.example.com: { provider: main }
+`
+
+// withClusters is a project with these settings and the clusters demo and ci, demo with the lines of its topology file.
+func withClusters(t *testing.T, settings, demo string) string {
+	t.Helper()
+	root := settingsProject(t, settings)
+	writeFile(t, root, filepath.Join("topology", "clusters", "demo.yaml"), topologytest.Cluster(t, "name: demo\n"+demo))
+	writeFile(t, root, filepath.Join("topology", "clusters", "ci.yaml"), topologytest.Cluster(t, "name: ci\n"))
+	return root
+}
+
+func TestSettingTheProviderKeepsAWriterThatAnAppZoneStillWrites(t *testing.T) {
+	root := withClusters(t, twoProviders, "dns: { app_zones: [apps.example.com], writers: { main: w } }\n")
+	_, s := openSettings(t, root)
+	change, err := s.SetInfra("", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := InfraChange{WasZone: "infra.example.com", Zone: "infra.example.com", WasProvider: "main", Provider: "other", Clusters: []string{"ci", "demo"}}
+	if change.WasZone != want.WasZone || change.Zone != want.Zone || change.WasProvider != want.WasProvider || change.Provider != want.Provider || !slices.Equal(change.Clusters, want.Clusters) {
+		t.Errorf("%+v, want %+v", change, want)
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, root, "dns:\n  infra: { zone: infra.example.com, provider: other }\n  providers:\n    main: { driver: rfc2136, credentials: dns/main.sops.yaml }\n    other: { driver: rfc2136, credentials: dns/other.sops.yaml }\n  zones:\n    apps.example.com: { provider: main }\n")
+}
+
+func TestSettingTheZoneRefusesEveryClusterItWouldStop(t *testing.T) {
+	root := withClusters(t, twoProviders, "")
+	_, s := openSettings(t, root)
+	_, err := s.SetInfra("example.org", "")
+	refused(t, err, "topology/clusters/ci.yaml: api_hostname k8s.ci.infra.example.com")
+	refused(t, err, "topology/clusters/demo.yaml: api_hostname k8s.demo.infra.example.com")
+}
+
+func TestSettingInfraRefusesAProjectItCanNotState(t *testing.T) {
+	for _, c := range []struct{ settings, zone, provider, says string }{
+		{"dns: {}\n", "", "main", "the project has no provider"},
+		{"dns: { providers: { main: { driver: rfc2136, credentials: dns/main.sops.yaml } } }\n", "", "main", "dns.infra.provider needs dns.infra.zone"},
+		{twoProviders, "Example.com.", "", "is not a zone's name"},
+		{twoProviders + "observabilty: {}\n", "infra.example.com", "other", "observabilty"},
+	} {
+		root := settingsProject(t, c.settings)
+		_, s := openSettings(t, root)
+		_, err := s.SetInfra(c.zone, c.provider)
+		refused(t, err, c.says)
+		if got := textOf(t, root, project.File); got != c.settings {
+			t.Errorf("%s: the file changed:\n%s", c.says, got)
+		}
+	}
+}
+
+func TestSettingInfraToWhatItIsChangesNothing(t *testing.T) {
+	root := withClusters(t, twoProviders, "")
+	_, s := openSettings(t, root)
+	change, err := s.SetInfra("infra.example.com", "main")
+	if err != nil || change.Changes() {
+		t.Fatalf("%+v, %v", change, err)
+	}
+}
+
+func TestTheProvidersAreNamedInOrder(t *testing.T) {
+	for settings, want := range map[string][]string{twoProviders: {"main", "other"}, "dns: {}\n": nil} {
+		_, s := openSettings(t, settingsProject(t, settings))
+		if got := s.DNSProviders(); !slices.Equal(got, want) {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
