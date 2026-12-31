@@ -125,7 +125,7 @@ history() { page history "" "$@"; }
 
 # page <file> <next cursor> <commit>...: one page of the history.
 page() {
-  local file=$1 next=$2 more=false nodes= commit
+  local file=$1 next=$2 more=false nodes='' commit
   shift 2
   [ -z "$next" ] || more=true
   for commit in "$@"; do nodes=$commit${nodes:+,$nodes}; done
