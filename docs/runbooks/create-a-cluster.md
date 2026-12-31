@@ -92,7 +92,7 @@ For a cluster with `infra:envoy-gateway`, also:
 - `kubectl get gateway -A`: the Gateway `public` is programmed, with an address from the vSwitch.
 - `kubectl get clusterissuer`: ready.
 
-For the cluster with `app:lgtm`, also:
+For the cluster that runs LGTM, also:
 
 - `kubectl get certificate -A`: every certificate ready, and each name resolves to the Gateway's address.
 - `curl -sI https://grafana.<cluster>.<dns.infra.zone>/`: the response redirects to your provider's sign-in or serves its page, over a certificate from `letsencrypt-dns01`.

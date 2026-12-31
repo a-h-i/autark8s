@@ -72,6 +72,8 @@ type Plan struct {
 	WaitingACMEIssuers []string
 	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
 	TrustRoots Action
+	// Stack is what to say of the LGTM the cluster gets as the ingest.
+	Stack Stack
 	// Alloy is what to say of the cluster's Alloy.
 	Alloy Alloy
 	// Passwords is what to say of the passwords of the ingest's writers.
@@ -91,6 +93,8 @@ type Plan struct {
 	tsig      []tsig
 	periods   Periods
 	passwords passwords
+	// tried is what ForWriters found of the ingest's list.
+	tried listState
 	// passphrases are those of hosts that the plan makes.
 	passphrases []project.Passphrase
 	// clusters are all clusters of the project, as they will be; without them, each one's file is read when it is asked for.
@@ -159,11 +163,45 @@ type entailed struct {
 
 var generatedEntry = kustomization.Entry{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}
 
-// For compares the cluster's files with what its topology, its DNS providers and the project's settings entail. It changes nothing;
-// the plan's changes join those that Save of the cluster writes.
+// For compares the cluster's files with what its topology, its DNS providers and the project's settings entail, but for the ingest's
+// list, which needs a key. It changes nothing; the plan's changes join those that Save of the cluster writes.
 func For(used *model.Resolved, dns []DNSProvider) (Plan, error) {
 	p := planOf(used)
-	return p, p.planCluster(used, dns)
+	err := p.planCluster(used, dns, listInFiles)
+	return p, err
+}
+
+// ForSync is For with what brings the cluster's user into the list of the project's own ingest, or every user when the cluster is the
+// ingest. It refuses a password that has to go into a file no key here opens.
+func ForSync(ctx context.Context, env tool.Env, used *model.Resolved, dns []DNSProvider) (Plan, error) {
+	p := planOf(used)
+	tried := false
+	err := p.planCluster(used, dns, func(p *Plan, ready bool) (listState, error) {
+		tried = true
+		all, err := p.writers()
+		if err != nil {
+			return listState{}, err
+		}
+		return p.tryList(ctx, env, all, ready)
+	})
+	if err != nil || tried {
+		return p, err
+	}
+	bring := p.sends
+	if p.cluster == p.ingest.Cluster {
+		if bring, err = p.writers(); err != nil {
+			return p, err
+		}
+	}
+	err = p.bringIn(ctx, env, bring)
+	return p, err
+}
+
+// ForSet is For beside the plan of ForWriters, which has the ingest's list.
+func ForSet(used *model.Resolved, dns []DNSProvider, writers Plan) (Plan, error) {
+	p := planOf(used)
+	err := p.planCluster(used, dns, func(*Plan, bool) (listState, error) { return writers.tried, nil })
+	return p, err
 }
 
 // planOf is an empty plan for the cluster.
@@ -171,8 +209,8 @@ func planOf(used *model.Resolved) Plan {
 	return Plan{root: used.Root(), files: used.Files(), cluster: used.Cluster.Name, ingest: used.Settings.Ingest, clusters: used.Clusters}
 }
 
-// planCluster plans every file of the plan's cluster, and the tenants of the project's ingest.
-func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider) error {
+// planCluster plans every file of the plan's cluster, and the tenants of the project's ingest. list tells of the ingest's list.
+func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider, list listOf) error {
 	root, cluster, ingest, c := p.root, p.cluster, p.ingest, used.Cluster
 	p.lists = map[string][]kustomization.Entry{}
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
@@ -209,6 +247,9 @@ func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider) error {
 	}
 	url, err := ingest.Address(d.zone)
 	if err != nil {
+		return err
+	}
+	if err := p.planStack(list); err != nil {
 		return err
 	}
 	alloy, err := p.planAlloy(controllers, c, ingest)
@@ -269,6 +310,11 @@ func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider) error {
 	}
 	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
 		if err := p.addEntries(file, p.lists[file]...); err != nil {
+			return err
+		}
+	}
+	if p.Stack.Listed {
+		if err := p.listStack(); err != nil {
 			return err
 		}
 	}

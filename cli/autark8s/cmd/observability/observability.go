@@ -46,6 +46,7 @@ func setCommand() *cobra.Command {
 			"`--cluster` names the cluster of the project that is the ingest; it need not exist yet. Its address is `https://<cluster>.<dns.infra.zone>`, unless `--url` gives another. `--url` alone is an ingest outside the project. " +
 			"The command states the whole ingest: a `--url` you leave out is taken out.\n\n" +
 			"A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer and its credential file, `controllers/" + entail.CredentialFile + "`. A cluster whose own kustomization lists Alloy is left as it is.\n\n" +
+			"The cluster `--cluster` names gets LGTM: the command writes the starter files of its folder, and lists it once nothing it waits for is missing. Until then it names each missing thing, and so does `autark8s cluster sync <cluster>`, which adds LGTM once you have filled the files in. An LGTM that is not the platform's is stated by its address alone, with `--url`.\n\n" +
 			"With `--cluster`, the command makes the password of every cluster that sends and has none, and of the hosts, and brings each into the list of users the ingest accepts. With `--url` alone you make them, and a cluster runs no Alloy until then. No password is printed.\n\n" +
 			"When the address is new, it names every password the project has before it asks: the new address will be sent them.\n\n" +
 			"It stops before it changes a file when a cluster would lose an Alloy that its own kustomization adds to. " +
@@ -91,7 +92,6 @@ func unsetCommand() *cobra.Command {
 // clusterPlan is a cluster on Flux, with the files the new ingest entails for it.
 type clusterPlan struct {
 	name  string
-	used  *model.Resolved
 	files entail.Plan
 }
 
@@ -117,20 +117,12 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	from, was, is := ingest.From, ingest.Was, ingest.Is
-	clusters, err := plan(cmd, env, p)
+	clusters, writers, err := plan(cmd, env, p, to)
 	if err != nil {
 		return err
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
 	shared, err := entail.ForSettings(root, to, is)
-	if err != nil {
-		return err
-	}
-	var all []topology.Cluster
-	if len(clusters) > 0 {
-		all = clusters[0].used.Clusters
-	}
-	writers, err := entail.ForWriters(cmd.Context(), env, to, all)
 	if err != nil {
 		return err
 	}
@@ -209,44 +201,66 @@ func resolve(p *model.Project, cluster string) (*model.Resolved, error) {
 	return c.Resolve()
 }
 
-// plan is what the changed ingest changes in every cluster on Flux. It reports every cluster that stops it.
-func plan(cmd *cobra.Command, env tool.Env, p *model.Project) ([]clusterPlan, error) {
+// plan is what the changed ingest changes in every cluster on Flux, and in the passwords of all that send to it. It reports every
+// cluster that stops it.
+func plan(cmd *cobra.Command, env tool.Env, p *model.Project, to project.Ingest) ([]clusterPlan, entail.Plan, error) {
 	entries, err := topology.EntryFiles(env.Root())
 	if err != nil {
-		return nil, err
+		return nil, entail.Plan{}, err
 	}
-	var clusters []clusterPlan
-	var stops []string
+	var read []clusterRead
+	var all []topology.Cluster
 	for _, e := range entries {
 		if _, err := os.Stat(topology.ClusterFile(env.Root(), e.Cluster)); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		c, err := planCluster(cmd, env, p, e.Cluster)
+		c := readCluster(cmd, env, p, e.Cluster)
+		if c.err == nil {
+			all = c.used.Clusters
+		}
+		read = append(read, c)
+	}
+	writers, unmade := entail.ForWriters(cmd.Context(), env, to, all)
+	var clusters []clusterPlan
+	var stops []string
+	for _, c := range read {
+		var files entail.Plan
+		err := c.err
+		if err == nil {
+			files, err = entail.ForSet(c.used, c.bridge, writers)
+		}
 		if err != nil {
 			if !slices.Contains(stops, err.Error()) {
 				stops = append(stops, err.Error())
 			}
 			continue
 		}
-		clusters = append(clusters, c)
+		clusters = append(clusters, clusterPlan{c.name, files})
 	}
 	if len(stops) > 0 {
-		return nil, errors.New(strings.Join(stops, "\n") + "\nnothing changed")
+		return nil, writers, errors.New(strings.Join(stops, "\n") + "\nnothing changed")
 	}
-	return clusters, nil
+	return clusters, writers, unmade
 }
 
-func planCluster(cmd *cobra.Command, env tool.Env, p *model.Project, cluster string) (clusterPlan, error) {
+// clusterRead is a cluster with all that its files are made from, or why that can't be had.
+type clusterRead struct {
+	name   string
+	used   *model.Resolved
+	bridge []entail.DNSProvider
+	err    error
+}
+
+func readCluster(cmd *cobra.Command, env tool.Env, p *model.Project, cluster string) clusterRead {
 	used, err := resolve(p, cluster)
 	if err != nil {
-		return clusterPlan{}, err
+		return clusterRead{name: cluster, err: err}
 	}
 	d, err := dns.For(cmd.Context(), env, used)
 	if err != nil {
-		return clusterPlan{}, err
+		return clusterRead{name: cluster, err: err}
 	}
-	files, err := entail.For(used, d.Bridge())
-	return clusterPlan{cluster, used, files}, err
+	return clusterRead{name: cluster, used: used, bridge: d.Bridge()}
 }
 
 func plans(clusters []clusterPlan) []entail.Plan {
@@ -270,6 +284,11 @@ func describe(i project.Ingest, address string) string {
 		return "the cluster " + name
 	}
 	return topology.Printable(address) + ", the cluster " + name
+}
+
+// holdsBack says whether the ingest's stack waits for the cluster's to go, which its own lines say.
+func holdsBack(clusters []clusterPlan, cluster string) bool {
+	return slices.ContainsFunc(clusters, func(c clusterPlan) bool { return slices.Contains(c.files.Stack.Others, cluster) })
 }
 
 // left says what the ingest leaves for a person.
@@ -309,11 +328,9 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 			}
 			c.files.Alloy.NoCluster, c.files.Alloy.NoLGTM = "", false
 			next = append(next, report.Alloy(c.name, c.files.Alloy)...)
-			switch {
-			case lgtm && c.name != to.Cluster:
+			next = append(next, report.Stack(c.files.Stack, c.files.Tenants)...)
+			if lgtm && c.name != to.Cluster && !holdsBack(clusters, c.name) {
 				next = append(next, fmt.Sprintf("%s still runs LGTM, under the new address, and is not the ingest: take lgtm out of kubernetes/%s/apps/kustomization.yaml when you no longer need it", c.name, c.name))
-			case !lgtm && c.name == to.Cluster:
-				next = append(next, fmt.Sprintf("add LGTM to %s, which receives the telemetry: autark8s cluster component add %s app:lgtm", c.name, c.name))
 			}
 		}
 	}

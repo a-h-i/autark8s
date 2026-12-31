@@ -550,44 +550,6 @@ func TestPasswordsAreNotMadeWhileAnotherCommandMakesThem(t *testing.T) {
 	apply(t, env, p)
 }
 
-func TestTheIngestsOwnPlanListsEveryWriterBeforeItRunsLGTM(t *testing.T) {
-	_, env := sopsProject(t, kubeRule, hostsRule)
-	root := env.Root()
-	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
-		t.Fatal(err)
-	}
-	state(t, root, "{ cluster: t }")
-	setNodes(t, root, "w1: { host: h1, storage_pool: vms }")
-	write(t, root, "kubernetes/t/t.autark8s.yaml", "")
-	write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
-	addCluster(t, root, "app", sendMetrics)
-	// The LGTM folder is there, and the cluster's apps do not list it yet.
-	write(t, root, "kubernetes/t/apps/lgtm/kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\n")
-	seal(t, env, credentialOf("app"), credentialText("app", "one"))
-	seal(t, env, project.HostsSecrets, "alloy_ingest_password: two\n")
-
-	c, err := model.Open(root).Cluster("t")
-	if err != nil {
-		t.Fatal(err)
-	}
-	used, err := c.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := ForReceiver(context.Background(), env, used, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	list := "kubernetes/t/apps/lgtm/ingest-htpasswd.sops.yaml"
-	if p.Passwords.List != list || p.Passwords.NoReceiver {
-		t.Fatalf("%+v", p.Passwords)
-	}
-	apply(t, env, p)
-	if got, want := decrypted(t, env, list)[".htpasswd"], line("app", "one")+line("hosts", "two"); got != want {
-		t.Fatalf("list %q, want %q", got, want)
-	}
-}
-
 func TestAClustersPlanBringsItsOwnUserIntoTheList(t *testing.T) {
 	_, env := sopsProject(t, kubeRule, hostsRule)
 	root := env.Root()
@@ -605,13 +567,7 @@ func TestAClustersPlanBringsItsOwnUserIntoTheList(t *testing.T) {
 	seal(t, env, credentialOf("db"), credentialText("db", "two"))
 	seal(t, env, ingestList, listText("me:x\n"))
 
-	p, err := forCluster(root, "t", nil)
-	if err == nil {
-		err = p.WithIngestList(context.Background(), env)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := forSync(t, env, "t")
 	if len(p.Passwords.Made) != 0 {
 		t.Fatalf("made %v", p.Passwords.Made)
 	}

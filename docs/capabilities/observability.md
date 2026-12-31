@@ -47,26 +47,44 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 - **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<dns.infra.zone>` and `radar.<cluster>.<dns.infra.zone>`, and sign people in through your OpenID Connect provider. Without `dns.infra.provider`, sync makes no record or certificate for them, so state it ([DNS](../project/dns.md)).
 
-## 1. Add the stack to its cluster
+## 1. Name the cluster that holds the stack
 
 The cluster needs the shared Gateway, `infra:envoy-gateway`, with DNS and certificates first ([DNS and certificates](dns-and-certificates.md)), and volumes, from a data disk on its nodes. The ingest's sign-in runs on the shared Gateway, so a gateway of your own doesn't take its place.
 
-Name the cluster as the project's ingest, then add the stack to it:
+Name the cluster as the project's ingest:
 
 ```sh
 autark8s observability set --cluster <cluster>
-autark8s cluster component add <cluster> app:lgtm
 ```
 
-`observability set` gives each other cluster an Alloy that sends here, with a password it makes (step 6). This cluster gets its own Alloy, which writes to the stores beside it, with `app:lgtm`.
+It gives each other cluster an Alloy that sends here, with a password it makes (step 6). For this cluster it writes the stack's folder, `kubernetes/<cluster>/apps/lgtm/`, and names each thing the stack still waits for. Steps 2 to 4 go through them. Then sync, and the stack is listed, with the cluster's own Alloy, which writes to the stores beside it:
 
-Radar is optional. To add it:
+```sh
+autark8s cluster sync <cluster>
+```
+
+Commit and push, and Flux brings it up.
+
+**The stack waits for:**
+
+- the shared Gateway;
+- every file that `apps/lgtm/kustomization.yaml` and `configs/platform-monitoring/lgtm/kustomization.yaml` name. A line you take out is not waited for, such as the dead man's switch's or Grafana's client secret;
+- a value for every key of the Secrets among them;
+- your object store in place of the starter's example, in both files that hold it;
+- the list of the ingest's users, which sync makes (step 5);
+- another cluster of the project to stop listing an LGTM. A project runs one at a time, and nothing takes the old one out for you.
+
+While it waits, the cluster's other apps are untouched, and `autark8s check` passes and prints the same lines. A file you wrote is never written over. A line `lgtm` you take out comes back at the next sync: to run no stack there, state another ingest or none.
+
+**What the project's files can't show is not waited for,** and the stack's pods then wait or fail in the cluster: that the buckets exist, that the cluster has a default StorageClass and room on its data disk, and that sign-in works.
+
+**A stack that is not the platform's,** also one on a cluster of the project, is stated by its address: `autark8s observability set --url <address>`. You then put in each writer's password by hand (step 6).
+
+Radar is optional, and needs the stack listed. To add it:
 
 ```sh
 autark8s cluster component add <cluster> app:radar
 ```
-
-`app:lgtm` writes the stack's folder, `kubernetes/<cluster>/apps/lgtm/`, and the cluster's own Alloy, which waits for the stack. It prints every file to add and every value to change; the steps below go through them.
 
 The tenants are derived in `apps/lgtm/generated/`: the cluster itself, each cluster that sends signals, and the hosts, each with an Alertmanager config and its place in Grafana. Every command that writes a cluster's files keeps that folder in line, so a cluster that comes later needs no edit here. [Adding an observability tenant](../runbooks/add-an-observability-tenant.md) has the rest of its setup, a writer from another project, and what to do when a tenant goes.
 
@@ -114,7 +132,7 @@ To turn on Grafana's own admin login, for example before the provider works or w
 
 The ingest accepts one user per tenant, with the password that tenant's Alloy sends. The commands that set a writer up make its password and its user, so there is nothing to do here for this project's clusters and hosts:
 
-- **The list** is the Secret `lgtm/ingest-htpasswd`, in `ingest-htpasswd.sops.yaml`: one `<user>:{SHA}…` line per user. Envoy Gateway reads no other hash. `component add` makes it from the passwords there are; with none yet, the first writer's sync does.
+- **The list** is the Secret `lgtm/ingest-htpasswd`, in `ingest-htpasswd.sops.yaml`: one `<user>:{SHA}…` line per user. Envoy Gateway reads no other hash. The sync that lists the stack makes it from the passwords there are; with none yet, the stack waits for the first.
 - **Changing it needs an admin's key.** A command without one that made a password says so, and `autark8s cluster sync <cluster>` of the ingest's cluster brings in every writer.
 - **The list follows the writer's file.** To change a password, put a random one there with `sops edit`, such as `openssl rand -hex 32` prints, and sync the ingest's cluster. Never one you thought up: the list holds a fast, unsalted hash, which gives such a password away to whoever reads the list.
 - **A line a person added stays,** such as one for a writer from another project. Make it with `htpasswd -s -n <tenant>`, which asks for the password, a random one too, and prints the line.

@@ -110,7 +110,7 @@ func TestAMisspeltSectionOfTheSettingsRefusesWhatReadsTheIngest(t *testing.T) {
 		{"signal", "add", "ci", "traces", "--apply"},
 		{"signal", "remove", "ci", "logs", "--apply"},
 		{"signal", "list"},
-		{"component", "add", "ci", "app:lgtm"},
+		{"component", "add", "ci", "app:radar"},
 	} {
 		p.unchanged(t, func() {
 			if out, err := p.says(t, noTerminal(), append([]string{"cluster"}, args...)...); err == nil || err.Error() != want {

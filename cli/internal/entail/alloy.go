@@ -296,7 +296,7 @@ func (p *Plan) refuseAdditions(controllers, cluster string) error {
 		why = "it would run none without its credential, " + p.Alloy.Lacks
 	}
 	if p.Alloy.NoLGTM {
-		why = fmt.Sprintf("it would run none until it runs LGTM, which `autark8s cluster component add %s app:lgtm` adds", cluster)
+		return fmt.Errorf("the cluster %s adds to Alloy, and it would run none until it runs LGTM, which waits: take %s first, and put it back once `autark8s cluster sync %s` lists LGTM", cluster, added, cluster)
 	}
 	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s first", cluster, why, added)
 }

@@ -21,7 +21,7 @@ func Passwords(p entail.Passwords) []string {
 	if made := users(p.Made); made != "" {
 		switch {
 		case p.NoReceiver:
-			lines = append(lines, fmt.Sprintf("the ingest learns the password of %s when LGTM is added to %s: `autark8s cluster component add %s app:lgtm`", made, p.Ingest, p.Ingest))
+			lines = append(lines, fmt.Sprintf("the ingest learns the password of %s once %s runs LGTM: `autark8s cluster sync %s` says what LGTM waits for, and adds it", made, p.Ingest, p.Ingest))
 		case p.NoList || slices.Contains(p.Unopened, p.List):
 			lines = append(lines, fmt.Sprintf("the ingest does not accept %s yet, as no key here opens %s: an admin brings the password in with `autark8s cluster sync %s`", made, strings.Join(p.Unopened, ", "), p.Ingest))
 		}

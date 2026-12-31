@@ -2,7 +2,7 @@ Status: approved 2026-12-31
 
 # LGTM comes with the ingest: scenarios
 
-Iteration 11 of [the plan](../design.md#11-lgtm-comes-with-the-ingest). What was decided about it is in [the decisions](../decisions.md#lgtm). ★ marks the critical scenarios, to be read one by one: a mistake there breaks a cluster's apps, starts a second stack, or changes a project that asked for nothing.
+Iteration 11 of [the plan](../design.md#iterations). What was decided about it is in [the decisions](../../../observability/observability.md#how-lgtm-comes-to-its-cluster). ★ marks the critical scenarios, to be read one by one: a mistake there breaks a cluster's apps, starts a second stack, or changes a project that asked for nothing.
 
 - **`mon`** is the cluster the project's ingest names. `prod` is another cluster that sends to it.
 - **The stack** is LGTM. **Its folder** is `kubernetes/mon/apps/lgtm/`, with its alert rules in `kubernetes/mon/configs/platform-monitoring/lgtm/`.

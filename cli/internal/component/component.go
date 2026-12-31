@@ -149,7 +149,6 @@ var all = []Component{
 	externalSecrets,
 	forgejo,
 	imageAutomation,
-	lgtm,
 	openBao,
 	radar,
 	zot,

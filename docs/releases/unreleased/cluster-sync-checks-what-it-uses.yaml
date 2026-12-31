@@ -1,7 +1,7 @@
 component: Changed
 kind: cli
 body: |-
-  `autark8s cluster sync`, also with `--check` and `--files-only`, now checks what it uses of every file it makes a cluster's files from, and stops before it changes anything. `cluster signal add` and `remove`, `component add <cluster> app:lgtm`, and `observability set` and `unset` check the same, the last two for every cluster on Flux. `cluster add` checks it for the new cluster, before it verifies a release or makes a secret.
+  `autark8s cluster sync`, also with `--check` and `--files-only`, now checks what it uses of every file it makes a cluster's files from, and stops before it changes anything. `cluster signal add` and `remove`, and `observability set` and `unset` check the same, the last two for every cluster on Flux. `cluster add` checks it for the new cluster, before it verifies a release or makes a secret.
 
   They refuse:
 
