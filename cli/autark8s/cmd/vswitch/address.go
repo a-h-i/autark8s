@@ -31,7 +31,7 @@ func addressAddCommand() *cobra.Command {
 		Use:   "add <vswitch> <cluster> <address>...",
 		Short: "Give a cluster on a vSwitch public address blocks",
 		Long: "Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. " +
-			"A block the cluster already has is named and left. A block that is not an aligned IPv4 block inside a subnet of the vSwitch is refused, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.\n\n" +
+			"A block the cluster already has is named and left. A block is refused when it breaks an address rule, such as holding the gateway or overlapping another cluster's block, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.\n\n" +
 			"The file is written anew: its spacing, comments and order may change.",
 		Example:           "  autark8s vswitch address add public small 192.0.2.2/32 192.0.2.8/30",
 		Args:              cobra.MinimumNArgs(3),

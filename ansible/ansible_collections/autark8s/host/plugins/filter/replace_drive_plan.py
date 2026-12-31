@@ -601,9 +601,13 @@ class _FillPlan(_Plan):
                 f"The volume group {group} has no active volume. If one is missing, {BY_HAND}#3-the-provider-replaces-the-drive says how to start it."
             )
         lines.append("Then:")
-        if self.new not in self.drives:
-            gone = next(drive for drive in self.drives if drive != good)
-            lines.append(f"  in topology/hosts/{self.host}.yaml, put {self.new} in the place of {gone}")
+        # The array takes the names `host pull` writes, whichever it has now.
+        offered = self._offered()
+        replaced = next(drive for drive in self.drives if drive != good)
+        for held, drive in ((replaced, self.new), (good, good)):
+            name = offered[self.reading["links"][drive]]
+            if held != name:
+                lines.append(f"  in topology/hosts/{self.host}.yaml, put {name} in the place of {held}")
         return [
             *lines,
             f"  autark8s host pull {self.host}",

@@ -276,7 +276,9 @@ Without `--modules` and `--tag` it takes this CLI's release. Given the modules o
 
 The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.
 
-In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
+Without `--api-hostname` the API's name is `k8s.<name>.<dns.infra.zone>`.
+
+In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing.
 
 ```text
 autark8s cluster add <name> [flags]
@@ -293,7 +295,7 @@ autark8s cluster add <name> [flags]
 **Options**
 
 ```text
-      --api-hostname string         the DNS name of the cluster's API
+      --api-hostname string         the DNS name of the cluster's API (default: k8s.<name>.<dns.infra.zone>)
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
       --digest string               the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release
@@ -3158,7 +3160,7 @@ Give a cluster on a vSwitch public address blocks
 
 **Synopsis**
 
-Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block that is not an aligned IPv4 block inside a subnet of the vSwitch is refused, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
+Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block is refused when it breaks an address rule, such as holding the gateway or overlapping another cluster's block, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
 
 The file is written anew: its spacing, comments and order may change.
 

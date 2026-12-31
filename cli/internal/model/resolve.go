@@ -195,6 +195,9 @@ func (c *Cluster) addressBlocks() ([]topology.AddressBlock, error) {
 		if fault == nil {
 			fault = topology.CheckParts(rel, raw, "provider_id", "vlan", "subnets", "clusters")
 		}
+		if fault == nil {
+			fault = topology.CheckVSwitchFile(rel, raw)
+		}
 		if fault != nil && v.Clusters[c.name] {
 			return nil, fault
 		}
