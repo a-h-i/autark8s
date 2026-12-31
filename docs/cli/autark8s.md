@@ -244,6 +244,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
 * [autark8s cluster bootstrap](#autark8s-cluster-bootstrap)	 - Install what a new cluster needs before Flux can run, and hand it to Flux
 * [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
+* [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
@@ -441,6 +442,97 @@ autark8s cluster component add <cluster> <component> [flags]
 **SEE ALSO**
 
 * [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
+
+## autark8s cluster dns
+
+Say how a cluster writes its DNS
+
+**Options**
+
+```text
+  -h, --help   help for dns
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
+
+## autark8s cluster dns writer
+
+Give a cluster what it writes its zones with
+
+**Options**
+
+```text
+  -h, --help   help for writer
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
+* [autark8s cluster dns writer add](#autark8s-cluster-dns-writer-add)	 - Give a cluster its DNS writer at a provider, or replace its credentials
+
+## autark8s cluster dns writer add
+
+Give a cluster its DNS writer at a provider, or replace its credentials
+
+**Synopsis**
+
+Writes the credentials that external-dns and the certificates' DNS-01 solver of the cluster use at the provider to `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, encrypted, and the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A file that is there is replaced, also one made by hand. The provider can be left out when the cluster writes its zones at one alone.
+
+The provider's driver says which credentials it takes. In a terminal the command asks for them, and shows nothing of what you type. `--credentials` takes them as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. `--same-credentials` copies the project's own, which needs an admin's age key; in production give a cluster credentials of its own, with fewer rights.
+
+`--writer` states the identity that sync grants the cluster's zones to, in `dns.writers` of the topology file, whose comments and layout may change. Leave it out for a writer that has its rights already, and for a Route 53 role. With only `--writer`, a cluster that has its credentials keeps them.
+
+It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and a driver too old to say what it takes. It does not ask the provider whether the credentials work.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s cluster dns writer add <cluster> [<provider>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster dns writer add ci main
+  autark8s cluster dns writer add ci main --credentials writer.yaml
+  secret-tool lookup dns ci | autark8s cluster dns writer add ci main --credentials - --apply
+  autark8s cluster dns writer add ci main --writer arn:aws:iam::123456789012:user/autark8s-ci
+```
+
+**Options**
+
+```text
+      --apply                make the change without asking; outside a terminal the change is made only with it
+      --credentials string   the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them
+  -h, --help                 help for add
+      --same-credentials     copy the project's own credentials for the provider
+      --writer string        the identity that sync grants the cluster's zones to, in the form the driver takes
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
 
 ## autark8s cluster kubeconfig
 

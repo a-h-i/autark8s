@@ -7,9 +7,9 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 1. **State it in `autark8s.yaml`,** once for the project: the providers and app zones under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Then set your domain and the provider that serves it: `autark8s dns infra set --zone infra.example.com --provider main`. Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
 2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
 3. **Pin each provider's driver** in `mise.toml`, make its credentials file, and fill it in ([below](#the-drivers-and-their-credentials)).
-4. **State it in the cluster's file:** the app zones it writes, the writer it writes them as, and the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
-5. **Run the dry run,** `autark8s cluster sync <cluster>`. It shows each change to the DNS by zone, the files that would change and OpenTofu's plan. It names the writer file the cluster lacks: `dns: no external-dns or DNS-01 solver for <provider>: it has no kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml …`.
-6. **Make the writer file** ([below](#the-clusters-records-and-certificates)), then run `autark8s cluster sync <cluster> --apply`.
+4. **State it in the cluster's file:** the app zones it writes, and the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
+5. **Give the cluster its writer:** `autark8s cluster dns writer add <cluster> <provider>` ([below](#the-clusters-writer)).
+6. **Run the dry run,** `autark8s cluster sync <cluster>`. It shows each change to the DNS by zone, the files that would change and OpenTofu's plan. Then run it again with `--apply`.
 7. **Commit and push.** Flux applies the files.
 
 ## What sync makes and leaves behind
@@ -94,7 +94,7 @@ certificates:
   issuers: [letsencrypt-dns01] # issuers from autark8s.yaml's certificates.issuers (or selfsigned)
 ```
 
-- **`dns.writers.<provider>`** is an identity you made at the provider for the cluster, in the form its driver takes: an Azure service principal's object id, an IAM user's ARN, a Google service account's email. Sync grants it each zone the cluster writes at that provider, and never revokes a grant.
+- **`dns.writers.<provider>`** is an identity you made at the provider for the cluster, in the form its driver takes: an Azure service principal's object id, an IAM user's ARN, a Google service account's email. `autark8s cluster dns writer add` writes it. Sync grants it each zone the cluster writes at that provider, and never revokes a grant.
 
 ## The drivers and their credentials
 
@@ -105,7 +105,7 @@ Pin each driver in `mise.toml` with the project's other tools, then `mise instal
 autark8s-dns-route53 = "github:a-h-i/autark8s"
 
 [tools.autark8s-dns-route53]
-version = "0.2"
+version = "0.3"
 version_prefix = "adi/drivers/route53/v"
 matching_regex = "^autark8s-dns-route53-"
 ```
@@ -135,7 +135,7 @@ Driver: `route53`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 | `web_identity_token_file` | credentials | With `role_arn`: path to an OIDC token file trusted by the role                          |
 
 - **Permissions:** on every hosted zone, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on every user. Optionally also allow `iam:GetAccountAuthorizationDetails` to list grants in fewer calls; without it the driver falls back to listing each user's inline policies.
-- **Writer identity:** an IAM user's full ARN (roles are refused). Each grant is an inline policy `autark8s-dns-route53-<zone id>` (IAM allows up to 2,048 characters of inline policies per user, about 7 zones).
+- **Writer identity:** an IAM user's full ARN. A role is refused: leave `--writer` out, and give the role its rights at AWS. Each grant is an inline policy `autark8s-dns-route53-<zone id>` (IAM allows up to 2,048 characters of inline policies per user, about 7 zones).
 
 **Azure DNS**
 
@@ -167,7 +167,7 @@ Driver: `google`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 
 **RFC 2136**
 
-Driver: `rfc2136`, pinned with `version = "0.1"`. Works with any server supporting TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are managed on the server itself.
+Driver: `rfc2136`, pinned with `version = "0.2"`. Works with any server supporting TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are managed on the server itself.
 
 | Key              | In          | Meaning                                                                     |
 | ---------------- | ----------- | --------------------------------------------------------------------------- |
@@ -178,7 +178,7 @@ Driver: `rfc2136`, pinned with `version = "0.1"`. Works with any server supporti
 | `tsig_algorithm` | credentials | `hmac-sha256`, `hmac-sha384`, or `hmac-sha512` (`hmac-sha512` when omitted) |
 
 - **Server setup:** allow the key both zone transfer (AXFR) and dynamic update over TCP, and keep server and client clocks within 5 minutes.
-- **Writer identity:** omit `dns.writers` and create a separate per-cluster TSIG key on the server scoped to that cluster's zone or subdomain.
+- **Writer identity:** none: leave `--writer` out, and create a separate per-cluster TSIG key on the server scoped to that cluster's zone or subdomain.
 
 <!-- /tabs -->
 
@@ -188,17 +188,44 @@ For protocol internals and writing a custom driver, see [adi/README.md](../../ad
 
 ## The cluster's records and certificates
 
-A cluster's apps get names and certificates in its zones once the cluster has the writer's credentials, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Until then the dry run names the file it lacks, and the provider gets nothing in the cluster. Make it with the keys of the driver's credentials, for the identity in `dns.writers.<provider>`:
+A cluster's apps get names and certificates in its zones once the cluster has the writer's credentials, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Until then the dry run names the file it lacks, and the provider gets nothing in the cluster.
+
+### The cluster's writer
+
+Make an identity for the cluster at the provider, with a credential of its own, then add it:
+
+```sh
+autark8s cluster dns writer add ci main
+```
+
+It asks for the identity that sync grants the zones to, and for the credentials the provider's driver takes. What you type of them is not shown. It then shows what it would write, and asks. After the yes, the cluster has the encrypted file and the files sync makes from it ([below](#what-sync-writes-for-the-writer)), and `dns.writers.<provider>`. Run `autark8s cluster sync <cluster>` next, which grants the identity its zones.
+
+| You want to                                                | Do                                                                                                                                |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Give the credentials from a file of your own               | `--credentials writer.yaml`, one JSON or YAML mapping of the driver's names to values. Delete the file afterwards.                |
+| Pipe them in from a secret tool, with no question asked    | `<tool> \| autark8s cluster dns writer add ci main --credentials - --apply`                                                       |
+| State the identity, or change it, and keep the credentials | `--writer <identity>`                                                                                                             |
+| Rotate the credentials                                     | Run the command again. It replaces the file, also one made by hand, and keeps the identity.                                       |
+| Try it with the project's own credentials                  | `--same-credentials`, as an admin. The cluster then has all the project's rights at the provider: in production, give it its own. |
+
+- **The names it takes are the driver's:** those marked `credentials` in the [driver reference](#built-in-driver-reference), and it lists them when one is wrong. Give one type of credential, whole.
+- **A credential that is a file,** such as Google's `credentials_json`, is asked for as the file's path. In a mapping it is the file's text as one string.
+- **It doesn't try the credentials at the provider.** A wrong one shows in the logs of the cluster's `external-dns-<provider>`.
+- **It is refused** for a provider the cluster writes no zone at, and `--writer` for a driver that [can't grant](#when-a-driver-lacks-a-capability).
+
+For `rfc2136`, which takes no `--writer`, the writer is a TSIG key of the cluster's own that the server lets transfer and update the zone. In a zone clusters share, limit it to the cluster's names in the server's update policy, such as BIND's `update-policy { grant <key> subdomain <cluster>.<dns.infra.zone> ANY; };`, so one cluster can't write another's names.
+
+### The writer by hand
+
+`cluster dns writer add` needs a driver that speaks ADI 1.2: the built-in ones from 0.3, and `rfc2136` from 0.2. For an older one, or one of your own that can't say what it takes, make the file with the keys of the driver's credentials:
 
 ```sh
 autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml access_key_id secret_access_key
 ```
 
-Fill it in with the `sops edit` command it prints, then run `autark8s cluster sync <cluster> --apply`.
+Fill it in with the `sops edit` command it prints, state the identity in `dns.writers.<provider>`, then run `autark8s cluster sync <cluster> --apply`.
 
-For `rfc2136`, which takes no `dns.writers`, the writer is a TSIG key of the cluster's own that the server lets transfer and update the zone. In a zone clusters share, limit it to the cluster's names in the server's update policy, such as BIND's `update-policy { grant <key> subdomain <cluster>.<dns.infra.zone> ANY; };`, so one cluster can't write another's names.
-
-Sync then writes:
+### What sync writes for the writer
 
 - **For each provider the cluster has a writer file for, an external-dns,** limited to the zones the cluster writes at that provider, or to `<cluster>.<dns.infra.zone>` in an infra zone shared with other clusters. It writes the Gateway's names. `bridge.yaml` and `external-dns-<provider>` go in `controllers/generated/`.
 - **For each issuer the cluster opts into under [`certificates.issuers`](topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`, a `ClusterIssuer/<name>`** in `configs/generated/clusterissuers.yaml` (sorted by name, with `generated` listed in `configs/kustomization.yaml`). Predefined `selfsigned` renders even without a DNS writer file. Adding a new ACME issuer to `autark8s.yaml` later requires opting existing clusters into it in `topology/clusters/<cluster>.yaml`.

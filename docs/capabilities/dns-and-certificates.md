@@ -57,13 +57,13 @@ In `autark8s.yaml`, once for every cluster:
 
 ## 3. Write the credentials
 
-Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when the cluster also opts into an ACME issuer in `topology/clusters/<cluster>.yaml`, its standalone ADI bridge and ACME `ClusterIssuer`s, once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
+Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when the cluster also opts into an ACME issuer in `topology/clusters/<cluster>.yaml`, its standalone ADI bridge and ACME `ClusterIssuer`s, once that file exists. This command asks for the credentials the provider's driver takes, and writes the file ([DNS](../project/dns.md#the-clusters-writer)):
 
 ```sh
-autark8s secret new --k8s-secret external-dns/dns-<provider> kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml <key>...
+autark8s cluster dns writer add <cluster> <provider>
 ```
 
-It prints the `sops edit` command. No value passes through your shell history or a plain file.
+What you type is not shown, and no value passes through your shell history or a plain file.
 
 ## 4. Sync, push and check
 
