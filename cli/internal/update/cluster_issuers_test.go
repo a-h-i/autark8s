@@ -132,11 +132,15 @@ func TestClusterIssuersRefusesModifiedOrUnexpectedLegacyPatch(t *testing.T) {
 			root := t.TempDir()
 			write(t, root, "autark8s.yaml", "certificates:\n  issuers:\n    letsencrypt-dns01:\n      acme:\n        server: https://acme-v02.api.letsencrypt.org/directory\n        challenge: dns01\n")
 			writeClusterEntry(t, root, "obs")
-			write(t, root, "kubernetes/obs/configs/generated/clusterissuer-patch.yaml", tc.body)
+			patch := "kubernetes/obs/configs/generated/clusterissuer-patch.yaml"
+			write(t, root, patch, tc.body)
 
 			_, err := (update.ClusterIssuers{}).Apply(update.Env{Root: root})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			if got := read(t, root, patch); got != tc.body {
+				t.Errorf("the patch was changed:\n%s", got)
 			}
 		})
 	}
