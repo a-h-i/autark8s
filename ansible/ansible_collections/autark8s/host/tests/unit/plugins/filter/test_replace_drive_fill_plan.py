@@ -47,9 +47,9 @@ class Planned(ServerInUse):
         self.tick(1)
         return self.plan(new)
 
-    def also_named(self, link):
-        """Gives the new drive one more name under /dev/disk/by-id."""
-        os.symlink("../../vdc", os.path.join(self.root, "dev/disk/by-id", link))
+    def also_named(self, link, disk="vdc"):
+        """Gives a drive, the new one unless named, one more name under /dev/disk/by-id."""
+        os.symlink(f"../../{disk}", os.path.join(self.root, "dev/disk/by-id", link))
         return link
 
     def refused(self, new=NEW, **given):
@@ -133,10 +133,22 @@ def test_a_fill_under_another_name_says_to_record_the_name_host_pull_writes(serv
     ]
 
 
-def test_a_new_drive_that_the_host_file_has_under_another_name_keeps_that_name(server):
+@pytest.mark.parametrize("started", [NEW, "wwn-0x5000"])
+def test_another_name_of_the_new_drive_in_the_host_file_is_to_be_replaced_by_the_one_host_pull_writes(server, started):
     server.storage = STORAGE | {"arrays": {"system": {"drives": [GOOD, server.also_named("wwn-0x5000")]}}}
+    end = server.filled(started)["end"]
+    assert [line for line in end if "in the place of" in line] == [
+        f"  in topology/hosts/m.yaml, put {NEW} in the place of wwn-0x5000"
+    ]
+
+
+def test_another_name_of_the_good_drive_in_the_host_file_is_to_be_replaced_too(server):
+    server.storage = STORAGE | {"arrays": {"system": {"drives": [server.also_named("wwn-0x1000", "vda"), OLD]}}}
     end = server.filled()["end"]
-    assert MAY_REBOOT in end and not any("in the place of" in line for line in end)
+    assert [line for line in end if "in the place of" in line] == [
+        f"  in topology/hosts/m.yaml, put {NEW} in the place of {OLD}",
+        f"  in topology/hosts/m.yaml, put {GOOD} in the place of wwn-0x1000",
+    ]
 
 
 def test_a_host_whose_system_is_on_one_drive_is_refused(server):
