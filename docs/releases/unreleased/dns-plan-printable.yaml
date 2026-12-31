@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s cluster sync` printed what a DNS provider holds, a record's values, a marked record's name and a marker's owner, as it came. Whoever can write a zone that a cluster's sync lists, another cluster's DNS writer in a shared zone for one, could put terminal control characters in a record and so erase or forge lines of the plan on the admin's terminal. Such a character now shows as `?`.
+custom:
+  Title: |-
+    `autark8s cluster sync` shows a DNS record's control characters as `?`.
