@@ -31,6 +31,7 @@ A host is mirrored when `storage.system.on` in its host file names an array. The
   - **A repair, which does no judging,** writes with `grub2-install` what the check names, one drive at a time, and checks again. A drive it can't write is skipped and named, and the other one is written all the same.
   - `autark8s-boot-loaders.service` runs the repair at each boot, so it also follows a plain `dnf update`. `autark8s host configure` and `host update` start it too. It only reports UEFI's files: `dnf` keeps those current, and putting them back needs the network. The two commands do that with `dnf reinstall`.
   - The dry run of `host configure` shows what is not current.
+  - **The service comes with `host configure` and `host update`, not with the install.** `host install` ends while the initramfs waits for the passphrase, so the role can't run there. The install leaves both boot loaders as their packages have them.
   - A member that is gone from the arrays is not under `/boot`, and fails nothing.
   - **`host prove mirror` sees less than the check:** it compares only the files in `/boot`, so it doesn't warn when an update changes nothing but `kernel.img`, of which the core image is made.
   - It doesn't watch the package's files, and doesn't run at shutdown: a write that a power-off cuts short is the one thing that can break a loader that worked.

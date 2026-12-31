@@ -52,7 +52,20 @@ hosts:
       ansible_ssh_common_args: -F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes
       ansible_python_interpreter: /usr/bin/python3
 EOF
+  one_boot_loader || return
   podman exec "$host_id" sh -c 'until systemctl is-active -q sshd; do sleep 0.1; done'
+}
+
+# one_boot_loader: the host has a drive under /boot without the BIOS boot partition of a host with both boot loaders.
+one_boot_loader() {
+  podman exec -i "$host_id" sh -c 'cat >/usr/local/bin/lsblk && chmod +x /usr/local/bin/lsblk' <<'EOF'
+#!/bin/sh
+case "$*" in
+  "-snrpo NAME,TYPE "*) printf '%s\n' '/dev/test-drive2 part' '/dev/test-drive disk' ;;
+  "-nrpo NAME,PARTTYPE,START /dev/test-drive") printf '%s\n' '/dev/test-drive  ' '/dev/test-drive1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b 2048' ;;
+  *) exec /usr/bin/lsblk "$@" ;;
+esac
+EOF
 }
 
 # assert_in_test_host: fails unless Ansible's tasks on host-1 run in the container, and not on this machine.
