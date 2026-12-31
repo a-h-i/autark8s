@@ -125,7 +125,7 @@ yq -N 'select(.kind == "StorageClass") | .metadata.name' kubernetes/<cluster>/co
 ```
 
 - Name the class in the claim. A class's name says what it is: `nvme-encrypted`, `ssd-raid1`.
-- A volume lives on one node's disk, so its pod always runs on that node. Data that must survive a host is replicated by the app or the operator, not by the volume.
+- A volume lives on one node's disk, so its pod always runs on that node. Data that must survive a host is replicated by the app or the operator, not by the volume. [An app's data](../concepts/app-data.md) helps you choose how.
 - Clusters can have different classes. Set the class in each cluster's folder (step 7) when they differ.
 
 ## 7. In each cluster
