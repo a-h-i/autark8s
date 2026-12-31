@@ -61,7 +61,7 @@ sync_files
 # The ingest's cluster gets LGTM once it has the gateway and what the folder of LGTM waits for.
 autark8s cluster component add obs infra:envoy-gateway
 lgtm=kubernetes/obs/apps/lgtm
-sed -i 's/s3\.region-1\.example\.com/s3.journey.example.net/; s/example-observability-/journey-/' "$lgtm/object-storage.yaml" "$lgtm/object-storage-egress.yaml"
+use_store
 lgtm_secret() {
   autark8s secret new --k8s-secret "lgtm/$1" "$lgtm/$1.sops.yaml" "${@:2}"
   fill_secret "$lgtm/$1.sops.yaml" "${@:2}"
