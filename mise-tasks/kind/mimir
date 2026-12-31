@@ -121,19 +121,19 @@ yq --expression 'select((.metadata.namespace == "lgtm" or (.kind == "Namespace" 
   and (.apiVersion | test("^gateway\.") | not)
   and ((.kind != "HelmRelease" and .kind != "OCIRepository") or .metadata.name == "mimir"))' "$work/all.yaml" >"$work/mimir.yaml"
 # Flux substitutes the cluster's settings into all that doesn't turn it off.
+build "$project/settings" >"$work/settings.yaml"
+cat "$project/cluster-vars.yaml" >>"$work/settings.yaml"
 vars=()
-mapfile -t vars < <({
-  kustomize build "$project/settings"
-  echo ---
-  cat "$project/cluster-vars.yaml"
-} | yq -N -r --expression 'select(.kind == "ConfigMap") | .data | to_entries | .[] | .key + "=" + .value')
+# yq looks for a file named - where it reads its input from a pipe, so it gets a file.
+mapfile -t vars < <(yq -N -r --expression 'select(.kind == "ConfigMap") | .data | to_entries | .[] | .key + "=" + .value' "$work/settings.yaml")
 disabled='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
-yq --expression "select($disabled | not)" "$work/mimir.yaml" | env "${vars[@]}" flux envsubst --strict >"$work/substituted.yaml"
+# flux and flux-operator read files where they run.
+yq --expression "select($disabled | not)" "$work/mimir.yaml" | (cd "$work" && env "${vars[@]}" flux envsubst --strict) >"$work/substituted.yaml"
 yq --expression "select($disabled)" "$work/mimir.yaml" >"$work/as-written.yaml"
 # The periods each store keeps, which the Flux Operator renders in a cluster.
 yq --expression 'select(.kind == "ResourceSet" and .metadata.name == "retention")' "$work/all.yaml" >"$work/rset.yaml"
 yq --expression 'select(.kind == "ResourceSetInputProvider" and .metadata.name == "retention")' "$work/all.yaml" >"$work/inputs.yaml"
-flux-operator build rset -f "$work/rset.yaml" --inputs-from-provider "$work/inputs.yaml" >"$work/retention.yaml"
+(cd "$work" && flux-operator build rset -f rset.yaml --inputs-from-provider inputs.yaml) >"$work/retention.yaml"
 
 step "Mimir is installed with the sample project's config"
 kubectl create namespace lgtm >/dev/null
