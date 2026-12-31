@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-31
 
 # 3 · The schedule and its alert: scenarios
 

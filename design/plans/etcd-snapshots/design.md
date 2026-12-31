@@ -1,6 +1,6 @@
 # Design
 
-Status: approved 2026-12-31; "The schedule" waits for the maintainer's yes
+Status: approved 2026-12-31
 
 What is wanted and why is in [outline.md](outline.md), and what was decided in [decisions.md](decisions.md).
 
@@ -69,6 +69,7 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
    - **Shown by:** scheduled snapshots arrive, one is downloaded and restored, and the alert fires when the job is broken.
    - **Brings** a step for a snapshot off the hosts before risky work: the scheduled job, run by hand.
    - **Watch:** the job [stays off the control planes](#how-the-job-reaches-the-talos-api).
+   - **Closed by** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
    - **The walk** checks that the pages agree with each other, and notes every step that is copied by hand, looked up elsewhere or easy to get wrong.
