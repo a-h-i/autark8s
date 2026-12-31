@@ -1,7 +1,7 @@
 component: Fixed
 kind: cluster
 body: |-
-  Alloy dropped a batch of logs after 10 attempts, about 6 minutes, when the ingest was down or could not be reached. The audit log is among those logs. It now tries until the ingest answers, on every cluster, the ingest's own included. Logs are still lost when Alloy restarts during the outage, when a log file is rotated twice before Alloy gets to it, and while the ingest refuses the password.
+  Alloy dropped a batch of logs after 10 attempts, about 6 minutes, when the ingest was down or could not be reached. The audit log is among those logs. It now tries until the ingest answers, on every cluster, the ingest's own included. Logs are still lost when Alloy restarts during the outage, when they are gone from the node before Alloy gets to them, such as a log file rotated twice, and when the ingest refuses them, for a wrong password for example.
 custom:
   Title: |-
     A cluster's logs wait for an ingest that is down, however long that takes.
