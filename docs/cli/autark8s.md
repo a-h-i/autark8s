@@ -1101,6 +1101,7 @@ Say what serves the project's DNS
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+* [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
 
 ## autark8s dns infra
 
@@ -1121,17 +1122,17 @@ Say which domain the clusters' names are under, and what serves it
 **SEE ALSO**
 
 * [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
-* [autark8s dns infra set](#autark8s-dns-infra-set)	 - Set the project's domain and the provider that serves it
+* [autark8s dns infra set](#autark8s-dns-infra-set)	 - Set the project's domain, the provider that serves it and the zone it is delegated from
 
 ## autark8s dns infra set
 
-Set the project's domain and the provider that serves it
+Set the project's domain, the provider that serves it and the zone it is delegated from
 
 **Synopsis**
 
-Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. A flag you leave out keeps its value.
+Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. `--parent` is the zone above the domain that `cluster sync` delegates the domain's zone from, when it makes that zone: a parent that `dns.zones` lacks is added at the domain's provider. A flag you leave out keeps its value.
 
-It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. It writes no cluster's files: it ends with the clusters to sync. When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.
+It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. `--parent` is also refused when the provider's driver can't make zones. It writes no cluster's files: it ends with the clusters to sync. When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
 
@@ -1144,6 +1145,7 @@ autark8s dns infra set [flags]
 ```text
   autark8s dns infra set --zone infra.example.com
   autark8s dns infra set --provider main
+  autark8s dns infra set --parent example.com
   autark8s dns infra set --zone infra.example.com --provider main --apply
 ```
 
@@ -1152,6 +1154,7 @@ autark8s dns infra set [flags]
 ```text
       --apply             make the change without asking; outside a terminal the change is made only with it
   -h, --help              help for set
+      --parent string     the zone above the domain that it is delegated from, such as example.com
       --provider string   the entry of dns.providers that serves the domain
       --zone string       the domain the clusters' names are under, such as infra.example.com
 ```
@@ -1165,6 +1168,71 @@ autark8s dns infra set [flags]
 **SEE ALSO**
 
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+
+## autark8s dns zone
+
+Say which zones the project's apps get names in, and what serves them
+
+**Options**
+
+```text
+  -h, --help   help for zone
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
+* [autark8s dns zone add](#autark8s-dns-zone-add)	 - Add a zone that clusters can name their apps in
+
+## autark8s dns zone add
+
+Add a zone that clusters can name their apps in
+
+**Synopsis**
+
+Adds `<zone>` to `dns.zones` in `autark8s.yaml`, served by the entry of `dns.providers` that `--provider` names. A project with one provider needs no `--provider`; with several, a terminal asks for it.
+
+A zone without `--parent` exists at the provider already. With `--parent`, `cluster sync` makes the zone and delegates it from the parent, for a cluster that names it in `dns.app_zones`. A parent that `dns.zones` lacks is added at the same provider, and is taken to exist there.
+
+It refuses a provider the project does not have, a zone that is stated with another provider or parent, a parent that is not above the zone, and `--parent` when the provider's driver can't make zones.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns zone add <zone> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns zone add example.com --provider main
+  autark8s dns zone add apps.example.com --provider main --parent example.com --apply
+```
+
+**Options**
+
+```text
+      --apply             make the change without asking; outside a terminal the change is made only with it
+  -h, --help              help for add
+      --parent string     the zone above it that sync delegates it from, such as example.com
+      --provider string   the entry of dns.providers that serves the zone; needed when the project has several
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
 
 ## autark8s doctor
 
