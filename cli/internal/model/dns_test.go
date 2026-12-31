@@ -7,19 +7,16 @@ package model
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
-const twoProviders = `dns:
-  infra: { zone: infra.example.com, provider: main }
-  providers:
-    main: { driver: rfc2136, credentials: dns/main.sops.yaml }
-    other: { driver: rfc2136, credentials: dns/other.sops.yaml }
-  zones:
-    apps.example.com: { provider: main }
+const twoProviders = `dns: { infra: { zone: infra.example.com, provider: main },
+providers: { main: { driver: rfc2136, credentials: dns/main.sops.yaml }, other: { driver: rfc2136, credentials: dns/other.sops.yaml } },
+zones: { apps.example.com: { provider: main } } }
 `
 
 // withClusters is a project with these settings and the clusters demo and ci, demo with the lines of its topology file.
@@ -45,7 +42,7 @@ func TestSettingTheProviderKeepsAWriterThatAnAppZoneStillWrites(t *testing.T) {
 	if err := s.Save(); err != nil {
 		t.Fatal(err)
 	}
-	holds(t, root, "dns:\n  infra: { zone: infra.example.com, provider: other }\n  providers:\n    main: { driver: rfc2136, credentials: dns/main.sops.yaml }\n    other: { driver: rfc2136, credentials: dns/other.sops.yaml }\n  zones:\n    apps.example.com: { provider: main }\n")
+	holds(t, root, strings.Replace(twoProviders, "provider: main }", "provider: other }", 1))
 }
 
 func TestSettingTheZoneRefusesEveryClusterItWouldStop(t *testing.T) {
