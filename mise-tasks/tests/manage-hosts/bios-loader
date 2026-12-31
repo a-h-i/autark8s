@@ -1,0 +1,145 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the bios_loader role's script"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/bios_loader/files/bios-loader.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-bios-loader"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for the bios_loader role's script, on two drives that are files, with a stub grub2-install that writes what the real one does.
+# tests/host-vm/install runs the script with the real one.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
+  export HERE=$BATS_TEST_TMPDIR
+  package=$HERE/package installed=$HERE/installed script=$HERE/bios-loader
+  mkdir -p stubs "$package" "$installed" by-id
+  sed -e "s|/usr/lib/grub/i386-pc|$package|; s|/boot/grub2/i386-pc|$installed|; s|/dev/disk/by-id|$HERE/by-id|" \
+    "$repo/ansible/ansible_collections/autark8s/host/roles/bios_loader/files/bios-loader.sh" >"$script"
+  ln -s ../sda by-id/ata-ONE
+  ln -s ../sda by-id/wwn-0x1
+  ln -s ../sdb by-id/ata-TWO
+  echo 34 >start
+  : >calls
+
+  cat >stubs/findmnt <<'STUB'
+#!/usr/bin/env bash
+echo /dev/md126
+STUB
+  cat >stubs/lsblk <<'STUB'
+#!/usr/bin/env bash
+if [[ $1 == -s* ]]; then
+  printf '%s\n' "/dev/md126 raid1" "$HERE/sda2 part" "$HERE/sda disk" "$HERE/sdb2 part" "$HERE/sdb disk"
+else
+  printf '%s\n' "$3  " "${3}4 21686148-6449-6e6f-744e-656564454649 $(<"$HERE/start")" "${3}2 0fc63daf-8483-4772-8e79-3d69d8477de4 526336"
+fi
+STUB
+  # grub2-install: copies the modules and boot.img, makes core.img of the images, and writes the drive's boot code and core image.
+  cat >stubs/grub2-install <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$HERE/calls"
+drive=$2
+cp "$HERE"/package/{normal.mod,boot.img} "$HERE/installed/"
+{ head -c 1024 /dev/zero; cat "$HERE"/package/{kernel,diskboot,lzma_decompress}.img; head -c 600 /dev/zero; } >"$HERE/installed/core.img"
+[[ $drive != "$HERE/${BROKEN:-none}" ]] || { echo "grub2-install: error: cannot open $drive" >&2; exit 1; }
+python3 -I - "$drive" "$HERE/installed/core.img" <<'PY'
+import sys
+drive, core = sys.argv[1:]
+code = bytearray(440)
+code[92:100] = (34).to_bytes(8, "little")
+code[200:204] = b"GRUB"
+open(drive, "wb").write(code)
+image = bytearray(open(core, "rb").read())
+image[500:502] = b"\x23\x00"
+image[528:530] = b"\x07\x01"
+open(drive + "4", "wb").write(image + bytes(4096))
+PY
+STUB
+  chmod +x stubs/*
+  PATH=$HERE/stubs:$PATH
+  release 1
+  bash "$script"
+  : >calls
+}
+
+# release <n>: the package becomes this release of GRUB.
+release() {
+  local file
+  for file in normal.mod boot.img kernel.img diskboot.img lzma_decompress.img; do
+    echo "$file of release $1" >"$package/$file"
+  done
+}
+
+@test "writes nothing where every drive has the package's boot loader" {
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -s calls ]
+}
+
+@test "after an update of the package every drive gets the new one, and the next run writes nothing" {
+  release 2
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ "$output" = "wrote the BIOS boot loader on ata-ONE
+wrote the BIOS boot loader on ata-TWO" ]
+  grep -aq 'kernel.img of release 2' sda4
+  grep -aq 'kernel.img of release 2' sdb4
+  : >calls
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ ! -s calls ]
+}
+
+@test "an update that changes only an image the core is made of is written too" {
+  echo changed >"$package/kernel.img"
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ "$(cat calls)" = "--target=i386-pc $HERE/sda
+--target=i386-pc $HERE/sdb" ]
+}
+
+@test "writes only the drive whose core image differs" {
+  printf X | dd of=sdb4 bs=1 seek=1030 conv=notrunc status=none
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ "$output" = "wrote the BIOS boot loader on ata-TWO" ]
+  [ "$(cat calls)" = "--target=i386-pc $HERE/sdb" ]
+}
+
+@test "writes only the drive without boot code" {
+  head -c 440 /dev/zero >sda
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ "$output" = "wrote the BIOS boot loader on ata-ONE" ]
+}
+
+@test "a drive that can't be written is named, the other one is written, and the next run tries it again" {
+  release 2
+  BROKEN=sda run bash "$script"
+  [ "$status" -eq 1 ]
+  [[ $output == *"wrote the BIOS boot loader on ata-TWO"* ]]
+  [[ $output == *"could not write the BIOS boot loader on ata-ONE: with BIOS the server may not start from there"* ]]
+  grep -aq 'kernel.img of release 1' sda4
+  grep -aq 'kernel.img of release 2' sdb4
+  : >calls
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ "$output" = "wrote the BIOS boot loader on ata-ONE" ]
+}
+
+@test "leaves a host alone whose BIOS boot partition is not before the first megabyte" {
+  echo 2048 >start
+  release 2
+  run bash "$script"
+  [ "$status" -eq 0 ]
+  [ ! -s calls ]
+}

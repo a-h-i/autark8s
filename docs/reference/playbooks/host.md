@@ -1,7 +1,7 @@
 # The host playbook
 
-Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, libvirt,
-bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
+Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, the BIOS boot loader,
+libvirt, bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
 A dry run (`--check`) shows the storage plan first, complete on a host that lacks packages the other roles use.
 
 This page is generated from `playbooks/host.yml` in the host collection and the task files it runs: their header comments, task names and modules.
@@ -35,16 +35,17 @@ flowchart TB
   r6["resolvers"]:::step
   r7["ssh"]:::step
   r8["storage (not a dry run)"]:::step
-  r9["libvirt"]:::step
-  r10["network"]:::step
-  r11["nftables"]:::step
-  r12["api_proxy"]:::step
-  r13["diagnostics"]:::step
-  r14["libvirt_exporter"]:::step
-  r15["smartctl_exporter"]:::step
-  r16["selinux"]:::step
-  r17["alloy"]:::step
-  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17
+  r9["bios_loader"]:::step
+  r10["libvirt"]:::step
+  r11["network"]:::step
+  r12["nftables"]:::step
+  r13["api_proxy"]:::step
+  r14["diagnostics"]:::step
+  r15["libvirt_exporter"]:::step
+  r16["smartctl_exporter"]:::step
+  r17["selinux"]:::step
+  r18["alloy"]:::step
+  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17 --> r18
 ```
 
 ## autark8s_repo
@@ -319,6 +320,26 @@ flowchart TB
   n3["Authorise exactly the admins' keys for root"]:::step
   n1 --> n2
   n2 --> n3
+```
+
+## bios_loader
+
+From `roles/bios_loader/tasks/main.yml`.
+
+Keeps the BIOS boot loader of each system drive at the installed GRUB package, also on a host that runs with UEFI.
+Only on a host that the install gave both boot loaders: its BIOS boot partition comes before the first megabyte.
+
+```mermaid
+flowchart TB
+  n1["Look for the partitions' types and starts"]:::step
+  subgraph p2 ["Set up the service of a host with both boot loaders"]
+    n3["Install the script that writes the BIOS boot loader where it is old"]:::step
+    n4["Install its unit"]:::step
+    n5["Run it at each boot"]:::step
+  end
+  n1 --> n3
+  n3 --> n4
+  n4 --> n5
 ```
 
 ## libvirt

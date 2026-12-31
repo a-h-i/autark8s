@@ -1,0 +1,24 @@
+---
+# Runs the service, and fails with what it said when it could not write a drive.
+- name: Set up the service of the BIOS boot loader
+  ansible.builtin.include_tasks: main.yml
+
+- name: Bring the BIOS boot loader to the installed package
+  when:
+    - not ansible_check_mode
+    - bios_loader_with_both | bool
+  block:
+    - name: Write the BIOS boot loader on each system drive where it is old
+      ansible.builtin.systemd_service:
+        name: autark8s-bios-loader.service
+        state: started
+      changed_when: false
+  rescue:
+    - name: Read what the service said
+      ansible.builtin.command: journalctl --unit autark8s-bios-loader.service --lines 20 --output cat --no-pager
+      register: bios_loader_said
+      changed_when: false
+
+    - name: Fail with what the service said
+      ansible.builtin.fail:
+        msg: "autark8s-bios-loader.service failed: {{ bios_loader_said.stdout }}"

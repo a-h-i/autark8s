@@ -1,0 +1,44 @@
+---
+# Keeps the BIOS boot loader of each system drive at the installed GRUB package, also on a host that runs with UEFI.
+# Only on a host that the install gave both boot loaders: its BIOS boot partition comes before the first megabyte.
+- name: Look for the partitions' types and starts
+  ansible.builtin.command: lsblk -nro PARTTYPE,START
+  register: bios_loader_partitions
+  changed_when: false
+  check_mode: false
+
+- name: Set up the service of a host with both boot loaders
+  when: bios_loader_with_both | bool
+  block:
+    - name: Install the script that writes the BIOS boot loader where it is old
+      ansible.builtin.copy:
+        src: bios-loader.sh
+        dest: /usr/local/libexec/autark8s-bios-loader
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install its unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/autark8s-bios-loader.service
+        content: |
+          # Brings the BIOS boot loader of each system drive to the installed GRUB package. Managed by Ansible.
+          [Unit]
+          Description=The BIOS boot loader on each system drive
+          RequiresMountsFor=/boot
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/libexec/autark8s-bios-loader
+
+          [Install]
+          WantedBy=multi-user.target
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Run it at each boot
+      ansible.builtin.systemd_service:
+        name: autark8s-bios-loader.service
+        enabled: true
+        daemon_reload: true
