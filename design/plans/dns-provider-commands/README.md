@@ -11,5 +11,6 @@
 | [decisions.md](decisions.md)                                                                                     | What was decided, by whom, and what was turned down            |
 | [findings.md](findings.md)                                                                                       | What was read and tried, with its source                       |
 | [iterations/3-cluster-dns-writer-add-scenarios.md](iterations/3-cluster-dns-writer-add-scenarios.md)             | The acceptance scenarios of iteration 3, which is built        |
+| [iterations/4-dns-provider-add-scenarios.md](iterations/4-dns-provider-add-scenarios.md)                         | The acceptance scenarios of iteration 4                        |
 | [iterations/5-dns-zone-add-scenarios.md](iterations/5-dns-zone-add-scenarios.md)                                 | The acceptance scenarios of iteration 5                        |
 | [iterations/9-cluster-add-default-hostname-scenarios.md](iterations/9-cluster-add-default-hostname-scenarios.md) | The acceptance scenarios of iteration 9                        |

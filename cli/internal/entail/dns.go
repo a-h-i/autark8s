@@ -64,6 +64,9 @@ const (
 // platformDrivers are the drivers whose images the platform publishes.
 var platformDrivers = []string{"azure", "google", "rfc2136", "route53"}
 
+// PlatformDrivers are the names of the drivers that the platform publishes.
+func PlatformDrivers() []string { return slices.Clone(platformDrivers) }
+
 // socketDir is the folder only the provider's driver and the bridge mount; the driver serves its socket in it.
 func socketDir(provider string) string { return path.Join(sockets, provider) }
 

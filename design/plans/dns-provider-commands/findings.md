@@ -11,6 +11,8 @@ Read at `124b6c4d`, and the section on the CLI again at `31039047`. Tried with m
 
 - **`mise config set` writes the alias and the three pin keys,** and kept the file's comments and entries.
 - **mise can't read a tool entry without a `version`,** so `mise config set` has to write that key first. With the version alone, `mise latest` gives autark8s's own release. A run killed between two of these calls would leave such a pin.
+- **mise works on a copy of the project's files in another folder** once that folder is in `MISE_TRUSTED_CONFIG_PATHS`: `config set`, `latest`, `lock`, `install --locked` and `which` ran there on the published drivers, and only the driver's entries were new in the two files.
+- **A shim of another project's driver can be on `PATH`,** and fails when it is run here. `mise which` says whether this project has the driver.
 - **`mise latest autark8s-dns-rfc2136` gives 0.1.0** once the alias, the prefix and the expression are in the file.
 - **`mise lock <driver>`** added the driver to `mise.lock` for each platform and left the other tool's entry alone.
 - **`yq`'s `load_str`** puts a file's exact text in the JSON, with and without a last line end. Tried with a made-up file.
