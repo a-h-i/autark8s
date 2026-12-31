@@ -172,6 +172,11 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   [ "$(field queued)" = 1 ]
 }
 
+@test "merged lists the newest first of what merged into another branch, so release merges never hide a stack's" {
+  board work test-board merged
+  grep -q -- '--search -base:main merged:>=2026-01-01 -label:seen/test-board -label:agent/test-board sort:created-desc ' "$GH/calls"
+}
+
 @test "merged says when there are more unread pull requests than it can list" {
   python3 -c 'import json; print(json.dumps([{"number": n, "title": "t", "mergedAt": "2026-01-01", "mergeCommit": {"oid": "c"}, "author": {"login": "owner"}, "changedFiles": 1, "files": [{"path": "a.go"}]} for n in range(1000)]))' >"$GH/merged.json"
   board work test-board merged

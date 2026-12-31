@@ -171,25 +171,28 @@ def branches(scope):
     return sorted(name for name in names if fnmatch.fnmatch(name, scope["pattern"]))
 
 
-def merged_into_main(scope, search):
-    """The merged pull requests of the search that are on main, and whether there are more than one list holds."""
+def merged_into_main(since, search):
+    """The merged pull requests of the search that are on main, and whether more exist."""
     fields = "number,title,mergedAt,mergeCommit,files,changedFiles,author"
     limit = ["--limit", str(MOST), "--json", fields]
-    found = json.loads(gh("pr", "list", "--state", "merged", "--base", "main", "--search", search, *limit))
+    oldest = ["--base", "main", "--search", f"{search} sort:created-asc"]
+    found = json.loads(gh("pr", "list", "--state", "merged", *oldest, *limit))
     more = len(found) >= MOST
-    # One that reached main from a stack keeps the branch below it as its base.
-    others = json.loads(gh("pr", "list", "--state", "merged", "--search", f"-base:main {search}", *limit))
+    # One that reached main from a stack keeps the branch below it as its base. The newest come first: the release
+    # branches' pull requests are in this list too, never get the board's label, and would fill it.
+    newest = ["--search", f"-base:main {search} sort:created-desc"]
+    others = json.loads(gh("pr", "list", "--state", "merged", *newest, *limit))
     if others:
-        commits = f"repos/{{owner}}/{{repo}}/commits?sha=main&since={scope['since']}&per_page=100"
+        commits = f"repos/{{owner}}/{{repo}}/commits?sha=main&since={since}&per_page=100"
         on_main = set(gh("api", commits, "--paginate", "--jq", ".[].sha").split())
         found += [item for item in others if item["mergeCommit"]["oid"] in on_main]
-    return found, more or len(others) >= MOST
+    return found, more
 
 
 def unread(board, scope):
     """The merged pull requests the board has not read: the ones to take, to skip, how many are queued, and whether more exist."""
-    search = f"merged:>={scope['since']} -label:{board['seen']} -label:{board['label']} sort:created-asc"
-    found, more = merged_into_main(scope, search)
+    search = f"merged:>={scope['since']} -label:{board['seen']} -label:{board['label']}"
+    found, more = merged_into_main(scope["since"], search)
     take, skip, queued = [], [], 0
     for item in sorted(found, key=lambda item: item["mergedAt"]):
         paths = [file["path"] for file in item["files"]]
