@@ -23,31 +23,6 @@
 
 - **If a cluster has lost most or all of its control planes,** do all of [this](#if-a-cluster-has-lost-most-or-all-of-its-control-planes) before step 2.
 
-### If the other hosts have no room
-
-`--move <cluster>/<vm>=<new-host>` needs `<new-host>` in the project. Describe and install a replacement server before step 2, under a name of its own:
-
-1. [Describe it](../procedures/describe-a-host.md), every step. Its `storage` block needs a volume group for each `storage_pool` of the VMs that move there.
-
-   ```sh
-   autark8s host add <new-host> --address <ip> --region <region> --read-hardware
-   autark8s check --only topology-schema --only host-capacity
-   ```
-
-2. [Install it](../procedures/install-a-host.md), every step:
-
-   ```sh
-   autark8s host install <new-host>
-   autark8s host unlock <new-host>
-   autark8s host pull <new-host>
-   autark8s host configure <new-host>
-   autark8s host reboot <new-host>
-   ```
-
-   `unlock` is for an encrypted root only.
-
-3. Commit `topology/hosts/<new-host>.yaml` and `ansible/inventory/host_vars/<new-host>.sops.yaml`.
-
 ### If a cluster has lost most or all of its control planes
 
 Don't restart or wipe a control plane that still runs: it may hold the newest state.
@@ -71,6 +46,36 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
    - **On an error,** keep the file as it is. [What it says decides](../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) whether it is no use, or whether another admin or another try can still open it. You have no snapshot only when every file you found is no use.
 
 4. **Accept what is lost.** The last writes may be only on the dead servers' disks. If you can't accept that, or don't know, stop: leave the project as it is, and keep the servers off, with their drives.
+
+### If the other hosts have no room
+
+`--move <cluster>/<vm>=<new-host>` needs `<new-host>` in the project. Describe and install a replacement server before step 2, under a name of its own. If a cluster has lost most or all of its control planes, do the section above first.
+
+1. [Describe it](../procedures/describe-a-host.md), every step. Its `storage` block needs a volume group for each `storage_pool` of the VMs that move there.
+
+   ```sh
+   autark8s host add <new-host> --address <ip> --region <region> --read-hardware
+   ```
+
+   Add its `storage` block to `topology/hosts/<new-host>.yaml`, then:
+
+   ```sh
+   autark8s check --only topology-schema --only host-capacity
+   ```
+
+2. [Install it](../procedures/install-a-host.md), every step:
+
+   ```sh
+   autark8s host install <new-host>
+   autark8s host unlock <new-host>
+   autark8s host pull <new-host>
+   autark8s host configure <new-host>
+   autark8s host reboot <new-host>
+   ```
+
+   `unlock` is for an encrypted root only.
+
+3. Commit `topology/hosts/<new-host>.yaml` and `ansible/inventory/host_vars/<new-host>.sops.yaml`.
 
 ## 2. Take it out of the project
 

@@ -23,6 +23,7 @@ const (
 	addServerFirst   = Runbook + "#if-the-other-hosts-have-no-room"
 	moveControlPlane = "https://autark8s.org/docs/latest/runbooks/move-a-control-plane/"
 	removeWorker     = "https://autark8s.org/docs/latest/procedures/remove-a-worker/"
+	retireHost       = "https://autark8s.org/docs/latest/runbooks/retire-a-host/"
 )
 
 // VM is a cluster's VM: two clusters can have one of the same name.
@@ -147,8 +148,8 @@ func (s Seen) VMs() []VM {
 // Undecided lists the VMs the clusters' files have on the host that no choice names, and refuses a host that can't be removed or a choice that can't be made.
 func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 	if vms := s.VMs(); s.Answers && len(vms) > 0 {
-		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\n`host remove` only forgets the VMs of a host that is off for good. Take them off this one first:%s",
-			s.Host, s.Address, join(vms), s.waysOff(vms))
+		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\n`host remove` only forgets the VMs of a host that is off for good. To retire a working host, follow %s, which wipes it. To take its VMs off it:%s",
+			s.Host, s.Address, join(vms), retireHost, s.waysOff(vms))
 	}
 	chosen := map[VM]Choice{}
 	for _, c := range choices {
@@ -174,16 +175,19 @@ func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 	return left, nil
 }
 
-// waysOff names the page for each kind of VM among vms; a VM no cluster's file has may be of either.
+// waysOff names what to put back in the files, then the page for each kind of VM among vms; a VM no cluster's file has may be of either.
 func (s Seen) waysOff(vms []VM) string {
+	var ways string
 	var controlPlane, worker bool
 	for _, vm := range vms {
 		i := slices.IndexFunc(s.Clusters, func(c Cluster) bool { return c.Name == vm.Cluster })
 		node, known := s.Clusters[i].node(vm.Name)
 		controlPlane = controlPlane || !known || node.ControlPlane
 		worker = worker || !known || !node.ControlPlane
+		if known && node.Host != s.Host {
+			ways += fmt.Sprintf("\n  first set the `host` of %s back to %s in topology/clusters/: it still runs here", vm, s.Host)
+		}
 	}
-	var ways string
 	if controlPlane {
 		ways += "\n  to move a control plane: " + moveControlPlane
 	}
@@ -360,7 +364,7 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 		return change, nil
 	}
 	if len(change.Drops) == len(c.Topology.Nodes) {
-		return change, c.leftEmpty(host, change.Drops[0])
+		return change, c.leftEmpty(host)
 	}
 	moves := map[string]string{}
 	for _, m := range change.Moves {
@@ -372,8 +376,11 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 	return change, c.held.Check()
 }
 
-// leftEmpty is the refusal to take the cluster's last VM out with the host; vm is one that could move instead.
-func (c Cluster) leftEmpty(host string, vm VM) error {
+// leftEmpty is the refusal to take the cluster's last VM out with the host; it names a VM to move instead, a control plane if there is one.
+func (c Cluster) leftEmpty(host string) error {
+	nodes := c.on(host)
+	i := max(0, slices.IndexFunc(nodes, func(n topology.Node) bool { return n.ControlPlane }))
+	vm := VM{c.Name, nodes[i].Name}
 	without := "no VM"
 	if !slices.ContainsFunc(c.Topology.Hosts, func(h string) bool { return h != host }) {
 		without = "no host and no VM"
