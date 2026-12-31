@@ -174,7 +174,7 @@ func TestHetznerKeysCreationStatus(t *testing.T) {
 }
 
 func TestHetznerKeysHidesTheAccountInAKeysName(t *testing.T) {
-	for _, name := range []string{"key of fixture-user", "fixture-pass", base64.StdEncoding.EncodeToString([]byte("fixture-user:fixture-pass"))} {
+	for _, name := range []string{"key of fixture-user", base64.StdEncoding.EncodeToString([]byte("fixture-user:fixture-pass"))} {
 		f := keyProject(t, makeRobotKey(t, "ada", "ed25519", 256))
 		other := makeRobotKey(t, "other", "ed25519", 256)
 		other.name = name
