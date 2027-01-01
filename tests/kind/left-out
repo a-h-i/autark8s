@@ -18,7 +18,6 @@ controllers/external-secrets: #2231
 controllers/gateway-api-crds: definitions only, installed for the components that need them
 controllers/kube-state-metrics: #2224
 controllers/kubelet-csr-approver: #2226
-controllers/metrics-server: #2225
 controllers/openbao: #2232
 controllers/prometheus-operator-crds: definitions only, installed for the components that need them
 controllers/topolvm: needs drives of its own
