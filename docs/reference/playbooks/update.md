@@ -1,7 +1,7 @@
 # The update playbook
 
-Updates every package on a host, brings the boot loaders of BIOS and UEFI to the new GRUB, and moves Alloy to the version the role
-names. An Alloy that runs is restarted; one that is off stays off.
+Updates every package on a host, brings the boot loaders of BIOS and UEFI to the new GRUB, looks again whether the host is due,
+and moves Alloy to the version the role names. An Alloy that runs is restarted; one that is off stays off.
 
 This page is generated from `playbooks/update.yml` in the host collection and the task files it runs: their header comments, task names and modules.
 
@@ -37,7 +37,9 @@ flowchart TB
 flowchart TB
   n1["Update every package"]:::step
   n2["Bring the boot loaders to the installed packages"]:::step
+  n3["Look again what the host is due for"]:::step
   n1 --> n2
+  n2 --> n3
 ```
 
 ## alloy

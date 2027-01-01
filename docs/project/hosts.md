@@ -37,7 +37,7 @@ The inventory includes all hosts. The CLI passes the requested names to Ansible 
 
 ## `host configure`
 
-Sets a host up to run VMs, or brings it back in line after a change: its packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, and Alloy, which sends the host's metrics and logs to the project's ingest when it states one.
+Sets a host up to run VMs, or brings it back in line after a change: its packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, the daily look whether it is due for updates or a reboot, and Alloy, which sends the host's metrics and logs to the project's ingest when it states one.
 
 ```sh
 autark8s host configure <host>...
@@ -87,6 +87,7 @@ autark8s host update <host>... --apply
 ```
 
 - It doesn't reboot the host. A new kernel takes effect at the next reboot.
+- When it ends, it looks again whether the host is due for updates or a reboot, on a host that `host configure` has given that look ([host-updates.md](../troubleshooting/host-updates.md)).
 - It also moves Alloy to the version the release names. A running one is restarted when its version changed; one that is off stays off.
 
 ## `host reboot`

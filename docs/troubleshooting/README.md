@@ -14,6 +14,7 @@ Run `autark8s`, `curl` against mirrors, and `ssh root@<ip>` commands from your w
 | [host-boot-and-unlock.md](host-boot-and-unlock.md) | A host doesn't come back after a reboot, or its unlock doesn't work                                                                 |
 | [host-storage.md](host-storage.md)                 | A volume group, LUKS volume, mirror or libvirt pool is missing, an array is degraded (`ArrayDegraded`), or the storage plan refuses |
 | [host-drives-slow.md](host-drives-slow.md)         | A host's drives are saturated (`DriveSaturated`), or the VMs on them write slowly                                                   |
+| [host-updates.md](host-updates.md)                 | A host has security updates waiting or needs a reboot, or its daily look for them fails                                             |
 | [host-network.md](host-network.md)                 | A host's bridges, VLAN port, routes or firewall aren't as expected                                                                  |
 | [host-selinux.md](host-selinux.md)                 | A host service works with SELinux permissive and fails enforcing, often with no denial logged                                       |
 

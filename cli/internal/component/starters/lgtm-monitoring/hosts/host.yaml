@@ -1,4 +1,4 @@
-# The host itself: whether it reports, its array, memory, root filesystem, units, clock and drive load.
+# The host itself: whether it reports, its array, memory, root filesystem, units, clock, drive load, and what it is due for.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -82,3 +82,48 @@ spec:
           annotations:
             summary: A host's clock is no longer synchronised, so it may drift.
             description: "The kernel on host {{ $labels.host }} reports its clock as unsynchronised."
+    # What the daily look on each host reports: the host_updates role of the host collection.
+    - name: updates
+      rules:
+        - alert: HostSecurityUpdatesWaiting
+          # For 7 days: there were some 7 days ago, and no look since found none. A host that was off meanwhile keeps its age.
+          expr: |
+            autark8s_host_security_updates_waiting > 0
+            and on (host)
+            min_over_time(autark8s_host_security_updates_waiting[7d]) > 0
+            and on (host)
+            last_over_time(autark8s_host_security_updates_waiting[1d] offset 7d) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: A host has had security updates waiting for a week.
+            description: "Host {{ $labels.host }} has had security updates waiting for 7 days, now for {{ $value | humanize }} package(s)."
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-updates/
+        - alert: HostRebootDue
+          expr: autark8s_host_reboot_due == 1
+          for: 1d
+          labels:
+            severity: warning
+          annotations:
+            summary: A host still runs what an update replaced, until it reboots.
+            description: "Host {{ $labels.host }} has needed a reboot for a day: a process runs replaced code, or the kernel, firmware or microcode changed."
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-updates/
+        - alert: HostUpdatesCheckFailing
+          expr: time() - (autark8s_host_updates_check_success_timestamp_seconds > 0) > 2 * 86400
+          # A host that was off for days looks again after it starts.
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: A host's daily look for updates has stopped working, so what it is due for is unknown.
+            description: "The look for updates on host {{ $labels.host }} has not succeeded for {{ $value | humanizeDuration }}."
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-updates/
+        - alert: HostUpdatesCheckFailing
+          expr: autark8s_host_updates_check_success_timestamp_seconds == 0
+          for: 2d
+          labels:
+            severity: warning
+          annotations:
+            summary: A host's daily look for updates has never worked, so what it is due for is unknown.
+            description: "The look for updates on host {{ $labels.host }} has not succeeded once in 2 days."
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-updates/

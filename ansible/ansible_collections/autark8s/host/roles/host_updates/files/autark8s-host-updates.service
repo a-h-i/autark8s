@@ -1,0 +1,17 @@
+# Looks whether security updates wait and whether a reboot is due, and writes that for Alloy. Installs nothing. Managed by Ansible.
+[Unit]
+Description=Look whether the host is due for updates or a reboot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/autark8s-host-updates-check
+StateDirectory=autark8s-host-updates
+StateDirectoryMode=0755
+TimeoutStartSec=1h
+Nice=19
+IOSchedulingClass=idle
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes

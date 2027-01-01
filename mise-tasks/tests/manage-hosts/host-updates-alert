@@ -1,0 +1,100 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the alerts of a host that is due for updates or a reboot"
+#MISE sources=["scripts/traced", "cli/internal/component/starters/lgtm-monitoring/hosts/host.yaml", "mise.lock", "!@gitignore"]
+#MISE outputs=[".cache/test-notes/manage-hosts-host-updates-alert"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# `promtool test rules` on the rules a project gets for its hosts, on made-up timelines of one host, by the hour.
+
+setup_file() {
+  local repo
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  yq '.spec' "$repo/cli/internal/component/starters/lgtm-monitoring/hosts/host.yaml" >"$BATS_FILE_TMPDIR/rules.yaml"
+}
+
+# series <metric> <values>: one series of the host, in promtool's notation, a sample per 5 minutes.
+series() {
+  printf "      - series: '%s{host=\"h1\", job=\"node-exporter\"}'\n        values: '%s'\n" "$1" "$2"
+}
+
+# hours <n> <value>: n hours of one value. off <n>: n hours without a sample.
+hours() { printf '%sx%s ' "$2" $(($1 * 12 - 1)); }
+off() { printf '_x%s ' $(($1 * 12)); }
+
+# judge <alert> <hours> <quiet|description>...: the alert at each of those hours. The series are on stdin.
+judge() {
+  local alert=$1 at want
+  shift
+  {
+    printf 'rule_files: [%s]\nevaluation_interval: 5m\ntests:\n  - interval: 5m\n    input_series:\n' "$BATS_FILE_TMPDIR/rules.yaml"
+    cat
+    printf '    alert_rule_test:\n'
+    while (($#)); do
+      at=$1 want=$2
+      shift 2
+      printf '      - eval_time: %sm\n        alertname: %s\n' $((at * 60)) "$alert"
+      if [[ $want == quiet ]]; then
+        printf '        exp_alerts: []\n'
+      else
+        printf '        exp_alerts:\n          - exp_labels: { severity: warning, host: h1, job: node-exporter }\n'
+        printf '            exp_annotations:\n              summary: "%s"\n              description: "%s"\n' "$(summary "$want")" "$want"
+        printf '              runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-updates/\n'
+      fi
+    done
+  } >"$BATS_TEST_TMPDIR/test.yaml"
+  promtool test rules "$BATS_TEST_TMPDIR/test.yaml"
+}
+
+# summary <description>: the summary of the rule that gives that description.
+summary() {
+  case $1 in
+    *"security updates"*) echo "A host has had security updates waiting for a week." ;;
+    *"needed a reboot"*) echo "A host still runs what an update replaced, until it reboots." ;;
+    *"not succeeded once"*) echo "A host's daily look for updates has never worked, so what it is due for is unknown." ;;
+    *) echo "A host's daily look for updates has stopped working, so what it is due for is unknown." ;;
+  esac
+}
+
+waiting() { echo "Host h1 has had security updates waiting for 7 days, now for $1 package(s)."; }
+reboot="Host h1 has needed a reboot for a day: a process runs replaced code, or the kernel, firmware or microcode changed."
+updates=autark8s_host_security_updates_waiting
+due=autark8s_host_reboot_due
+success=autark8s_host_updates_check_success_timestamp_seconds
+
+@test "updates that have waited 7 days fire, with how many wait now, and not before" {
+  series $updates "$(hours 96 2)$(hours 120 6)" | judge HostSecurityUpdatesWaiting 24 quiet 167 quiet 170 "$(waiting 6)"
+}
+
+@test "a look that found none within the 7 days starts the wait again" {
+  series $updates "$(hours 100 2)$(hours 24 0)$(hours 180 2)" | judge HostSecurityUpdatesWaiting 200 quiet 290 quiet 295 "$(waiting 2)"
+}
+
+@test "a host that was off or silent for some hours keeps the age of its updates" {
+  series $updates "$(hours 72 3)$(off 12)$(hours 108 3)" | judge HostSecurityUpdatesWaiting 170 "$(waiting 3)"
+}
+
+@test "an update of the host clears the wait at the next look" {
+  series $updates "$(hours 200 3)$(hours 2 0)" | judge HostSecurityUpdatesWaiting 199 "$(waiting 3)" 201 quiet
+}
+
+@test "a reboot that has been due for a day fires, and clears once it is not" {
+  series $due "$(hours 5 0)$(hours 43 1)$(hours 2 0)" | judge HostRebootDue 28 quiet 30 "$reboot" 49 quiet
+}
+
+@test "a reboot within a day is quiet" {
+  series $due "$(hours 20 1)$(hours 20 0)" | judge HostRebootDue 19 quiet 30 quiet
+}
+
+@test "a look that succeeded two days ago fires, and one that succeeds daily does not" {
+  series $success "$(hours 100 3600)" | judge HostUpdatesCheckFailing 48 quiet 49 quiet 51 "The look for updates on host h1 has not succeeded for 2d 2h 0m 0s."
+  series $success "$(hours 24 3600)$(hours 24 86400)$(hours 24 172800)$(hours 24 259200)" | judge HostUpdatesCheckFailing 50 quiet 95 quiet
+}
+
+@test "a look that never succeeded fires after two days" {
+  series $success "$(hours 60 0)" | judge HostUpdatesCheckFailing 47 quiet 49 "The look for updates on host h1 has not succeeded once in 2 days."
+}
