@@ -153,3 +153,28 @@ func TestAnEditWarnsOfAFaultSyncRefuses(t *testing.T) {
 		t.Errorf("%v, printed:\n%s", err, out)
 	}
 }
+
+func TestTakingAClusterOnTwoHostsOffItsVSwitchSaysTheWayOutFirst(t *testing.T) {
+	const out = "ci has VMs on two hosts and is on no vSwitch, which `autark8s cluster sync` refuses: first join a vSwitch again (`autark8s vswitch cluster add <vswitch> ci`), or move all its VMs onto one host\n"
+	for name, c := range map[string]struct {
+		nodes string
+		want  bool
+	}{
+		"two hosts": {noDisk + "\n      cp-2: { host: h5, storage_pool: vms, ip_last_octet: 11 }", true},
+		"one host":  {noDisk, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newSyncProject(t, noDisk)
+			secondHost(t, p)
+			p.setNode(t, c.nodes)
+			p.write(t, "topology/vswitches/v.yaml", "name: v\nvlan: 4000\nsubnets: [{ ip: 198.51.100.0, mask: 29, gateway: 198.51.100.1 }]\nclusters:\n  ci: { addresses: [{ ip: 198.51.100.2, prefix: 32 }] }\n")
+
+			printed, err := runIn(t, noTerminal(), "--project", p.root, "vswitch", "cluster", "remove", "v", "ci")
+
+			next := strings.Index(printed, "cluster sync ci --files-only")
+			if err != nil || next < 0 || strings.Contains(printed, out) != c.want || (c.want && strings.Index(printed, out) > next) {
+				t.Errorf("%v, printed:\n%s", err, printed)
+			}
+		})
+	}
+}

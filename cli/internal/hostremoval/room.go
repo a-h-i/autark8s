@@ -7,6 +7,7 @@ package hostremoval
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,30 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 	if err != nil {
 		return err
 	}
-	return p.refuseFull(rooms)
+	pinned, err := p.pinned()
+	if err != nil {
+		return err
+	}
+	return p.refuseFull(rooms, pinned)
+}
+
+// pinned is, for each destination, the clusters with exclusive VMs there once the plan is made.
+func (p Plan) pinned() (map[string][]string, error) {
+	var clusters []topology.Cluster
+	for _, name := range slices.Sorted(maps.Keys(p.clusters)) {
+		c, err := topology.ParseCluster(topology.ClusterFile("", name), p.clusters[name].Topology())
+		if err != nil {
+			return nil, err
+		}
+		clusters = append(clusters, c)
+	}
+	pinned := map[string][]string{}
+	for _, c := range p.Clusters {
+		for _, m := range c.Moves {
+			pinned[m.To] = topology.Pinned(m.To, clusters)
+		}
+	}
+	return pinned, nil
 }
 
 // copyTopology writes under dir what the room is worked out from: the destinations' host files and the cluster files, as the plan leaves them.
@@ -64,7 +88,7 @@ func (p Plan) copyTopology(dir string) error {
 	return nil
 }
 
-func (p Plan) refuseFull(rooms map[string]capacity.Room) error {
+func (p Plan) refuseFull(rooms map[string]capacity.Room, pinned map[string][]string) error {
 	var full []string
 	add := func(format string, args ...any) {
 		if line := fmt.Sprintf(format, args...); !slices.Contains(full, line) {
@@ -82,6 +106,11 @@ func (p Plan) refuseFull(rooms map[string]capacity.Room) error {
 			}
 			if room.ExclusiveCPUs < 0 {
 				add("%s: exclusive CPUs would be over by %g", m.To, -room.ExclusiveCPUs)
+			}
+			for _, other := range pinned[m.To] {
+				if m.Exclusive && other != c.Cluster {
+					add("%s: no room for the exclusive VM %s, as the cluster %s has exclusive VMs there; cpu_pool: shared is the other way", m.To, m.VM, other)
+				}
 			}
 			for _, name := range m.Pools {
 				gib, offered := room.PoolGiB[name]

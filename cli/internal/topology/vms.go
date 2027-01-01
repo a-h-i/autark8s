@@ -42,7 +42,8 @@ func CheckVMs(hosts []Host, clusters []Cluster, switches []VSwitch, switchesRead
 // checkCores refuses a core that is exclusive and shared, and exclusive vCPUs that the host's exclusive cores can't hold alone.
 func checkCores(h Host, clusters []Cluster) []*VMFault {
 	var faults []*VMFault
-	var using, pinned []string
+	var using []string
+	pinned := Pinned(h.Name, clusters)
 	for _, c := range clusters {
 		vcpus, used := 0, false
 		for _, n := range c.Nodes {
@@ -60,7 +61,6 @@ func checkCores(h Host, clusters []Cluster) []*VMFault {
 		if vcpus == 0 {
 			continue
 		}
-		pinned = append(pinned, c.Name)
 		if cores := len(h.CPUs.Exclusive); vcpus > cores {
 			faults = append(faults, &VMFault{
 				Path: filepath.ToSlash(ClusterFile("", c.Name)), Hosts: []string{h.Name}, Clusters: []string{c.Name},
@@ -88,6 +88,17 @@ func checkCores(h Host, clusters []Cluster) []*VMFault {
 		})
 	}
 	return faults
+}
+
+// Pinned is the clusters with an exclusive VM on the host, which can share it with no other cluster that has one.
+func Pinned(host string, clusters []Cluster) []string {
+	var pinned []string
+	for _, c := range clusters {
+		if slices.ContainsFunc(c.Nodes, func(n Node) bool { return n.Host == host && n.ExclusiveCPUs }) {
+			pinned = append(pinned, c.Name)
+		}
+	}
+	return pinned
 }
 
 // checkPools refuses a VM's disk in a storage pool that its host does not have.

@@ -77,13 +77,13 @@ func changeClusters(change func(*model.VSwitch, ...string) (model.ClusterChange,
 		if err := v.Save(); err != nil {
 			return err
 		}
-		reportChange(cmd.OutOrStdout(), root, done)
+		reportChange(cmd.OutOrStdout(), root, done, p.Unjoined(done.Removed))
 		return nil
 	}
 }
 
 // reportChange prints what adding or removing a vSwitch's clusters did, and what comes next.
-func reportChange(out io.Writer, root string, change model.ClusterChange) {
+func reportChange(out io.Writer, root string, change model.ClusterChange, unjoined []string) {
 	if len(change.Listed) > 0 {
 		fmt.Fprintf(out, "%s lists %s already\n", change.VSwitch, strings.Join(change.Listed, ", "))
 	}
@@ -95,6 +95,9 @@ func reportChange(out io.Writer, root string, change model.ClusterChange) {
 		return
 	}
 	report.Changed(out, root, change.Path)
+	for _, c := range unjoined {
+		fmt.Fprintf(out, "%s has VMs on two hosts and is on no vSwitch, which `autark8s cluster sync` refuses: first join a vSwitch again (`autark8s vswitch cluster add <vswitch> %s`), or move all its VMs onto one host\n", c, c)
+	}
 	for _, r := range change.Released {
 		fmt.Fprintf(out, "%s had the public addresses %s", r.Cluster, strings.Join(r.Blocks, ", "))
 		if !r.NoFile {

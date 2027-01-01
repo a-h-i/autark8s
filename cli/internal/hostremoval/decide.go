@@ -299,6 +299,8 @@ type Change struct {
 type Move struct {
 	Choice
 	Pools []string
+	// Exclusive is whether the VM's CPUs are pinned.
+	Exclusive bool
 }
 
 // Decide plans the removal from what was seen and a choice for each VM, or refuses it. A Seen is planned with once: its clusters hold the change.
@@ -349,7 +351,7 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 		vm := VM{c.Name, n.Name}
 		choice := choices[slices.IndexFunc(choices, func(have Choice) bool { return have.VM == vm })]
 		if choice.To != "" {
-			change.Moves = append(change.Moves, Move{choice, pools})
+			change.Moves = append(change.Moves, Move{choice, pools, n.ExclusiveCPUs})
 			continue
 		}
 		change.Drops = append(change.Drops, vm)
