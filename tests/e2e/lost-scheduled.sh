@@ -10,7 +10,7 @@
 # e2e_lost_scheduled_newer <time> <count>: the bucket holds so many snapshots named after a later time.
 e2e_lost_scheduled_newer() {
   local objects
-  objects=$(e2e_schedule_objects) && [[ $(awk -v since="etcd/small-$1" '$0 > since' <<<"$objects" | wc -l) -ge $2 ]]
+  objects=$(e2e_schedule_objects) && [[ $(awk -v since="etcd/small-$1.snap.zst.age" '$0 > since' <<<"$objects" | wc -l) -ge $2 ]]
 }
 
 # The newest snapshot of the bucket under its own name, as downloaded. Its path is in $E2E_WORK/snapshot.

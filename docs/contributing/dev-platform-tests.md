@@ -305,7 +305,7 @@ After the recovery it judges what `lost` does, but for the volume claim. Those j
 
 It also judges that cert-manager issues a new certificate after the recovery. Its last step is `post-quantum` of the `schedule` stage, so `verify` opens a snapshot of each kind of key, with two limits:
 
-- the post-quantum one is from a run of the job by hand, not by the clock;
+- the post-quantum one is the newest in the bucket after a run of the job by hand, and the stage does not tell whether that run or the clock's uploaded it;
 - its key is stated under `etcd.backups.recipients`, and is not an admin's.
 
 A run that came due while the cluster was down starts right after the recovery, and can fail while the pods' network comes back. The stage does not count that as a fault: the next runs have to succeed.
@@ -393,13 +393,13 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 
 `tests/e2e/run schedule` runs `cluster`, then gives the small cluster a schedule of etcd snapshots by the commands of [the procedure](../procedures/schedule-etcd-snapshots.md), with a run every three minutes and the namespace's S3 service as the store, and takes it away again. Use it for a change to the snapshot job, its access to the Talos API, or what `cluster sync` writes for it. It needs what `cluster` needs.
 
-| `--break`      | What passes                                                                                                                         | What the break changes                    |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `arrive`       | Two scheduled snapshots are in the bucket, named after the cluster and the time.                                                    | Takes away the job's egress to the store. |
-| `restarts`     | No node restarted when the schedule was turned on.                                                                                  | Expects another boot.                     |
-| `opens`        | The admin's age key opens one.                                                                                                      | Uses another key.                         |
-| `post-quantum` | With a post-quantum recipient, `verify` accepts a snapshot run by hand with that key, and the admin's key does not open it.         | Skips the sync.                           |
-| `off`          | Without the section the job's namespace and its access to the Talos API are gone, and the snapshots and the credential's file stay. | Skips the sync.                           |
+| `--break`      | What passes                                                                                                                                             | What the break changes                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `arrive`       | Two scheduled snapshots are in the bucket, named after the cluster and the time.                                                                        | Takes away the job's egress to the store. |
+| `restarts`     | No node restarted when the schedule was turned on.                                                                                                      | Expects another boot.                     |
+| `opens`        | The admin's age key opens one.                                                                                                                          | Uses another key.                         |
+| `post-quantum` | With a post-quantum recipient, `verify` accepts the newest snapshot after a run by hand with that key, and `age` does not open it with the admin's key. | Skips the sync.                           |
+| `off`          | Without the section the job's namespace and its access to the Talos API are gone, and the snapshots and the credential's file stay.                     | Skips the sync.                           |
 
 It doesn't restore a snapshot, which [`lost-scheduled`](#the-lost-scheduled-stage) does, and the alert is judged in [the `full` stage](#the-full-stage), which has a metrics store.
 
