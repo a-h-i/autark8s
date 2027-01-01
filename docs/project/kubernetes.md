@@ -105,6 +105,37 @@ A cluster changes a part of the platform with a patch in its own layer, never in
 - **A resource of its own:** a file in the layer's folder, listed under `resources`.
 - **A secret:** a `*.sops.yaml` file in the layer's folder, listed under `resources`. It is encrypted to the admins and this cluster's key.
 
+## Giving a team one namespace
+
+Bind a group of your identity provider to Kubernetes' own role `edit` or `admin`, with a RoleBinding in the team's namespace. List the file in the cluster's `configs/` layer:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: team-a
+  namespace: team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: "${OIDC_PREFIX}team-a"
+```
+
+Both roles read Flux's objects and can't write them: Flux applies what they name with its own account, which is cluster-admin. Ways that still lead out of the namespace through Flux include:
+
+- **Flux's namespace or a component's.** In `flux-system`, `edit` is enough to act as Flux. In a component's namespace it is enough to act as that component. So give a team a namespace of its own, and never bind `edit` or `admin` with a ClusterRoleBinding.
+- **A Flux object in the team's namespace.** The team can change the ConfigMaps and Secrets it reads there, and Flux applies the result as cluster-admin. Keep Flux's objects out of the namespace, or give each a `serviceAccountName` whose rights the team may have: the team can use every right of that account.
+- **A right to write Flux's objects,** which you can give on purpose. **It gives the team the whole cluster:** nothing makes their objects name a `serviceAccountName`, and without one Flux applies them as cluster-admin. Add a RoleBinding like the one above for each role they need:
+
+  | ClusterRole             | Writes                                                                    |
+  | ----------------------- | ------------------------------------------------------------------------- |
+  | `flux-edit-flux-system` | Kustomizations, HelmReleases, sources, image automation and notifications |
+  | `flux-operator-edit`    | ResourceSets and their input providers                                    |
+
 ## See what a cluster applies
 
 ```sh

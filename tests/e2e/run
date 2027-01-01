@@ -15,6 +15,7 @@
 #        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
 #        tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+#        tests/e2e/run lost-scheduled [--keep] [--break decrypt|other|next]
 #        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
@@ -275,6 +276,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+       tests/e2e/run lost-scheduled [--keep] [--break decrypt|other|next]
        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
@@ -316,6 +318,7 @@ case $E2E_STAGE in
     ;;
   restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
   lost) breaks='down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
+  lost-scheduled) breaks='decrypt|other|next' range=documentation ;;
   rebuild) breaks='down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync' range=documentation ;;
   deadhost)
     breaks='off|remove|plan|etcd|nodes|dns|flux|pods|settled|object' range=documentation
@@ -613,6 +616,13 @@ if [[ $E2E_STAGE == lost ]]; then
     source "$here/$part.sh"
   done
   e2e_lost_stage
+fi
+if [[ $E2E_STAGE == lost-scheduled ]]; then
+  for part in survivor lost schedule lost-scheduled; do
+    # shellcheck source=/dev/null
+    source "$here/$part.sh"
+  done
+  e2e_lost_scheduled_stage
 fi
 if [[ $E2E_STAGE == rebuild ]]; then
   for part in quorum survivor rebuild; do

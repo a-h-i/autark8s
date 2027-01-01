@@ -36,7 +36,13 @@ JUMP = {
     "tries": 1,
     "poll": 1,
 }
-WIPE = {"ssh": SSH, "drives": ["ata-A"], "wait": 10, "poll": 1}
+WIPE = {
+    "ssh": SSH,
+    "drives": ["ata-A"],
+    "disks": [{"id": "ata-A", "ids": ["ata-A"], "size": 1}],
+    "wait": 10,
+    "poll": 1,
+}
 CASES = [(install_prepare, PREPARE), (install_jump, JUMP), (wipe_follow, WIPE)]
 
 
@@ -254,7 +260,7 @@ def test_wipe_labels_progress_and_returns_the_host_result(tmp_path, monkeypatch)
 
     monkeypatch.setattr(install_jump.subprocess, "run", ssh)
     result = action(wipe_follow, WIPE, tmp_path).run(task_vars={"inventory_hostname": "host-1"})
-    assert result == {"changed": True, "erased": ["ata-A"], "problems": []}
+    assert result == {"changed": True, "erased": ["ata-A"], "problems": [], "absent": []}
     assert shown == ["host-1: ata-A overwritten"]
     assert calls == [SSH + ["cat /run/autark8s-wipe.json"]]
 
@@ -285,6 +291,7 @@ def test_wipe_ssh_timeouts_return_a_host_result_without_false_progress(tmp_path,
             "the wipe did not end, and nothing changed for 10 seconds; the last error: ssh did not finish in 120 seconds",
             "no disk is known to be erased",
         ],
+        "absent": [],
     }
     assert shown == []
     assert len(calls) > 1
