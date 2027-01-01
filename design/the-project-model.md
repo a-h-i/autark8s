@@ -93,13 +93,13 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ## How the settings are changed
 
-`admin`, `repo`, `observability`, `secret sync`, `dns`, `cluster add`, `cluster sync`, `cluster signal`, `cluster dns`, `cluster snapshot take`, `host add`, `host` plays and the Ansible inventory generator take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. The mutating commands change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
+`admin`, `repo`, `observability`, `secret sync`, `dns`, `cluster add`, `cluster sync`, `cluster signal`, `cluster dns`, `cluster component add` (for a component that needs LGTM), `cluster snapshot take`, `host add`, `host` plays and the Ansible inventory generator take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. Those that change a setting, such as `admin add` and `dns zone add`, change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
 
 - **A command is refused for a fault in the sections it uses,** before its first write. The keys are `admins` and `clusters`, since every secret is encrypted to both.
 - **A field at the top of the file that the schema does not know refuses these commands.** It could be any section, misspelt: with `admns:` for `admins:`, `admin add` would lock the other admins out, and with `clustrs:` for `clusters:`, `secret sync` would drop the clusters' rules from `.sops.yaml`.
 - **Two repairs go past such a field:** `admin remove` and `repo set`. `admin remove` saves the removal and then refuses to touch `.sops.yaml` or a secret, naming the field. That is its one refusal after a write: access is taken out of the file first, and `secret sync` finishes once the field is corrected.
 - **`observability unset` is no such repair.** It refuses the field as `set` does, before any write: it writes the files of every cluster from the settings, and a misspelt section could be one of those.
-- **A fault in a section the command does not use only warns,** in one line on stderr. It prints when the command proceeds past its checks and changes something: `repo host-keys --check`, an HTTPS repo, and no-op `repo` runs return before printing it.
+- **A fault in a section the command does not use only warns,** in one line on stderr. `repo host-keys` with nothing to renew, with `--check` or for an HTTPS repository, and `repo set` with nothing to change, end before it.
 - **A repair does not judge what it replaces or takes out:** `admin remove` the admin, `repo set` the old URL.
 - **The file is written anew** by the YAML layer, so its spacing and comments may change, and only while it is the text that was read.
 

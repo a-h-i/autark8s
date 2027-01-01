@@ -183,9 +183,9 @@ A write-intent bitmap tells md after an unclean shutdown which parts of an array
 - **Places that can't be read, in a VM:** the good drive's member on a device that gives errors.
 - **One swap on BIOS and one on UEFI in a VM,** in `install-vm.yaml` (`bios-mirror` and `wipe`):
   - Power is cut once while the root is copied, and the same command finishes; a second check waits for a root copy with a write error noted.
-  - The good drive is checked with `sfdisk --dump` and the sha256 of its first MiB: outside the arrays nothing differs.
+  - The good drive's partition table and first MiB are the same before and after.
   - The host then starts from each drive alone, on qcow2 copies, in both firmware modes.
-- **What no test shows:** real firmware, a drive that answers slowly, and hours of rebuilding.
+- **What no test shows:** real firmware, a drive that answers slowly, hours of rebuilding, and a power cut while the drive is erased, or between GRUB and the first member.
 
 ## What an operator sees
 
