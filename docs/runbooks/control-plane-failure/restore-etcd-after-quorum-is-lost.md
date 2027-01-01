@@ -2,7 +2,7 @@
 
 - **The goal:** the control plane that still runs has a working etcd again, and the lost ones are made new beside it.
 - **Triggered by:** a control plane still runs, but its etcd, the cluster's state store, says `no leader` because the others are gone, or has no data or can't start, and you have a snapshot. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
-- **Don't** restart or wipe that control plane before its state is saved: it may be the newest there is. Follow the steps in order instead.
+- **Don't:** restart or wipe that control plane before its state is saved: it may be the newest there is. Follow the steps in order instead.
 - **You lose:** with `no leader`, only writes that this control plane had not received. With an older snapshot, every change made after it.
 - **Time:** on a small cluster, about 15 minutes with lost control planes, about 5 for the only control plane.
 
@@ -137,7 +137,7 @@ talosctl -n <ip> get machinestatus
 
 Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapshot: both start an empty cluster.
 
-1. **Restore** the snapshot of step 1. **On Talos 1.14** the command refuses: [recover by hand](../../procedures/start-etcd-from-a-snapshot.md#recover-by-hand-on-talos-114) instead, then go on with item 2.
+1. **Restore** the snapshot of step 1. **On Talos 1.14** the command refuses: in this shell, [recover by hand](../../procedures/start-etcd-from-a-snapshot.md#recover-by-hand-on-talos-114) (stop before "Restart the kubelets and Cilium, on Talos 1.14"), then come back for item 2.
 
    `<lost>` is a lost control plane that `topology/clusters/<cluster>.yaml` still names. Repeat `--gone` for each, and leave it out if there is none. Name only those that step 1 showed to be gone: a restore beside one that still runs makes a second cluster.
 
@@ -148,7 +148,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: `etcd of <cluster> runs on <running>`. Sending the snapshot can take up to 30 minutes on a slow line, then etcd has five to start. Don't interrupt it.
-   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it names the file, or says that the path is empty, set `TALOSCONFIG` and `snapshot` again as in step 1 of the runbook, and run it again. If it says to wait, that `<running>` `does not answer`, that `nothing shows whether` it has an etcd, or something about its time or clock, wait a few minutes and run it again. If it still says so, or for anything else, stop, and don't wipe again.
+   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it names the file, or says that the path is empty, set `snapshot` again ([checking the snapshot](#check-the-snapshot)), and in a new shell `TALOSCONFIG` too (top of step 1): the later steps need it. Then run it again. If it says to wait, that `<running>` `does not answer`, that `nothing shows whether` it has an etcd, or something about its time or clock, wait a few minutes and run it again. If it still says so, or for anything else, stop, and don't wipe again.
    - **`etcd refused the snapshot`:** `<running>` waits again. Don't wipe again. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. **With none left to try, stop.** The command had checked the file, so the fault is probably the node's: keep the node and every copy, since there are no steps for this yet.
    - **`The outcome is unknown`:** don't restore again, and don't wipe. Repeat only the commands it prints, which change nothing. Go on once `service etcd` says `Running` and `OK`. If it doesn't, stop, and keep the node and every copy of the snapshot.
 
@@ -157,6 +157,8 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
    ```
+
+   - **Stop if `cluster kubeconfig` prints an error:** `kubectl` then reaches no cluster.
 
    ```sh
    kubectl get --raw /readyz
@@ -206,6 +208,8 @@ If you dropped control planes or workers with a dead host, first delete the node
 kubectl delete node <dropped>
 ```
 
+- Expected: `node "<dropped>" deleted`.
+
 1. **Ask etcd and the nodes,** and again for up to 10 minutes. `<ips>` is the address of every control plane, with commas between them:
 
    ```sh
@@ -225,7 +229,7 @@ kubectl delete node <dropped>
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: `<cluster> matches its topology: nothing changed`, or only changes that have nothing to do with the loss. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
+   - Expected: `<cluster> matches its topology: nothing changed`, or only changes that have nothing to do with the loss. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md), asking `upgrade <cluster> to Kubernetes <version>?` or adding `and then make these changes`: answer `no` to either question (it ends with `nothing changed: <cluster> still runs Kubernetes <old>`). If the plan has no changes, or only changes that have nothing to do with the loss, the restore is done: take the new snapshot below, then upgrade. Otherwise stop.
    - **A line that creates or replaces `talos_cluster`:** never answer yes, it would start an empty etcd. There are no steps for this yet.
 
 **The restore is done.** Inspect your apps, and make again what was lost. Then [take a new snapshot](../../procedures/take-an-etcd-snapshot.md), and only after that delete the old one and its copies, a plain one too.

@@ -58,7 +58,7 @@ It plans the files that follow from the topology, the cluster's DNS, its Kuberne
   - A change to the disks also changes the VM itself, which restarts it.
   - When an ISO can't be written, the sync fails, and no running node gets its change until a sync has written it: the message says what to do ([talos-vm](../../tofu/modules/talos-vm/README.md#when-an-iso-cant-be-written)).
 - **Removing a control plane** can break etcd's quorum: the command warns, and doesn't handle the etcd member.
-- **A sync [upgrades Kubernetes](../procedures/upgrade-kubernetes.md) first** where only the upgrade keeps the cluster from `kubernetes_version`. An apply upgrades nothing: within a minor, a sync that changes a machine config or makes a node gives those nodes the file's version at once, and says so before it asks. What it does in each case is [in the design](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version).
+- **A sync [upgrades Kubernetes](../procedures/upgrade-kubernetes.md) first** where only the upgrade keeps the cluster from `kubernetes_version`. An apply upgrades nothing. Within a minor, a sync that changes the machine config of running nodes gives them the file's version at once, and names them before it asks. A node it makes joins on the file's version, and sync names only the answering nodes left behind. What it does in each case is [in the design](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version).
 
 For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
 

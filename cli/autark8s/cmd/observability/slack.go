@@ -19,9 +19,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 const slackFileHelp = "the Slack file, `kubernetes/<ingest>/apps/lgtm/" + entail.SlackFile + "`"
@@ -107,7 +107,7 @@ func changeSlack(cmd *cobra.Command, names []string, change slackChange) error {
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
 	for _, name := range files.Unchanged {
-		fmt.Fprintf(out, change.leave, topology.Printable(name))
+		fmt.Fprintf(out, change.leave, printable.Name(name))
 	}
 	if len(files.Changed) > 0 {
 		fmt.Fprintf(out, change.would, strings.Join(files.Changed, ", "))
@@ -182,13 +182,13 @@ func listSlack(cmd *cobra.Command, args []string) error {
 	names := slack.Names()
 	if len(args) > 0 {
 		if !slices.Contains(names, args[0]) {
-			return fmt.Errorf("%s is no tenant of the ingest, whose tenants are %s", topology.Printable(args[0]), strings.Join(slack.Tenants.All, ", "))
+			return fmt.Errorf("%s is no tenant of the ingest, whose tenants are %s", printable.Name(args[0]), strings.Join(slack.Tenants.All, ", "))
 		}
 		names = args
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
 	for _, name := range names {
-		fmt.Fprintf(out, "%s: %s\n", topology.Printable(name), slackState(slack, name))
+		fmt.Fprintf(out, "%s: %s\n", printable.Name(name), slackState(slack, name))
 	}
 	return nil
 }

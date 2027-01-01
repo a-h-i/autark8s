@@ -110,6 +110,30 @@ func TestHostConfigureIsADryRunOfEveryHostWithoutApply(t *testing.T) {
 	}
 }
 
+func TestHostConfigureKeepsASilentConnectionAliveAndTheSSHOptionsGiven(t *testing.T) {
+	const alive = "-o ServerAliveInterval=30 -o ServerAliveCountMax=20"
+	for _, c := range []struct{ name, variable, config, want string }{
+		{"nothing given", "", "[ssh_connection]\nssh_args = -C\n", alive},
+		{"the environment", "-o ProxyJump=hop", "", "-o ProxyJump=hop " + alive},
+		{"ansible.cfg", "", "[ssh_connection]\nssh_extra_args = -o ProxyJump=hop\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, runs := hostProject(t, "a")
+			stubTool(t, "ansible-playbook", "#!/bin/sh\necho \"<$ANSIBLE_SSH_EXTRA_ARGS>\" >>"+runs+"\n")
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("ANSIBLE_CONFIG", "")
+			t.Setenv("ANSIBLE_SSH_EXTRA_ARGS", c.variable)
+			writeFile(t, filepath.Join(root, "ansible", "ansible.cfg"), c.config)
+			if _, err := runIn(t, noTerminal(), "--project", root, "host", "configure", "a", "--apply"); err != nil {
+				t.Fatal(err)
+			}
+			if got := playbookRuns(t, runs); !slices.Equal(got, []string{"<" + c.want + ">"}) {
+				t.Errorf("ssh gets %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestHostUpdateAppliesOnAYesInATerminalAndOnApplyOutsideOne(t *testing.T) {
 	for _, c := range []struct {
 		name string

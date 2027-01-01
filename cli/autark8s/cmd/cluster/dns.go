@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -247,7 +248,7 @@ func (e *edit) askIdentity(provider string, was model.StatedWriter, driver *dns.
 		fmt.Fprintf(out, "the driver of %s can't grant a writer its zones: give the credentials their rights at the provider\n", provider)
 		return "", nil
 	case was.Identity != "":
-		fmt.Fprintf(out, "dns.writers.%s stays %s: --writer changes it\n", provider, topology.Printable(was.Identity))
+		fmt.Fprintf(out, "dns.writers.%s stays %s: --writer changes it\n", provider, printable.Text(was.Identity))
 		return "", nil
 	}
 	v := interact.Arg("writer", "writer identity that sync grants the zones to; none for a writer that has its rights already, or a Route 53 role", &identity)
@@ -270,7 +271,7 @@ func showWriter(cmd *cobra.Command, cluster, provider string, change model.Write
 	}
 	instead := ""
 	if change.Was.Identity != "" {
-		instead = ", in place of " + topology.Printable(change.Was.Identity)
+		instead = ", in place of " + printable.Text(change.Was.Identity)
 	}
-	fmt.Fprintf(out, "would set dns.writers.%s to %s%s in %s\n", provider, topology.Printable(change.Is.Identity), instead, topology.ClusterFile("", cluster))
+	fmt.Fprintf(out, "would set dns.writers.%s to %s%s in %s\n", provider, printable.Name(change.Is.Identity), instead, topology.ClusterFile("", cluster))
 }

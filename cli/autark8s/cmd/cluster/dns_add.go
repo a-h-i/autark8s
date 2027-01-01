@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -104,14 +105,14 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 	}
 	if !known {
 		if e.session.Terminal() && !e.session.ApplyGiven() {
-			yes, err := e.session.Accept(topology.Printable(zone) + " is not in " + project.File + "; add it?")
+			yes, err := e.session.Accept(zone + " is not in " + project.File + "; add it?")
 			if err != nil || !yes {
 				fmt.Fprintln(cmd.ErrOrStderr(), "nothing changed")
 				return err
 			}
 		}
 		if given.parent == "" && driver.Has(sdk.Zones) && !e.session.ApplyGiven() {
-			ask := interact.Arg("parent", "parent zone to create and delegate it from; none if "+topology.Printable(zone)+" exists already", &given.parent)
+			ask := interact.Arg("parent", "parent zone to create and delegate it from; none if "+zone+" exists already", &given.parent)
 			if err := e.session.Offer(ask); err != nil {
 				return err
 			}
@@ -176,7 +177,7 @@ func (e *edit) zoneProvider(settings *model.Settings, zone, given string) (provi
 		return "", false, false, err
 	}
 	if has := settings.DNSProviders(); given == "" && len(has) > 1 {
-		list := topology.Printable(strings.Join(has, ", "))
+		list := printable.Text(strings.Join(has, ", "))
 		ask := interact.Arg("provider", "provider ("+list+")", &given)
 		ask.Check = func(answer string) error {
 			if !slices.Contains(has, answer) {
@@ -246,16 +247,16 @@ func (e *edit) nameReused(provider, zone string, was model.StatedWriter, driver 
 	switch {
 	case identity != "" || !driver.Has(sdk.WriterGrants):
 	case was.Identity != "":
-		fmt.Fprintf(out, "info: dns.writers.%s is %s; sync grants it %s\n", provider, topology.Printable(was.Identity), topology.Printable(zone))
+		fmt.Fprintf(out, "info: dns.writers.%s is %s; sync grants it %s\n", provider, printable.Text(was.Identity), printable.Text(zone))
 	default:
 		fmt.Fprintf(out, "info: dns.writers.%s is not stated, so sync grants %s to nobody: --writer <identity> states it, here or on `autark8s cluster dns writer add %s %s`\n",
-			provider, topology.Printable(zone), e.cluster.Name(), provider)
+			provider, printable.Text(zone), e.cluster.Name(), provider)
 	}
 }
 
 // showZone prints what the zone changes in the project file and the topology file, and what a person should know of it.
 func (e *edit) showZone(change model.ZoneChange, appAdded bool) error {
-	out, cluster, zone := e.cmd.OutOrStdout(), e.cluster.Name(), topology.Printable(change.Name)
+	out, cluster, zone := e.cmd.OutOrStdout(), e.cluster.Name(), printable.Text(change.Name)
 	switch {
 	case change.Added:
 		if change.ParentAdded {

@@ -18,7 +18,7 @@ func TestSignalListShowsAWrongNameAsABrokenRow(t *testing.T) {
 	writeFile(t, p.path("topology/clusters/Ci.yaml"), "name: Ci\n")
 	writeFile(t, p.path("topology/clusters/bad\nline.yaml"), "name: x\n")
 	want := "Ci: broken\n" +
-		`"bad\nline": broken` + "\n" +
+		"bad?line: broken\n" +
 		"ci: metrics, logs, audit\n" +
 		"prod: broken\n" +
 		"nothing is sent: the project states no ingest: state one with `autark8s observability set`\n" +

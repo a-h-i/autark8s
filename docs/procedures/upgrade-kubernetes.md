@@ -8,7 +8,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 - **Tested with:** patch upgrades within 1.37, and from 1.36 to 1.37. The minor was run on three control planes and a worker; a single control plane, and apps serving during the upgrade, were not tried. Several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
-> **Warning:** once a change of `kubernetes_version` is merged, the cluster's next `autark8s cluster sync` upgrades Kubernetes, and `--apply` does it without asking. That includes a sync you run for another change, and a job that runs one on a merge. Within a minor, a sync that changes a machine config or makes a node does not upgrade first: it gives those nodes the new version at once, with no order, and says so before it asks.
+> **Warning:** once a change of `kubernetes_version` is merged, the cluster's next `autark8s cluster sync` upgrades Kubernetes, and `--apply` does it without asking. That includes a sync you run for another change, and a job that runs one on a merge. Within a minor, a sync that changes a machine config or makes a node does not upgrade first. It gives running nodes whose config it changes the new version at once, with no order, and names them before it asks. A node it makes joins on the file's version, and sync names only the answering nodes left behind.
 
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
 
@@ -51,9 +51,9 @@ It shows the same dry run and asks its own question. Its last line is ``upgraded
 
 ## When a sync does not upgrade
 
-It says so before it asks, or refuses the plan:
+It says what it does before it asks, or refuses the plan:
 
-- **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. A node made again on the newer version can't join an older API server, so follow [When it stops](#when-it-stops).
+- **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. With its disk kept, sync says it could not read that node's version. With its disk gone too, sync names it only when it refuses the plan; otherwise it names the nodes left behind. A node made again on a newer minor than an API server can't join it, so follow [When it stops](#when-it-stops).
 - **Etcd has lost its quorum:** recover it first.
 - **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, upgrade, and go on from there.
 - **A node is newer than the file:** sync runs no upgrade to an older version. A plan that makes and changes no node is refused, in a dry run too: so is one of only DNS, files or host changes, and one that only starts a lost VM on its old disk. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, with no node lost, run `autark8s cluster upgrade <cluster>`.

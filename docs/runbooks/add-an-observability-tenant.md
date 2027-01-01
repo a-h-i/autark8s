@@ -3,7 +3,7 @@
 - **The goal:** a writer (a cluster, or the hosts) sends its metrics and logs to its own tenant in the observability cluster.
 - **Triggered by:** a new cluster that should be observed, or a new kind of writer. For a writer that is gone, go to [Remove a tenant](#remove-a-tenant).
 
-Run every command from the repo root. If a result is not what a step says, stop. Before the push, don't push. After it, [step 5](#5-check-on-the-clusters) names the logs that say what is wrong.
+Run every command from the repo root. If a result is not what a step says, or a check fails, stop. If you have not pushed yet (step 4), don't. After the push, [step 5](#5-check-on-the-clusters) names the logs that say what is wrong.
 
 Choose the tenant name once: the cluster's name (`ci`), also for the observability cluster itself, or `hosts` (shared by every host). It is the username on the ingest hostname (not a secret; the password is), its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo.
 
@@ -29,11 +29,13 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
 
 3. **Or to anything else:** write a config of its own, `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. It takes the place of the derived one, and is used as it is. The derived one is a good start: copy `generated/alertmanager/<tenant>.yaml`. A receiver's host goes in `alertmanager-egress.yaml`.
    - **A writer from another project** has none yet. Copy the one of a tenant that already sends to Slack, other than the observability cluster's own, which also feeds the dead man's switch. Put the new tenant's name where it says the other's.
-   - **Its Slack receiver** reads the webhook from the tenant's key file: `api_url_file: /etc/mimir/alertmanager-slack/<tenant>`. `slack add` refuses a tenant with a config of its own, so add the key `<tenant>` with the URL yourself, before you push: a config that names a missing key file is not loaded. Use `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`. In a project without that file, make it first:
+   - **Its Slack receiver** reads the webhook from the tenant's key file: `api_url_file: /etc/mimir/alertmanager-slack/<tenant>`. `slack add` refuses a tenant with a config of its own, so add the key `<tenant>` with the URL yourself, before you push: a config that names a missing key file is not loaded. In a project without `kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, make it first:
 
      ```sh
      autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>
      ```
+
+     Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
 
 4. **Bring the derived files in line** after 1, 2 or 3:
 
@@ -147,7 +149,7 @@ For a cluster that is gone, or a writer from another project that no longer send
    A cluster that still runs Alloy writes its rules again, so stop it first.
 
 2. **Its config of its own,** when it has one: delete `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. While the file is there, the tenant stays.
-3. **Its derived files:** once the cluster's files are out of the project, or its `telemetry.signals` is `[]`, `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves.
+3. **Its derived files:** once the cluster's files are out of the project, its `telemetry.signals` is `[]`, or an outside writer's config is deleted (2), `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves. The observability cluster itself always stays a tenant.
 4. **Its line in the ingest's password file:** `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml`, and take out the line that starts with `<tenant>:`. Until then its password is accepted.
 5. **Its Slack webhook:** `autark8s observability slack remove <tenant>` takes it out. The sync names a webhook that is no tenant's.
 

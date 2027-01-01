@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -165,7 +166,7 @@ func listSignals(cmd *cobra.Command, args []string) error {
 		c, err := readSignals(p, name)
 		var refused *topology.NameError
 		if len(args) == 0 && errors.As(err, &refused) {
-			lines, broken = append(lines, topology.Printable(name)+": broken"), append(broken, refused)
+			lines, broken = append(lines, printable.Text(name)+": broken"), append(broken, refused)
 			continue
 		}
 		if err != nil {

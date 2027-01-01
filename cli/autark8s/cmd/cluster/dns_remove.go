@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -57,7 +58,7 @@ func removeZone(cmd *cobra.Command, cluster, zone string) error {
 	nameRetention(cmd, plan)
 	out := cmd.OutOrStdout()
 	if !removal.Removed {
-		fmt.Fprintf(out, "%s does not name %s in dns.app_zones\n", cluster, topology.Printable(zone))
+		fmt.Fprintf(out, "%s does not name %s in dns.app_zones\n", cluster, printable.Name(zone))
 	} else {
 		file := topology.ClusterFile("", cluster)
 		fmt.Fprintf(out, "would remove %s from dns.app_zones in %s\n", zone, file)
@@ -94,7 +95,7 @@ func (e *edit) nameLeft(zone string, removal model.AppZoneRemoval) error {
 	}
 	left = append(left, "the records marked "+entail.Owner(cluster, provider))
 	if removal.Identity != "" {
-		left = append(left, "the grant to "+topology.Printable(removal.Identity))
+		left = append(left, "the grant to "+printable.Text(removal.Identity))
 	}
 	fmt.Fprintf(out, "warning: stays at %s: %s. autark8s deletes nothing at a provider\n", provider, strings.Join(left, ", "))
 	return nil
@@ -145,7 +146,7 @@ func removeWriter(cmd *cobra.Command, cluster, provider string) error {
 	nameRetention(cmd, plan)
 	out := cmd.OutOrStdout()
 	if removal.Nothing() {
-		fmt.Fprintf(out, "%s has no writer for %s\n", cluster, topology.Printable(provider))
+		fmt.Fprintf(out, "%s has no writer for %s\n", cluster, printable.Name(provider))
 	}
 	if removal.Was.HasFile {
 		fmt.Fprintf(out, "would remove %s\n", removal.Was.File)
@@ -185,7 +186,7 @@ func (e *edit) nameStops(provider string, removal model.WriterRemoval, certifica
 	if removal.Was.HasFile || removal.Was.Identity != "" {
 		grant := "any grant to its writer"
 		if removal.Was.Identity != "" {
-			grant = "the grants to " + topology.Printable(removal.Was.Identity)
+			grant = "the grants to " + printable.Text(removal.Was.Identity)
 		}
 		fmt.Fprintf(out, "warning: stays at %s: the credentials and %s. autark8s deletes nothing at a provider: revoke them there\n", provider, grant)
 	}
