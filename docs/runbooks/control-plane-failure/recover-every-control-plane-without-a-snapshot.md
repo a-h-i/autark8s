@@ -149,8 +149,11 @@ The cluster is recovered. What it lost, listed under "You lose", is yours to dea
 **If you saved etcd's file** in [recreating a cluster](recreate-a-cluster.md#2-save-etcds-file), [take a new snapshot](../../procedures/take-an-etcd-snapshot.md) first. Only then, when you want nothing more from the file, delete it and every copy you made: everything in it but its Secrets can be read.
 
 ```sh
-rm "$(autark8s cluster runtime-folder <cluster>)/db"
+folder="$(autark8s cluster runtime-folder <cluster>)" &&
+  rm -- "$folder/db"
 ```
+
+- Expected: no output. `No such file or directory` means a logout already deleted this copy; the ones you made elsewhere are still yours to delete.
 
 ## Where to go next
 
