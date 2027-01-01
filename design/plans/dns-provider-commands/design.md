@@ -14,7 +14,7 @@ What is wanted and why is in [#2082](https://github.com/a-h-i/autark8s/issues/20
 
 ## Architecture
 
-A command asks, shows and confirms. The facade changes the project in memory and refuses what breaks a rule. Nothing is written before the yes, but for the driver's pin in `dns provider add`.
+A command asks, shows and confirms. The facade changes the project in memory and refuses what breaks a rule. Nothing in the project is written before the yes.
 
 ```mermaid
 flowchart LR
@@ -71,10 +71,7 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 
 ### The credentials input
 
-`cluster dns writer add` has it (`cli/autark8s/cmd/credentials`, `Accepted` in `internal/dns`), and [DNS](../../dns.md#5-what-the-cluster-runs) says what holds for it. `dns provider add` and `cluster dns add` take the same input. Two parts are left for `dns provider add`:
-
-- **`Open` is split,** since it asks for `capabilities` before the settings are whole.
-- **A setting is checked by its `data_type`:** `string`, `number` or `multiline-text`. Another type is refused, with the by-hand page named.
+`cluster dns writer add` has it (`cli/autark8s/cmd/credentials`, `Accepted` in `internal/dns`), and [DNS](../../dns.md#5-what-the-cluster-runs) says what holds for it. `dns provider add` and `cluster dns add` take the same input.
 
 ### What a command file is left with
 
@@ -83,31 +80,30 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 
 ### `dns provider add`
 
-1. **Refuse what needs no driver:** a bad name, no `mise.lock`, a credentials file of another provider, a file that can't be opened.
-2. **Pin, lock and install the driver.** mise edits `mise.toml`.
+1. **Refuse what needs no driver:** a bad name or domain, a credentials file of another provider, a file that is not there.
+2. **Pin, lock and install the driver in a copy** of the project's mise files, in a temporary folder. The driver lands in mise's own folder. A driver that `mise.toml` pins already is only installed.
 3. **Ask for the settings, the credentials and, for the first provider, the domain.**
-4. **Show and ask, then write** `dns/<name>.sops.yaml`, then `autark8s.yaml`, which makes the provider count.
+4. **Show and ask, then write** `dns/<name>.sops.yaml`, `mise.toml` and `mise.lock`, then `autark8s.yaml`, which makes the provider count.
 
-- **A dry run, a no, Ctrl-C or a failure before step 4 writes** puts `mise.toml` and `mise.lock` back, each only if it is still as the command wrote it. One that changed is left, and named. The driver stays in mise's own folder. After the first write nothing is undone, and the command says to run it again.
+- **A dry run, a no, Ctrl-C or a failure before step 4 writes** leaves the project as it was, with nothing to undo. A file that changed while the command ran is kept, and nothing is written. After the first write nothing is undone, and the command says to run it again.
 - **A built-in driver's pin follows from its name:** the alias to the repository autark8s is pinned from, `version_prefix` `adi/drivers/<driver>/v`, `matching_regex` `^autark8s-dns-<driver>-`, and as `version` the newest release's `<major>.<minor>`. A pin that is there is used as it is.
 - **A driver of one's own** is pinned by the adopter first and given with `--image`. The command says which file it runs, and leaves `mise.toml` alone.
 - **The domain:** `--infra-zone`, `--infra-parent` and `--set-infra`, or a prompt when the project has no `dns.infra.provider`. Without a terminal and without the flags, `dns.infra` stays as it is and the command names `dns infra set`.
 
 ## Iterations
 
-Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)) and 3 (`cluster dns writer add`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
+Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`), 9 (`cluster add`) and 9b (the notices of `cluster sync`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
-| #   | Iteration                                                                    | Size   | After                                                | Can run beside |
-| --- | ---------------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
-| 4   | `dns provider add`, with the domain                                          | large  | 5                                                    | 6              |
-| 5   | `dns zone add`, and `dns infra set --parent`                                 | small  | [#2157](https://github.com/a-h-i/autark8s/pull/2157) |                |
-| 6   | `cluster dns add`                                                            | medium | 5                                                    | 4              |
-| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove`         | medium | 6                                                    | 9              |
-| 8   | The four `list` commands                                                     | small  | 7                                                    | 9              |
-| 9   | `cluster add` fills in `--api-hostname`; it and `cluster sync` name commands | small  | 4, 6                                                 | 7, 8           |
-| 10  | `docs/project/dns.md` rewritten around the journeys                          | small  | 8, 9                                                 |                |
+| #   | Iteration                                                            | Size   | After                                                | Can run beside |
+| --- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
+| 4   | `dns provider add`, with the domain                                  | large  | 5                                                    | 6              |
+| 5   | `dns zone add`, and `dns infra set --parent`                         | small  | [#2157](https://github.com/a-h-i/autark8s/pull/2157) |                |
+| 6   | `cluster dns add`                                                    | medium | 5                                                    | 4              |
+| 7   | `cluster dns remove`, `cluster dns writer remove`, `dns zone remove` | medium | 6                                                    | 9b             |
+| 8   | The four `list` commands                                             | small  | 7                                                    | 9b             |
+| 10  | `docs/project/dns.md` rewritten around the journeys                  | small  | 8, 9b                                                |                |
 
-**v0.3.0 waits for all of them** ([the decision](decisions.md#v030-waits-for-every-iteration)). Side by side they are five steps: 5, 4 with 6, 7 with 9, 8, then 10. 4 and 6 wait for 5: the first for the domain's parent, the second for `AddZone`.
+**v0.3.0 waits for all of them** ([the decision](decisions.md#v030-waits-for-every-iteration)). Side by side they are five steps: 5, 4 with 6, 7 with 9b, 8, then 10. 4 and 6 wait for 5: the first for the domain's parent, the second for `AddZone`.
 
 **No remove verb has to come early.** Before a commit, git takes back what an `add` wrote. After it, the edits by hand are today's, and sync refuses the likely mistakes by name: a `dns.writers` entry with no zone, and a listed writer file that is gone. A zone made at a provider is not deleted by any verb.
 
@@ -117,13 +113,7 @@ Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what 
 
 ### 4. `dns provider add`
 
-- **Outcome:** a project gets a provider and its domain with one command.
-- **Holds:** the pin and its undo, `SetProvider`, the domain, a driver of one's own.
-- **Shown by:** journeys [1](journeys.md#1-new-project-gets-dns-provider--domain) and 2 on a new project.
-- **Watch:**
-  - `mise config set` needs `--file mise.toml`, and must write `version` first ([findings](findings.md#the-pin)).
-  - The environment read before the install does not have the driver on its `PATH`.
-  - A provider that exists is replaced whole: an optional value left out is dropped, and the preview shows it. Its settings and image are in the files of each cluster that uses it, so the command ends with the clusters to sync. With another driver it also names the writers to give again, whose files hold the old driver's names.
+Built. How to use it is in [the project's DNS page](../../../docs/project/dns.md#the-drivers-and-their-credentials), and what it was accepted against in [its scenarios](iterations/4-dns-provider-add-scenarios.md).
 
 ### 5. `dns zone add`, and `dns infra set --parent`
 
@@ -143,7 +133,8 @@ Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what 
 
 - **7. The remove verbs:** a zone leaves a cluster and the project, and the command says what stays at the provider. `cluster dns remove` names `cluster dns writer remove`, so both are in one pull request. An identity is taken out with its writer, then the writer is added again without one. Watch: with no provider left, `entail` drops the `external-dns` namespace while a kept writer file is still listed there. It keeps the namespace for the TSIG file only ([findings](findings.md#in-the-cli)).
 - **8. The `list` commands:** what the project and its clusters have, with no secret decrypted and no provider reached.
-- **9. The notices:** `cluster add` and `cluster sync` name the command to type next, not the file that is missing.
+- **9. `cluster add`:** built. What it says is in [its help](../../../docs/cli/autark8s.md), and what it was accepted against in [its scenarios](iterations/9-cluster-add-default-hostname-scenarios.md).
+- **9b. The notices of `cluster sync`:** built. What it was accepted against is in [its scenarios](iterations/9b-cluster-sync-notices-scenarios.md).
 - **10. The page:** journeys first, the files by hand after, for a driver that can't describe itself.
 
 **Left out:** removing a provider, ACME issuers (#1676), raising a driver's pin in `autark8s update`, deleting anything at a provider.
@@ -158,7 +149,7 @@ Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what 
 ## Proof
 
 - **Each iteration's scenarios are Go tests of the command,** with the real sops, a throwaway key and made-up values, on the suite's fake driver.
-- **`dns provider add`, offline in CI,** with a fake mise only for `latest`, `lock` and `install`: a dry run and a cancel leave the two mise files as they were, also with one edited meanwhile; a run after a failed last save succeeds; a driver of one's own, without the driver and without `--image`.
+- **`dns provider add`, offline in CI,** with a fake mise only for `latest`, `lock` and `install`: a dry run and a cancel leave the project as it was, and an edit made meanwhile is kept; a driver of one's own, without the driver and without `--image`.
 - **On the dev platform:** the end-to-end stage makes its writer with `cluster dns writer add`, and the cluster writes a name.
 - **Nothing runs against a real provider by hand.** Only the drivers' live workflows reach one, in their sandbox accounts.
 

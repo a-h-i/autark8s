@@ -100,6 +100,7 @@ func (p *Project) Faults(rels []string) []error {
 	var faults []error
 	var clusters []topology.Cluster
 	var switches []topology.VSwitch
+	var hosts []topology.Host
 	for _, rel := range rels {
 		raw, err := os.ReadFile(filepath.Join(p.root, rel))
 		if err == nil {
@@ -107,15 +108,22 @@ func (p *Project) Faults(rels []string) []error {
 		}
 		if err == nil {
 			switch filepath.ToSlash(filepath.Dir(rel)) {
+			case "topology/hosts":
+				var h topology.Host
+				if h, err = topology.ParseHostAddress(rel, raw); err == nil {
+					hosts = append(hosts, h)
+				}
 			case "topology/clusters":
 				var c topology.Cluster
 				if c, err = topology.ParseCluster(rel, raw); err == nil {
 					clusters = append(clusters, c)
+					faults = append(faults, topology.CheckOctets(rel, c)...)
 				}
 			case "topology/vswitches":
 				var v topology.VSwitch
 				if v, err = topology.ParseVSwitch(rel, raw); err == nil {
 					switches = append(switches, v)
+					err = topology.CheckVSwitchFile(rel, raw)
 				}
 			}
 		}
@@ -123,11 +131,12 @@ func (p *Project) Faults(rels []string) []error {
 			faults = append(faults, err)
 		}
 	}
-	hosts, err := p.Hosts()
+	names, err := p.Hosts()
 	if err != nil {
 		return append(faults, err)
 	}
-	return append(faults, topology.CheckAcross(hosts, clusters, switches)...)
+	faults = append(faults, topology.CheckHostAddresses(hosts)...)
+	return append(faults, topology.CheckAcross(names, clusters, switches)...)
 }
 
 // wholeVSwitches is what the vSwitch files of those names state, each judged against its schema.

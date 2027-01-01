@@ -8,6 +8,7 @@ package credentials
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
@@ -58,12 +59,25 @@ func Read(s *interact.Session, accepted dns.Accepted, from string) (given map[st
 	return whole, files, nil
 }
 
-// Check refuses stdin as the source when it is a terminal. A command calls it before its first question.
+// Check refuses stdin as the source when it is a terminal, and a file that is not there. A command calls it before its first question.
 func Check(s *interact.Session, from string) error {
 	if from == "-" && s.Terminal() {
 		return errors.New("the credentials on stdin: a terminal would show them: pipe them in, or leave the flag out to be asked")
 	}
+	if from == "" || from == "-" {
+		return nil
+	}
+	if _, err := os.Stat(homepath.Expand(from)); err != nil {
+		return fmt.Errorf("the file of --credentials: %w", unnamed(err))
+	}
 	return nil
+}
+
+// WarnReadable says to delete the files that still hold the credentials readable.
+func WarnReadable(w io.Writer, files []string) {
+	for _, file := range files {
+		fmt.Fprintf(w, "warning: delete %s once you no longer need it: it holds the credentials readable\n", file)
+	}
 }
 
 func fromStdin(s *interact.Session) (map[string]string, error) {
@@ -82,14 +96,19 @@ func fromFile(path string) (map[string]string, error) {
 	return dns.ParseCredentials(raw)
 }
 
-// read is the file's content. Its error leaves out the path, where a person can have put the credential itself.
+// read is the file's content.
 func read(path string) ([]byte, error) {
 	raw, err := os.ReadFile(homepath.Expand(path))
+	return raw, unnamed(err)
+}
+
+// unnamed is the error without the file's path, where a person can have put the credential itself.
+func unnamed(err error) error {
 	var failed *os.PathError
 	if errors.As(err, &failed) {
-		return nil, fmt.Errorf("it can't be read: %w", failed.Err)
+		return fmt.Errorf("it can't be read: %w", failed.Err)
 	}
-	return raw, err
+	return err
 }
 
 // readable is the path of a file that stays on the disk, and nothing for a pipe.

@@ -76,6 +76,11 @@
 - **Decided (the lead, 2026-12-31):** `--provider` is optional, and the output says which provider was taken. With several providers a terminal asks, and elsewhere the command refuses and lists them.
 - **Why:** low friction, and [design.md](design.md#where-each-rule-lives) already makes the only provider the default. The tree in [journeys.md](journeys.md#command-tree) shows the flag as required; the rule table wins.
 
+## The CLI says nothing of one driver
+
+- **Decided (the lead, 2026-12-31):** the `info:` line of `cluster sync` for an unset `dns.writers` ends "leave unset if the writer already has its rights", in place of the journeys' mention of a Route 53 role. Driver-specific hints stay out of the CLI, as in iteration 6.
+- **Why:** the line shows for every driver that can grant, and the driver is the one home of what is its own.
+
 ## The lead's calls, which the maintainer can overturn
 
 Taken on 2026-12-31 from rules that exist.
@@ -86,6 +91,8 @@ Taken on 2026-12-31 from rules that exist.
 4. **The verb for a writer is `add`, also when it replaces,** as for `admin add` and `dns provider add`.
 5. **Every value has a named flag, and a driver's settings a repeatable `--setting key=value`.** There is no `--params`: it would hide the options from `--help` and from Tab.
 6. **`cluster dns writer add` does not print the driver's version and capabilities,** which the [journeys](journeys.md) show: what a missing capability changes, it says where it matters.
+
+7. **`dns provider add` pins the driver in a copy of the mise files,** and writes them with the rest after the yes. The first plan edited `mise.toml` in the project and put it back. The copy needs no undo, also when the run is killed.
 
 ## Still the maintainer's to decide
 

@@ -69,6 +69,14 @@ type Value struct {
 	hidden bool
 	given  bool
 	set    func(answer string) error
+	// fallback is the answer of a value that is not given; nil has none.
+	fallback func() string
+}
+
+// WithDefault returns v with the answer it takes when a terminal's answer is blank, and outside a terminal.
+func (v Value) WithDefault(answer func() string) Value {
+	v.fallback = answer
+	return v
 }
 
 // Flag is the value of flag name of cmd.
@@ -135,6 +143,8 @@ func (s *Session) Fill(required, oneOf []Value) error {
 		return nil
 	}
 	if !s.terminal {
+		defaulted := slices.DeleteFunc(slices.Clone(missing), func(v Value) bool { return v.fallback == nil })
+		missing = slices.DeleteFunc(missing, func(v Value) bool { return v.fallback != nil })
 		var parts []string
 		if len(missing) > 0 {
 			parts = append(parts, "missing "+names(missing))
@@ -142,7 +152,15 @@ func (s *Session) Fill(required, oneOf []Value) error {
 		if needOne {
 			parts = append(parts, "give at least one of "+names(oneOf))
 		}
-		return errors.New(strings.Join(parts, "; "))
+		if len(parts) > 0 {
+			return errors.New(strings.Join(parts, "; "))
+		}
+		for _, v := range defaulted {
+			if err := v.set(v.fallback()); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	for _, v := range missing {
 		if _, err := s.ask(v, false); err != nil {
@@ -183,9 +201,17 @@ func (s *Session) ask(v Value, blank bool) (bool, error) {
 		if blank {
 			suffix += " (blank to skip)"
 		}
+		fallback := ""
+		if v.fallback != nil {
+			fallback = v.fallback()
+			suffix += " [" + fallback + "]"
+		}
 		answer, err := s.answer(v.Prompt+suffix+": ", v.hidden)
 		if err != nil {
 			return false, fmt.Errorf("no answer for %s: %w", v.Name, err)
+		}
+		if answer == "" {
+			answer = fallback
 		}
 		if answer == "" {
 			if blank {
@@ -248,6 +274,17 @@ func (s *Session) line() (string, error) {
 		}
 		return strings.TrimSpace(r.line), nil
 	}
+}
+
+// Accept asks a yes or no question in a terminal; a blank answer is yes.
+func (s *Session) Accept(question string) (bool, error) {
+	fmt.Fprintf(s.cmd.ErrOrStderr(), "%s [Y/n] ", question)
+	answer, err := s.line()
+	if err != nil {
+		return false, fmt.Errorf("no answer for %s: %w", question, err)
+	}
+	a := strings.ToLower(answer)
+	return a == "" || a == "y" || a == "yes", nil
 }
 
 // ApplyGiven says whether --apply was given.

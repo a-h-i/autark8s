@@ -235,7 +235,7 @@ e2e_survivor_recover() {
   local start
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$E2E_STAGE:recover"; then
-    e2e_bootstrap_snapshot "$S_IP"
+    e2e_restore_snapshot_beside "${S_LOST[@]}"
   fi
   e2e_wait 180 e2e_survivor_etcd_healthy || e2e_fail recover "etcd is not Running and healthy within 3 minutes ($(e2e_etcd_shown "$S_IP"))"
   e2e_runbook "talosctl -n $S_IP service etcd"

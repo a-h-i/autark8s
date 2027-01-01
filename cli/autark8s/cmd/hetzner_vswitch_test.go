@@ -416,3 +416,61 @@ func TestSwitchStatusPassesOverAnotherThatIsCancelled(t *testing.T) {
 	f.catalog = "[" + robotSwitch(43, 4013, "green", true) + "," + robotSwitch(42, 4012, "blue", false) + "]"
 	keyReport(t, f.invoke(true, false, nil, statusBlue), "blue ID 42 VLAN 4012 active")
 }
+
+func TestHetznerVSwitchStatusShowsASubnetThatBreaksARule(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	f.network(42, 4012, "", `{"ip":"192.0.2.0","mask":29,"gateway":"192.0.9.1"}`)
+
+	keyReport(t, f.invoke(true, false, nil, statusBlue), `192\.0\.2\.0/29 gateway 192\.0\.9\.1`)
+}
+
+func TestHetznerVSwitchSyncRepairsSubnetsThatBreakARule(t *testing.T) {
+	for name, was := range map[string]string{
+		"gateway outside":  `{ip: 192.0.2.0, mask: 29, gateway: 192.0.9.1}`,
+		"not aligned":      `{ip: 192.0.2.3, mask: 29, gateway: 192.0.2.1}`,
+		"mask too small":   `{ip: 192.0.2.0, mask: 16, gateway: 192.0.2.1}`,
+		"newline in value": `{ip: 192.0.2.0, mask: 29, gateway: "bad\nnext"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSwitchRobot(t)
+			f.network(42, 4012, "", switchSubnet(0))
+			writeFile(t, switchFile, emptyBlue+"subnets: ["+was+"]\n")
+
+			out := f.invoke(true, true, nil, applyBlue)
+
+			keyReport(t, out, "new subnet 192.0.2.0/29")
+			if strings.Contains(out, "warning:") {
+				t.Errorf("a warning about subnets that are replaced:\n%s", out)
+			}
+			checkBlue(t, emptyBlue+"subnets: ["+switchSubnet(0)+"]\n")
+			if strings.Contains(out, "\nnext") {
+				t.Errorf("a value broke the line:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestHetznerVSwitchSyncRefusesASubnetItCannotRead(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.network(42, 4012, "", switchSubnet(0))
+	writeFile(t, switchFile, emptyBlue+"subnets: [{ip: 192.0.2.0, gateway: 192.0.2.1}]\n")
+
+	keyReport(t, f.invoke(false, false, nil, applyBlue), "missing property 'mask'")
+}
+
+func TestHetznerVSwitchStatusKeepsOneLineForEachSubnet(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	f.network(42, 4012, "", `{"ip":"192.0.2.0","mask":29,"gateway":"bad\nnext"}`)
+
+	keyReport(t, f.invoke(true, false, nil, statusBlue), `192\.0\.2\.0/29 gateway bad\?next`)
+}
+
+func TestHetznerVSwitchSyncStillWarnsOfAFaultItDoesNotReplace(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.network(42, 4012, "", switchSubnet(0))
+	writeFile(t, switchFile, emptyBlue+"subnets: [{ip: 192.0.2.0, mask: 29, gateway: 192.0.9.1}]\nsubnet: typo\n")
+
+	keyReport(t, f.invoke(true, true, nil, applyBlue), "warning: .*blue.yaml", "new subnet 192.0.2.0/29")
+}

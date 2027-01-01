@@ -35,7 +35,12 @@ func Command() *cobra.Command {
 		Short: "Say which zones the project's apps get names in, and what serves them",
 	}
 	zone.AddCommand(zoneAddCommand())
-	cmd.AddCommand(infra, zone)
+	provider := &cobra.Command{
+		Use:   "provider",
+		Short: "Say which DNS providers the project uses, and with which credentials",
+	}
+	provider.AddCommand(providerAddCommand())
+	cmd.AddCommand(infra, provider, zone)
 	return cmd
 }
 
@@ -44,7 +49,7 @@ func setCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Set the project's domain, the provider that serves it and the zone it is delegated from",
-		Long: "Sets `dns.infra` in `" + project.File + "`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. `--parent` is the zone above the domain that `cluster sync` delegates the domain's zone from, when it makes that zone: a parent that `dns.zones` lacks is added at the domain's provider. A flag you leave out keeps its value.\n\n" +
+		Long: "Sets `dns.infra` in `" + project.File + "`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. `--parent` is the zone above the domain that `cluster sync` delegates the domain's zone from, when it makes that zone: a parent that `dns.zones` lacks is added at the domain's provider. A flag you leave out keeps its value. A new provider is also written to the domain's entry in `dns.zones`, if it has one: a zone is at one provider.\n\n" +
 			"It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. `--parent` is also refused when the provider's driver can't make zones. " +
 			"It writes no cluster's files: it ends with the clusters to sync. " +
 			"When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.\n\n" +
@@ -107,15 +112,7 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 		fmt.Fprintf(out, "%s states that already\n", project.File)
 		return nil
 	}
-	if change.ParentAdded {
-		showParent(cmd, change.Parent, change.Provider)
-	}
-	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
-	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)
-	show(cmd, "dns.infra.parent", change.WasParent, change.Parent)
-	if line := report.Resent(change.Resent); line != "" {
-		fmt.Fprintln(out, line)
-	}
+	showInfra(cmd, change)
 	yes, err := interact.New(cmd).Confirm("write this to "+project.File+"?", "nothing changed")
 	if err != nil || !yes {
 		return err
@@ -128,6 +125,22 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 		fmt.Fprintf(out, "next: `autark8s cluster sync %s`\n", cluster)
 	}
 	return nil
+}
+
+// showInfra prints a change of dns.infra.
+func showInfra(cmd *cobra.Command, change model.InfraChange) {
+	if change.ParentAdded {
+		showParent(cmd, change.Parent, change.Provider)
+	}
+	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
+	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)
+	show(cmd, "dns.infra.parent", change.WasParent, change.Parent)
+	if change.ZoneWasProvider != "" {
+		show(cmd, "dns.zones."+change.Zone+".provider", change.ZoneWasProvider, change.Provider)
+	}
+	if line := report.Resent(change.Resent); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
 }
 
 // show prints the change of one setting, if it changes.

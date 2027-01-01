@@ -536,6 +536,9 @@ func TestHostRemoveTakesOutARetiredHostThatAnswers(t *testing.T) {
 	if !strings.Contains(out, "take atlas out of the project? [y/N] ") || strings.Contains(out, "off for good") {
 		t.Errorf("it does not ask as for a host without VMs:\n%s", out)
 	}
+	if warning, question := strings.Index(out, "warning: the server still answers at 203.0.113.11"), strings.Index(out, "take atlas out"); warning < 0 || warning > question {
+		t.Errorf("it does not warn before it asks:\n%s", out)
+	}
 	p.wantRemoved(t)
 }
 

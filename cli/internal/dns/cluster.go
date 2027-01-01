@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -78,6 +79,17 @@ func (c Cluster) Bridge() []entail.DNSProvider {
 		providers = append(providers, *byName[name])
 	}
 	return providers
+}
+
+// Unstated are the providers the cluster writes to that can grant a writer and have no entry in dns.writers, sorted.
+func (c Cluster) Unstated() []string {
+	var names []string
+	for _, p := range c.Bridge() {
+		if c.drivers[p.Name].Has(sdk.WriterGrants) && c.Writers[p.Name] == "" {
+			names = append(names, p.Name)
+		}
+	}
+	return names
 }
 
 // Stated says the cluster has DNS to make.

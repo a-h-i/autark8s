@@ -69,6 +69,16 @@ type reads map[string][]byte
 
 // VSwitch reads the vSwitch's file, and refuses a wrong name and what is not one YAML document; Close releases it.
 func (p *Project) VSwitch(name string) (*VSwitch, error) {
+	return p.vswitch(name, "provider_id", "vlan", "subnets")
+}
+
+// VSwitchToSync is VSwitch for a caller that replaces the subnets, whose faults it therefore does not warn of.
+func (p *Project) VSwitchToSync(name string) (*VSwitch, error) {
+	return p.vswitch(name, "provider_id", "vlan")
+}
+
+// vswitch takes the vSwitch's file and records the faults in the named parts.
+func (p *Project) vswitch(name string, parts ...string) (*VSwitch, error) {
 	if err := topology.CheckName(topology.VSwitchKind, name); err != nil {
 		return nil, err
 	}
@@ -81,7 +91,7 @@ func (p *Project) VSwitch(name string) (*VSwitch, error) {
 		file.Close()
 		return nil, err
 	}
-	p.unused(v.rel, topology.CheckParts(v.rel, file.Content(), "provider_id", "vlan", "subnets"))
+	p.unused(v.rel, topology.CheckParts(v.rel, file.Content(), parts...))
 	return v, nil
 }
 
@@ -239,7 +249,7 @@ func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 	return change, nil
 }
 
-// AddBlocks gives a listed cluster each block it does not have, after those it has; a block must be in a subnet.
+// AddBlocks gives a listed cluster each block it does not have, after those it has; a new one must keep the address rules.
 func (v *VSwitch) AddBlocks(cluster string, blocks ...topology.AddressBlock) (BlockChange, error) {
 	change, err := v.blockChange(cluster)
 	if err != nil {
@@ -266,7 +276,7 @@ func (v *VSwitch) AddBlocks(cluster string, blocks ...topology.AddressBlock) (Bl
 	if err != nil {
 		return BlockChange{}, err
 	}
-	if err := topology.CheckAddresses(map[string][]topology.AddressBlock{cluster: added}, subnets); err != nil {
+	if err := topology.CheckAddresses(v.name, subnets, all, map[string][]topology.AddressBlock{cluster: added}); err != nil {
 		return BlockChange{}, err
 	}
 	for _, b := range added {
@@ -361,6 +371,17 @@ func (v *VSwitch) VLAN() (vlan int, err error) { return vlan, v.part("vlan", &vl
 // Subnets is the subnets the provider routes to the vSwitch, in file order.
 func (v *VSwitch) Subnets() (subnets []topology.Subnet, err error) {
 	return subnets, v.part("subnets", &subnets)
+}
+
+// SubnetsAsWritten is the file's subnets judged by their shape alone, for what replaces them.
+func (v *VSwitch) SubnetsAsWritten() (subnets []topology.Subnet, err error) {
+	if err := topology.CheckShape(v.rel, v.file.Content(), "subnets"); err != nil {
+		return nil, err
+	}
+	if err := v.root.Get("subnets").Decode(&subnets); err != nil {
+		return nil, fmt.Errorf("%s: %w", v.rel, err)
+	}
+	return subnets, nil
 }
 
 // Clusters is the names of the clusters on the vSwitch, sorted.
@@ -474,14 +495,21 @@ type NetworkChange struct {
 // Changed says the file is to be written for the change.
 func (c NetworkChange) Changed() bool { return c.SubnetsReplaced || c.VLAN != c.VLANWas }
 
-// SetNetwork sets the VLAN and the routed subnets, keeping the order of those the file has.
+// SetNetwork sets the VLAN and the routed subnets, keeping the order of those the file has, unless an address rule breaks.
 func (v *VSwitch) SetNetwork(vlan int, routed []topology.Subnet) (NetworkChange, error) {
 	was, err := v.VLAN()
 	if err != nil {
 		return NetworkChange{}, err
 	}
-	had, err := v.Subnets()
+	had, err := v.SubnetsAsWritten()
 	if err != nil {
+		return NetworkChange{}, err
+	}
+	blocks, err := v.blocks()
+	if err != nil {
+		return NetworkChange{}, err
+	}
+	if err := topology.CheckVSwitchAddresses(v.name, routed, blocks); err != nil {
 		return NetworkChange{}, err
 	}
 	change := NetworkChange{VLANWas: was, VLAN: vlan, SubnetsWere: had, Subnets: topology.KeepOrder(had, routed)}
@@ -594,27 +622,10 @@ func (v *VSwitch) text() ([]byte, error) {
 			return nil, err
 		}
 	}
-	if v.changed["subnets"] {
-		if err := v.checkAddresses(); err != nil {
-			return nil, err
-		}
-	}
 	if err := v.file.Unchanged(); err != nil {
 		return nil, err
 	}
 	return text, v.read.unchanged()
-}
-
-func (v *VSwitch) checkAddresses() error {
-	blocks, err := v.blocks()
-	if err != nil {
-		return err
-	}
-	var subnets []topology.Subnet
-	if err := v.root.Get("subnets").Decode(&subnets); err != nil {
-		return fmt.Errorf("%s: %w", v.rel, err)
-	}
-	return topology.CheckAddresses(blocks, subnets)
 }
 
 func (r reads) unchanged() error {

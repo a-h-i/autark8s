@@ -250,7 +250,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 * [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
 * [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -276,7 +276,9 @@ Without `--modules` and `--tag` it takes this CLI's release. Given the modules o
 
 The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.
 
-In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
+Without `--api-hostname` the API's name is `k8s.<name>.<dns.infra.zone>`.
+
+In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing.
 
 ```text
 autark8s cluster add <name> [flags]
@@ -293,7 +295,7 @@ autark8s cluster add <name> [flags]
 **Options**
 
 ```text
-      --api-hostname string         the DNS name of the cluster's API
+      --api-hostname string         the DNS name of the cluster's API (default: k8s.<name>.<dns.infra.zone>)
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
       --digest string               the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release
@@ -865,7 +867,7 @@ autark8s cluster signal remove <cluster> <signal>... [flags]
 
 ## autark8s cluster snapshot
 
-Take a snapshot of a cluster's etcd, open one, and check one before a restore
+Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 **Options**
 
@@ -883,6 +885,7 @@ Take a snapshot of a cluster's etcd, open one, and check one before a restore
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster snapshot decrypt](#autark8s-cluster-snapshot-decrypt)	 - Write the plain snapshot beside an encrypted one
+* [autark8s cluster snapshot restore](#autark8s-cluster-snapshot-restore)	 - Start a cluster's etcd from a snapshot, on a control plane whose etcd waits
 * [autark8s cluster snapshot take](#autark8s-cluster-snapshot-take)	 - Save etcd's whole state in an encrypted file, in the current folder
 * [autark8s cluster snapshot verify](#autark8s-cluster-snapshot-verify)	 - Check that a snapshot is whole and the cluster's own, before a restore
 
@@ -920,7 +923,48 @@ autark8s cluster snapshot decrypt <file> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
+
+## autark8s cluster snapshot restore
+
+Start a cluster's etcd from a snapshot, on a control plane whose etcd waits
+
+**Synopsis**
+
+Starts etcd from a snapshot, encrypted or plain, on one control plane, and says whether etcd took it. Every change made after the snapshot is lost. It is a step of the runbooks for a control plane that failed, which bring the control plane to where its etcd waits: the command wipes nothing and makes no VM.
+
+It checks the file as `autark8s cluster snapshot verify` does. Then every control plane has to wait for a bootstrap, and it restores on the first by name, or on the one `--node` names; the others join it. It refuses beside an etcd that runs or has data, and beside a control plane that doesn't answer unless `--gone` names it, since a restore there makes a second cluster. It needs Talos 1.15 or newer on the nodes.
+
+In a terminal it asks before it restores; elsewhere it restores nothing without `--apply`. Sending the snapshot may take up to 30 minutes, and etcd then has five to start. When it says that the outcome is unknown, don't restore or wipe again: it names the commands that only look. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read. The file you give stays as it is.
+
+```text
+autark8s cluster snapshot restore <cluster> <file> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster snapshot restore ci ci-2026-12-30T12:15:00Z.snap.zst.age
+```
+
+**Options**
+
+```text
+      --apply              make the change without asking; outside a terminal the change is made only with it
+      --gone stringArray   a control plane that doesn't answer, whose VM and disk you checked are gone; repeat it
+  -h, --help               help for restore
+      --node string        restore on the control plane of that name
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster snapshot take
 
@@ -959,7 +1003,7 @@ autark8s cluster snapshot take <cluster> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster snapshot verify
 
@@ -995,7 +1039,7 @@ autark8s cluster snapshot verify <cluster> <file> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster sync
 
@@ -1193,6 +1237,7 @@ Say what serves the project's DNS
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+* [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
 * [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
 
 ## autark8s dns infra
@@ -1222,7 +1267,7 @@ Set the project's domain, the provider that serves it and the zone it is delegat
 
 **Synopsis**
 
-Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. `--parent` is the zone above the domain that `cluster sync` delegates the domain's zone from, when it makes that zone: a parent that `dns.zones` lacks is added at the domain's provider. A flag you leave out keeps its value.
+Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. `--parent` is the zone above the domain that `cluster sync` delegates the domain's zone from, when it makes that zone: a parent that `dns.zones` lacks is added at the domain's provider. A flag you leave out keeps its value. A new provider is also written to the domain's entry in `dns.zones`, if it has one: a zone is at one provider.
 
 It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. `--parent` is also refused when the provider's driver can't make zones. It writes no cluster's files: it ends with the clusters to sync. When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.
 
@@ -1260,6 +1305,80 @@ autark8s dns infra set [flags]
 **SEE ALSO**
 
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+
+## autark8s dns provider
+
+Say which DNS providers the project uses, and with which credentials
+
+**Options**
+
+```text
+  -h, --help   help for provider
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
+* [autark8s dns provider add](#autark8s-dns-provider-add)	 - Add a DNS provider with its driver and credentials, or replace one
+
+## autark8s dns provider add
+
+Add a DNS provider with its driver and credentials, or replace one
+
+**Synopsis**
+
+Adds `<name>` to `dns.providers` in `autark8s.yaml`, writes the project's credentials for it to `dns/<name>.sops.yaml`, encrypted, and pins its driver in `mise.toml` and `mise.lock`. A provider that is there is replaced whole, settings and credentials: what you leave out is dropped.
+
+`--driver` is one that autark8s publishes, azure, google, rfc2136, route53, or one of your own, which `mise.toml` pins already and which needs `--image`. mise installs the driver, and the driver says which settings and credentials it takes. In a terminal the command asks for them, and does not show the credentials as you type. Elsewhere give each setting with `--setting`, and the credentials with `--credentials`, as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. Never put a credential in `--setting`: the shell keeps it.
+
+`--infra-zone` and `--infra-parent` also have the provider serve the project's domain, and `--set-infra` alone does that for the zone that is stated. Without them, a terminal asks about the domain while no provider serves it, and a script leaves it as it is. `autark8s dns infra set` changes it later.
+
+It refuses a credentials file that another provider uses, a driver too old to say what it takes, `--infra-parent` when the driver can't make zones, and a driver that can't do what a cluster uses the provider for. It does not ask the provider whether the credentials work.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns provider add <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns provider add main --driver route53
+  autark8s dns provider add main --driver route53 --setting region=eu-central-1 --infra-zone infra.example.com --credentials admin.yaml
+  secret-tool lookup dns admin | autark8s dns provider add corp --driver rfc2136 --setting server=198.51.100.53 --set-infra --credentials - --apply
+  autark8s dns provider add acme --driver acme --image registry.example.com/acme/adi-driver-acme
+```
+
+**Options**
+
+```text
+      --apply                 make the change without asking; outside a terminal the change is made only with it
+      --credentials string    the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them
+      --driver string         the driver that speaks to the provider, such as route53
+  -h, --help                  help for add
+      --image string          the repository of the driver's image, without a tag; needed for a driver of your own
+      --infra-parent string   the zone above the domain that sync delegates it from, such as example.com
+      --infra-zone string     the domain the clusters' names are under, which this provider is to serve, such as infra.example.com
+      --set-infra             have this provider serve the project's domain
+      --setting stringArray   a setting of the driver, as key=value; repeat it for each one
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
 
 ## autark8s dns zone
 
@@ -2330,6 +2449,8 @@ Every VM on the host needs a decision: `--move <cluster>/<vm>=<host>`, or `--des
 
 It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.
 
+A host without VMs that still answers is removed all the same, with a warning: wipe a retired server first, since `host wipe` does not work once its file is gone.
+
 It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.
 
 A run that was cut short is finished by the same command. It builds nothing: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/ has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
@@ -3083,7 +3204,7 @@ Give a cluster on a vSwitch public address blocks
 
 **Synopsis**
 
-Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block that is not an aligned IPv4 block inside a subnet of the vSwitch is refused, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
+Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block is refused when it breaks an address rule, such as holding the gateway or overlapping another cluster's block, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
 
 The file is written anew: its spacing, comments and order may change.
 

@@ -18,4 +18,4 @@ A live test of its own on the dev platform, beside `lost` and `survivor` in `tes
 
 ## Not covered
 
-- Several control planes: iteration 2 shows them for `restore`.
+- Several control planes: the live test `lost --three` shows them for `restore`.

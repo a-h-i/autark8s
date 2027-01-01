@@ -118,7 +118,7 @@ tenants() {
   [ "$(env_of all-local alloy-rules CLUSTER_NAME)" = '${CLUSTER_NAME}' ]
   run tenants alloy-node write.alloy
   echo "$output"
-  [ "$output" = "$own"$'\n'"$own"$'\n'"$own" ]
+  [ "$output" = "$own"$'\n'"$own"$'\n'"$own"$'\n'"$own" ]
   run tenants alloy-rules rules.alloy
   echo "$output"
   [ "$output" = "$own"$'\n''"hosts"'$'\n'"$own"$'\n''"hosts"' ]

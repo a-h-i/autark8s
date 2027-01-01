@@ -26,7 +26,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -111,7 +110,7 @@ func syncCommand() *cobra.Command {
 			}
 			warn(cmd, p)
 			if filesOnly {
-				return writeFiles(cmd, env, cluster, files)
+				return writeFiles(cmd, env, cluster, files, c.Unstated())
 			}
 			s := sync{cmd: cmd, env: env, cluster: cluster, topology: used.Cluster, files: files, dns: c}
 			return s.run()
@@ -147,9 +146,10 @@ func checkFiles(cluster string, files entail.Plan) error {
 	return fmt.Errorf("%s's files don't match its topology: run `autark8s cluster sync %s`%s", cluster, cluster, stale.String())
 }
 
-func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
+func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan, unstated []string) error {
 	nameRetention(cmd, files)
 	nameEffects(cmd, cluster, files)
+	nameUnstated(cmd, cluster, files, unstated)
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
@@ -200,10 +200,20 @@ func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
 		what = "external-dns or DNS-01 solver"
 	}
 	for _, p := range files.Unwritten {
-		fmt.Fprintf(cmd.OutOrStdout(), "dns: no %s for %s: it has no kubernetes/%s/controllers/"+project.DNSWriterFile+" with its writer's credentials\n", what, p, cluster, p)
+		fmt.Fprintf(cmd.OutOrStdout(), "dns: no %s for %s: run `autark8s cluster dns writer add %s %s`\n", what, p, cluster, p)
 	}
 	if len(files.WaitingACMEIssuers) > 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "dns: no DNS-01 solver for %s: no DNS provider covers %s yet (configure dns.infra.provider or dns.app_zones and its writer file)\n", strings.Join(files.WaitingACMEIssuers, ", "), cluster)
+	}
+}
+
+// nameUnstated names the command that states an identity, for each writer the cluster has that sync could grant its zones to.
+func nameUnstated(cmd *cobra.Command, cluster string, files entail.Plan, unstated []string) {
+	for _, p := range unstated {
+		if slices.Contains(files.Unwritten, p) {
+			continue
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "info: dns.writers.%s is unset; grant zones automatically with `autark8s cluster dns writer add %s %s --writer <principal>` (leave unset if the writer already has its rights)\n", p, cluster, p)
 	}
 }
 
@@ -279,6 +289,7 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
+	nameUnstated(s.cmd, s.cluster, s.files, s.dns.Unstated())
 	nameStack(s.cmd, s.files)
 	nameAlloy(s.cmd, s.cluster, s.files)
 	nameTenants(s.cmd, s.files)

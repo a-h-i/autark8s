@@ -106,6 +106,9 @@ const (
 	DNSNamespace = "external-dns"
 )
 
+// DNSCredentialsPath is the file of the project's own credentials for the provider, relative to the project's root, as a command makes it.
+func DNSCredentialsPath(provider string) string { return "dns/" + provider + ".sops.yaml" }
+
 // DNSWriterPath is the file of the cluster's writer at the provider, relative to the project's root.
 func DNSWriterPath(cluster, provider string) string {
 	return path.Join("kubernetes", cluster, "controllers", fmt.Sprintf(DNSWriterFile, provider))
@@ -187,6 +190,9 @@ func (d DNS) check() error {
 		if err := d.checkProvider("dns.zones."+name+".provider", z.Provider); err != nil {
 			return err
 		}
+		if name == d.Infra.Zone && d.Infra.Provider != "" && z.Provider != d.Infra.Provider {
+			return fmt.Errorf("dns.infra has the zone %s at %s, and dns.zones.%s has it at %s: keep one provider for the zone", name, d.Infra.Provider, name, z.Provider)
+		}
 		if z.Parent == "" {
 			continue
 		}
@@ -210,8 +216,8 @@ func (d DNS) checkInfraParent() error {
 		return err
 	}
 	app := d.Zones[infra.Zone]
-	if app.Parent != "" && (app.Parent != infra.Parent || app.Provider != infra.Provider) {
-		return fmt.Errorf("dns.infra.parent is %s, and dns.zones.%s has the parent %s at %s: state the same parent and provider, or take the parent out of dns.zones.%s", infra.Parent, infra.Zone, app.Parent, app.Provider, infra.Zone)
+	if app.Parent != "" && app.Parent != infra.Parent {
+		return fmt.Errorf("dns.infra.parent is %s, and dns.zones.%s has the parent %s: state the same parent, or take the parent out of dns.zones.%s", infra.Parent, infra.Zone, app.Parent, infra.Zone)
 	}
 	return nil
 }

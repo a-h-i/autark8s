@@ -66,7 +66,7 @@ autark8s cluster dns
   - Replace the passive missing-writer note (`it has no kubernetes/<cluster>/controllers/dns-<p>.sops.yaml...`) with the exact command:
     `dns: no external-dns or DNS-01 solver for main: run \`autark8s cluster dns writer add ci main\``(dropping`or DNS-01 solver` when the cluster has no ACME issuer).
   - Emit an `info` line when `dns-<p>.sops.yaml` exists, the driver declares `writer-grants`, and `dns.writers.<p>` is unset:
-    `info: dns.writers.main is unset; grant zones automatically with \`autark8s cluster dns writer add ci main --writer <principal>\` (leave unset for a pre-granted writer or Route 53 role)`.
+    `info: dns.writers.main is unset; grant zones automatically with \`autark8s cluster dns writer add ci main --writer <principal>\` (leave unset if the writer already has its rights)`.
   - Missing `dns.infra.zone` at provider ([#2153](https://github.com/a-h-i/autark8s/issues/2153)) prints one clear refusal naming zone, provider, and action. When `dns.infra.parent` is stated and the driver of `dns.infra.provider` has `zones` ([#2154](https://github.com/a-h-i/autark8s/issues/2154)), sync creates and delegates it before `<cluster>.<dns.infra.zone>`.
 
 ## How prompts, flags, and stdin work

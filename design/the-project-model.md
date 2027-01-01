@@ -118,10 +118,20 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 `vswitch address add` and `remove` change one listed cluster's blocks, and `vswitch add --subnet` writes a new vSwitch's subnets, in the order typed.
 
 - **A block is given as `<address>/<prefix>`,** and a bare address is `/32`.
-- **The CLI checks only what `topology` checks in Go:** the subnets (`CheckSubnets`), and that each added block is aligned and inside a subnet (`CheckAddresses`). Gateways, reserved addresses, overlaps and the count of addresses are the OpenTofu module's rules ([rules A4 to A7](../docs/project/topology.md)), so they are refused at the plan of `cluster sync`.
-  - **Rejected:** a second copy of those rules in Go. Each rule would then have two owners.
-- **`add` judges the blocks it adds,** not those the cluster has. One it has is named and left.
+- **`add` judges the blocks it adds,** beside every block in the file, and not those the cluster has. One it has is named and left.
 - **`remove` repairs:** it takes out exactly the blocks named without judging them, and refuses them all when the cluster lacks one. It does not use the subnets.
+
+### The address rules
+
+Both the CLI and the OpenTofu module hold [rules A1 to A8](../docs/project/topology.md), so a wrong address is refused where it is typed and by `autark8s check`, and a direct `autark8s tofu` run stays guarded.
+
+- **`topology` holds the Go rules; the facade and `check` apply them.** No rule sits in the commands or in `cli/internal/hetzner`. `net/netip` parses and compares; there is no package for addresses.
+  - **Rejected:** rules only in Go, which leaves a direct OpenTofu run unguarded; and `check` asking the module, which needs an initialised root.
+- **The module's fixtures hold the two together:** `check` judges their vSwitch files in the CLI's tests.
+- **A subnet's mask is 24 to 30.** A /30 leaves one address for a cluster beside its gateway. In a /31 or /32 the gateway is always the network or broadcast address. 24 catches a typing error such as 16.
+- **A vSwitch needs no subnet.** It is then a private network, and its clusters have no public address.
+- **A repair is not judged:** both `remove` commands work on a file that breaks a rule, and `hetzner vswitch status` only looks.
+- **`hetzner vswitch sync` judges Robot's subnets and the file's blocks before it changes either side.** The file's own subnets are not judged, since they are replaced: it repairs one that breaks a rule, and refuses only what the schema does not take.
 
 ### How the vSwitch file is written
 
@@ -130,7 +140,7 @@ Every command that reads or changes a vSwitch file takes it from the facade, `cl
 - **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
 - **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.
 - **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
-- **Neither `cluster` command asks whether an address is inside a subnet.** The refresh in `sync` asks when it changes the subnets, and the OpenTofu module always does ([rule A3](../docs/project/topology.md)).
+- **Neither `cluster` command judges the address rules.** `sync` does, and the OpenTofu module always does.
 
 `status`, `sync` and `delete` judge the parts they use, and warn about the others: `status` uses the `provider_id`, `delete` also `clusters`, and `sync` also `vlan` and `subnets`, the `hosts` of the vSwitch's clusters, and the `region`, `address` and `provider_id` of those hosts. The refresh in `sync` repairs, so a field at the top of the file that the schema does not know does not stop it.
 

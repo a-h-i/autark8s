@@ -818,11 +818,25 @@ run "subnet_mask_outside_range" {
   }
 
   assert {
-    condition     = output.address_problems == tolist(["subnet 198.51.100.0/30: the mask must be 24 to 29 (A7)"])
-    error_message = "subnet_mask_outside_range must report only: subnet 198.51.100.0/30: the mask must be 24 to 29 (A7)"
+    condition     = output.address_problems == tolist(["subnet 198.51.100.0/31: the mask must be 24 to 30 (A7)", "subnet 198.51.100.0/31: the gateway 198.51.100.1 is the subnet's network or broadcast address (A7)"])
+    error_message = "subnet_mask_outside_range must report only: subnet 198.51.100.0/31: the mask must be 24 to 30 (A7), and the gateway 198.51.100.1 is the subnet's network or broadcast address (A7)"
   }
 
   expect_failures = [output.cluster]
+}
+
+run "subnet_mask_30" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/subnet_mask_30"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.address_problems == tolist([])
+    error_message = "A /30 leaves one address for a cluster beside its gateway."
+  }
 }
 
 run "subnets_too_many" {
@@ -955,8 +969,8 @@ run "subnet_mask_23" {
   }
 
   assert {
-    condition     = output.address_problems == tolist(["subnet 198.51.100.0/23: the mask must be 24 to 29 (A7)"])
-    error_message = "subnet_mask_23 must report only: subnet 198.51.100.0/23: the mask must be 24 to 29 (A7)"
+    condition     = output.address_problems == tolist(["subnet 198.51.100.0/23: the mask must be 24 to 30 (A7)"])
+    error_message = "subnet_mask_23 must report only: subnet 198.51.100.0/23: the mask must be 24 to 30 (A7)"
   }
 
   expect_failures = [output.cluster]

@@ -9,7 +9,7 @@
 # The snapshot holds the cluster's Secrets: it stays in the run's copy of the project, which goes with the run unless --keep.
 
 e2e_restore_names() {
-  R_CLUSTER=small R_CP=small-cp-1 R_CP_IP=10.32.1.10 R_WORKER=small-worker-1 R_WORKER_IP=10.32.1.11
+  R_CLUSTER=small R_CP=small-cp-1 R_CP_IP=10.32.1.10 R_WORKER=small-worker-1
   R_BEFORE=e2e-restore-before R_AFTER=e2e-restore-after R_SECRET=e2e-restore-secret R_SECRET_VALUE=e2e-restore-value
 }
 
@@ -85,7 +85,7 @@ e2e_restore_sync_down() {
 }
 
 e2e_restore_recover() {
-  e2e_recover_etcd restore "$R_CLUSTER" "$R_CP_IP" "$R_CP" "$R_WORKER_IP"
+  e2e_recover_etcd restore "$R_CLUSTER" "$R_CP_IP" "$R_CP"
 }
 
 e2e_judge_restore_nodes() {

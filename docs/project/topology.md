@@ -268,7 +268,7 @@ Each broken rule fails the plan, with a message naming the VM, host or cluster a
   - A4 it holds none of its subnet's network, gateway or broadcast address;
   - A5 no two blocks in the file overlap, whichever cluster they belong to;
   - A6 a cluster's blocks hold at most 31 addresses in all (Hetzner allows 32 IPs per MAC, and the node's own address uses one);
-  - A7 every IPv4 subnet has a mask of 24 to 29, is aligned to it, and holds its gateway, which is neither its network nor its broadcast address;
+  - A7 every IPv4 subnet has a mask of 24 to 30, is aligned to it, and holds its gateway, which is neither its network nor its broadcast address;
   - A8 the vSwitch has at most 43 IPv4 subnets, so the Talos routing table `210 + index` stays within 1 to 252. `index` is the subnet's position among the file's IPv4 subnets, so keep their order and add a new subnet at the end. Removing one that isn't last renumbers every later subnet, and their clusters' nodes need a new config applied;
   - A9 Hetzner's per-port limit: a host's vSwitch port carries at most 32 MACs (the uplink, the bridge and one per VM of the file's clusters). The way-out NICs are not on the vSwitch.
 
@@ -276,9 +276,11 @@ The rules count one cluster at a time: the module doesn't check that clusters sh
 
 ## Rules the checks enforce
 
+The `autark8s` command holds rules A1 to A8 too. `vswitch add`, `vswitch address add`, `cluster sync` and `hetzner vswitch sync` refuse a breach before they write. `vswitch address remove` and `vswitch cluster remove` do not judge what they take out, so they repair a file. A vSwitch needs no subnet.
+
 Three checks in `autark8s check` read these files without OpenTofu, and name the file at fault:
 
-- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, and rejects repeated VM names across pools in one cluster. Between the files it rejects an `id` that two clusters have, a host in `hosts` with no host file, a VM on a host its cluster does not list, a cluster on two vSwitches, and a `vlan` that two vSwitches have. A file with a fault of its own is not compared with the others.
+- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, rejects repeated VM names across pools in one cluster, two VMs of a cluster with one `ip_last_octet`, and breaches of rules A1 to A8 in a vSwitch file. Between the files it rejects an `id` that two clusters have, a host in `hosts` with no host file, a VM on a host its cluster does not list, a cluster on two vSwitches, a `vlan` that two vSwitches have, and two hosts with one `address`. A file with a fault of its own is not compared with the others.
   - Commands that use one of these files refuse a fault in what they use, and a wrong name always; the exceptions are at the top of this page. When a file's name is wrong, `autark8s check` reports that first and then the file's other faults; other commands report the name alone.
 - **`host-capacity`:**
   - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;
