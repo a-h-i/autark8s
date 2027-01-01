@@ -31,6 +31,8 @@ type edit struct {
 	tools   *tool.Env
 	// settings is the project file when the command changes it too; save writes it before the cluster's files.
 	settings *model.Settings
+	// syncFirst says the change needs a cluster sync before the files are pushed.
+	syncFirst bool
 	// identity is the writer identity this run states, which running the command again does not ask for.
 	identity string
 }
@@ -119,7 +121,11 @@ func (e *edit) save(files entail.Plan) (bool, error) {
 		}
 		return false, err
 	}
-	fmt.Fprintln(out, "commit and push these files: Flux applies them")
+	if e.syncFirst {
+		fmt.Fprintf(out, "next: `autark8s cluster sync %s`, then commit and push these files\n", e.cluster.Name())
+	} else {
+		fmt.Fprintln(out, "commit and push these files: Flux applies them")
+	}
 	return true, nil
 }
 

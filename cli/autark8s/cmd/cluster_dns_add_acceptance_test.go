@@ -173,6 +173,7 @@ func TestScenarioTheSameFromAScript(t *testing.T) {
 	out := p.mustZoneAdd(t, strings.NewReader(`{"key_id":"`+firstID+`","token":"`+firstToken+`"}`),
 		"ci", "apps.example.net", "--provider", "main", "--parent", "example.net", "--writer", writerIdentity, "--credentials", "-", "--apply")
 	asksNothing(t, out)
+	contains(t, out, "next: `autark8s cluster sync ci`, then commit and push these files\n")
 	p.addsTheNewZones(t)
 }
 

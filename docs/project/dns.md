@@ -135,6 +135,8 @@ These read only the project's files.
 - **After a cluster's change,** commit and push.
 - **A cluster's last zone at a provider,** once removed, leaves only the writer's credentials file: give `--writer` again to use the provider again.
 - **Removing a writer a cluster still uses** stops its external-dns and certificates for those zones. The command names them before it asks.
+- **To take a provider out,** once no zone or cluster uses it, delete by hand `dns.providers.<name>`, `dns.infra.provider` if it names it, and `dns/<name>.sops.yaml`.
+- **Then its driver's pin,** if no other provider has that driver: delete `autark8s-dns-<driver>` from `[tools]` and `[tool_alias]` in `mise.toml`, and run `mise lock`, which drops it from `mise.lock`.
 
 ## A provider by hand
 

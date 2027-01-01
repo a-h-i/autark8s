@@ -247,6 +247,7 @@ func TestScenarioAWriterTypedAtThePrompt(t *testing.T) {
 func TestScenarioCredentialsPipedFromASecretTool(t *testing.T) {
 	p := newWriterProject(t)
 	out := p.must(t, strings.NewReader(`{"key_id":"`+firstID+`","token":"`+firstToken+`"}`), "main", "--credentials", "-", "--apply")
+	contains(t, out, "next: `autark8s cluster sync ci`, then commit and push these files\n")
 	asksNothing(t, out)
 	p.holds(t, map[string]string{"key_id": firstID, "token": firstToken})
 }
@@ -279,6 +280,7 @@ func TestScenarioAWriterThatIsThereAlready(t *testing.T) {
 	p.hasWriterByHand(t)
 	p.statesIdentity(t)
 	out := p.must(t, typed("1", secondID, secondToken, "", "y"), "main")
+	contains(t, out, "commit and push these files: Flux applies them\n")
 	replaces, asks := strings.Index(out, "replace "+writerFile), strings.Index(out, "[y/N]")
 	if replaces < 0 || asks < replaces {
 		t.Errorf("it does not name the file it replaces before it asks:\n%s", out)

@@ -60,6 +60,16 @@ func TestWriterRemoveRefusesAProviderThatNothingHas(t *testing.T) {
 	}
 }
 
+func TestWriterRemoveNamesTheTSIGFilesAndNoWriterToAddAsTheNextStep(t *testing.T) {
+	p := newRemoveProject(t)
+	p.hasWriterAtMain(t)
+	out := p.remove(t, "cluster", "dns", "writer", "remove", "ci", "main", "--apply")
+	contains(t, out, "a key for main in kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml and kubernetes/ci/configs/adi-bridge-tsig.sops.yaml,")
+	if strings.Contains(out, "run `autark8s cluster dns writer add") {
+		t.Errorf("it says to add the writer again:\n%s", out)
+	}
+}
+
 func TestWriterRemoveNamesNoCertificatesForAClusterWithNoACMEIssuer(t *testing.T) {
 	p := newRemoveProject(t)
 	p.hasWriterAtMain(t)

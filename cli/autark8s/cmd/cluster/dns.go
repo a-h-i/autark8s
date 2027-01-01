@@ -53,7 +53,7 @@ func writerAddCommand() *cobra.Command {
 			"The provider's driver says which credentials it takes. In a terminal the command asks for them, and does not show them as you type. `--credentials` takes them as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. `--same-credentials` copies the project's own, which needs an admin's age key; in production give a cluster credentials of its own, with fewer rights.\n\n" +
 			"`--writer` states the identity that sync grants the cluster's zones to, in `dns.writers` of the topology file, whose comments and layout may change. Leave it out for a writer that has its rights already, and for a Route 53 role. With only `--writer`, a cluster that has its credentials keeps them, and the driver can be one too old to say what it takes.\n\n" +
 			"It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and new credentials with a driver too old to say what it takes. It does not ask the provider whether the credentials work.\n\n" +
-			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
+			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. For a new writer or identity run `autark8s cluster sync` next, then commit and push the files, and Flux applies them.",
 		Example: "  autark8s cluster dns writer add ci main\n" +
 			"  autark8s cluster dns writer add ci main --credentials writer.yaml\n" +
 			"  secret-tool lookup dns ci | autark8s cluster dns writer add ci main --credentials - --apply\n" +
@@ -128,7 +128,6 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 		return err
 	}
 
-	out := cmd.OutOrStdout()
 	writer := model.Writer{Identity: given.identity}
 	var files []string
 	onlyIdentity := given.identity != "" && was.HasFile && given.credentials == "" && !given.same
@@ -159,15 +158,12 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	nameRetention(cmd, plan)
 	showWriter(cmd, cluster, provider, change)
 	e.show(plan)
+	e.syncFirst = !change.Was.HasFile || change.Was.Identity != change.Is.Identity
 	saved, err := e.save(plan)
 	if err != nil || !saved {
 		return err
 	}
 	credentials.WarnReadable(cmd.ErrOrStderr(), files)
-	if change.Was.HasFile && change.Was.Identity == change.Is.Identity {
-		return nil
-	}
-	fmt.Fprintf(out, "next: `autark8s cluster sync %s`, which makes the cluster's zones and grants\n", cluster)
 	return nil
 }
 
