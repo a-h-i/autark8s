@@ -887,6 +887,7 @@ func TestRecordCommands(t *testing.T) {
 			answer(protocol.RecordChange{Name: "api." + dev.Suffix, Changed: true})(w, r)
 		case http.MethodDelete:
 			if strings.HasSuffix(r.URL.Path, "/absent") {
+				w.Header().Set(protocol.RemovedHeader, "false")
 				answer(protocol.RecordChange{Name: "absent." + dev.Suffix})(w, r)
 				return
 			}

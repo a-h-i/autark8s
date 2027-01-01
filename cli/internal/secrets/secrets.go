@@ -105,6 +105,20 @@ func Commit(staged ...Staged) (done []string, err error) {
 			return nil, fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", s.rel)
 		}
 	}
+	return put(staged)
+}
+
+// Replace is Commit over files that were edited since they were read; it refuses only a new file that is there by now.
+func Replace(staged ...Staged) (done []string, err error) {
+	for _, s := range staged {
+		if _, err := os.Lstat(s.target); s.was == nil && err == nil {
+			return nil, fmt.Errorf("%s: %w", s.rel, os.ErrExist)
+		}
+	}
+	return put(staged)
+}
+
+func put(staged []Staged) (done []string, err error) {
 	for _, s := range staged {
 		if err := os.Rename(s.file(), s.target); err != nil {
 			return done, err
@@ -134,12 +148,7 @@ func stage(rel, target string, content, was []byte, perm os.FileMode) (Staged, e
 // StageNew makes ready the document, encrypted by the project's rule for rel, as a file that doesn't exist yet. fields are its
 // values; it refuses one that the rule leaves in clear.
 func StageNew(ctx context.Context, env tool.Env, rel string, document any, fields ...Field) (Staged, error) {
-	file, err := yamledit.Parse(nil)
-	if err != nil {
-		return Staged{}, err
-	}
-	file.Docs()[0].Set(document)
-	plain, err := file.Bytes()
+	plain, err := text(document)
 	if err != nil {
 		return Staged{}, err
 	}
@@ -157,9 +166,94 @@ func StageNew(ctx context.Context, env tool.Env, rel string, document any, field
 	return stage(rel, target, encrypted, nil, 0o644)
 }
 
+// Sealed is the document as StageNew would write it, not written. No error of it holds what sops said, which can quote a value.
+func Sealed(ctx context.Context, env tool.Env, rel string, document any, fields ...Field) ([]byte, error) {
+	plain, err := text(document)
+	if err != nil {
+		return nil, err
+	}
+	encrypted, err := Encrypt(ctx, env, rel, plain)
+	if err != nil {
+		return nil, Unquoted("encrypt "+rel, err)
+	}
+	if err := checkHeld(rel, encrypted, fields); err != nil {
+		return nil, err
+	}
+	return encrypted, CheckEncrypted(rel, encrypted, fields...)
+}
+
+// checkHeld refuses raw, the encrypted YAML file for rel, when a field that has a value is not at its place in it.
+func checkHeld(rel string, raw []byte, fields []Field) error {
+	var document any
+	if err := OneDocument(rel, raw, &document); err != nil {
+		return err
+	}
+	for _, f := range fields {
+		if f.Value != "" && f.in(document) == nil {
+			return fmt.Errorf("%s would not hold %s, so it is not written", rel, strings.Join(f.Key, "."))
+		}
+	}
+	return nil
+}
+
+// in is what the document holds at the field's key; nil when there is nothing.
+func (f Field) in(document any) any {
+	value := document
+	for _, key := range f.Key {
+		block, _ := value.(map[string]any)
+		value = block[key]
+	}
+	return value
+}
+
+// Unquoted is err without what sops said, for a run of sops on values that no message may hold; what says what was tried.
+func Unquoted(what string, err error) error {
+	var exit *exec.ExitError
+	switch {
+	case !errors.As(err, &exit):
+		return err
+	case exit.ExitCode() == noKeyExit:
+		return fmt.Errorf("%s: %w", what, ErrNoKey)
+	case strings.Contains(err.Error(), "no matching creation rules"):
+		return fmt.Errorf("%s: no rule in %s matches the file: run `autark8s secret sync`", what, sopsConfig)
+	}
+	return fmt.Errorf("%s: sops failed with exit status %d, and what it said is left out, since it can hold a credential: check %s and the project's keys", what, exit.ExitCode(), sopsConfig)
+}
+
+// text is the document as YAML.
+func text(document any) ([]byte, error) {
+	file, err := yamledit.Parse(nil)
+	if err != nil {
+		return nil, err
+	}
+	file.Docs()[0].Set(document)
+	return file.Bytes()
+}
+
 // Stage makes ready the encrypted file at rel in the project with the fields set, as SetAll does. was is the file as read before
 // anything the fields come from, so that Commit sees every change since.
 func Stage(ctx context.Context, env tool.Env, rel string, was []byte, fields ...Field) (Staged, error) {
+	return stageChange(env, rel, was, func(s Staged) error { return setFields(ctx, env, s, fields) })
+}
+
+// StageWithout makes ready the encrypted file at rel in the project without the keys, each a path from the top. was is as for Stage.
+func StageWithout(ctx context.Context, env tool.Env, rel string, was []byte, keys ...[]string) (Staged, error) {
+	return stageChange(env, rel, was, func(s Staged) error {
+		for _, key := range keys {
+			path, err := keyPath(key)
+			if err != nil {
+				return err
+			}
+			if _, err := env.Output(ctx, nil, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "unset", s.file(), path); err != nil {
+				return fmt.Errorf("take %s out of %s: %w", strings.Join(key, "."), rel, err)
+			}
+		}
+		return nil
+	})
+}
+
+// stageChange makes ready a copy of the file at rel, which was is the text of, and has change edit it.
+func stageChange(env tool.Env, rel string, was []byte, change func(Staged) error) (Staged, error) {
 	target, err := filepath.EvalSymlinks(filepath.Join(env.Root(), rel))
 	if err != nil {
 		return Staged{}, err
@@ -172,7 +266,7 @@ func Stage(ctx context.Context, env tool.Env, rel string, was []byte, fields ...
 	if err != nil {
 		return Staged{}, err
 	}
-	if err := setFields(ctx, env, s, fields); err != nil {
+	if err := change(s); err != nil {
 		s.Discard()
 		return Staged{}, err
 	}
@@ -224,7 +318,7 @@ func checkStaged(staged, rel string, fields []Field) error {
 }
 
 // CheckEncrypted refuses raw, the encrypted YAML file for rel, when it holds more than one document, or a field in clear that is
-// not public.
+// not public. A field that is empty or not in the file is passed over.
 func CheckEncrypted(rel string, raw []byte, fields ...Field) error {
 	var document any
 	if err := OneDocument(rel, raw, &document); err != nil {
@@ -234,12 +328,8 @@ func CheckEncrypted(rel string, raw []byte, fields ...Field) error {
 		if f.Public || f.Value == "" {
 			continue
 		}
-		value := document
-		for _, key := range f.Key {
-			block, _ := value.(map[string]any)
-			value = block[key]
-		}
-		if text, _ := value.(string); value != nil && !strings.HasPrefix(text, "ENC[") {
+		value := f.in(document)
+		if text, _ := value.(string); value != nil && (!strings.HasPrefix(text, "ENC[") || text == f.Value) {
 			return fmt.Errorf("%s would hold %s in clear, so it is not written: its sops rule, in %s or in the file itself, does not encrypt that key", rel, strings.Join(f.Key, "."), sopsConfig)
 		}
 	}

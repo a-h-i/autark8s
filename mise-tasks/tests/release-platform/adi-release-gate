@@ -18,7 +18,7 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_SHA GITHUB_ACTIONS
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_SHA GITHUB_REF GITHUB_ACTIONS
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   export RUNS=$BATS_TEST_TMPDIR/runs.jsonl
   : >"$RUNS"
@@ -156,6 +156,16 @@ notes=docs/releases/adi/bridge/v0.1.2.md" ]
   GITHUB_SHA=$base run "$repo/scripts/adi-release-gate" adi/bridge/v0.1.0
   [ "$status" -eq 1 ]
   [[ $output == *"this run is on $base, not on adi/bridge/v0.1.0"* ]]
+}
+
+@test "a run on another ref than the tag is refused, also at the tag's commit" {
+  git tag adi/bridge/v0.1.0 "$main_tip"
+  run_of adi-live-bridge main "$main_tip" push success
+  GITHUB_SHA=$main_tip GITHUB_REF=refs/heads/main run "$repo/scripts/adi-release-gate" adi/bridge/v0.1.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"this run is on refs/heads/main, not on the tag; start it on the tag: gh workflow run adi-release.yaml --ref adi/bridge/v0.1.0"* ]]
+  GITHUB_SHA=$main_tip GITHUB_REF=refs/tags/adi/bridge/v0.1.0 run "$repo/scripts/adi-release-gate" adi/bridge/v0.1.0
+  [ "$status" -eq 0 ]
 }
 
 @test "a tag whose part has no notes for its version is refused" {

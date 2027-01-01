@@ -3,10 +3,10 @@ name: check
 # merge. Other branches' pushes are checked by the pre-push hook. A test that passed before
 # on the same inputs is replayed from mise's task cache. The tests of package publishing run in
 # publish-deb-test.yaml and publish-rpm-test.yaml instead. The job summary holds each unit test area's
-# line coverage and minimum, and the LCOV files are stored as an artifact: `coverage` on a pull request,
-# for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
+# line coverage and minimum. The LCOV files of the unit tests and of the integration tests are stored as one artifact:
+# `coverage` on a pull request, for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
 # update journey runs here too, replayed the same way. The parts run side by side, each in a job with a task cache of its
-# own (scripts/check-part), and so do the integration tests of cluster signals and the ingest.
+# own (scripts/check-part), and so do the suites of the CLI's integration tests and the components' kind tests.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
@@ -68,12 +68,11 @@ jobs:
       # when a tool has no lock entry.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           cache: false
           install_args: --locked
       # For the traced run at night, a pull request's traced tasks, and the tests of scripts/traced itself.
-      - name: strace
-        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/strace
       # gpg-agent forbids others its memory: without the first, strace shows an address in place of each path it opens.
       # Without the second, it can't name the open folders of a container's process that has another user.
       - name: strace may read a process that protects its memory
@@ -132,19 +131,19 @@ jobs:
             echo
             cat "$times"
           done | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Store the coverage files
+      - name: Store the coverage files for the coverage job
         if: ${{ !cancelled() && !inputs.uncached && matrix.part == 'units' }}
         # A store that GitHub refuses costs a comparison, not the check.
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ github.event_name == 'pull_request' && 'coverage' || 'coverage-base' }}
+          name: coverage-part-units
           path: |
             .cache/coverage/*.lcov
             .cache/coverage/*.below
           include-hidden-files: true
           overwrite: true
-          retention-days: 90
+          retention-days: 1
       - name: Skipped tests
         if: always()
         run: scripts/list-skips
@@ -154,15 +153,81 @@ jobs:
         run: scripts/check-stored "$RUNNER_TEMP/run.log"
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'
-  signals-ingest:
+  # Each suite of the CLI's integration tests, by its task in mise-tasks/integration/.
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [signals-ingest, host-remove, update]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SUITE: ${{ matrix.suite }}
+      UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      # A folder of its own, as each part of the check job has.
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-${{ matrix.suite }}
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
+      KUBECONFORM_CACHE: /tmp/mise-tasks-${{ matrix.suite }}/kubeconform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # As in the check job.
+      - name: The tasks this pull request adds or changes, to trace
+        id: changed
+        if: github.event_name == 'pull_request'
+        run: echo "tasks=$(scripts/changed-tasks HEAD^1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.21
+          cache: false
+          install_args: --locked
+      # For the traced run at night, and a pull request's traced tasks.
+      - uses: ./.github/actions/strace
+      - uses: ./.github/actions/cache-dependencies
+        if: env.UNCACHED != 'true'
+      - name: The suite's tests
+        env:
+          MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
+          TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+          TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
+        run: |
+          set -o pipefail
+          mise run "integration:$SUITE" 2>&1 | tee "$RUNNER_TEMP/run.log"
+      # Only when the tests ran in this job: a replayed pass has no times.
+      - name: Time of the Go tests that ran
+        if: ${{ !cancelled() }}
+        run: |
+          for times in .cache/coverage/*.times.md; do
+            [[ -e $times ]] || continue
+            echo
+            cat "$times"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Store the coverage file for the coverage job
+        if: ${{ !cancelled() && !inputs.uncached }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-part-${{ matrix.suite }}
+          path: .cache/coverage/*.lcov
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 1
+      - name: Every pass is stored
+        if: always() && env.UNCACHED != 'true'
+        run: scripts/check-stored "$RUNNER_TEMP/run.log"
+      - uses: ./.github/actions/save-dependencies
+        if: always() && env.UNCACHED != 'true'
+  # Every component's kind test, by scripts/kind-tests.
+  kind:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       # A folder of its own, as each part of the check job has.
-      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-signals-ingest
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-kind
       MISE_TASK_CACHE_MAX_SIZE: 256MiB
-      KUBECONFORM_CACHE: /tmp/mise-tasks-signals-ingest/kubeconform
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -179,32 +244,48 @@ jobs:
           cache: false
           install_args: --locked
       # For the traced run at night, and a pull request's traced tasks.
-      - name: strace
-        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/strace
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
-      - name: Integration tests of cluster signals and the ingest
+      # Several kubelets on one kernel run out of the runner's inotify limits.
+      - name: Raise the inotify limits
+        run: sudo sysctl fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
+      - name: The kind tests
         env:
           MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
           TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
           TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
         run: |
           set -o pipefail
-          mise run integration:signals-ingest 2>&1 | tee "$RUNNER_TEMP/run.log"
-      # Only when the tests ran in this job: a replayed pass has no times.
-      - name: Time of the Go tests that ran
-        if: ${{ !cancelled() }}
-        run: |
-          for times in .cache/coverage/*.times.md; do
-            [[ -e $times ]] || continue
-            echo
-            cat "$times"
-          done | tee -a "$GITHUB_STEP_SUMMARY"
+          scripts/kind-tests 2>&1 | tee "$RUNNER_TEMP/run.log"
       - name: Every pass is stored
         if: always() && env.UNCACHED != 'true'
         run: scripts/check-stored "$RUNNER_TEMP/run.log"
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'
+  # The coverage files of every job above, in one artifact.
+  coverage:
+    needs: [check, integration]
+    if: ${{ !cancelled() && !inputs.uncached }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: The coverage files of this run
+        id: files
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-part-*
+          merge-multiple: true
+          path: coverage
+      - name: Store them
+        if: steps.files.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.event_name == 'pull_request' && 'coverage' || 'coverage-base' }}
+          path: coverage
+          overwrite: true
+          retention-days: 90
   cli-race:
     # The night's run and one started by hand: a pull request, a push and a release do not wait for it.
     if: ${{ !inputs.uncached && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
@@ -220,12 +301,11 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           cache: false
           install_args: --locked
       # For the traced run.
-      - name: strace
-        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/strace
       # As in the check job, for the traced run.
       - name: strace may read a process that protects its memory
         run: sudo setcap cap_sys_ptrace,cap_dac_read_search+ep "$(readlink -f "$(command -v strace)")"

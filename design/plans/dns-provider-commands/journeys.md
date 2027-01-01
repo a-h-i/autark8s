@@ -66,7 +66,7 @@ autark8s cluster dns
   - Replace the passive missing-writer note (`it has no kubernetes/<cluster>/controllers/dns-<p>.sops.yaml...`) with the exact command:
     `dns: no external-dns or DNS-01 solver for main: run \`autark8s cluster dns writer add ci main\``(dropping`or DNS-01 solver` when the cluster has no ACME issuer).
   - Emit an `info` line when `dns-<p>.sops.yaml` exists, the driver declares `writer-grants`, and `dns.writers.<p>` is unset:
-    `info: dns.writers.main is unset; grant zones automatically with \`autark8s cluster dns writer add ci main --writer <principal>\` (leave unset for a pre-granted writer or Route 53 role)`.
+    `info: dns.writers.main is unset; grant zones automatically with \`autark8s cluster dns writer add ci main --writer <principal>\` (leave unset if the writer already has its rights)`.
   - Missing `dns.infra.zone` at provider ([#2153](https://github.com/a-h-i/autark8s/issues/2153)) prints one clear refusal naming zone, provider, and action. When `dns.infra.parent` is stated and the driver of `dns.infra.provider` has `zones` ([#2154](https://github.com/a-h-i/autark8s/issues/2154)), sync creates and delegates it before `<cluster>.<dns.infra.zone>`.
 
 ## How prompts, flags, and stdin work
@@ -497,11 +497,13 @@ ci       staging.example.com   app    main      kubernetes/ci/controllers/dns-ma
 ci       eu.example.org        app    gcp       kubernetes/ci/controllers/dns-gcp.sops.yaml   autark8s-ci@my-gcp-proj.iam.gserviceaccount.com
 
 $ autark8s cluster dns writer list
-CLUSTER  PROVIDER  WRITER FILE                                    PRINCIPAL                                       COVERS
+CLUSTER  PROVIDER  WRITER FILE                                    PRINCIPAL                                       WRITES
 ci       main      present                                        arn:aws:iam::123456789012:user/autark8s-ci      ci.infra.example.com, apps.example.com, staging.example.com
 ci       gcp       present                                        autark8s-ci@my-gcp-proj.iam.gserviceaccount.com eu.example.org
 prod     main      missing (run cluster dns writer add prod main) -                                               prod.infra.example.com
 ```
+
+WRITES is the names the cluster writes, not what its credentials may change: with a driver that can't make zones, the writer holds rights on the whole domain.
 
 Add `autark8s cluster dns list` (no cluster arg) to show every cluster, matching `cluster signal list`.
 

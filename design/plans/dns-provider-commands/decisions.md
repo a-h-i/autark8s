@@ -44,7 +44,7 @@
 
 ### Credentials come from a hidden prompt, a file or stdin
 
-- **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. A plain file is allowed, with a warning to delete it. autark8s itself writes no plain file.
+- **Decided (the maintainer, 2026-12-31):** a hidden prompt in a terminal, a path, or `-` for stdin. A plain file is allowed, with a warning to delete it once the credentials are written encrypted, and not before: until then the next run needs it. autark8s itself writes no plain file.
 
   > We can't only prompt for credentials in terminals, we must also be able to accept a file with the credentials as well
 
@@ -59,6 +59,10 @@
 - **`dns provider add` replaces the provider too,** settings and credentials. An optional one left out is dropped. A credentials file of another name stays, unused, and the command says so.
 - **One refusal stays:** a file that a provider of another name uses, since replacing it would break that provider.
 
+### A writer the cluster still uses can be removed
+
+- **Decided (the maintainer, 2027-01-01):** `cluster dns writer remove` does it while the cluster still writes a zone at that provider, after a preview that names what stops: external-dns and certificates for those zones.
+
 ### Rules and checks are in the facade
 
 - **Decided (the maintainer, 2026-12-30 and 2026-12-31):** they are in `cli/internal/model`, with `project` and `topology`. A command file only asks, shows and confirms ([the decision it follows](../cli-project-rules/decisions.md#one-base-layer-on-v4-of-the-library-a-facade-on-top-then-every-command)).
@@ -71,6 +75,23 @@
 
 - **Decided (the maintainer, 2026-12-30):** formatting and comments are not promised ([the decision](../cli-project-rules/decisions.md#formatting-and-comments-are-not-promised)). Entries that are not the command's are always kept.
 
+### `dns zone add` takes the project's only provider
+
+- **Decided (the lead, 2026-12-31):** `--provider` is optional, and the output says which provider was taken. With several providers a terminal asks, and elsewhere the command refuses and lists them.
+- **Why:** low friction, and [design.md](design.md#where-each-rule-lives) already makes the only provider the default. The tree in [journeys.md](journeys.md#command-tree) shows the flag as required; the rule table wins.
+
+## A writer file that is there is not asked about
+
+- **Decided (the lead, 2026-12-31):** journey 3 wins over the earlier sentence of `design.md`: when the cluster has the writer's file, `cluster dns add` asks nothing about the writer. With no identity stated and a driver that can grant, one `info:` line says that sync grants the zone to nobody, and that `--writer` states it.
+- **Why:** the maintainer approved the journey, and it asks less.
+
+## The CLI says nothing of one driver
+
+- **Decided (the lead, 2026-12-31):** the driver-specific hints of the journeys are left out of the commands:
+  - journeys 4 and 5, Route 53's zones per IAM user and Google's `roles/dns.reader`, which the page of iteration 10 says;
+  - the Route 53 role in the `info:` line of `cluster sync` for an unset `dns.writers`, which ends "leave unset if the writer already has its rights".
+- **Why:** the driver is the one home of what is its own, and the `info:` line shows for every driver that can grant.
+
 ## The lead's calls, which the maintainer can overturn
 
 Taken on 2026-12-31 from rules that exist.
@@ -80,22 +101,15 @@ Taken on 2026-12-31 from rules that exist.
 3. **`--parent` adds a parent zone that is missing** to `dns.zones`, at the same provider, `--infra-parent` too, and the preview shows it.
 4. **The verb for a writer is `add`, also when it replaces,** as for `admin add` and `dns provider add`.
 5. **Every value has a named flag, and a driver's settings a repeatable `--setting key=value`.** There is no `--params`: it would hide the options from `--help` and from Tab.
-6. **`cluster dns writer add` refuses a cluster that writes no zone at the provider,** and names `cluster dns add <cluster> <zone>`. The facade already refuses a `dns.writers` entry for such a provider. A cluster always writes its own zone at `dns.infra.provider`, so that provider is never refused for this.
+6. **`cluster dns writer add` does not print the driver's version and capabilities,** which the [journeys](journeys.md) show: what a missing capability changes, it says where it matters.
 
-## Still the maintainer's to decide
-
-He approved the journeys on 2026-12-31 and delegated the rest: "yes we agreed on the journey, merge it yourself unless you feel like there is something in the scenarios I need to decide on". One choice stays with him:
-
-- **What `cluster dns writer remove` does while the cluster still writes a zone there,** for iteration 7. Recommended: do it, after a preview that says the cluster's names stop being updated.
+7. **`dns provider add` pins the driver in a copy of the mise files,** and writes them with the rest after the yes. The first plan edited `mise.toml` in the project and put it back. The copy needs no undo, also when the run is killed.
 
 ## Calls made in planning
 
 1. **mise edits `mise.toml`,** by `mise config set`. The facade holds YAML only, and mise keeps the comments.
 2. **The pin is the driver's newest release,** as `<major>.<minor>`, so the CLI holds no driver version.
 3. **A project without `mise.lock` is refused,** with `autark8s doctor --fix` as the way out. Locking the driver alone would make a lock that lacks every other tool.
-4. **`--same-credentials` warns that it copies values only,** and does not refuse. The CLI can't tell which credential names a file.
-5. **`dns.writers` is spoken of only when the driver can grant** ([#2139](https://github.com/a-h-i/autark8s/pull/2139)). Sync refuses the entry elsewhere, so advice to add it would break the next sync.
-6. **`--infra-zone` and `--infra-parent` imply `--set-infra`.** A domain given while adding a provider is that provider's. `--set-infra` alone is for a project that has its domain set.
-7. **`--writer` alone, for a cluster that has its writer file, changes the identity and keeps the credentials.** Sync advises that very command, and asking for credentials again would replace ones that work.
-8. **The rules that need a driver stay in `internal/dns`.** The facade can't import it, and a second copy would drift.
-9. **The writer command comes before the provider command.** It brings the credentials input without the pin and its undo.
+4. **`dns.writers` is spoken of only when the driver can grant** ([#2139](https://github.com/a-h-i/autark8s/pull/2139)). Sync refuses the entry elsewhere, so advice to add it would break the next sync.
+5. **`--infra-zone` and `--infra-parent` imply `--set-infra`.** A domain given while adding a provider is that provider's. `--set-infra` alone is for a project that has its domain set.
+6. **The rules that need a driver stay in `internal/dns`.** The facade can't import it, and a second copy would drift.

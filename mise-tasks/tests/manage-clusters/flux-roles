@@ -1,0 +1,71 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="What Kubernetes' own roles may do with Flux's objects"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/test-slice",
+#MISE   "kubernetes/cluster/flux-system/**",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-flux-roles"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The ClusterRoles of the pinned Flux and Flux Operator, with the platform's patches, and what they add to `view`, `edit`
+# and `admin`. Needs the network.
+
+setup_file() {
+  local cluster url version
+  cluster=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)/kubernetes/cluster/flux-system
+  cd "$BATS_FILE_TMPDIR" || return
+  export HELM_CACHE_HOME=$PWD/helm HELM_CONFIG_HOME=$PWD/helm HELM_DATA_HOME=$PWD/helm
+  # As helm-controller does: the chart with the release's values, then its postRenderers.
+  flux-operator build rset -f "$cluster/flux-operator.yaml" | yq -o=json -I0 '.' >operator.json || return
+  jq 'select(.kind == "HelmRelease") | .spec.values' operator.json >values.yaml || return
+  jq 'select(.kind == "HelmRelease") | {resources: ["chart.yaml"], patches: [.spec.postRenderers[]?.kustomize.patches[]]}' \
+    operator.json >kustomization.yaml || return
+  url=$(jq -er 'select(.kind == "OCIRepository") | .spec.url' operator.json) || return
+  version=$(jq -er 'select(.kind == "OCIRepository") | .spec.ref.semver' operator.json) || return
+  flux-operator build instance -f "$cluster/flux-instance.yaml" \
+    --distribution-artifact "oci://ghcr.io/controlplaneio-fluxcd/flux-operator-manifests:v$version" >instance.yaml || return
+  helm template flux-operator "$url" --version "$version" --namespace flux-system --values values.yaml >chart.yaml || return
+  kustomize build . >release.yaml || return
+  yq -o=json -I0 'select(.kind == "ClusterRole")' instance.yaml release.yaml >roles.json
+}
+
+# grants: each role on stdin and what it may do with Flux's objects, one "<role> <group>/<resource> <verbs>" a line.
+grants() {
+  jq -rs 'group_by(.role)[] | .[0].role as $role
+    | [.[].rules[] | .verbs as $verbs | .apiGroups[]? as $group | select($group | contains("fluxcd"))
+      | .resources[] | {object: "\($group)/\(.)", verbs: $verbs}]
+    | group_by(.object)[] | "\($role) \(.[0].object) \(map(.verbs[]) | unique | join(","))"'
+}
+
+# expected <verbs> <role>...: a line of grants for each of Flux's objects.
+expected() {
+  local verbs=$1 role object
+  shift
+  for role in "$@"; do
+    for object in fluxcd.controlplane.io/{resourcesetinputproviders,resourcesets} \
+      {helm.toolkit,image.toolkit,kustomize.toolkit,notification.toolkit,source.extensions,source.toolkit}.fluxcd.io/'*'; do
+      echo "$role $object $verbs"
+    done
+  done
+}
+
+@test "view, edit and admin read Flux's objects and write none" {
+  diff <(expected get,list,watch admin edit view) <(jq -c '. as $from | ("admin", "edit", "view")
+    | select($from.metadata.labels["rbac.authorization.k8s.io/aggregate-to-" + .] == "true")
+    | {role: ., rules: $from.rules}' "$BATS_FILE_TMPDIR/roles.json" | grants)
+}
+
+@test "the two roles an adopter binds to let a team write Flux's objects do that" {
+  diff <(expected create,delete,deletecollection,patch,update team) \
+    <(jq -c 'select(.metadata.name == "flux-edit-flux-system" or .metadata.name == "flux-operator-edit")
+      | {role: "team", rules}' "$BATS_FILE_TMPDIR/roles.json" | grants)
+}

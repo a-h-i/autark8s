@@ -8,8 +8,9 @@ import "testing"
 
 func TestCheckNewHostRefusesTheNamesAnsibleTakesForSomethingElse(t *testing.T) {
 	for name, want := range map[string]string{
-		"all":       "no host is named all: it is an Ansible group, and a play for it would run on every host",
-		"hosts":     "no host is named hosts: it is an Ansible group, and a play for it would run on every host",
+		"all":       "no host is named all: it is an Ansible group",
+		"hosts":     "no host is named hosts: it is an Ansible group",
+		"ungrouped": "no host is named ungrouped: it is an Ansible group",
 		"localhost": "no host is named localhost: it is Ansible's name for the workstation, whose own tasks would run on this host",
 	} {
 		err := Host{Name: name, Address: "192.0.2.1"}.CheckNewHost(t.TempDir())

@@ -1,0 +1,9 @@
+component: Breaking
+kind: cluster
+body: |-
+  Flux applies a `Kustomization`, `HelmRelease` or `ResourceSet` as cluster-admin, so someone bound to `edit` or `admin` in one namespace could take the whole cluster by writing one there. Both roles still read Flux's objects, and `view` sees what it saw before. Flux applies your project's files as before, and the `admin` group of your OIDC issuer is not affected.
+custom:
+  Title: |-
+    The Kubernetes roles `edit` and `admin` can no longer write Flux's objects.
+  Action: |-
+    before you update, find the users, pipelines and service accounts that create, change, reconcile or suspend Flux's objects through `edit` or `admin`, those your Flux objects name in `serviceAccountName` included. Let your project's repository do it instead. Where that is not possible, bind them to the ClusterRole `flux-edit-flux-system`, and to `flux-operator-edit` for ResourceSets: both exist already, and either gives the whole cluster. If someone you don't trust with the whole cluster has held `edit` or `admin` in a namespace, look there for Flux objects you don't know, and through the ClusterRoleBindings and RoleBindings of the whole cluster for ones you don't know: a Flux object can be deleted after it was used. [Giving a team one namespace](https://github.com/a-h-i/autark8s/blob/main/docs/project/kubernetes.md#giving-a-team-one-namespace) has ways that can still lead out of a namespace.

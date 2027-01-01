@@ -8,7 +8,7 @@ body: |-
   - `host pull` uses `address` and `cpus`, and refuses a fault in them, or a file without `cpus`, before it connects. Before, it wrote the `hardware` block first and then reported the missing `cpus`.
   - `hetzner host list`, `status`, `name`, `rescue` and `reset`, and `host add --hetzner`, use `region`, `address` and `provider_id`, as before; `list` still shows a host it can't use as `broken`, and goes on. The warning line is new.
 
-  `host replace-drive` is the exception: its playbook still refuses a fault anywhere under `topology/`, so it stops there and prints no warning line. It checks `address` and `storage` first, and names a fault in them without `inventory:` in front.
+  `host replace-drive` is the exception: its playbook still refuses a fault anywhere under `topology/`, so it stops there. It checks `address` and `storage` first, and names a fault in them without `inventory:` in front.
 
   Some faults get the host file refused as a whole, wherever in it they are: more than one YAML document, a single value with a tag such as `!!binary`, and a key at the top of the file with an anchor. A command that needs that file stops; `hetzner host list` shows its host as `broken` and still lists the others. New are the refusal of a second document by `host unlock`, `host prove mirror` and `host pull`, and of a tag by `host prove mirror`. `host passphrase` still asks only that the host file exists, and does not look at what is in it.
 

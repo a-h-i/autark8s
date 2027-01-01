@@ -36,6 +36,8 @@ type playVerb struct {
 	// needsPassword makes the hosts' missing password for an ingest of the project's own, and refuses without one for an ingest
 	// outside it.
 	needsPassword bool
+	// writesPeers writes the addresses of each host's API peers to it.
+	writesPeers bool
 	// neverAsks makes a run without --apply end after the dry run.
 	neverAsks bool
 }
@@ -52,7 +54,7 @@ var playVerbs = []playVerb{
 		example: "  autark8s host install host-1\n  autark8s host install host-1 host-2 --apply",
 	},
 	{
-		name: "configure", playbook: "host", needsPassword: true,
+		name: "configure", playbook: "host", needsPassword: true, writesPeers: true,
 		short: "Set up hosts as their files describe them, their drives included",
 		long: "Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. " +
 			"Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. " +
@@ -85,7 +87,8 @@ var playVerbs = []playVerb{
 			"**With no such entry, it trusts the first key the server presents, for that run only,** as it does with `-- -e install_accept_new_host_key=true` even when the entry holds another key. " +
 			"The key is not saved, so the run with `--apply` trusts whatever answers then: before it, check the fingerprint at the provider and put the server's key in `~/.ssh/known_hosts` under that address.\n\n" +
 			"It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. " +
-			"A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.",
+			"A host with a drive that could not be erased, or that the installer doesn't show, stays on, and the command fails and names the drive. " +
+			"A drive that only the host file names is a warning.",
 		example: "  autark8s host wipe host-1\n  autark8s host wipe host-1 host-2 --apply",
 	},
 }
@@ -152,7 +155,7 @@ func checkHosts(root string, hosts []string) error {
 func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, p *model.Project, hosts, extra []string) error {
 	root := env.Root()
 	out := cmd.OutOrStdout()
-	held, err := ansible.Hold(env, p, hosts)
+	held, err := ansible.Hold(env, p, hosts, v.writesPeers)
 	if err != nil {
 		return err
 	}

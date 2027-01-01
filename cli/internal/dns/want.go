@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/adi/sdk"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -45,8 +46,10 @@ func (z Zone) Writes() string { return cmp.Or(z.Below, z.Name) }
 // Wanted is a cluster's DNS.
 type Wanted struct {
 	Cluster string
-	// Zones are in the order sync makes them.
+	// Zones are the zones the cluster writes its names in.
 	Zones []Zone
+	// Domain is the zone of the domain when sync makes it. The cluster writes to it only when it is in Zones too.
+	Domain *Zone
 	// Manual are the infra records the operator makes, when the project names no infra provider.
 	Manual []Record
 	// Writers are the principals, by provider, that sync grants the cluster's zones to.
@@ -81,13 +84,13 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		}
 		zone := Zone{Name: name, Provider: z.Provider}
 		if z.Parent != "" {
-			if _, err := markerName(name, "NS"); err != nil {
+			err := checkMakes(name, z, has)
+			if err != nil {
 				return w, err
 			}
-			if !has(z.Provider, sdk.Zones) {
-				return w, fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
+			if zone, err = projectZone(d, name, z.Provider, z.Parent); err != nil {
+				return w, err
 			}
-			zone.Make, zone.Parent, zone.ParentProvider, zone.DelegationOwner = true, z.Parent, d.Zones[z.Parent].Provider, projectOwner
 		}
 		w.Zones = append(w.Zones, zone)
 	}
@@ -99,15 +102,81 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 	}
 	providers := d.WrittenProviders(c.DNS.AppZones)
 	for _, p := range slices.Sorted(maps.Keys(c.DNS.Writers)) {
-		switch {
-		case !slices.Contains(providers, p):
+		if !slices.Contains(providers, p) {
 			return w, fmt.Errorf("dns.writers.%s: the cluster writes to no zone of %s", p, p)
-		case !has(p, sdk.WriterGrants):
-			return w, fmt.Errorf("dns.writers.%s: the driver of %s can't grant a writer its zones: grant them by hand and remove dns.writers.%s", p, p, p)
+		}
+		if err := checkGrants(p, has); err != nil {
+			return w, err
 		}
 		w.Writers[p] = c.DNS.Writers[p]
 	}
 	return w, nil
+}
+
+// checkMakes refuses an app zone with a parent at a provider whose driver can't make it.
+func checkMakes(name string, z project.DNSZone, has Capable) error {
+	if z.Parent != "" && !has(z.Provider, sdk.Zones) {
+		return fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
+	}
+	return nil
+}
+
+// checkGrants refuses a writer's identity at a provider whose driver can't grant it its zones.
+func checkGrants(provider string, has Capable) error {
+	if !has(provider, sdk.WriterGrants) {
+		return fmt.Errorf("dns.writers.%s: the driver of %s can't grant a writer its zones: grant them by hand and remove dns.writers.%s", provider, provider, provider)
+	}
+	return nil
+}
+
+// CheckServes refuses a driver that can't do what a cluster uses its provider for: make the app zones that have a parent, and grant
+// the writer's identity.
+func (d *Driver) CheckServes(stated project.DNS, user model.ProviderUser) error {
+	has := func(_, capability string) bool { return d.Has(capability) }
+	for _, name := range user.AppZones {
+		if z := stated.Zones[name]; z.Provider == d.Provider {
+			if err := checkMakes(name, z, has); err != nil {
+				return fmt.Errorf("%s: %w", user.Cluster, err)
+			}
+		}
+	}
+	if user.Writer.Identity == "" {
+		return nil
+	}
+	if err := checkGrants(d.Provider, has); err != nil {
+		return fmt.Errorf("%s: %w", user.Cluster, err)
+	}
+	return nil
+}
+
+// inOrder are all the zones, each once: the domain's after the zones above it, which may hold its delegation, and before the rest.
+func (w Wanted) inOrder() []Zone {
+	if w.Domain == nil {
+		return w.Zones
+	}
+	var above, rest []Zone
+	for _, z := range w.Zones {
+		switch {
+		case strings.HasSuffix(w.Domain.Name, "."+z.Name):
+			above = append(above, z)
+		case !w.isDomain(z):
+			rest = append(rest, z)
+		}
+	}
+	return slices.Concat(above, []Zone{*w.Domain}, rest)
+}
+
+// writer is the principal that sync grants the zone to, or "".
+func (w Wanted) writer(z Zone) string {
+	if w.isDomain(z) && !slices.ContainsFunc(w.Zones, w.isDomain) {
+		return ""
+	}
+	return w.Writers[z.Provider]
+}
+
+// isDomain says the zone is the one sync makes for the domain.
+func (w Wanted) isDomain(z Zone) bool {
+	return w.Domain != nil && z.Name == w.Domain.Name && z.Provider == w.Domain.Provider
 }
 
 // held is each zone with the provider and the name it writes under.
@@ -162,7 +231,22 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 		z = Zone{Name: zone, Provider: d.Infra.Provider, Records: []Record{api}, Make: true, Parent: d.Infra.Zone, ParentProvider: d.Infra.Provider, DelegationOwner: clusterOwner(c.Name)}
 	}
 	w.Zones = append(w.Zones, z)
+	if z.Make && d.Infra.Parent != "" {
+		domain, err := projectZone(d, d.Infra.Zone, d.Infra.Provider, d.Infra.Parent)
+		if err != nil {
+			return err
+		}
+		w.Domain = &domain
+	}
 	return nil
+}
+
+// projectZone is a zone of the project that sync makes, delegated from its parent in dns.zones.
+func projectZone(d project.DNS, name, provider, parent string) (Zone, error) {
+	if _, err := markerName(name, "NS"); err != nil {
+		return Zone{}, err
+	}
+	return Zone{Name: name, Provider: provider, Make: true, Parent: parent, ParentProvider: d.Zones[parent].Provider, DelegationOwner: projectOwner}, nil
 }
 
 // apiRecord is the API's name with the public address of each host that runs a control plane.

@@ -5,7 +5,7 @@ Updates every package on a host with the `update` playbook. What it and the `reb
 - **Needs:** the host running, and its host file in `topology/hosts/`.
 - **Leaves:** the host on the latest packages, rebooted into them, and Alloy on the version the release you run names.
 
-Do it when the host's clusters are least used: the reboot stops every VM on the host until it is back and unlocked.
+With LGTM, an alert says when a host is due ([host-updates.md](../troubleshooting/host-updates.md)). Do it when the host's clusters are least used: the reboot stops every VM on the host until it is back and unlocked.
 
 ```sh
 autark8s host update <host> -- --diff -vvv   # shows which packages would be updated, and to what

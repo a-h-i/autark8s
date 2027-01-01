@@ -39,3 +39,39 @@ func CheckAcross(hosts []string, clusters []Cluster, switches []VSwitch) []error
 	}
 	return faults
 }
+
+// CheckOctets gives a fault for each VM of the cluster that has the ip_last_octet of one before it.
+func CheckOctets(path string, c Cluster) []error {
+	var faults []error
+	first := map[int]string{}
+	for _, n := range c.Nodes {
+		if other, taken := first[n.IPLastOctet]; taken {
+			faults = append(faults, fmt.Errorf("%s: VMs %s and %s both have ip_last_octet %d", path, other, n.Name, n.IPLastOctet))
+			continue
+		}
+		first[n.IPLastOctet] = n.Name
+	}
+	return faults
+}
+
+// SharedAddress is the fault of a host that has the address of the host Other.
+type SharedAddress struct{ Host, Other, Address string }
+
+func (s *SharedAddress) Error() string {
+	path := filepath.ToSlash(HostFile("", s.Host))
+	return fmt.Sprintf("%s: address %s is also that of the host %s", path, s.Address, s.Other)
+}
+
+// CheckHostAddresses gives a *SharedAddress for each host that has the address of one before it.
+func CheckHostAddresses(hosts []Host) []error {
+	var faults []error
+	first := map[string]string{}
+	for _, h := range hosts {
+		if other, taken := first[h.Address]; taken {
+			faults = append(faults, &SharedAddress{Host: h.Name, Other: other, Address: h.Address})
+			continue
+		}
+		first[h.Address] = h.Name
+	}
+	return faults
+}

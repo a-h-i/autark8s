@@ -52,3 +52,18 @@ spec:
           # No embedded web UI.
           web:
             enabled: false
+        # `edit` and `admin` only read ResourceSets. Without rbac.createAggregation, `view` would not read them either.
+        postRenderers:
+          - kustomize:
+              patches:
+                - target:
+                    kind: ClusterRole
+                    labelSelector: "rbac.authorization.k8s.io/aggregate-to-edit=true,!rbac.authorization.k8s.io/aggregate-to-view"
+                  patch: |
+                    apiVersion: rbac.authorization.k8s.io/v1
+                    kind: ClusterRole
+                    metadata:
+                      name: no-aggregation
+                      labels:
+                        rbac.authorization.k8s.io/aggregate-to-edit: "false"
+                        rbac.authorization.k8s.io/aggregate-to-admin: "false"

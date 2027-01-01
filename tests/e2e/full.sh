@@ -36,6 +36,13 @@ e2e_full_secret() {
   shift 2
   for ((i = 1; i <= $#; i += 2)); do keys+=("${!i}"); done
   e2e_adopter autark8s secret new --k8s-secret "$name" "$file" "${keys[@]}"
+  e2e_full_fill "$file" "$@"
+}
+
+# e2e_full_fill <file> [<key> <value>]...: fills in the empty values of a Secret of the project.
+e2e_full_fill() {
+  local file=$1
+  shift
   while (($#)); do
     printf %s "$2" | jq -Rs . | e2e_adopter sops set --value-stdin "$file" "[\"stringData\"][\"$1\"]"
     shift 2
@@ -50,7 +57,7 @@ e2e_full_driver() {
 }
 
 e2e_full_cluster() {
-  local p=$E2E_PROJECT gateway network key
+  local p=$E2E_PROJECT gateway network
   e2e_init_cluster
   e2e_full_driver
   yq -i '.node_pools.workers.nodes.small-worker-1 |= (.memory_mib = 16384 | .system_disk_gib = 40 | .data_disks.data = {"gib": 320, "storage_pool": "vms"})' \
@@ -62,9 +69,8 @@ e2e_full_cluster() {
   e2e_adopter autark8s vswitch address add public small "$network.$((${gateway##*.} + 1))/32"
   e2e_adopter autark8s cluster component add small infra:envoy-gateway
   e2e_adopter autark8s cluster signal add small traces --apply
-  key=$(e2e_service dns | jq -c .key)
-  e2e_full_secret external-dns/dns-main kubernetes/small/controllers/dns-main.sops.yaml \
-    tsig_key_name "$(jq -r .name <<<"$key")" tsig_secret "$(jq -r .secret <<<"$key")" tsig_algorithm "$(jq -r .algorithm <<<"$key")"
+  e2e_service dns | jq '.key | {tsig_key_name: .name, tsig_secret: .secret, tsig_algorithm: .algorithm}' \
+    | e2e_adopter autark8s cluster dns writer add small main --credentials - --apply
   e2e_adopter autark8s cluster sync small --files-only
   yq -i '.patches += [{"patch": "apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: any-disk, annotations: {storageclass.kubernetes.io/is-default-class: \"true\"}}\n"}]' \
     "$p/kubernetes/small/controllers/kustomization.yaml"
@@ -116,21 +122,16 @@ YAML
 }
 
 # Sign-in to Grafana: the namespace's issuer and its endpoints, and a user in the group admin.
-# In the stack's overlay: the issuer's port in Grafana's network policy and the trusted roots.
+# In the stack's overlay: the trusted roots.
 e2e_full_sign_in() {
-  local p=$E2E_PROJECT issuer host
+  local p=$E2E_PROJECT issuer
   autark8s-dev user add e2e-admin --role admin --email e2e-admin@example.invalid --namespace "$E2E_NS" >/dev/null
   autark8s-dev user add e2e-stranger --role stranger --email e2e-stranger@example.invalid --namespace "$E2E_NS" >/dev/null
   issuer=$(e2e_service oidc | jq -er .issuer)
-  host=$(yq -er .data.OIDC_HOST "$p/kubernetes/settings/operator-oidc-vars.yaml")
   e2e_wait 60 curl -fsS --max-time 10 -o "$E2E_WORK/issuer.json" "$issuer/.well-known/openid-configuration" || e2e_fail observability "the issuer does not answer"
   AUTH=$(jq -er .authorization_endpoint "$E2E_WORK/issuer.json") TOKEN=$(jq -er .token_endpoint "$E2E_WORK/issuer.json") USERINFO=$(jq -er .userinfo_endpoint "$E2E_WORK/issuer.json") yq -i '
     .data.GRAFANA_OIDC_AUTH_URL = strenv(AUTH) | .data.GRAFANA_OIDC_TOKEN_URL = strenv(TOKEN) | .data.GRAFANA_OIDC_USERINFO_URL = strenv(USERINFO)' \
     "$p/kubernetes/settings/operator-oidc-vars.yaml"
-  PATCH=$(jq -n --arg host "${host%:*}" --arg port "${host##*:}" '[
-    {op: "replace", path: "/spec/egress/0/toFQDNs/0/matchName", value: $host},
-    {op: "add", path: "/spec/egress/0/toPorts/0/ports/-", value: {port: $port, protocol: "TCP"}}]') \
-    yq -i '.patches += [{"target": {"kind": "CiliumNetworkPolicy", "name": "grafana"}, "patch": strenv(PATCH)}]' "$p/$F_LGTM/kustomization.yaml"
   cat >"$p/$F_LGTM/grafana-patch.yaml" <<'YAML'
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -144,24 +145,41 @@ YAML
   yq -i '.patches += [{"path": "grafana-patch.yaml"}]' "$p/$F_LGTM/kustomization.yaml"
 }
 
-# Alert delivery: each tenant's webhook and the dead man's switch at a receiver in the cluster, and Alertmanager's egress to it.
+# Alert delivery: the dead man's switch at a receiver in the cluster, and Alertmanager's egress to it.
 e2e_full_alerting() {
   local p=$E2E_PROJECT
   yq -i '.spec.egress += [{
     "toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "e2e-alerts", "app": "receiver"}}],
     "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]' "$p/$F_LGTM/alertmanager-egress.yaml"
-  e2e_full_secret lgtm/alertmanager-slack "$F_LGTM/alertmanager-slack.sops.yaml" "$F_TENANT" "$F_ALERTS/$F_TENANT" hosts "$F_ALERTS/hosts"
   e2e_full_secret lgtm/alertmanager-dead-mans-switch "$F_LGTM/alertmanager-dead-mans-switch.sops.yaml" url "$F_ALERTS/watchdog"
 }
 
-# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets. The commands make the hosts' password and the ingest's list.
+# e2e_full_lists <kustomization>: whether it lists the stack.
+e2e_full_lists() {
+  yq -e '.resources // [] | any_c(. == "lgtm")' "$E2E_PROJECT/kubernetes/small/$1/kustomization.yaml" >/dev/null 2>&1
+}
+
+# e2e_full_waits <output>: the stack waits: nothing lists it, and the output names each thing it waits for.
+e2e_full_waits() {
+  local file layer
+  for layer in apps configs/platform-monitoring; do
+    ! e2e_full_lists "$layer" || e2e_fail observability "$layer lists a stack whose folder is not filled in"
+  done
+  for file in object-storage.yaml object-storage-egress.yaml observability-s3.sops.yaml grafana-oidc.sops.yaml alertmanager-dead-mans-switch.sops.yaml; do
+    grep -qE "^ *(lgtm: +)?$F_LGTM/$file " "$1" || e2e_fail observability "the output does not name $file, which the stack waits for"
+  done
+}
+
+# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets, and the tenants' webhooks. The commands make the hosts' password and the ingest's list.
 e2e_full_observability() {
-  local p=$E2E_PROJECT bucket endpoint
+  local p=$E2E_PROJECT bucket endpoint layer
   for bucket in "${F_BUCKETS[@]}"; do
     autark8s-dev bucket add "$bucket" --namespace "$E2E_NS" >/dev/null
   done
-  e2e_adopter autark8s observability set --cluster small --apply
-  e2e_adopter autark8s cluster component add small app:lgtm
+  e2e_adopter autark8s observability set --cluster small --apply | tee "$E2E_WORK/ingest-set.out"
+  e2e_full_waits "$E2E_WORK/ingest-set.out"
+  e2e_adopter autark8s cluster sync small --files-only | tee "$E2E_WORK/ingest-waits.out"
+  e2e_full_waits "$E2E_WORK/ingest-waits.out"
   endpoint=$(e2e_s3 .endpoint)
   endpoint=${endpoint#https://}
   ENDPOINT=$endpoint MIMIR=${F_BUCKETS[0]} LOKI=${F_BUCKETS[1]} TEMPO=${F_BUCKETS[2]} yq -i '.data = {
@@ -175,6 +193,12 @@ e2e_full_observability() {
   e2e_full_secret lgtm/observability-s3 "$F_LGTM/observability-s3.sops.yaml" AWS_ACCESS_KEY_ID "$(e2e_s3 .access_key.id)" AWS_SECRET_ACCESS_KEY "$(e2e_s3 .access_key.secret)"
   e2e_full_secret lgtm/grafana-oidc "$F_LGTM/grafana-oidc.sops.yaml" client-secret unused
   e2e_full_requests
+  e2e_adopter autark8s cluster sync small --files-only
+  for layer in apps configs/platform-monitoring; do
+    e2e_full_lists "$layer" || e2e_fail observability "one sync does not list the stack in $layer once its folder is filled in"
+  done
+  e2e_adopter autark8s observability slack add "$F_TENANT" hosts --apply
+  e2e_full_fill "$F_LGTM/alertmanager-slack.sops.yaml" "$F_TENANT" "$F_ALERTS/$F_TENANT" hosts "$F_ALERTS/hosts"
   e2e_adopter autark8s cluster sync small --files-only
   git -C "$p" add -A
   e2e_adopter autark8s check || e2e_fail observability "the project with observability fails its checks"
@@ -479,6 +503,38 @@ e2e_judge_full_alerts() {
   e2e_wait "$limit" e2e_full_alerted hosts "e2e hosts metric" || e2e_fail alerts "an alert of the hosts is not delivered"
 }
 
+# e2e_full_snapshot_alert no | yes <since>: whether the expression of EtcdSnapshotMissing holds in the cluster's metrics. Yes is through the
+# last four minutes, longer than from one run to the next, and all of them after <since>, in seconds, since it holds too while there is no job.
+e2e_full_snapshot_alert() {
+  local expr answer
+  [[ $1 == no ]] || (($(date +%s) - $2 > 240)) || return 1
+  expr=$(kubectl --request-timeout=30s -n etcd-backup get prometheusrules -o json | jq -er '[.items[].spec.groups[].rules[] | select(.alert == "EtcdSnapshotMissing") | .expr] | select(length == 1) | .[0]') || return 1
+  [[ $1 == no ]] || expr="count_over_time(($expr)[4m:30s]) >= 8"
+  answer=$(e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode "query=$expr") || return 1
+  jq -e --arg want "$1" '.status == "success" and (.data.result | length > 0) == ($want == "yes")' <<<"$answer"
+}
+
+e2e_full_snapshot_succeeded() {
+  e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode 'query=kube_cronjob_status_last_successful_time{cronjob="etcd-backup"}' | jq -e '.data.result | length > 0'
+}
+
+# The alert's two hours are promtool's to show: here the metrics it reads are there, and say the same of a good job and of a broken one.
+e2e_judge_full_snapshots() {
+  local since
+  e2e_schedule_on
+  e2e_wait 900 e2e_full_snapshot_succeeded || e2e_fail snapshots "the metrics show no snapshot that succeeded"
+  e2e_wait 300 e2e_full_snapshot_alert no || e2e_fail snapshots "the alert's expression is true for a job that succeeds"
+  if ! e2e_broken full:snapshots; then
+    e2e_schedule_credential wrong wrong
+    e2e_push "Break the snapshots' credential"
+    flux --timeout=5m reconcile kustomization flux-system --with-source
+  fi
+  since=$(date +%s)
+  e2e_wait 900 e2e_full_snapshot_alert yes "$since" || e2e_fail snapshots "the alert's expression is not true for a job with a wrong credential"
+  kubectl --request-timeout=30s -n etcd-backup get jobs,pods
+  e2e_schedule_off
+}
+
 # e2e_full_browser <jar> <curl argument...>: a request with a browser's cookies, its certificate checked against the user's root alone.
 e2e_full_browser() {
   curl -sS --max-time 30 --cacert "$E2E_PROJECT/$E2E_ROOT_FILE" -b "$1" -c "$1" "${@:2}"
@@ -614,7 +670,8 @@ e2e_judge_full_tenants() {
   kubectl --request-timeout=30s -n lgtm logs mimir-alertmanager-0 --all-containers --since=10m | rg "$F_LATE" || true
   echo "no destination: its alert fires, nothing is sent, and nothing failed"
 
-  e2e_adopter sops set "$F_LGTM/alertmanager-slack.sops.yaml" "[\"stringData\"][\"$F_LATE\"]" "\"$F_ALERTS/$F_LATE\""
+  e2e_adopter autark8s observability slack add "$F_LATE" --apply
+  e2e_full_fill "$F_LGTM/alertmanager-slack.sops.yaml" "$F_LATE" "$F_ALERTS/$F_LATE"
   e2e_adopter autark8s cluster sync small --files-only
   e2e_full_late_pushed "Give the second writer a webhook"
   e2e_wait 900 e2e_full_alerted "$F_LATE" "e2e late metric" || e2e_fail tenants "the alert of $F_LATE does not reach its webhook"
@@ -726,7 +783,7 @@ e2e_full_tempo_limits() {
     (.defaults | del(.ingestion["rate_strategy", "retry_info_enabled"], .read.max_condition_groups_per_tag_query,
       .metrics_generator["native_histogram_bucket_factor", "native_histogram_max_bucket_number", "native_histogram_min_reset_duration"])) as $want
     | (.overrides[$tenant] | del(.compaction)) as $got
-    | if $got == $want then true else {got: $got, want: $want} | error(tojson) end'
+    | if ([$got, $want] | map(.metrics_generator.processors |= sort) | .[0] == .[1]) then true else {got: $got, want: $want} | error(tojson) end'
 }
 
 # e2e_full_upgraded <seconds>: every store was upgraded after that time, and its pods are ready.
@@ -868,7 +925,8 @@ e2e_full_stage() {
   e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
   e2e_cluster_stage
   e2e_step observability "$E2E_WORK/observability.log" e2e_full_observability
-  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends retention host-stops; do
+  e2e_schedule_names
+  for step in certificates ingest cluster-sends alerts snapshots sign-in tenants host-sends retention host-stops; do
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_full_${step//-/_}"
   done
   e2e_say "full: every step passed"

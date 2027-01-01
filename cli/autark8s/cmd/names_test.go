@@ -60,6 +60,7 @@ func TestHostAddRefusesABadNameBeforeItReadsTheHardware(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"Epyc":      "\"Epyc\" is not a host's name: " + nameGrammar,
+		"ungrouped": "no host is named ungrouped: it is an Ansible group",
 		"localhost": "no host is named localhost: it is Ansible's name for the workstation, whose own tasks would run on this host",
 	} {
 		_, err := run(t, "--project", root, "host", "add", name, "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware")

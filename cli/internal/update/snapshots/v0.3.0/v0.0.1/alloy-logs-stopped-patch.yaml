@@ -1,0 +1,15 @@
+# The runners' node sends no log line between jobs, so here the alert also needs Alloy to be retrying.
+- op: test
+  path: /spec/groups/0/rules/0/alert
+  value: AlloyLogsStopped
+- op: replace
+  path: /spec/groups/0/rules/0/expr
+  value: |
+    sum by (node) (rate(loki_write_sent_entries_total[10m])) == 0
+    and
+    sum by (node) (rate(loki_write_batch_retries_total[10m])) > 0
+- op: replace
+  path: /spec/groups/0/rules/0/annotations
+  value:
+    summary: Alloy retries its log batches and none gets through.
+    description: "Alloy on {{ $labels.node }} has sent no log line for 15 minutes and keeps retrying."

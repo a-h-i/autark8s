@@ -22,6 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/vswitch"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 )
 
 // New returns the autark8s command, reporting version as its own.
@@ -44,6 +45,8 @@ func NewWith(version string, verify func(root string) release.Verifier) *cobra.C
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	cmd.SetOut(terminal.Stdout)
+	cmd.SetErr(terminal.Stderr)
 	build := buildinfo.Parse(version)
 	flags.AddProject(cmd)
 	cmd.AddCommand(initCommand(build), checkCommand(), doctorCommand(), updateCommand(build, verify), admin.Command(), cluster.Command(build, verify), hetzner.Command(), host.Command(), repo.Command(), observability.Command(), vswitch.Command(), dns.Command(), secret.Command(), tofu.Command())

@@ -85,12 +85,12 @@ func TestObservabilityJudgesEveryClusterBeforeItAsksADNSDriver(t *testing.T) {
 	})
 }
 
-func TestAddLGTMRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
+func TestTheIngestsSyncRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
 	p := newIngestProject(t, []string{"ci", "mon"})
 	p.hasIngest(t, map[string]any{"cluster": "mon"})
 	p.replaceFile(t, "topology/clusters/ci.yaml", "name: ci", "name: other")
 	p.unchanged(t, func() {
-		_, err := p.says(t, noTerminal(), "cluster", "component", "add", "mon", "app:lgtm")
+		_, err := p.says(t, noTerminal(), "cluster", "sync", "mon", "--files-only")
 		if want := "topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
 			t.Errorf("got %v, want %s", err, want)
 		}

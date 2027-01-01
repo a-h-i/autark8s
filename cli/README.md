@@ -13,7 +13,7 @@ go test ./...
 
 Go tools find the module from `cli/`: open your editor there, or run its Go linters and language server from there. From the repo root, which has no `go.mod`, they report every import of the module as missing.
 
-`mise run check` runs `go vet` and checks the formatting, `mise run unit:cli` runs the unit tests, `mise run unit:cli-race` runs every test under the race detector and `mise run integration:signals-ingest` the tests of cluster signals and the ingest ([tests/ingest](tests/ingest/)). The pre-push hook and a pull request run the unit tests and the tests of cluster signals and the ingest; the race detector runs each night and on a manual start of the `check` workflow.
+`mise run check` runs `go vet` and checks the formatting, `mise run unit:cli` runs the unit tests, `mise run unit:cli-race` runs every test under the race detector and `mise run 'integration:*'` the integration tests, a suite for each area in [tests/](tests/). The pre-push hook and a pull request run the unit tests and the integration tests; the race detector runs each night and on a manual start of the `check` workflow.
 
 ## Layout
 
@@ -44,6 +44,7 @@ cli/
     ├── release/                 names a release's artifacts, reads GitHub and the registry, and verifies them
     ├── update/                  moves a project to a newer release
     ├── check/                   runs the checks, which it holds as scripts in home/
+    ├── terminal/                the two output streams, filtered, and the raw ones for the programs that need them
     └── …
 ```
 
@@ -75,6 +76,10 @@ The help is the command's reference: `--help` prints it, and `mise run cli-docs`
 - **It writes all or nothing.** A command that fails leaves nothing behind, or what it needs to go on.
 - **Each format has one owner in `internal/`:** the project's folders and the host files in `topology`, the module sources and the releases in `release`.
 - **It asks through `interact`,** which owns `--apply`, the terminal check and the answer.
+- **It prints to `cmd.OutOrStdout()` and `cmd.ErrOrStderr()`,** and gives the same two to a script or a tool it runs. `internal/terminal` owns both streams, set once on the root command: a control character shows as `?`, line breaks, tabs and ordinary Unicode stay, and a carriage return before a line break is dropped. The `lint:terminal-output` check refuses `os.Stdout`, `os.Stderr` and `fmt.Print` elsewhere.
+  - **Text from a host, a provider or a file inside a line of ours goes through `printable.Text`:** the stream can't tell its line break from ours.
+  - **What needs the stream as it is asks for it with `terminal.Raw`:** `ansible-playbook`, `tofu plan` and `tofu apply`, the `autark8s` of another release that `update` starts, the orange line of `host capacity`, the bell of `hetzner auction watch` and the secret of `host passphrase`, which is printed as it is. `autark8s tofu` and `cluster tofu` become `tofu`. What Ansible and OpenTofu print is not filtered, text of a host or a provider in it included.
+  - **A tool whose output is captured for an error runs without colour,** such as `tofu init -no-color`: its colours would show as `?[31m`.
 - **It runs the project's pinned tools, or stops with an error,** never whatever is on `PATH` in their place. A project whose `mise.toml` mise refuses, such as an untrusted one, stops the command with mise's error.
   - Cancelling a command sends SIGTERM to a tool whose output the command reads. Streaming runs (`tofu` plan, apply and init, `ansible-playbook`) end by themselves: a second interrupt would make `tofu` quit without saving its state.
   - `interrupt.go` handles `Ctrl-C`, `SIGTERM` and `SIGHUP` (when not already ignored) process-wide with a 3-second wait, waits for `tool.Attached` commands (including mutating `git` commands in `update`), and exits `130` (or `0` when the work finished).

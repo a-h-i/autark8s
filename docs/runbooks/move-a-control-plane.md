@@ -8,6 +8,11 @@
 
 **Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. No [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) may be open: every node runs the file's `kubernetes_version`. Sync counts a control plane that moves as lost: it [starts no upgrade beside it](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version), and across a minor it refuses the plan.
 
+**The two hosts must be connected,** as the cluster has VMs on both during the move:
+
+- **A cluster named in a file under `topology/vswitches/`:** add `<new-host>` to its `hosts`, and connect it: [step 3 of putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md#3-the-hosts).
+- **A cluster in no vSwitch file** runs on one host. [Put the running cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md) first, every step. This means downtime.
+
 The old host's other VMs aren't covered. A new host that already runs exclusive-CPU VMs of this cluster was not run, and there are no steps for it yet: leave the control plane where it is.
 
 ```mermaid
@@ -79,20 +84,27 @@ Nothing changes in this step.
    ```
 
    - **You should see** both checks pass. Commit.
+   - **If it says that `<new-host>`'s memory or a pool `is over`,** `<new>` doesn't fit. Don't make it smaller than `<old>`: a smaller control plane may not keep the cluster running. Undo your edit and run `autark8s cluster sync <cluster> --files-only` again. Then start this step again with a `<new-host>` that has room (`autark8s host capacity` shows it), connected as above, or leave `<old>` where it is.
 
-2. **Set up the new host's API proxy.** The command shows its changes, then asks. Answer yes only to HAProxy, installed or changed, with `<new>` as its server and the other control planes' hosts as backups. A host new to the cluster also gets the cluster's bridge.
-
-   ```sh
-   autark8s host configure <new-host>
-   ```
-
-3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first. It doesn't ask:
+2. **Set up the new host's API proxy.** The command shows the storage plan and its changes, then asks. Answer yes only when the plan's `actions` are empty, and these are the changes:
+   - **Always:** HAProxy's config written, with `<new>` as its server and the other control planes' hosts as backups, and HAProxy started or reloaded.
+   - **If `<new-host>` ran no control plane of any cluster until now:** also HAProxy's SELinux port labels added, ports 6443 and 50000 let through in the firewall's table and, in a project with an ingest, HAProxy's scrape added to Alloy's config, with Alloy reloaded.
+   - **If `<new-host>` has no `br-vlan<vlan>` yet:** also that bridge and its port `vlan<vlan>`. `<vlan>` is the `vlan` of the cluster's file under `topology/vswitches/`.
 
    ```sh
-   autark8s host configure <host> --apply
+   autark8s host configure <new-host> -- --diff
    ```
 
-   - **You should see** `<new-host>` added as a backup, and nothing else.
+3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first:
+
+   ```sh
+   autark8s host configure <host> -- --diff
+   ```
+
+   - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
+     - **Always:** a `backup` line for `<new-host>` in the cluster's `kubernetes_...` and `talos_...` backends.
+     - **With one control plane:** also new `use_backend ..._here` lines with `<new-host address>`, and a new `..._here` backend for each API, which lists `<host>`'s own control plane.
+     - **With three:** also `<new-host address>` added to each `use_backend ..._here` line.
 
 4. **Make the VM.** The command shows the DNS changes and the plan, then asks. Answer yes only when the lines are these:
 
@@ -241,18 +253,23 @@ Nothing changes in this step.
 4. **Wait five minutes,** the TTL of the API name. Then take the proxy off the old host:
 
    ```sh
-   autark8s host configure <old-host> --apply
+   autark8s host configure <old-host> -- --diff
    ```
 
-   - **You should see** HAProxy stopped and its config removed, unless another cluster has a control plane there.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the changes fit your case:
+     - **Another cluster has a control plane on `<old-host>`:** this cluster's parts leave HAProxy's config, and HAProxy is reloaded.
+     - **No other cluster has one:** HAProxy stopped and its config removed, ports 6443 and 50000 gone from the firewall's table and, in a project with an ingest, HAProxy's scrape gone from Alloy's config, with Alloy reloaded. The run also removes HAProxy's SELinux port labels; the preview doesn't show that.
 
 5. **Tell the other proxies.** Run this for each host that runs a control plane now:
 
    ```sh
-   autark8s host configure <host> --apply
+   autark8s host configure <host> -- --diff
    ```
 
-   - **You should see** `<old-host>` leave the backups.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
+     - **Always:** `<old-host>`'s `backup` lines gone.
+     - **With one control plane:** also the `use_backend ..._here` lines and the `..._here` backends gone.
+     - **With three:** also `<old-host address>` gone from each `use_backend ..._here` line.
 
 ## 5. Check that the move is done
 

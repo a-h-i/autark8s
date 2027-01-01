@@ -264,6 +264,13 @@ PASS" ]
   [ "$output" = "FAIL: array md1 is raid0, not raid1" ]
 }
 
+@test "what the host answers neither acts on the terminal nor makes a line of its own" {
+  edit $'s/^\\(md md1 \\)level=raid1/\\1level=raid0\\x1b]52;c;aGk=\\x07\\x1b[2K\\rPASS/'
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: array md1 is raid0?]52;c;aGk=??[2K?PASS, not raid1" ]
+}
+
 @test "names an array that is not running" {
   edit "s/^\(md md2 .*\)state=clean/\1state=inactive/"
   run autark8s host prove mirror mirror-a

@@ -6,11 +6,11 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1029](https://github.com/a-h-i/autark8s/issues/1029).
 
-**Iteration 1, `take`, `decrypt` and `verify`, is built** ([why it is as it is](../../control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped)). **2 and 3 can start:** the CLI's YAML layer and facade ([#1834](https://github.com/a-h-i/autark8s/issues/1834)) are merged.
+**Iterations 1 to 3 are built:** the commands ([why they are as they are](../../control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped)) and the schedule with its alert ([how it works](../../etcd-snapshots.md)). **Open:** iteration 4, the walk of the runbooks.
 
 | File                         | Holds                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------ |
 | [outline.md](outline.md)     | What is wanted and why                                                   |
 | [design.md](design.md)       | The general plan: the parts, the iterations, what is still to be settled |
 | [decisions.md](decisions.md) | What was decided, why, and what was rejected                             |
-| [findings.md](findings.md)   | What `talosctl`, `talos-backup` and Talos do, with sources               |
+| [findings.md](findings.md)   | What a snapshot holds, and what a run on Talos in containers showed      |

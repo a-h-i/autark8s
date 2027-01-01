@@ -45,7 +45,7 @@ In `autark8s.yaml`, once for every cluster:
 | `dns.infra.zone`                   | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<dns.infra.zone>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's name (`<cluster>.<dns.infra.zone>`) |
 | `certificates.issuers.<name>.acme` | One or more named ACME DNS-01 issuers (`server`, optional `email` and `ca_roots`, `challenge: dns01`); `autark8s init` writes `letsencrypt-dns01`                                        | `configs/generated/clusterissuers.yaml` (`ClusterIssuer/<name>`)                   |
 
-`autark8s cluster sync` writes `dns.infra.zone` as `DNS_DOMAIN` and, when `certificates.issuers.letsencrypt-dns01.acme.email` is set, writes `ACME_EMAIL` to each cluster's `cluster-vars.yaml`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`; a project with no ACME issuer omits `certificates`; a cluster without a writer file gets no external-dns and no ACME issuer. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
+`autark8s cluster sync` writes to each cluster's `cluster-vars.yaml`: `DNS_DOMAIN` from `dns.infra.zone`; `ACME_EMAIL` when `certificates.issuers.letsencrypt-dns01.acme.email` is set; and `CLUSTER_ISSUER` from `certificates.default_issuer`, or the sole `certificates.issuers` entry, in `topology/clusters/<cluster>.yaml`. Flux substitutes them wherever a manifest says `${DNS_DOMAIN}`, `${ACME_EMAIL}` or `${CLUSTER_ISSUER}`, your own apps' included. Never set any of them by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one, and `check` refuses `CLUSTER_ISSUER` in any `kubernetes/settings/*-vars.yaml`. A project with a cluster must state `dns.infra.zone`; a project with no ACME issuer omits `certificates`; a cluster without a writer file gets no external-dns and no ACME issuer. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
 - Adding a new ACME issuer to `autark8s.yaml` later does not add it to existing clusters automatically: opt each cluster into it under `certificates.issuers` in `topology/clusters/<cluster>.yaml`.
 
@@ -57,13 +57,13 @@ In `autark8s.yaml`, once for every cluster:
 
 ## 3. Write the credentials
 
-Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when the cluster also opts into an ACME issuer in `topology/clusters/<cluster>.yaml`, its standalone ADI bridge and ACME `ClusterIssuer`s, once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
+Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when the cluster also opts into an ACME issuer in `topology/clusters/<cluster>.yaml`, its standalone ADI bridge and ACME `ClusterIssuer`s, once that file exists. This command asks for the credentials the provider's driver takes, and writes the file ([DNS](../project/dns.md#the-clusters-writer)):
 
 ```sh
-autark8s secret new --k8s-secret external-dns/dns-<provider> kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml <key>...
+autark8s cluster dns writer add <cluster> <provider>
 ```
 
-It prints the `sops edit` command. No value passes through your shell history or a plain file.
+The credentials are not shown as you type them, and are not in your shell history. autark8s writes them only encrypted. A credential that is a file, such as Google's `credentials_json`, is asked for by its path: that file is yours, and stays readable until you delete it. The writer's identity is no secret, and shows as you type it.
 
 ## 4. Sync, push and check
 
@@ -79,4 +79,8 @@ kubectl get clusterissuer
 kubectl -n gateway get gateway
 ```
 
-The issuer is Ready, and the Gateway has an address from the cluster's pool. [A public address doesn't answer](../troubleshooting/public-address-not-answering.md) covers what can go wrong on the way in.
+The issuer is Ready, and the Gateway has an address from the cluster's pool.
+
+## Where to go next
+
+- [A public address doesn't answer](../troubleshooting/public-address-not-answering.md): what can go wrong on the way in.

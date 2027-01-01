@@ -163,9 +163,13 @@ func TestAProjectIsMadeByTheNewestScriptAtOrBelowItsVersion(t *testing.T) {
 func TestAConflictTakesTheReleasesSideAndTheAdoptersChanges(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string][2]string{
-		"both add":                              {"a\n<<<<<<< ours\nmine\n||||||| v1\n=======\ntheirs\n>>>>>>> v2\nb\n", "a\nmine\ntheirs\nb\n"},
-		"the adopter's value beside a new line": {"<<<<<<< ours\nfor: 90m\n||||||| v1\nfor: 5m\n=======\nfor: 5m\nnew\n>>>>>>> v2\n", "for: 90m\nnew\n"},
-		"the adopter adds in the middle":        {"<<<<<<< ours\nx\nmine\ny\n||||||| v1\nx\ny\n=======\nx\ny2\n>>>>>>> v2\n", "x\nmine\ny2\n"},
+		"both add":                               {"a\n<<<<<<< ours\nmine\n||||||| v1\n=======\ntheirs\n>>>>>>> v2\nb\n", "a\nmine\ntheirs\nb\n"},
+		"the adopter's value beside a new line":  {"<<<<<<< ours\nfor: 90m\n||||||| v1\nfor: 5m\n=======\nfor: 5m\nnew\n>>>>>>> v2\n", "for: 90m\nnew\n"},
+		"the adopter adds in the middle":         {"<<<<<<< ours\nx\nmine\ny\n||||||| v1\nx\ny\n=======\nx\ny2\n>>>>>>> v2\n", "x\nmine\ny2\n"},
+		"a document after rewritten lines":       {"k:\n<<<<<<< ours\n  x\n---\nown\n||||||| v1\n  x\n=======\n  x2\nnew\n>>>>>>> v2\n", "k:\n  x2\nnew\n---\nown\n"},
+		"an alert and a document where both add": {"<<<<<<< ours\n    - mine\n---\nown\n||||||| v1\n=======\n  - group\n>>>>>>> v2\n", "    - mine\n  - group\n---\nown\n"},
+		"a document beside a changed value":      {"<<<<<<< ours\n  for: 90m\n---\nown\n||||||| v1\n  for: 5m\n=======\n  for: 5m\n  new\n>>>>>>> v2\n", "  for: 90m\n  new\n---\nown\n"},
+		"an alert after rewritten lines":         {"<<<<<<< ours\n    x\n  - mine\n||||||| v1\n    x\n=======\n    x2\n  - theirs\n>>>>>>> v2\n", "    x2\n  - mine\n  - theirs\n"},
 	} {
 		if got, err := resolve(c[0]); err != nil || got != c[1] {
 			t.Errorf("%s: %q, %v; want %q", name, got, err, c[1])
@@ -579,6 +583,32 @@ func TestAnArrivalThatLosesVariedContentFailsEvenWhenALaterLegPutsItBack(t *test
 		err := w.travel(m, t.TempDir(), route{Unreleased: []string{first, tag}, Next: tag}, nil, []edit{c.variation})
 		if !c.lost && err != nil || c.lost && (err == nil || !strings.Contains(err.Error(), "the update to "+first+" lost an edit")) {
 			t.Errorf("%s: error %v", name, err)
+		}
+	}
+}
+
+func TestAValueWithBracketsIsKeptUntilItChanges(t *testing.T) {
+	t.Parallel()
+	const before, line = "data:\n  - a: x\n", "    b: \"^v[0-9]\"\n"
+	requotedLine, prefix, value, ok := requoted("a.yaml", line)
+	if !ok {
+		t.Fatalf("%q has no value to quote another way", line)
+	}
+	data, ok := valueLine("a.yaml", splitLines(before+line), 2, prefix, value)
+	if !ok {
+		t.Fatalf("%q has no data line", line)
+	}
+	e := edit{File: "a.yaml", Place: instead, Value: data}
+	for name, c := range map[string]struct {
+		text string
+		kept bool
+	}{
+		"quoted another way":          {before + requotedLine, true},
+		"its list item moved":         {"data:\n  - a: new\n  - a: x\n" + requotedLine, true},
+		"changed inside the brackets": {before + strings.Replace(requotedLine, "0-9", "a-z", 1), false},
+	} {
+		if got := e.holds(c.text); got != c.kept {
+			t.Errorf("%s: kept is %v, want %v, looking for %s", name, got, c.kept, data)
 		}
 	}
 }

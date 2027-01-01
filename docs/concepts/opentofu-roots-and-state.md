@@ -25,7 +25,7 @@ State holds the cluster's keys. So OpenTofu encrypts it, and every plan, on your
 autark8s cluster tofu <cluster> -- plan
 ```
 
-Both decrypt the passphrase and the bucket's keys, turn on state and plan encryption, and mint a Talos client certificate valid for 2 hours. With `cluster tofu`, anything after `--` goes to `tofu`. They need your age key and `XDG_RUNTIME_DIR` in memory ([secrets](secrets.md)).
+Both decrypt the passphrase and the bucket's keys, turn on state and plan encryption, and—for commands that evaluate config—mint a Talos client certificate valid for 2 hours. With `cluster tofu`, anything after `--` goes to `tofu`. They need your age key and, on Linux, `XDG_RUNTIME_DIR` in memory; on macOS `autark8s` makes a RAM disk ([secrets](secrets.md)).
 
 ## Where to go next
 

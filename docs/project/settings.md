@@ -2,7 +2,7 @@
 
 `autark8s.yaml` sits at the root of your project beside `topology/`. `autark8s init` creates it, and CLI commands (`autark8s admin add`, `autark8s repo set`, `autark8s cluster add`) update it alongside your own edits. Every section is optional, except that a project with a cluster states `dns.infra.zone` and `repo.url`. `autark8s check` validates the file against the project schema.
 
-Correct a misspelt section by hand. The `admin`, `repo`, `observability`, `secret sync` and `cluster signal` commands, and `cluster component add` of `app:lgtm`, refuse a file with a section they don't know, such as `admns`, since they can't tell what it was meant to be. `admin remove` and `repo set` still change the file, but `admin remove` then leaves the secrets as they are until you correct the section and run `autark8s secret sync`.
+Correct a misspelt section by hand. Commands that use this file refuse one with a section they don't know, such as `admns`, since they can't tell what it was meant to be. `admin remove` and `repo set` still change the file, but `admin remove` then leaves the secrets as they are until you correct the section and run `autark8s secret sync`.
 
 ## `dns`: default resolvers and DNS automation
 
@@ -13,7 +13,7 @@ dns:
     cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
 ```
 
-The `dns` block also declares DNS providers, infra zones, and app zones; see [DNS](dns.md). Set the infra zone and its provider with `autark8s dns infra set --zone <domain> --provider <name>`.
+The `dns` block also declares DNS providers, infra zones, and app zones; see [DNS](dns.md). Set your domain and its provider with `autark8s dns infra set --zone <domain> --provider <name>`, and add app zones with `autark8s dns zone add <zone> --provider <name>`. With `dns.infra.parent`, a zone of `dns.zones` above your domain, `autark8s cluster sync` makes the domain's zone and delegates it from there, if the provider's driver can make zones (`autark8s dns infra set --parent <zone>` states it). Otherwise you make the zone and delegate it before the first sync.
 
 Resolvers follow two independent three-tier chains—one for hosts and one for clusters. A later tier wins, and a tier always specifies both `primary` and `secondary` (each an IPv4 or IPv6 address):
 
@@ -113,7 +113,7 @@ observability:
 - **A period** is a Prometheus duration of `24h` or more, such as `48h`, `30d`, `4w` or `1y`. There is none for forever: state a long one.
 - **After an edit,** run `autark8s cluster sync <cluster>` for any one cluster, commit and push. It writes the periods for every cluster of the project that runs LGTM.
 - **A shorter period deletes data.** The command names each period that becomes shorter. Once Flux has applied it, what is older is deleted for good.
-- **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated. One that sets `spec.valuesFrom` has to keep the platform's entry, the ConfigMap `<store>-retention`, first in its list: sync refuses it otherwise.
+- **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated. One that sets `spec.valuesFrom` has to keep the platform's entry, the ConfigMap `<store>-retention`, in its list (put it first so later entries can override it): sync refuses a list that leaves it out.
 - **A limit of one tenant, or a log rule of your own,** stays in a patch. Write it as a merge patch, which leaves the periods as stated: the `HelmRelease` has no entry for a tenant that a JSON patch could change. A list of Loki's rules replaces the platform's, so it needs the audit log's rule too:
 
   ```yaml
@@ -129,6 +129,8 @@ observability:
             - { selector: '{log_type="audit"}', priority: 1, period: 1y }
             - { selector: '{app="debug"}', priority: 2, period: 48h }
   ```
+
+  If a cluster or the hosts keep `audit` for another period than `clusters.audit` (the hosts keep it 1 year unless you state it), sync refuses `loki.limits_config.retention_stream`: either state the clusters' period for that tenant, or move its rules under `loki.runtimeConfig.overrides.<tenant>.retention_stream` with the audit rule at that tenant's `audit` period first in the list, as above.
 
 - **In a project where no cluster runs LGTM** it has no effect, and `autark8s check` says so.
 - `autark8s observability set` and `unset` leave it as it is.

@@ -11,14 +11,9 @@ E2E_BUILT=v1.36.8
 E2E_FROM=v1.37.3
 E2E_TO=v1.37.4
 
-# The nodes and their addresses, as the copy's cluster file states them.
+# The nodes of the cluster.
 E2E_UPGRADE_CPS=(small-cp-1 small-cp-2 small-cp-3)
 E2E_UPGRADE_NODES=("${E2E_UPGRADE_CPS[@]}" small-worker-1)
-
-e2e_upgrade_address() {
-  yq -er ".id as \$id | .node_pools[].nodes.\"$1\" | select(.) | \"10.32.\" + (\$id | tostring) + \".\" + (.ip_last_octet | tostring)" \
-    "$E2E_PROJECT/topology/clusters/small.yaml"
-}
 
 e2e_upgrade_from() {
   V=$E2E_BUILT yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
@@ -75,7 +70,7 @@ e2e_upgrade_instances() {
   kubectl --request-timeout=30s -n kube-system get pods -o json | jq -er '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "Node")) |
     "\(.metadata.name) \(.status.containerStatuses[0].containerID) \(.status.containerStatuses[0].restartCount)"' | sort || return 1
   for node in "${E2E_UPGRADE_NODES[@]}"; do
-    address=$(e2e_upgrade_address "$node") || return 1
+    address=$(e2e_node_address "$node") || return 1
     pids=$(e2e_adopter talosctl -n "$address" service kubelet) || return 1
     # The events come newest first, so the first start names the process that runs.
     pids=$(sed -n 's/.*Started task kubelet (PID \([0-9]*\)).*/\1/p' <<<"$pids" | head -n 1)
@@ -92,7 +87,7 @@ e2e_upgrade_kept() {
 }
 
 e2e_upgrade_restart_a_kubelet() {
-  e2e_adopter talosctl -n "$(e2e_upgrade_address small-worker-1)" service kubelet restart
+  e2e_adopter talosctl -n "$(e2e_node_address small-worker-1)" service kubelet restart
   e2e_wait 180 e2e_nodes_ready
 }
 
@@ -100,7 +95,7 @@ e2e_upgrade_restart_a_kubelet() {
 e2e_upgrade_watches() {
   local node address value
   for node in "${E2E_UPGRADE_NODES[@]}"; do
-    address=$(e2e_upgrade_address "$node") || return 1
+    address=$(e2e_node_address "$node") || return 1
     value=$(e2e_adopter talosctl -n "$address" read /proc/sys/fs/inotify/max_user_watches) || return 1
     echo "$node $value"
   done
@@ -140,7 +135,7 @@ e2e_judge_upgrade_preview() {
 e2e_judge_upgrade_cutoff() {
   local log=$E2E_WORK/cutoff.log first
   e2e_upgrade_interrupt cutoff "$log" sync
-  first=$(e2e_upgrade_address small-cp-1)
+  first=$(e2e_node_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail cutoff "it must list what is done on each node"
   grep -qF "none of the plan's changes are made. Run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`: it carries on from there once " "$log" \
     || e2e_fail cutoff "it must say that the plan's changes are not made, and name the upgrade command"
@@ -188,7 +183,7 @@ e2e_upgrade_patch() {
   printf 'machine:\n  sysctls:\n    vm.max_map_count: "262144"\n' >"$E2E_PROJECT/talos/small/patches/all/e2e-skew.yaml"
 }
 
-# Both syncs are dry runs, so a guard that lets one through changes nothing.
+# Every sync here is a dry run, so a guard that lets one through changes nothing.
 e2e_judge_upgrade_skew() {
   local before out status=0 cluster=$E2E_PROJECT/topology/clusters/small.yaml moved
   before=$(e2e_upgrade_instances) || e2e_fail skew "the running components could not be read"
@@ -205,12 +200,21 @@ e2e_judge_upgrade_skew() {
 
   V=v1.36.8 yq -i '.kubernetes_version = strenv(V)' "$cluster"
   out=$(e2e_adopter autark8s cluster sync small 2>&1) || status=$?
-  V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$cluster"
   rm "$E2E_PROJECT/talos/small/patches/all/e2e-skew.yaml"
   echo "$out"
   ((status == 1)) || e2e_fail skew "a change across a minor must be refused"
   grep -qF "small runs Kubernetes $E2E_FROM and its file says v1.36.8, another minor." <<<"$out" \
     || e2e_fail skew "the refusal must name what the nodes run"
+
+  status=0
+  out=$(e2e_adopter autark8s cluster sync small 2>&1) || status=$?
+  V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$cluster"
+  echo "$out"
+  ((status == 1)) || e2e_fail skew "a version behind the nodes with nothing else changed must be refused"
+  grep -qF "small runs Kubernetes $E2E_FROM and its file says v1.36.8. This plan changes no node, so it would not take them back." <<<"$out" \
+    || e2e_fail skew "the refusal must say that the plan takes no node back"
+  grep -qF "set kubernetes_version to $E2E_FROM (the newest the nodes run), then sync again." <<<"$out" \
+    || e2e_fail skew "the refusal must name the way on"
   e2e_upgrade_run_at skew "$E2E_FROM"
   e2e_upgrade_kept skew "$before"
 }
@@ -244,7 +248,7 @@ e2e_judge_upgrade_dryrun() {
 # e2e_upgrade_interrupt <step> <log> <sync|upgrade>: stops the CLI that runs the upgrade, and the talosctl it started.
 e2e_upgrade_interrupt() {
   local step=$1 log=$2 command=$3 pid child status=0 first
-  first=$(e2e_upgrade_address small-cp-1)
+  first=$(e2e_node_address small-cp-1)
   # The script itself, not e2e_adopter: it execs, so $! is the command that the signal is for.
   "$E2E_ADOPTER" autark8s cluster "$command" small --apply >"$log" 2>&1 &
   pid=$!
@@ -269,7 +273,7 @@ e2e_upgrade_interrupt() {
 e2e_judge_upgrade_interrupt() {
   local log=$E2E_WORK/interrupted.log first
   e2e_upgrade_interrupt interrupt "$log" upgrade
-  first=$(e2e_upgrade_address small-cp-1)
+  first=$(e2e_node_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail interrupt "it must list what is done on each node"
   grep -qF 'run `autark8s cluster upgrade small` again: it carries on from there once ' "$log" \
     || e2e_fail interrupt "it must say that running it again carries on"

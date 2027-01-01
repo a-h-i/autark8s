@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -531,6 +532,53 @@ func TestAPasswordThatAppearedSinceThePlanIsKeptAndNothingIsWritten(t *testing.T
 	}
 }
 
+func TestOverwriteFillsAPasswordThatWasEditedSinceThePlan(t *testing.T) {
+	_, env := ingestProject(t)
+	seal(t, env, credentialOf("db"), credentialText("", ""))
+	p := forWriters(t, env)
+	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
+	if _, err := p.Overwrite(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	db := decrypted(t, env, credentialOf("db"))
+	if db["username"] != "db" || db["password"] == "" || db["password"] == "theirs" {
+		t.Error("db's password is not the one that was made")
+	}
+	if got := decrypted(t, env, ingestList)[".htpasswd"]; !strings.Contains(got, line("db", db["password"])) {
+		t.Error("the list does not have db's password")
+	}
+}
+
+func TestOverwriteRefusesASecretToCreateThatIsThere(t *testing.T) {
+	root, env := ingestProject(t)
+	p := forWriters(t, env)
+	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
+	if _, err := p.Overwrite(t.Context(), env); !errors.Is(err, project.ErrExists) || !strings.Contains(err.Error(), credentialOf("db")) {
+		t.Errorf("got %v", err)
+	}
+	if decrypted(t, env, credentialOf("db"))["password"] != "theirs" || exists(filepath.Join(root, ingestList)) {
+		t.Error("the run wrote something")
+	}
+}
+
+func TestOverwriteRefusesTwoSecretsThatAreOneFile(t *testing.T) {
+	root, env := ingestProject(t)
+	seal(t, env, credentialOf("app"), credentialText("", ""))
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, credentialOf("db"))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, credentialOf("app")), filepath.Join(root, credentialOf("db"))); err != nil {
+		t.Fatal(err)
+	}
+	p := forWriters(t, env)
+	before := tree(t, root)
+	_, err := p.Overwrite(t.Context(), env)
+	refuses(t, err, credentialOf("app"), credentialOf("db"), "are the same file")
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("a refused plan wrote a file")
+	}
+}
+
 func TestPasswordsAreNotMadeWhileAnotherCommandMakesThem(t *testing.T) {
 	root, env := ingestProject(t)
 	p := forWriters(t, env)
@@ -550,44 +598,6 @@ func TestPasswordsAreNotMadeWhileAnotherCommandMakesThem(t *testing.T) {
 	apply(t, env, p)
 }
 
-func TestTheIngestsOwnPlanListsEveryWriterBeforeItRunsLGTM(t *testing.T) {
-	_, env := sopsProject(t, kubeRule, hostsRule)
-	root := env.Root()
-	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
-		t.Fatal(err)
-	}
-	state(t, root, "{ cluster: t }")
-	setNodes(t, root, "w1: { host: h1, storage_pool: vms }")
-	write(t, root, "kubernetes/t/t.autark8s.yaml", "")
-	write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
-	addCluster(t, root, "app", sendMetrics)
-	// The LGTM folder is there, and the cluster's apps do not list it yet.
-	write(t, root, "kubernetes/t/apps/lgtm/kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\n")
-	seal(t, env, credentialOf("app"), credentialText("app", "one"))
-	seal(t, env, project.HostsSecrets, "alloy_ingest_password: two\n")
-
-	c, err := model.Open(root).Cluster("t")
-	if err != nil {
-		t.Fatal(err)
-	}
-	used, err := c.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := ForReceiver(context.Background(), env, used, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	list := "kubernetes/t/apps/lgtm/ingest-htpasswd.sops.yaml"
-	if p.Passwords.List != list || p.Passwords.NoReceiver {
-		t.Fatalf("%+v", p.Passwords)
-	}
-	apply(t, env, p)
-	if got, want := decrypted(t, env, list)[".htpasswd"], line("app", "one")+line("hosts", "two"); got != want {
-		t.Fatalf("list %q, want %q", got, want)
-	}
-}
-
 func TestAClustersPlanBringsItsOwnUserIntoTheList(t *testing.T) {
 	_, env := sopsProject(t, kubeRule, hostsRule)
 	root := env.Root()
@@ -605,13 +615,7 @@ func TestAClustersPlanBringsItsOwnUserIntoTheList(t *testing.T) {
 	seal(t, env, credentialOf("db"), credentialText("db", "two"))
 	seal(t, env, ingestList, listText("me:x\n"))
 
-	p, err := forCluster(root, "t", nil)
-	if err == nil {
-		err = p.WithIngestList(context.Background(), env)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := forSync(t, env, "t")
 	if len(p.Passwords.Made) != 0 {
 		t.Fatalf("made %v", p.Passwords.Made)
 	}

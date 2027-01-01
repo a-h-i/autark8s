@@ -255,10 +255,19 @@
     },
     {
       "customType": "regex",
-      "description": "The images the ADI bridge's live test runs: kind's node, BIND and Pebble",
-      "managerFilePatterns": ["/^adi/bridge/live/run$/"],
+      "description": "The S3 server the snapshot test runs",
+      "managerFilePatterns": ["/^mise-tasks/tests/manage-clusters/snapshot-containers$/"],
       "matchStrings": [
-        "_image=(docker\\.io/)?(?<depName>[a-z0-9./-]+):(?<currentValue>v?[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+        "s3_image=docker\\.io/(?<depName>[a-z0-9./-]+):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The images the kind tests and the ADI bridge's live test run",
+      "managerFilePatterns": ["/^adi/bridge/live/run$/", "/^tests/kind/lib\\.sh$/", "/^mise-tasks/kind/mimir$/"],
+      "matchStrings": [
+        "_image=(docker\\.io/)?(?<depName>[a-z0-9./-]+):(?<currentValue>v?[0-9.]+(-alpine)?)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
     }

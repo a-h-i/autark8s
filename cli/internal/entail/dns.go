@@ -41,14 +41,10 @@ type DNSProvider struct {
 }
 
 const (
-	// WriterFile is a provider's writer credentials in the cluster's controllers folder: a Secret dns-<provider> in external-dns.
-	WriterFile = "dns-%s.sops.yaml"
 	// TSIGFile is the bridge's TSIG keys, in both the controllers and the configs folder: a Secret adi-bridge-tsig.
-	TSIGFile   = "adi-bridge-tsig.sops.yaml"
-	tsigSecret = "adi-bridge-tsig"
-	// bridgeNamespace holds the bridge, each external-dns and their Secrets.
-	bridgeNamespace = "external-dns"
-	instancePrefix  = "external-dns-"
+	TSIGFile       = "adi-bridge-tsig.sops.yaml"
+	tsigSecret     = "adi-bridge-tsig"
+	instancePrefix = "external-dns-"
 
 	bridgeFile       = "bridge.yaml"
 	bridgePatchFile  = "adi-bridge-patch.yaml"
@@ -67,6 +63,9 @@ const (
 
 // platformDrivers are the drivers whose images the platform publishes.
 var platformDrivers = []string{"azure", "google", "rfc2136", "route53"}
+
+// PlatformDrivers are the names of the drivers that the platform publishes.
+func PlatformDrivers() []string { return slices.Clone(platformDrivers) }
 
 // socketDir is the folder only the provider's driver and the bridge mount; the driver serves its socket in it.
 func socketDir(provider string) string { return path.Join(sockets, provider) }
@@ -142,12 +141,9 @@ func noTokenMount() mount {
 
 func writerVolumeName(provider string) string { return "writer-" + provider }
 
-// writerSecret is the Secret the provider's writer file holds.
-func writerSecret(provider string) string { return "dns-" + provider }
-
 func writerVolume(provider string) volume {
 	v := volume{Name: writerVolumeName(provider)}
-	v.Secret.SecretName = writerSecret(provider)
+	v.Secret.SecretName = project.DNSWriterSecret(provider)
 	return v
 }
 
@@ -233,7 +229,7 @@ func bridgePatch(providers []DNSProvider) any {
 		Spec       struct {
 			Template template `yaml:"template"`
 		} `yaml:"spec"`
-	}{"apps/v1", "Deployment", metadata{Name: "adi-bridge", Namespace: bridgeNamespace}, struct {
+	}{"apps/v1", "Deployment", metadata{Name: "adi-bridge", Namespace: project.DNSNamespace}, struct {
 		Template template `yaml:"template"`
 	}{template{spec}}}
 }
@@ -477,7 +473,7 @@ func dnsKustomization(b bridged) (resources []string, generators []generatorEntr
 	}
 	// The ConfigMap's name hashes bridge.yaml as written, so Flux substitutes nothing in it.
 	unsubstituted := generatorOptions{map[string]string{"kustomize.toolkit.fluxcd.io/substitute": "disabled"}}
-	return resources, []generatorEntry{{"adi-bridge", bridgeNamespace, []string{bridgeFile}, unsubstituted}}, patches
+	return resources, []generatorEntry{{"adi-bridge", project.DNSNamespace, []string{bridgeFile}, unsubstituted}}, patches
 }
 
 // configsKustomization is the configs' generated kustomization: rendered ClusterIssuers (and ADI policy when ACME
@@ -516,7 +512,7 @@ type bridged struct {
 	hasACMESolvers bool
 	// hasIssuers says the cluster renders at least one ClusterIssuer (ACME and/or selfsigned).
 	hasIssuers bool
-	// secretsListed says the controllers list the TSIG keys: the bridge's namespace stays while they do.
+	// secretsListed says the controllers list the TSIG keys or a writer file: the bridge's namespace stays while they do.
 	secretsListed bool
 	// configsListed says the configs list their generated kustomization, which stays, empty, while they do.
 	configsListed bool
@@ -527,13 +523,16 @@ type bridged struct {
 func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedACME project.Certificates, selfSigned bool) (bridged, error) {
 	var b bridged
 	own, ownConfigs := path.Join(controllers, "kustomization.yaml"), path.Join(configs, "kustomization.yaml")
-	if err := refuseMissingWriters(p.root, own); err != nil {
+	writersListed, err := p.refuseMissingWriters(own)
+	if err != nil {
 		return b, err
 	}
 	b.all = dns
 	b.certs = selectedACME
 	b.selfSigned = selfSigned
-	b.providers, p.Unwritten = written(filepath.Join(p.root, controllers), dns)
+	if b.providers, p.Unwritten, err = p.written(controllers, dns); err != nil {
+		return b, err
+	}
 	p.HasACMEIssuers = len(selectedACME.Issuers) > 0
 	b.hasACMESolvers = len(b.providers) > 0 && p.HasACMEIssuers
 	b.hasIssuers = b.hasACMESolvers || selfSigned
@@ -569,10 +568,11 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedA
 			return b, err
 		}
 	}
-	var err error
-	if b.secretsListed, err = p.listed(own, "resources", TSIGFile); err != nil {
+	tsigListed, err := p.listed(own, "resources", TSIGFile)
+	if err != nil {
 		return b, err
 	}
+	b.secretsListed = tsigListed || writersListed
 	b.configsListed, err = p.listed(ownConfigs, "resources", Folder)
 	return b, err
 }
@@ -604,33 +604,56 @@ func instanceFiles(generated string, d DNSProvider, all []DNSProvider) []entaile
 	}
 }
 
-// written are the providers whose writer file the cluster's controllers folder holds, and the names of those it lacks.
-func written(rootFolder string, providers []DNSProvider) ([]DNSProvider, []string) {
-	var with []DNSProvider
-	var without []string
-	for _, p := range providers {
-		if exists(path.Join(rootFolder, fmt.Sprintf(WriterFile, p.Name))) {
-			with = append(with, p)
+// written are the providers whose writer file the plan leaves in the cluster's controllers folder, and the names of the others.
+func (p *Plan) written(controllers string, providers []DNSProvider) (with []DNSProvider, without []string, err error) {
+	for _, provider := range providers {
+		there, err := p.holds(path.Join(controllers, fmt.Sprintf(project.DNSWriterFile, provider.Name)))
+		if err != nil {
+			return nil, nil, err
+		}
+		if there {
+			with = append(with, provider)
 		} else {
-			without = append(without, p.Name)
+			without = append(without, provider.Name)
 		}
 	}
 	slices.SortFunc(with, func(a, b DNSProvider) int { return cmp.Compare(a.Name, b.Name) })
-	return with, without
+	return with, without, nil
 }
 
-// refuseMissingWriters refuses a writer file the cluster's controllers kustomization lists that is gone.
-func refuseMissingWriters(root, own string) error {
-	values, err := kustomization.Values(filepath.Join(root, own), "resources")
+// holds says whether the plan leaves a file at rel.
+func (p *Plan) holds(rel string) (bool, error) {
+	_, err := p.text(rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// refuseMissingWriters refuses a writer file the cluster's controllers kustomization lists that is gone, and says whether it lists one.
+func (p *Plan) refuseMissingWriters(own string) (listed bool, err error) {
+	raw, err := p.text(own)
 	if err != nil {
-		return err
+		return false, err
+	}
+	values, err := kustomization.ValuesText(filepath.Join(p.root, own), raw, "resources")
+	if err != nil {
+		return false, err
 	}
 	for _, v := range values {
-		if ok, _ := path.Match(fmt.Sprintf(WriterFile, "*"), path.Clean(v)); ok && !exists(filepath.Join(root, path.Dir(own), v)) {
-			return fmt.Errorf("%s lists %s, which doesn't exist: remove it there to stop writing to that provider, or restore the file", own, v)
+		if ok, _ := path.Match(fmt.Sprintf(project.DNSWriterFile, "*"), path.Clean(v)); !ok {
+			continue
 		}
+		there, err := p.holds(path.Join(path.Dir(own), v))
+		if err != nil {
+			return false, err
+		}
+		if !there {
+			return false, fmt.Errorf("%s lists %s, which doesn't exist: remove it there to stop writing to that provider, or restore the file", own, v)
+		}
+		listed = true
 	}
-	return nil
+	return listed, nil
 }
 
 // listEntry is an entry of one of a kustomization's lists.
@@ -742,7 +765,7 @@ func (p *Plan) noteDNSEntries(controllers, configs string, providers []DNSProvid
 		want[controllers] = []kustomization.Entry{{List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys."}}
 	}
 	for _, d := range providers {
-		want[controllers] = append(want[controllers], kustomization.Entry{List: "resources", Value: fmt.Sprintf(WriterFile, d.Name), Comment: "The credentials external-dns and the ADI bridge write " + d.Name + " with."})
+		want[controllers] = append(want[controllers], kustomization.Entry{List: "resources", Value: fmt.Sprintf(project.DNSWriterFile, d.Name), Comment: "The credentials external-dns and the ADI bridge write " + d.Name + " with."})
 	}
 	for _, file := range []string{controllers, configs} {
 		for _, e := range want[file] {

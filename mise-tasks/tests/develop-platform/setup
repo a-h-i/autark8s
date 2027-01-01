@@ -81,7 +81,7 @@ needs_both() {
 }
 
 @test "parallel checks and tests share one cold install" {
-  export MISE_TASK_SKIP=check-fixture,lint:schemas,lint:go,lint:shell,lint:workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities
+  export MISE_TASK_SKIP=check-fixture,lint:schemas,lint:go,lint:shell,lint:workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities,lint:terminal-output
   printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >mise/bin/npm
   cat >mise/bin/go <<'STUB'
 #!/bin/sh

@@ -211,13 +211,7 @@ func listen(ctx context.Context, socket string) (net.Listener, error) {
 			return nil, err
 		}
 	}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "unix", socket)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(socket, 0o600); err != nil {
-		_ = listener.Close()
-		return nil, err
-	}
-	return listener, nil
+	// A socket gets its mode when it is made, and a caller can look at it from then on.
+	defer syscall.Umask(syscall.Umask(0o177))
+	return (&net.ListenConfig{}).Listen(ctx, "unix", socket)
 }

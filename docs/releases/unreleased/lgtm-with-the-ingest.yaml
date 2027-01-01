@@ -1,0 +1,14 @@
+component: Breaking
+kind: cluster
+body: |-
+  Stating the project's ingest brings its LGTM. `autark8s observability set --cluster <cluster>` and every `autark8s cluster sync` of that cluster write the folder of LGTM with its starter files where there is none, and list it once nothing it waits for is missing: the shared gateway, each file the folder's kustomization names, the values in its secrets, your object store in place of the example, and the list of the ingest's users. Until then the commands name each missing thing, nothing is listed, and the cluster's other apps build as before ([Observability](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md)).
+
+  - **`autark8s cluster component add <cluster> app:lgtm` is refused,** and names `observability set`.
+  - **A cluster that runs LGTM already sees no change.** No command changes a file of yours in its folder, and none takes an LGTM out.
+  - **One LGTM at a time.** While another cluster of the project lists one, the new ingest's cluster gets none, and the command names the line to take out.
+  - **`autark8s check` passes while LGTM waits,** and prints what it waits for.
+custom:
+  Title: |-
+    LGTM comes with the project's ingest, and is no longer a component you add.
+  Action: |-
+    nothing, if the cluster that `observability.ingest` names runs LGTM. If it runs none, `autark8s check` fails after the update until you run `autark8s cluster sync <cluster> --files-only` and commit the starter files it writes; then fill them in, and the next sync adds LGTM. If the ingest is a stack that is not the platform's, state it by its address alone, `autark8s observability set --url <address>`: each writer's password is then yours to put in by hand.

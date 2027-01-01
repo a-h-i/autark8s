@@ -112,8 +112,7 @@ The cluster enforces the namespace label, the backend label and the policy ([the
 
 **A hostname outside the cluster's own domain:** beyond `<cluster>.<dns.infra.zone>` and named app zones, declare the zone and `autark8s cluster sync` renders the rest (as `production` does for `git.apps.example.com`; see [DNS](../project/dns.md)):
 
-- **Zone:** add it to `dns.zones` in `autark8s.yaml` with its `provider`, and name it in the cluster's `dns.app_zones` (`topology/clusters/<cluster>.yaml`).
-- **Writer credentials:** create `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` with `autark8s secret new`, and set `dns.writers.<provider>` if the provider requires a writer identity (an Azure object ID, IAM ARN, or Google service account email; `rfc2136` takes none) so sync grants it access to the zone.
+- **Zone and writer:** run `autark8s cluster dns add <cluster> <zone>` ([an app zone](../project/dns.md#an-app-zone-for-a-cluster)). When the cluster has no writer at the zone's provider, it asks for one: with an identity (an Azure object ID, IAM user ARN, or Google service account email; `rfc2136` takes none), sync grants it access to the zone.
 - **Another provider:** add it under `dns.providers` with its credentials and reference it from the zone's `provider`; sync renders a separate external-dns and solver with its own owner ID.
 
 ## 6. Disk
@@ -155,7 +154,7 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
          patch: |
            - { op: add, path: /spec/listeners/0/hostname, value: <hostname> }
      ```
-2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}` (`dns.infra.zone`), which Flux fills in from the cluster's `cluster-vars.yaml`, in your own layer too. **Rule:** the `substitution` check fails on a `${NAME}` that no settings file defines.
+2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}` (`dns.infra.zone`), which Flux fills in from the cluster's `cluster-vars.yaml`, in your own layer too. **Rule:** the `substitution` check fails on a `${NAME}` that neither that cluster's `cluster-vars.yaml` nor a shared settings file under `kubernetes/settings/` (or its `generated/`) defines.
 3. **Secrets.** Create each file encrypted. A value that only has to be random, such as a password nobody has to know, takes `--generate <key>`: the command makes it and prints nothing of it. Every other key is left empty:
 
    ```sh

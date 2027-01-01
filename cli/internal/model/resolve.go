@@ -25,6 +25,8 @@ type Resolved struct {
 	// Clusters are all clusters of the project, sorted by name; of the others only the name, the ID and the telemetry are given.
 	Clusters []topology.Cluster
 	Settings UsedSettings
+	// SnapshotKeys are who can open the cluster's scheduled etcd snapshots; none without etcd.backups.
+	SnapshotKeys SnapshotKeys
 
 	root  string
 	files *Files
@@ -67,6 +69,9 @@ func (c *Cluster) Resolve() (*Resolved, error) {
 		return nil, err
 	}
 	c.project.judged(c.rel)
+	if r.SnapshotKeys, err = settings.snapshotKeys(c.rel, r.Cluster.EtcdBackups); err != nil {
+		return nil, err
+	}
 	if err := topology.CheckPlaced(c.rel, r.Cluster); err != nil {
 		return nil, err
 	}
@@ -189,6 +194,9 @@ func (c *Cluster) addressBlocks() ([]topology.AddressBlock, error) {
 		_, fault := topology.Validate(rel, raw)
 		if fault == nil {
 			fault = topology.CheckParts(rel, raw, "provider_id", "vlan", "subnets", "clusters")
+		}
+		if fault == nil {
+			fault = topology.CheckVSwitchFile(rel, raw)
 		}
 		if fault != nil && v.Clusters[c.name] {
 			return nil, fault

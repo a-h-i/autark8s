@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Runs every kind test, a task in mise-tasks/kind/: up to three side by side, then each task tagged `alone` by itself.
+# A failed test doesn't stop the others, and the run fails naming each that failed. Usage: scripts/kind-tests
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+# Three of a cluster of 2.5 GiB leave a 16 GB runner room for a heavier one.
+side_by_side=3
+tasks=$(mise tasks ls --hidden --json | jq 'map(select(.name | startswith("kind:")))')
+together=$(jq -r '.[] | select(.tags | index("alone") | not) | .name' <<<"$tasks")
+alone=$(jq -r '.[] | select(.tags | index("alone")) | .name' <<<"$tasks")
+[[ -n $together$alone ]] || {
+  echo "mise names no task under kind:" >&2
+  exit 1
+}
+failed=$(mktemp)
+trap 'rm -f -- "$failed"' EXIT
+
+# run_tasks <how many at once> <task names, one a line>
+run_tasks() {
+  [[ -n $2 ]] || return 0
+  # shellcheck disable=SC2016
+  xargs -P "$1" -I '{}' sh -c 'mise run "$1" 2>&1 || echo "$1" >>"$2"' sh '{}' "$failed" <<<"$2"
+}
+run_tasks "$side_by_side" "$together"
+run_tasks 1 "$alone"
+
+[[ ! -s $failed ]] || {
+  echo "kind tests that failed: $(sort "$failed" | paste -sd ' ' -)" >&2
+  exit 1
+}

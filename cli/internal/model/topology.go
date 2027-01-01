@@ -59,8 +59,10 @@ func (p *Project) Unchanged() error {
 	return errors.Join(changed...)
 }
 
-// Topology reads every topology file, and refuses a fault in one and one between them.
-func (p *Project) Topology() (*Topology, error) {
+// Topology reads every topology file for a command that acts on the hosts acted, and, with writesPeers, writes their API peers'
+// addresses to them. It refuses a fault in a file, one between the files, and an address or ip_last_octet used twice where the command
+// uses it; elsewhere such a repeat is a warning.
+func (p *Project) Topology(acted []string, writesPeers bool) (*Topology, error) {
 	names, err := p.listing()
 	if err != nil {
 		return nil, err
@@ -68,6 +70,7 @@ func (p *Project) Topology() (*Topology, error) {
 	p.listed = names
 	hosts := names["hosts"]
 	t := &Topology{Hosts: map[string]map[string]any{}}
+	var addresses []topology.Host
 	for _, name := range hosts {
 		h, err := p.Host(name)
 		if err != nil {
@@ -76,6 +79,11 @@ func (p *Project) Topology() (*Topology, error) {
 		if t.Hosts[name], err = topology.Validate(h.rel, h.now); err != nil {
 			return nil, err
 		}
+		address, err := topology.ParseHostAddress(h.rel, h.now)
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, address)
 	}
 	for _, name := range names["clusters"] {
 		c, err := p.WholeCluster(name)
@@ -91,7 +99,55 @@ func (p *Project) Topology() (*Topology, error) {
 	if t.VSwitches, err = p.wholeVSwitches(names["vswitches"]); err != nil {
 		return nil, err
 	}
-	return t, errors.Join(topology.CheckAcross(hosts, t.Clusters, t.VSwitches)...)
+	faults := topology.CheckAcross(hosts, t.Clusters, t.VSwitches)
+	faults = append(faults, p.sharedAddresses(addresses, addressed(t.Clusters, acted, writesPeers))...)
+	faults = append(faults, p.repeatedOctets(t.Clusters, acted)...)
+	return t, errors.Join(faults...)
+}
+
+// addressed is the hosts whose addresses the command uses.
+func addressed(clusters []topology.Cluster, acted []string, writesPeers bool) []string {
+	used := slices.Clone(acted)
+	if !writesPeers {
+		return used
+	}
+	for _, c := range clusters {
+		for _, host := range acted {
+			used = append(used, topology.APIPeers(c, host)...)
+		}
+	}
+	return used
+}
+
+// sharedAddresses refuses each shared address that one of the hosts used has, and records the others as unused.
+func (p *Project) sharedAddresses(hosts []topology.Host, used []string) []error {
+	var refused []error
+	for _, fault := range topology.CheckHostAddresses(hosts) {
+		var shared *topology.SharedAddress
+		if errors.As(fault, &shared) && !slices.Contains(used, shared.Host) && !slices.Contains(used, shared.Other) {
+			p.unused(filepath.ToSlash(topology.HostFile("", shared.Host)), fault)
+			continue
+		}
+		refused = append(refused, fmt.Errorf("%w in %s", fault, filepath.ToSlash(topology.HostFile("", shared.Other))))
+	}
+	return refused
+}
+
+// repeatedOctets refuses each repeated ip_last_octet of a cluster that lists one of the hosts acted, and records the others as unused.
+func (p *Project) repeatedOctets(clusters []topology.Cluster, acted []string) []error {
+	var refused []error
+	for _, c := range clusters {
+		path := filepath.ToSlash(topology.ClusterFile("", c.Name))
+		used := slices.ContainsFunc(c.Hosts, func(host string) bool { return slices.Contains(acted, host) })
+		for _, fault := range topology.CheckOctets(path, c) {
+			if used {
+				refused = append(refused, fault)
+				continue
+			}
+			p.unused(path, fault)
+		}
+	}
+	return refused
 }
 
 // Faults gives every fault in the settings and topology files at the paths rels, relative to the project, and every one between those
@@ -100,6 +156,7 @@ func (p *Project) Faults(rels []string) []error {
 	var faults []error
 	var clusters []topology.Cluster
 	var switches []topology.VSwitch
+	var hosts []topology.Host
 	for _, rel := range rels {
 		raw, err := os.ReadFile(filepath.Join(p.root, rel))
 		if err == nil {
@@ -107,15 +164,22 @@ func (p *Project) Faults(rels []string) []error {
 		}
 		if err == nil {
 			switch filepath.ToSlash(filepath.Dir(rel)) {
+			case "topology/hosts":
+				var h topology.Host
+				if h, err = topology.ParseHostAddress(rel, raw); err == nil {
+					hosts = append(hosts, h)
+				}
 			case "topology/clusters":
 				var c topology.Cluster
 				if c, err = topology.ParseCluster(rel, raw); err == nil {
 					clusters = append(clusters, c)
+					faults = append(faults, topology.CheckOctets(rel, c)...)
 				}
 			case "topology/vswitches":
 				var v topology.VSwitch
 				if v, err = topology.ParseVSwitch(rel, raw); err == nil {
 					switches = append(switches, v)
+					err = topology.CheckVSwitchFile(rel, raw)
 				}
 			}
 		}
@@ -123,11 +187,12 @@ func (p *Project) Faults(rels []string) []error {
 			faults = append(faults, err)
 		}
 	}
-	hosts, err := p.Hosts()
+	names, err := p.Hosts()
 	if err != nil {
 		return append(faults, err)
 	}
-	return append(faults, topology.CheckAcross(hosts, clusters, switches)...)
+	faults = append(faults, topology.CheckHostAddresses(hosts)...)
+	return append(faults, topology.CheckAcross(names, clusters, switches)...)
 }
 
 // wholeVSwitches is what the vSwitch files of those names state, each judged against its schema.

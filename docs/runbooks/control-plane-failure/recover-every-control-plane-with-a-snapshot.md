@@ -46,15 +46,6 @@ autark8s cluster snapshot verify <cluster> "$snapshot"
 - **If it says `taken: unknown`,** ask who took it. If nobody can say when that was, stop.
 - **If it prints an error, stop.** Keep the file as it is, and see [what the error means](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot).
 
-If its name ends in `.age`, decrypt it. A plain one is ready:
-
-```sh
-autark8s cluster snapshot decrypt "$snapshot"
-```
-
-- Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
-- **On an error, stop.** If it says that the plain file `already exists`, keep both files. Copy the encrypted one to an empty folder of your own, set `snapshot` to that copy, and start this section again.
-
 ## 2. Where it comes back
 
 **On the same hosts** nothing changes in the project: go to step 3.
@@ -77,10 +68,16 @@ Both checks must pass. **If one fails, stop** and fix the topology: nothing belo
 autark8s check --only topology-schema --only host-capacity
 ```
 
-**`host configure` can erase drives.** It shows the storage plan first, then what each role would change, and asks. **Answer `yes` only when the storage plan erases, resizes and creates nothing on `<new-host>` and the roles change only the API proxy, which the API name will point at.** Anything else, above all a drive: answer `no` and stop. [Reading the plan](../../troubleshooting/host-storage.md#reading-the-plan) says what its lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
+**`host configure` can erase drives.** **Answer `yes` only when the storage plan erases, resizes and creates nothing on `<new-host>`, and the roles change only this:**
+
+- **Always:** HAProxy's config written, and HAProxy started or reloaded.
+- **If `<new-host>` ran no control plane of any cluster until now:** also HAProxy's SELinux port labels added, ports 6443 and 50000 let through in the firewall's table and, in a project with an ingest, HAProxy's scrape added to Alloy's config, with Alloy reloaded.
+- **If `<new-host>` has no bridge of `<cluster>` yet:** also that bridge. On a vSwitch it is `br-vlan<vlan>` with its port `vlan<vlan>`, from the `vlan` of the cluster's file under `topology/vswitches/`. Without one it is `br-local-<id>`.
+
+**Anything else, above all a drive: answer `no` and stop.** [Reading the plan](../../troubleshooting/host-storage.md#reading-the-plan) says what the storage plan's lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
 
 ```sh
-autark8s host configure <new-host>
+autark8s host configure <new-host> -- --diff
 ```
 
 In step 3 the plan then differs from the same host's:
@@ -111,7 +108,7 @@ On another host, or after removing one, the plan differs as step 2 says. The app
 autark8s cluster sync <cluster>
 ```
 
-The new VMs install Talos and restart once. Repeat these for a minute or two. Expected, all three at once:
+The new VMs install Talos and restart once. Repeat these for a minute or two, for each control plane by its own address. Expected on every one, all three at once:
 
 - `service "etcd" is not registered on any nodes`;
 - `PHASE` `joining`, with or without an `ERROR` beside it;
@@ -127,7 +124,7 @@ talosctl -n <ip> get machinestatus
 
 ## 4. Recover
 
-In this shell, follow all seven steps of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), then come back for step 5.
+In this shell, follow all five steps of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), then come back for step 5.
 
 ## 5. Check
 
@@ -137,7 +134,7 @@ flux reconcile kustomization apps
 
 Expected: it ends with an applied revision.
 
-`cluster sync` ends with `<cluster> matches its topology: nothing changed`, and has nothing to apply: the state needed no help. **If it asks a question, answer `no`. If it shows a change, or the apply before it failed, stop:** keep the snapshot. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
+`cluster sync` ends with `<cluster> matches its topology: nothing changed`, and has nothing to apply: the state needed no help. **If it asks a question, answer `no`. If it shows a change, or the apply before it failed, stop:** keep the snapshot. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md): if the question is only `upgrade <cluster> to Kubernetes <version>?`, answer `no` here (it ends with `nothing changed: <cluster> still runs Kubernetes <old>`) and run the upgrade once every check in this step has passed; if it adds `and then make these changes`, answer `no` and stop.
 
 ```sh
 autark8s cluster sync <cluster>
@@ -149,4 +146,4 @@ Every volume claim made before the snapshot is `Bound`; read a file you know in 
 kubectl get pvc -A
 ```
 
-Only after all three checks, delete the plain snapshot, and the encrypted one when it is no longer needed.
+After all three checks, [take a new snapshot](../../procedures/take-an-etcd-snapshot.md), also when the cluster has a schedule: the next scheduled one can be a day away. Only then delete the old one, when it is no longer needed, and the plain one too if you recovered by hand.

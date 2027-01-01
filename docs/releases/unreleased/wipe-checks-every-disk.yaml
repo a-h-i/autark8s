@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  `autark8s host wipe` erases every disk the installer shows. It could still say that every drive was erased when the server had one more, which the installer didn't show and the host file didn't name. It now compares with the disks the server showed just before, names one that is missing, fails, and leaves the server on.
+
+  A drive that only the host file names, such as a dead one you took out, no longer fails the wipe. The preview and the last message warn of it instead: if it is still in the server, it may hold data.
+custom:
+  Title: |-
+    `host wipe` fails when a disk of the server was not erased.

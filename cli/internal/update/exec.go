@@ -10,22 +10,23 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-// ExecEnv runs another autark8s: Exec with env added to the environment. It gets a SIGTERM when this process gets a signal, and says itself what it waits for.
+// ExecEnv runs another autark8s in dir with the terminal itself, and env added to the environment. It gets a SIGTERM when this process gets a signal, and says itself what it waits for.
 func ExecEnv(dir string, env []string, name string, args ...string) error {
 	cmd := tool.Attached(name, args...)
 	cmd.Name, cmd.Dir, cmd.Env = "", dir, append(os.Environ(), env...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, terminal.Raw(terminal.Stdout), terminal.Raw(terminal.Stderr)
 	return cmd.Run()
 }
 
-// Exec runs a command in dir with the terminal's output.
+// Exec runs a command in dir, and shows its output.
 func Exec(dir, name string, args ...string) error {
 	cmd := tool.Attached(name, args...)
 	cmd.Dir = dir
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.Stdout, cmd.Stderr = terminal.Stdout, terminal.Stderr
 	return cmd.Run()
 }

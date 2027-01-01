@@ -15,6 +15,8 @@ kubernetes/
     ├── <cluster>.autark8s.yaml  the platform's release, and what applies it
     ├── cluster-vars.yaml        generated: the cluster's name and node network
     ├── lb-pools.yaml            generated: one entry per public address block of the cluster
+    ├── etcd-backup.yaml         generated: what applies etcd-backup/, while the cluster has a snapshot schedule
+    ├── etcd-backup/             generated, but for the bucket's key, etcd-backup-s3.sops.yaml
     ├── controllers/             CRDs, operators and controllers
     │   ├── adi-bridge-tsig.sops.yaml
     │   │                        generated: TSIG keys for each DNS provider, when DNS writer files and opted-in ACME issuers (in topology/clusters/<cluster>.yaml) exist
@@ -48,8 +50,9 @@ autark8s cluster sync <cluster> --files-only
   - the cluster's `dns` and `controllers/dns-<provider>.sops.yaml` writer files, and `controllers/alloy/alloy-ingest.sops.yaml`.
 - `controllers/alloy/alloy-ingest.sops.yaml` itself is made by `cluster sync` where the ingest is another cluster of the project, and its user is brought into that cluster's `apps/lgtm/ingest-htpasswd.sops.yaml` ([Observability](../capabilities/observability.md#the-clusters)).
 - `apps/lgtm/generated/` of the cluster that is the project's ingest comes from every cluster's `telemetry.signals`, from `apps/lgtm/alertmanager/` and from which keys of `apps/lgtm/alertmanager-slack.sops.yaml` have a value. `cluster sync` of any cluster writes it. It lists the folder in `apps/lgtm/kustomization.yaml`, and `alertmanager-slack.sops.yaml` while the file is there.
-- `apps/lgtm/generated/retention-patch.yaml` of every cluster that runs LGTM comes from [`observability.retention`](settings.md#observabilityretention) in `autark8s.yaml` and from every cluster's `telemetry.retention`. `cluster sync` of any cluster writes it, and lists the folder.
+- `apps/lgtm/generated/retention-patch.yaml` of every cluster that runs LGTM with a kustomization in `apps/lgtm/` comes from [`observability.retention`](settings.md#observabilityretention) in `autark8s.yaml` and from every cluster's `telemetry.retention`. `cluster sync` of any cluster writes it, and lists the folder.
 - While `trust.roots` names a root, `cluster sync` lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)).
+- `etcd-backup.yaml` and `etcd-backup/` come from [`etcd.backups`](topology.md#etcdbackups-etcd-snapshots-on-a-schedule) and from the admins' age keys. `cluster sync` takes them out with the setting, and leaves `etcd-backup-s3.sops.yaml`.
 - While a cluster writes to a remote ingest, `cluster sync` lists `alloy/alloy-ingest.sops.yaml` under `resources:` in `controllers/kustomization.yaml`. When it stops, `cluster sync` takes the line out. It refuses first if the cluster would run no Alloy but still has resources or patches of its own for it.
 - `kubernetes/settings/generated/observability-vars.yaml` comes from `observability.ingest` and `dns.infra.zone` in `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` comes from `repo.url`.
 - The `cluster-files` check fails while any of these files is out of date.
@@ -59,7 +62,7 @@ autark8s cluster sync <cluster> --files-only
 
 `<cluster>.autark8s.yaml` holds three [Flux](../concepts/flux-and-the-three-layers.md) objects, and is managed by the CLI: don't edit it by hand. `autark8s update` moves the release of its `OCIRepository` and nothing else in it.
 
-1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. Flux's source-controller then needs to reach `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s cluster add` warns.
+1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. Flux's source-controller then needs to reach `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s cluster add` warns.
 2. An `ArtifactGenerator` lays the platform under `kubernetes/autark8s/`, beside your repository's `kubernetes/` folder, as one tree.
 3. A Flux `Kustomization` applies the platform's cluster entry from that tree, which starts the three layers below.
 
@@ -86,10 +89,11 @@ autark8s cluster component add <cluster> <component>
 It adds the part's lines to the cluster's layers, keeping what is there. `autark8s cluster component add --help` lists the parts.
 
 - **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Certificate issuers (`selfsigned` and ACME issuers) are not components: set [`certificates.issuers`](topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`.
-- **`app:<name>`** is an app of the platform, such as `app:lgtm`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
+- **`app:<name>`** is an app of the platform, such as `app:radar`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
 - The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
 - **Storage** isn't a part you add: a cluster whose nodes have data disks runs TopoLVM, and `autark8s cluster sync` lists it and writes its storage classes. When the last data disk goes, so does TopoLVM. The command names that, and lists the TopoLVM volumes the cluster still holds when it can read them: make sure no valuable data is left on them before Flux applies the change from `main`.
 - **Alloy** isn't one either: it follows the project's ingest and the cluster's signals ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)).
+- **LGTM** comes with the project's ingest: the cluster that `autark8s observability set --cluster` names gets it, with a folder of starter files under `apps/lgtm/` ([Observability](../capabilities/observability.md#1-name-the-cluster-that-holds-the-stack)).
 
 Your own app goes into `apps/` the same way as a platform app's folder: [Adding an app](../runbooks/add-an-app.md).
 
@@ -101,6 +105,37 @@ A cluster changes a part of the platform with a patch in its own layer, never in
 - **A resource of its own:** a file in the layer's folder, listed under `resources`.
 - **A secret:** a `*.sops.yaml` file in the layer's folder, listed under `resources`. It is encrypted to the admins and this cluster's key.
 
+## Giving a team one namespace
+
+Bind a group of your identity provider to Kubernetes' own role `edit` or `admin`, with a RoleBinding in the team's namespace. List the file in the cluster's `configs/` layer:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: team-a
+  namespace: team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: "${OIDC_PREFIX}team-a"
+```
+
+Both roles read Flux's objects and can't write them: Flux applies what they name with its own account, which is cluster-admin. Ways that still lead out of the namespace through Flux include:
+
+- **Flux's namespace or a component's.** In `flux-system`, `edit` is enough to act as Flux. In a component's namespace it is enough to act as that component. So give a team a namespace of its own, and never bind `edit` or `admin` with a ClusterRoleBinding.
+- **A Flux object in the team's namespace.** The team can change the ConfigMaps and Secrets it reads there, and Flux applies the result as cluster-admin. Keep Flux's objects out of the namespace, or give each a `serviceAccountName` whose rights the team may have: the team can use every right of that account.
+- **A right to write Flux's objects,** which you can give on purpose. **It gives the team the whole cluster:** nothing makes their objects name a `serviceAccountName`, and without one Flux applies them as cluster-admin. Add a RoleBinding like the one above for each role they need:
+
+  | ClusterRole             | Writes                                                                    |
+  | ----------------------- | ------------------------------------------------------------------------- |
+  | `flux-edit-flux-system` | Kustomizations, HelmReleases, sources, image automation and notifications |
+  | `flux-operator-edit`    | ResourceSets and their input providers                                    |
+
 ## See what a cluster applies
 
 ```sh
@@ -111,7 +146,7 @@ It builds every cluster as Flux would, validates the result against its schemas,
 
 ## The repository Flux syncs from
 
-Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](settings.md#repo), on the branch `main`, over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#3-describe-the-cluster)).
+Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](settings.md#repo), on the branch `main`: over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#3-describe-the-cluster)), or over HTTPS when the repository is public.
 
 ```sh
 autark8s repo set ssh://git@git.example.com:2222/org/project

@@ -38,7 +38,8 @@
 #             With --base, the VM is one that <git-ref> installed, and the tree at <git-ref> deletes that partition beside the
 #             copy: it has to change the copy, and the script prints what that did to it.
 # Fresh and upgrade then check the host with tests/host-vm/verify, reboot it, open its root
-# again, and check it once more. They then start it with one more drive and a second card, which change the name of
+# again, and check it once more. Fresh without --base then replaces the uplink's card, and repairs the host with rd.bootif=0,
+# `host pull` and the playbook. They then start it with one more drive and a second card, which change the name of
 # the uplink's card, and check it again; fresh also checks that udev's database says what
 # the disks hold (tests/host-vm/check-probed), and without --base it starts the host with BIOS and checks it a last time. A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
@@ -153,7 +154,7 @@ verify_host() {
   say "checking $1"
   tree_standin_certificate
   # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
-  vm_ssh "bash -c $(printf '%q' "$(<"$here/verify")") verify $(printf '%q' "$(cut -d' ' -f1,2 "$HOST_VM_STATE/id_ed25519.pub") host-vm") $(base64 -w0 <"$HOST_VM_STATE/standin.pem")" </dev/null >&2 \
+  vm_ssh "bash -c $(printf '%q' "$(<"$here/verify")") verify $(printf '%q' "$(cut -d' ' -f1,2 "$HOST_VM_STATE/id_ed25519.pub") host-vm") $(base64 -w0 <"$HOST_VM_STATE/standin.pem") $HOST_VM_MAC" </dev/null >&2 \
     || vm_die "the host is not as tests/host-vm/fixture describes it"
   [[ $scenario != fresh ]] || check_probed
 }
@@ -175,6 +176,45 @@ verify_api() {
 # uplink_name: the name of the uplink's card.
 uplink_name() {
   vm_ssh "ip -4 route show default" </dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p'
+}
+
+# uplink_state: the profile the uplink runs on, the card that the saved one names, and the kernels' arguments.
+uplink_state() {
+  vm_ssh 'nmcli -t -f NAME,TYPE,DEVICE connection show --active | grep ethernet
+    grep ^mac-address= /etc/NetworkManager/system-connections/uplink.nmconnection
+    grubby --info=ALL | grep ^args= | sort -u' </dev/null
+}
+
+# replace_card: starts the host with another card and rd.bootif=0, and repairs it as the troubleshooting page says.
+replace_card() {
+  local tree=$HOST_VM_STATE/tree-head bin=$HOST_VM_STATE/bin before options started=$SECONDS
+  say "starting the host with another network card, and rd.bootif=0"
+  # As from a rescue system: the boot entries alone.
+  vm_ssh "sed -i '/^options /s/\$/ rd.bootif=0/' /boot/loader/entries/*.conf" || vm_die "can't add rd.bootif=0"
+  vm_power_off
+  HOST_VM_MAC=52:54:00:00:53:77
+  vm_start "$tree"
+  before=$(uplink_state)
+  [[ $before == "Wired Connection:"*"mac-address=52:54:00:00:53:01"*rd.bootif=0* ]] \
+    || vm_die "the host with another card doesn't run on the initramfs's connection: $before"
+  # The CLI runs the user's ssh with its settings: this one reaches the VM through QEMU's port forward.
+  mapfile -t options < <(vm_ssh_options)
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\nexec %s "$@"\n' "$(printf '%q ' "$(command -v ssh)" "${options[@]}")" >"$bin/ssh"
+  chmod +x "$bin/ssh"
+  PATH=$bin:$PATH tree_host "$tree" pull "$HOST_VM_NAME" >&2 || vm_die "host pull could not read the host with another card"
+  say "a dry run on the host with another card"
+  tree_play "$tree" host "$HOST_VM_STATE/card-dry.log" || {
+    tail -n 40 "$HOST_VM_STATE/card-dry.log" >&2
+    vm_die "the dry run on the host with another card failed ($HOST_VM_STATE/card-dry.log)"
+  }
+  grep -q "A run puts the uplink's MAC $HOST_VM_MAC in the profile uplink, which names 52:54:00:00:53:01," "$HOST_VM_STATE/card-dry.log" \
+    || vm_die "the dry run doesn't say that the profile gets the new card's MAC ($HOST_VM_STATE/card-dry.log)"
+  [[ $(uplink_state) == "$before" ]] || vm_die "the dry run changed the uplink"
+  run_play "the repair of the host with another card" "$tree" "$HOST_VM_STATE/card.log"
+  [[ $(uplink_state) == "uplink:"* ]] || vm_die "the repaired host doesn't run on its own profile: $(uplink_state)"
+  second_run "a second run on the repaired host" "$tree" "$HOST_VM_STATE/card-again.log"
+  say "the replaced card: done in $((SECONDS - started)) seconds"
 }
 
 # second_run <what> <tree> <log>: runs the tree's playbook again, and stops if that changes anything.
@@ -558,6 +598,12 @@ verify_api "after the playbook"
 vm_reboot "$HOST_VM_STATE/tree-head"
 verify_host "the host after a reboot"
 verify_api "after a reboot"
+
+if [[ $scenario == fresh && -z $base ]]; then
+  replace_card
+  verify_host "the host with a replaced card"
+  verify_api "with a replaced card"
+fi
 
 name=$(uplink_name)
 say "starting the host with one more drive and a second card"

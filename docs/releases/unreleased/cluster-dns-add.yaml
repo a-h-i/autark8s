@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s cluster dns add <cluster> <zone>` adds an app zone to the cluster's `dns.app_zones`, so no edit by hand is needed. A zone that `autark8s.yaml` lacks is added to `dns.zones`, with its parent when you give `--parent`. A cluster with no writer at the zone's provider gets one, from the same prompts and flags as `cluster dns writer add`. It shows every change before it asks ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#an-app-zone-for-a-cluster)).
+custom:
+  Title: |-
+    `autark8s cluster dns add` gives a cluster an app zone and its writer.

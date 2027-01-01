@@ -81,6 +81,47 @@
         }
       }
     },
+    "etcd": {
+      "description": "What becomes of the cluster's etcd data",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backups": {
+          "description": "Encrypted etcd snapshots on a schedule, in an S3-compatible object store. Without it the cluster takes none by itself",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schedule", "s3"],
+          "properties": {
+            "schedule": {
+              "description": "When a snapshot is taken: five cron fields, in UTC",
+              "type": "string",
+              "pattern": "^[0-9A-Za-z*/,?-]+( [0-9A-Za-z*/,?-]+){4}$"
+            },
+            "s3": {
+              "description": "The bucket. Its credential is kubernetes/<cluster>/etcd-backup/etcd-backup-s3.sops.yaml",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["bucket", "endpoint", "region"],
+              "properties": {
+                "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
+                "endpoint": {
+                  "type": "string",
+                  "pattern": "^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
+                },
+                "region": { "type": "string", "pattern": "^[a-z][a-z0-9.-]*$" }
+              }
+            },
+            "recipients": {
+              "description": "The age recipients whose keys open a snapshot, all classic or all post-quantum. Without it, those of the admins in autark8s.yaml",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^age1[0-9a-z]{58,}$" }
+            }
+          }
+        }
+      }
+    },
     "node_pools": {
       "type": "object",
       "minProperties": 1,

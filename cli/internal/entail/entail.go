@@ -54,7 +54,7 @@ type Change struct {
 	Path   string
 	Action Action
 
-	// secret says the change is to a TSIG file, a credential, a host's passphrase or the ingest's list, which sops writes.
+	// secret says the change is to a TSIG file, a credential, a host's passphrase, the ingest's list or the Slack file, which sops writes.
 	secret bool
 }
 
@@ -72,6 +72,10 @@ type Plan struct {
 	WaitingACMEIssuers []string
 	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
 	TrustRoots Action
+	// Stack is what to say of the LGTM the cluster gets as the ingest.
+	Stack Stack
+	// Snapshots is what to say of the cluster's scheduled etcd snapshots.
+	Snapshots Snapshots
 	// Alloy is what to say of the cluster's Alloy.
 	Alloy Alloy
 	// Passwords is what to say of the passwords of the ingest's writers.
@@ -91,8 +95,12 @@ type Plan struct {
 	tsig      []tsig
 	periods   Periods
 	passwords passwords
+	// tried is what ForWriters found of the ingest's list.
+	tried listState
 	// passphrases are those of hosts that the plan makes.
 	passphrases []project.Passphrase
+	// slack is the change of the tenants' places in the Slack file.
+	slack slackEdit
 	// clusters are all clusters of the project, as they will be; without them, each one's file is read when it is asked for.
 	clusters []topology.Cluster
 	// sends is the cluster, when it sends to the project's own ingest with a password.
@@ -159,11 +167,45 @@ type entailed struct {
 
 var generatedEntry = kustomization.Entry{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}
 
-// For compares the cluster's files with what its topology, its DNS providers and the project's settings entail. It changes nothing;
-// the plan's changes join those that Save of the cluster writes.
+// For compares the cluster's files with what its topology, its DNS providers and the project's settings entail, but for the ingest's
+// list, which needs a key. It changes nothing; the plan's changes join those that Save of the cluster writes.
 func For(used *model.Resolved, dns []DNSProvider) (Plan, error) {
 	p := planOf(used)
-	return p, p.planCluster(used, dns)
+	err := p.planCluster(used, dns, listInFiles)
+	return p, err
+}
+
+// ForSync is For with what brings the cluster's user into the list of the project's own ingest, or every user when the cluster is the
+// ingest. It refuses a password that has to go into a file no key here opens.
+func ForSync(ctx context.Context, env tool.Env, used *model.Resolved, dns []DNSProvider) (Plan, error) {
+	p := planOf(used)
+	tried := false
+	err := p.planCluster(used, dns, func(p *Plan, ready bool) (listState, error) {
+		tried = true
+		all, err := p.writers()
+		if err != nil {
+			return listState{}, err
+		}
+		return p.tryList(ctx, env, all, ready)
+	})
+	if err != nil || tried {
+		return p, err
+	}
+	bring := p.sends
+	if p.cluster == p.ingest.Cluster {
+		if bring, err = p.writers(); err != nil {
+			return p, err
+		}
+	}
+	err = p.bringIn(ctx, env, bring)
+	return p, err
+}
+
+// ForSet is For beside the plan of ForWriters, which has the ingest's list.
+func ForSet(used *model.Resolved, dns []DNSProvider, writers Plan) (Plan, error) {
+	p := planOf(used)
+	err := p.planCluster(used, dns, func(*Plan, bool) (listState, error) { return writers.tried, nil })
+	return p, err
 }
 
 // planOf is an empty plan for the cluster.
@@ -171,8 +213,8 @@ func planOf(used *model.Resolved) Plan {
 	return Plan{root: used.Root(), files: used.Files(), cluster: used.Cluster.Name, ingest: used.Settings.Ingest, clusters: used.Clusters}
 }
 
-// planCluster plans every file of the plan's cluster, and the tenants of the project's ingest.
-func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider) error {
+// planCluster plans every file of the plan's cluster, and the tenants of the project's ingest. list tells of the ingest's list.
+func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider, list listOf) error {
 	root, cluster, ingest, c := p.root, p.cluster, p.ingest, used.Cluster
 	p.lists = map[string][]kustomization.Entry{}
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
@@ -209,6 +251,9 @@ func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider) error {
 	}
 	url, err := ingest.Address(d.zone)
 	if err != nil {
+		return err
+	}
+	if err := p.planStack(list); err != nil {
 		return err
 	}
 	alloy, err := p.planAlloy(controllers, c, ingest)
@@ -272,10 +317,18 @@ func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider) error {
 			return err
 		}
 	}
+	if p.Stack.Listed {
+		if err := p.listStack(); err != nil {
+			return err
+		}
+	}
 	for _, layer := range []string{"apps", "controllers"} {
 		if err := p.compareCallers(folder, layer, roots != nil); err != nil {
 			return err
 		}
+	}
+	if err := p.planBackups(folder, used); err != nil {
+		return err
 	}
 	if err := p.planRetention(used); err != nil {
 		return err
@@ -482,6 +535,27 @@ func (p Plan) Check(others ...string) error {
 	if err := p.files.Check(); err != nil {
 		return err
 	}
+	return p.oneFile(others...)
+}
+
+// Conflicts is what Overwrite refuses before it writes: a file to create that is there, and two to change that are one.
+func (p Plan) Conflicts() error {
+	for _, c := range p.Changes {
+		if c.secret && c.Action == Create && exists(filepath.Join(p.root, c.Path)) {
+			return fmt.Errorf("%s: %w", c.Path, project.ErrExists)
+		}
+	}
+	if p.files == nil {
+		return nil
+	}
+	if err := p.files.Conflicts(); err != nil {
+		return err
+	}
+	return p.oneFile()
+}
+
+// oneFile refuses two paths to change that are one file, those of secrets and the others included.
+func (p Plan) oneFile(others ...string) error {
 	for _, rel := range p.Paths() {
 		others = append(others, filepath.Join(p.root, rel))
 	}
@@ -506,10 +580,31 @@ func (p Plan) Save(ctx context.Context, env tool.Env) ([]Change, error) {
 		return secret, err
 	}
 	saved, err := p.files.Save()
+	return p.made(secret, saved), err
+}
+
+// Overwrite is Save over files edited since the plan read them: it refuses only what Conflicts does.
+func (p Plan) Overwrite(ctx context.Context, env tool.Env) ([]Change, error) {
+	if err := p.Conflicts(); err != nil {
+		return nil, err
+	}
+	secret, err := p.writeSecrets(ctx, env, true)
+	if err != nil || p.files == nil {
+		return secret, err
+	}
+	saved, err := p.files.Overwrite()
+	return p.made(secret, saved), err
+}
+
+// made are the plan's changes that were made: those of the secrets, and of the files that were saved.
+func (p Plan) made(secret []Change, saved model.Saved) []Change {
 	written := slices.Concat(saved.Created, saved.Changed, saved.Removed)
 	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
-		return !c.secret && !slices.Contains(written, filepath.Join(p.root, c.Path))
-	}), err
+		if c.secret {
+			return !slices.Contains(secret, c)
+		}
+		return !slices.Contains(written, filepath.Join(p.root, c.Path))
+	})
 }
 
 // Write is Save for a caller that undoes a write that fails.
@@ -521,6 +616,11 @@ func (p Plan) Write(ctx context.Context, env tool.Env) error {
 // WriteSecrets makes the plan's changes of secrets once every one is encrypted, and returns those it made, also with an error. A
 // secret is encrypted with the project's keys in env, and changing a file of them that exists needs an age key.
 func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) ([]Change, error) {
+	return p.writeSecrets(ctx, env, false)
+}
+
+// writeSecrets is WriteSecrets, or with overwrite the same over what was edited since the plan was made.
+func (p Plan) writeSecrets(ctx context.Context, env tool.Env, overwrite bool) ([]Change, error) {
 	var staged []secrets.Staged
 	defer func() {
 		for _, s := range staged {
@@ -538,7 +638,10 @@ func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) ([]Change, error) 
 	for _, t := range p.tsig {
 		stages = append(stages, t.stage)
 	}
-	for _, stage := range append(stages, p.passwords.stage) {
+	ofPasswords := func(ctx context.Context, env tool.Env) ([]secrets.Staged, error) {
+		return p.passwords.stage(ctx, env, overwrite)
+	}
+	for _, stage := range append(stages, ofPasswords, p.slack.stage) {
 		more, err := stage(ctx, env)
 		staged = append(staged, more...)
 		if err != nil {
@@ -552,16 +655,23 @@ func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) ([]Change, error) 
 		}
 		staged = append(staged, s)
 	}
-	done, err := secrets.Commit(staged...)
+	commit := secrets.Commit
+	if overwrite {
+		commit = secrets.Replace
+	}
+	done, err := commit(staged...)
 	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
 		return !c.secret || !slices.Contains(done, c.Path)
 	}), err
 }
 
+// generatedHeader is what every generated file starts with.
+const generatedHeader = "# Generated by autark8s cluster sync from "
+
 // render writes the generated file's header and its documents.
 func render(source string, docs []any) ([]byte, error) {
 	var out bytes.Buffer
-	fmt.Fprintf(&out, "# Generated by autark8s cluster sync from %s. Don't edit.\n", source)
+	fmt.Fprintf(&out, generatedHeader+"%s. Don't edit.\n", source)
 	for i, d := range docs {
 		if i > 0 {
 			out.WriteString("---\n")

@@ -111,7 +111,7 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked
@@ -127,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       registry:
-        image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+        image: registry:3.1.5@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
         ports: ["127.0.0.1:5000:5000"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,7 +138,7 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked
@@ -210,7 +210,7 @@ jobs:
           path: ${{ runner.temp }}/assets
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked
@@ -347,7 +347,7 @@ jobs:
           token: ${{ steps.app.outputs.token }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           install: false
           cache: false
       # The bot's user id in its address attributes the commits to the app's account.

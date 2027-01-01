@@ -39,16 +39,16 @@ func TestNoClusterTakesTheHostsName(t *testing.T) {
 	})
 }
 
-func TestLGTMAddedWithoutAKeyLeavesTheListToAnAdmin(t *testing.T) {
+func TestAStackReadyButForItsListWaitsForAnAdminsKey(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasCredential(t, "ci", "ci", ciByHand)
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon", "ci")
+	p.hasGateway(t, "mon")
+	p.syncs(t, "mon")
+	p.fillsIn(t, "mon")
 	admin := keyless(t)
-	out := p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
-	names(t, out, `(?m)^left `+regexp.QuoteMeta(ingestList)+`.*autark8s cluster sync mon`)
-	if strings.Contains(out, "add     "+ingestList) {
-		t.Errorf("asks a person to make the list:\n%s", out)
-	}
+	asks(t, "a sync without a key", p.syncs(t, "mon"), theList)
+	p.hasLines(t, "mon", 0, 0)
 	if _, err := os.Stat(p.path(ingestList)); err == nil {
 		t.Error("made a list that lacks ci")
 	}
@@ -62,15 +62,27 @@ func TestLGTMAddedWithoutAKeyLeavesTheListToAnAdmin(t *testing.T) {
 	p.accepts(t, map[string]string{"ci": ciByHand})
 }
 
-func TestLGTMAddedBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
+func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasCredential(t, "ci", "ci", ciByHand)
+	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon", "ci")
+	p.makes(t, ingestList, "lgtm/ingest-htpasswd", ".htpasswd")
+	p.set(t, ingestList, `["stringData"][".htpasswd"]`, "me:"+hashed("mine")+"\n")
+	p.syncs(t, "mon")
+	p.hasLines(t, "mon", 0, 0)
+	p.accepts(t, map[string]string{"me": "mine", "ci": ciByHand})
+}
+
+func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
 	p := newPasswordProject(t, "mon")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
-	out := p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
-	names(t, out, `(?m)^`+regexp.QuoteMeta(ingestList)+`.* is made with the first password`)
-	if strings.Contains(out, "add     "+ingestList) {
-		t.Errorf("asks a person to make the list:\n%s", out)
-	}
-	names(t, p.must(t, ingestClusterArgs("ci")...), `(?m)^created `+regexp.QuoteMeta(ingestList)+`$`)
+	p.hasGateway(t, "mon")
+	p.syncs(t, "mon")
+	p.fillsIn(t, "mon")
+	asks(t, "a sync before any writer", p.syncs(t, "mon"), theList)
+	p.must(t, ingestClusterArgs("ci")...)
+	names(t, p.syncs(t, "mon"), `(?m)^created `+regexp.QuoteMeta(ingestList)+`$`)
+	p.hasLines(t, "mon", 1, 1)
 	p.accepts(t, map[string]string{"ci": p.passwordOf(t, "ci")})
 	for _, made := range []string{ingestList, p.credential("ci")} {
 		if got := readYAML(t, p.path(made))["type"]; got != "Opaque" {
@@ -455,10 +467,13 @@ func TestTheHostsPasswordHasNoNewlineAtItsEnd(t *testing.T) {
 	p.keepsSecrets(t, func() { p.must(t, "cluster", "sync", "mon", "--files-only") })
 }
 
-func TestLGTMIsAddedWithItsListOrSaysWhatIsLeft(t *testing.T) {
+func TestAStackIsListedWithItsListOrNotAtAll(t *testing.T) {
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasIngest(t, map[string]any{"cluster": "mon"})
-	add := []string{"cluster", "component", "add", "mon", "app:lgtm"}
+	project.hasGateway(t, "mon")
+	project.syncs(t, "mon")
+	project.fillsIn(t, "mon")
+	add := []string{"cluster", "sync", "mon", "--files-only"}
 
 	t.Run("a broken credential stops it before it writes", func(t *testing.T) {
 		p := project.copied(t)
@@ -474,14 +489,10 @@ func TestLGTMIsAddedWithItsListOrSaysWhatIsLeft(t *testing.T) {
 		p.hasCredential(t, "ci", "ci", ciByHand)
 		sopsThat(t, `case " $* " in *" encrypt "*) echo broke off >&2; exit 1 ;; esac`)
 		out, err := p.says(t, noTerminal(), add...)
-		if err == nil || !strings.Contains(err.Error(), "autark8s cluster sync mon") {
+		if err == nil || !strings.Contains(err.Error(), ingestList) {
 			t.Errorf("%v\n%s", err, out)
 		}
-		for _, secret := range []string{"observability-s3", "grafana-oidc", ingestList} {
-			if !strings.Contains(out, secret) {
-				t.Errorf("does not name %s:\n%s", secret, out)
-			}
-		}
+		p.hasLines(t, "mon", 0, 0)
 	})
 }
 

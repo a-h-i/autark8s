@@ -264,7 +264,7 @@ autark8s_check() {
   rm "$fx/z.txt"
   run autark8s_check --root "$fx" --only conflict-markers --only editorconfig
   [ "$status" -eq 0 ]
-  [ "$output" = $'PASS conflict-markers\nPASS editorconfig' ]
+  [ "$(sort <<<"$output")" = $'PASS conflict-markers\nPASS editorconfig' ]
 }
 
 @test "kubernetes-links fails for a link to a cluster's folder, a layer, a file or nothing, and names each" {
@@ -1007,11 +1007,66 @@ two_checks() {
   printf 'check_beta() { echo bad/file; return 1; }\n' >"$checks/beta.sh"
   run autark8s check --root "$fx" --checks "$checks" --only alpha --only beta
   [ "$status" -eq 1 ]
-  [ "${lines[0]}" = "PASS alpha" ]
-  [ "${lines[1]}" = "FAIL beta" ]
+  [ "$(printf '%s\n' "${lines[@]:0:2}" | sort)" = $'FAIL beta\nPASS alpha' ]
   [ "${lines[2]}" = "beta:" ]
   [ "${lines[3]}" = "  bad/file" ]
   [[ "${lines[4]}" == *"1 of 2 checks failed: beta" ]]
+}
+
+# tree_checks are the checks that read the clusters' trees.
+tree_checks=(alert-rules alertmanager-config alloy-syntax certificate-issuers helm-values-refs kustomize lb-pools substitution)
+
+# check_without_cosign <exit code> <message>: run tree_checks and conflict-markers on the project, whose release is in no
+# cache and which cosign refuses so.
+check_without_cosign() {
+  unset AUTARK8S_PLATFORM
+  printf "#!/bin/sh\necho '%s' >&2\nexit %s\n" "$2" "$1" >"$BATS_TEST_TMPDIR/cosign"
+  chmod +x "$BATS_TEST_TMPDIR/cosign"
+  yq -i '(select(.kind == "OCIRepository") | .spec) = {
+    "url": "oci://registry.test/autark8s/kubernetes", "ref": {"digest": "sha256:'"$(printf 'a%.0s' {1..64})"'"},
+    "verify": {"provider": "cosign", "matchOIDCIdentity": [{"issuer": "x", "subject": "y"}]}}' "$fx/kubernetes/ci/ci.autark8s.yaml"
+  XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache PATH=$BATS_TEST_TMPDIR:$PATH \
+    run autark8s check --root "$fx" --only conflict-markers "${tree_checks[@]/#/--only=}"
+}
+
+@test "without the platform's release, the checks that read it are NOT RUN and the others finish" {
+  project
+  check_without_cosign 1 'Error: Get "https://registry.test/v2/": dial tcp: connect: connection refused'
+  [ "$status" -eq 1 ]
+  [ "$(grep -E '^(PASS|FAIL|NOT RUN) ' <<<"$output" | LC_ALL=C sort)" = "$(printf 'NOT RUN %s\n' "${tree_checks[@]}")"$'\nPASS conflict-markers' ]
+  [[ "$output" == *"alert-rules, alertmanager-config,"*"not run: the platform's release for ci could not be fetched: "*"connection refused"* ]]
+  [[ "$output" == *"8 of 9 checks not run: alert-rules, "* ]]
+}
+
+@test "a release without a valid signature fails kustomize, and the other checks that read it are NOT RUN" {
+  project
+  check_without_cosign 12 'Error: no matching signatures'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL kustomize"* ]]
+  [[ "$output" == *$'\nkustomize:\n  ci: its tree cannot be laid out: '*"has no valid signature"* ]]
+  [ "$(grep -c '^NOT RUN ' <<<"$output")" -eq 7 ]
+  [[ "$output" == *"1 of 9 checks failed: kustomize; 7 not run: "* ]]
+}
+
+@test "a folder that does not build fails kustomize, and of the checks that skip it only those that read it are NOT RUN" {
+  project
+  mkdir -p "$fx/kubernetes/ci/etcd-backup"
+  printf 'resources: [missing.yaml]\n' >"$fx/kubernetes/ci/etcd-backup/kustomization.yaml"
+  run autark8s check --root "$fx" --only kustomize --only substitution --only certificate-issuers
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL kustomize"* ]]
+  [[ "$output" == *"NOT RUN substitution"* ]]
+  [[ "$output" == *"PASS certificate-issuers"* ]]
+  [[ "$output" == *$'\nkustomize:\n  kubernetes/ci/etcd-backup: kustomize build failed\n    Error: '*"missing.yaml"*$'\nsubstitution:\n  not run: kubernetes/ci/etcd-backup does not build: Error: '*"missing.yaml"* ]]
+}
+
+@test "a function that reads the trees fails and records it when nothing was prepared" {
+  project
+  for call in 'cluster_tree ci' 'cluster_build kubernetes/ci'; do
+    (cd "$fx" && ! env REPO_ROOT="$fx" CHECK_MISSED="$BATS_TEST_TMPDIR/missed" bash -c "source '$repo/cli/internal/check/home/lib/lib.sh'; $call")
+    grep -q 'nothing was prepared' "$BATS_TEST_TMPDIR/missed"
+    rm "$BATS_TEST_TMPDIR/missed"
+  done
 }
 
 @test "--checks adds the checks of a folder" {
@@ -1326,6 +1381,26 @@ plaintext() {
   run autark8s_check --root "$fx" --only sops-placement
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/settings/secret.sops.yaml"* ]]
+}
+
+@test "sops-placement passes for the credential of a cluster's etcd snapshots" {
+  encrypted kubernetes/ci/etcd-backup/etcd-backup-s3.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS sops-placement"* ]]
+}
+
+@test "sops-placement fails for an encrypted file in an etcd-backup folder that is not a cluster's" {
+  encrypted kubernetes/etcd-backup/secret.sops.yaml
+  encrypted kubernetes/apps/etcd-backup/secret.sops.yaml
+  encrypted kubernetes/ci/other/etcd-backup/secret.sops.yaml
+  encrypted kubernetes/ci/etcd-backup.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/etcd-backup/secret.sops.yaml"* ]]
+  [[ "$output" == *"kubernetes/apps/etcd-backup/secret.sops.yaml"* ]]
+  [[ "$output" == *"kubernetes/ci/other/etcd-backup/secret.sops.yaml"* ]]
+  [[ "$output" == *"kubernetes/ci/etcd-backup.sops.yaml"* ]]
 }
 
 @test "sops-placement passes for kubernetes/ci/apps/x/secret.sops.yaml" {
@@ -1940,7 +2015,9 @@ YAML
   overlay_cm "'\${DNS_DOMIAN}'"
   run autark8s_check --root "$fx" --only substitution
   [ "$status" -eq 1 ]
-  [[ "$output" == *"DNS_DOMIAN"* ]]
+  [[ "$output" == *"DNS_DOMIAN"* ]] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "substitution passes on a variable of any settings file in kubernetes/settings" {
@@ -2365,7 +2442,7 @@ alert_overlay() {
   local d=$fx/kubernetes/ci/configs
   project
   mkdir -p "$d"
-  printf 'kind: ConfigMap\ndata:\n  REPO_SYNC_URL: ssh://git@github.com/example/autark8s\n' >"$fx/kubernetes/settings/repo-vars.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: repo-vars\n  namespace: flux-system\ndata:\n  REPO_SYNC_URL: ssh://git@github.com/example/autark8s\n' >"$fx/kubernetes/settings/repo-vars.yaml"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [rule.yaml]\n' >"$d/kustomization.yaml"
   printf 'apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: r\n  namespace: monitoring\nspec:\n  groups:\n    - name: g\n      rules:\n        - alert: A\n          expr: %s\n          labels:\n            team: x\n%b          annotations:\n            note: x\n%b' "${3:-vector(1)}" "$1" "$2" >"$d/rule.yaml"
 }
@@ -2549,6 +2626,46 @@ oidc_vars_tree() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]
   [[ "$output" == *"OIDC_ISSUER_URL differs from issuer_url"* ]]
+}
+
+# oidc_vars <yq expression>: the tree's shipped OIDC settings with the expression applied, checked.
+oidc_vars() {
+  oidc_vars_tree
+  yq -i "$1" "$fx/kubernetes/settings/operator-oidc-vars.yaml"
+  run autark8s_check --root "$fx" --only operator-oidc-vars
+}
+
+@test "operator-oidc-vars passes for an issuer's port beside the bare host, and for 443 without the port key" {
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:8444/default" | .data.OIDC_HOST_PORT = "8444"'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  oidc_vars 'del(.data.OIDC_HOST_PORT)'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:443/default" | del(.data.OIDC_HOST_PORT)'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "operator-oidc-vars names the port alone when it isn't the issuer's" {
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:8444/default" | del(.data.OIDC_HOST_PORT)'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST_PORT isn't the port of OIDC_ISSUER_URL (8444)"* ]]
+  [[ "$output" != *"OIDC_HOST isn't"* ]]
+  oidc_vars '.data.OIDC_HOST_PORT = "8444"'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST_PORT isn't the port of OIDC_ISSUER_URL (443)"* ]]
+  [[ "$output" != *"OIDC_HOST isn't"* ]]
+}
+
+@test "operator-oidc-vars names the host alone when it carries the issuer's port" {
+  oidc_vars '.data.OIDC_ISSUER_URL = "https://idp.example.com:8444/default" | .data.OIDC_HOST = "idp.example.com:8444" | .data.OIDC_HOST_PORT = "8444"'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]
+  [[ "$output" != *"OIDC_HOST_PORT isn't"* ]]
 }
 
 # web_docs_tree: a layout that passes the web-docs check, in the fixture.

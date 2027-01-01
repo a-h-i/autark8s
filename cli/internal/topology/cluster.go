@@ -69,6 +69,22 @@ func CheckPlaced(path string, c Cluster) error {
 	return fmt.Errorf("%s: a VM is on a host that hosts does not list: %s", path, strings.Join(unlisted, ", "))
 }
 
+// APIPeers gives the hosts, sorted, whose addresses the API proxy of the host holds for the cluster: the other hosts with a
+// control plane, and none for a host without one.
+func APIPeers(c Cluster, host string) []string {
+	var hosts []string
+	for _, n := range c.Nodes {
+		if n.ControlPlane {
+			hosts = append(hosts, n.Host)
+		}
+	}
+	if !slices.Contains(hosts, host) {
+		return nil
+	}
+	slices.Sort(hosts)
+	return slices.DeleteFunc(slices.Compact(hosts), func(other string) bool { return other == host })
+}
+
 // CheckOwnID refuses a cluster whose ID one of the others has too. The path is that of the cluster's topology file.
 func CheckOwnID(path string, c Cluster, others []Cluster) error {
 	var same []string

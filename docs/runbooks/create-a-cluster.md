@@ -33,7 +33,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 
 1. **The deploy key,** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `cluster add` printed to your repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#3-describe-the-cluster), step 3.1).
 2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials:** fill in `tofu/clusters/<cluster>/backend.sops.yaml` with the `sops edit` command `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
-   - **With `dns.providers`:** each DNS provider has its credentials at the path in `dns.providers.<provider>.credentials` (for example `dns/main.sops.yaml`) and its driver pinned in `mise.toml`, once for the project, and each cluster using it has its writer credentials in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, as [DNS](../project/dns.md#the-clusters-records-and-certificates) says. Sync writes no `external-dns` until that file exists, and writes the standalone ADI bridge and the ACME `ClusterIssuer`s selected under `certificates.issuers` in `topology/clusters/<cluster>.yaml` only when both that file and opted-in ACME issuers exist (`selfsigned` renders without DNS writer files). If the cluster uses app zones, set `dns.app_zones` and `dns.writers` in `topology/clusters/<cluster>.yaml` first.
+   - **With `dns.providers`:** each DNS provider has its credentials at the path in `dns.providers.<provider>.credentials` (for example `dns/main.sops.yaml`) and its driver pinned in `mise.toml`, once for the project, and each cluster using it has its writer: `autark8s cluster dns writer add <cluster> <provider>` ([DNS](../project/dns.md#the-clusters-writer)). Sync writes no `external-dns` until the cluster has one, and writes the standalone ADI bridge and the ACME `ClusterIssuer`s selected under `certificates.issuers` in `topology/clusters/<cluster>.yaml` only when both that file and opted-in ACME issuers exist (`selfsigned` renders without DNS writer files). Give a cluster each app zone it uses with `autark8s cluster dns add <cluster> <zone>`, which makes its writer too.
 3. **Its telemetry,** in a project with an [ingest](../concepts/the-observability-ingest.md) that is not this cluster: [add-an-observability-tenant.md](add-an-observability-tenant.md) has what is left. `cluster add` made the cluster's password and its tenant, unless the ingest is outside the project. Its alerts are sent nowhere until you give them a Slack webhook or a config of their own.
 4. **The workloads' secrets:** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
@@ -93,7 +93,7 @@ For a cluster with `infra:envoy-gateway`, also:
 - `kubectl get gateway -A`: the Gateway `public` is programmed, with an address from the vSwitch.
 - `kubectl get clusterissuer`: ready.
 
-For the cluster with `app:lgtm`, also:
+For the cluster that runs LGTM, also:
 
 - `kubectl get certificate -A`: every certificate ready, and each name resolves to the Gateway's address.
 - `curl -sI https://grafana.<cluster>.<dns.infra.zone>/`: the response redirects to your provider's sign-in or serves its page, over a certificate from the issuer that `kubernetes/<cluster>/cluster-vars.yaml` names as `CLUSTER_ISSUER`. `curl` refuses one your machine doesn't trust, such as a `selfsigned` one: add `-k` for it.

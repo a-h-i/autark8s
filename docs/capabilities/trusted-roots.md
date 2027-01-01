@@ -21,17 +21,18 @@ Let your clusters reach services whose certificates come from your own CA: a com
 | Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
 | Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                   |
 | OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                            |
+| The etcd snapshot job, uploading to its object store      | The upload reads the bundle                                                                            |
 | Postgres backups: WAL and base backups                    | An object store with the trusted roots' label names the bundle's Secret as its endpoint CA             |
 | Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                        |
 
-Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
+Nothing else the platform runs trusts it yet: for example the sign-in of Grafana, Radar, Forgejo and OpenBao, Alloy on a cluster, Flux's controllers, and Zot's sync from upstream registries. Each keeps its own roots, so it cannot reach a party behind your root.
 
 ## How it works
 
 When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps and labelled Postgres stores at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking `trust.roots` away takes all of that out again. Roots named only in `certificates.issuers.<name>.acme.ca_roots` go into `ClusterIssuer.spec.acme.caBundle` instead and do not deploy trust-manager. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
-- **Loki, Mimir, Tempo, the snapshot job and Postgres wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating` or `Init`, and starts once it is there.
+- **Loki, Mimir, Tempo, both snapshot jobs and Postgres wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating` or `Init`, and starts once it is there.
 - **A pod that already fails against your store needs one delete.** If Loki, Mimir or Tempo was crash-looping with `x509: certificate signed by unknown authority`, its rollout waits on the broken pod. Once Flux has applied the change, delete those pods, and the new ones start with the bundle:
 
   ```sh
@@ -46,7 +47,7 @@ When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into 
 
   `kubectl -n forgejo get clusters.postgresql.cnpg.io` then shows `Cluster in healthy state`. Another database takes the same restart, with its namespace and name.
 
-- **The label gives a Postgres object store the bundle.** While the project names a root, an `ObjectStore` with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
+- **The label gives a Postgres object store the bundle** (not yet tried on a live cluster). While the project names a root, an `ObjectStore` with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
   - **The label works only in the cluster's `apps` or `controllers` layer,** where `cluster sync` lists the patches. A store deployed by another Flux Kustomization sets `endpointCA` itself.
   - **Forgejo's store has the label,** in your `db-postgres/objectstore.yaml`. To set an `endpointCA` of your own, remove the label; to have both, name your CA in `trust.roots`.
 

@@ -1,0 +1,92 @@
+# Plans that change a cluster
+
+How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they read, a plan of steps, and the code that makes each change. What an upgrade does, and why, is in [kubernetes-upgrades.md](kubernetes-upgrades.md).
+
+| Package                    | Holds                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `cli/internal/syncplan`    | The step, the plan, its order, what runs it, and middleware. It knows no cluster           |
+| `cli/internal/clustersync` | The facts and what gathers them, the guards, how each change is made, and a command's plan |
+| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the question, the exit                                |
+
+A sync goes through them in this order:
+
+1. **Gather:** the gatherers read the DNS, OpenTofu's plan and the nodes' versions, and the answers become the facts.
+2. **Decide:** `Decide` takes the facts and gives the steps, or a guard's refusal. It reads nothing, so a test gives it values.
+3. **Build:** `Sync` gives each step its functions, and `syncplan.New` puts them in order.
+4. **Preview, ask, run:** the command does this with the plan, and prints and exits by the results.
+
+`--check` and `--files-only` have no plan of steps.
+
+## A step
+
+A step has an ID, the steps it needs, one command, and what comes before and after it:
+
+| Part      | When                            | For Kubernetes                                                                                                        |
+| --------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `Preview` | before the question             | `talosctl`'s dry run, then [the check](kubernetes-upgrades.md#the-check-of-etcd-and-the-nodes)                        |
+| `Guard`   | just before the command         | in a sync, [that its files can still be written](#the-files-of-a-sync)                                                |
+| `Run`     | after the yes                   | `talosctl upgrade-k8s`; where it stops, what this run finished, the check, and how to carry on                        |
+| `Verify`  | after a command that ended well | [the check once more](kubernetes-upgrades.md#after-a-successful-upgrade), which fails on a kubelet on another version |
+
+- **A preview that fails ends the command before the question.**
+- **A preview changes no version, and is not read-only:** `talosctl`'s dry run pulls the images and applies each control plane's machine config again.
+- **Only a command that ended well can make a step done.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check alone can't tell. `Verify` can still fail the step, and is not asked after a failure.
+- **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed` or `held`. It is held, and its command never starts, when a guard refuses, when a step it needs is not done, or after Ctrl-C.
+- **Steps run one at a time, in the order given wherever their needs allow it.** A need for a step that is not in the plan is met. `syncplan.New` refuses needs that go round in a circle.
+- **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
+- **Ctrl-C reads nothing more from the cluster.** Every read is under the run's context, so the list of what is done comes from what `talosctl` had shown.
+- **Middleware is a decorator around each step.** The one there is adds the facts as an upgrade leaves them, once it is done. Facts, guards and `Decide` are not decorated: behaviour in a wrapper is hidden from their tests.
+
+## The plan of `cluster sync`
+
+| Step         | It is there when                                                                                         | Its command                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `kubernetes` | [only the upgrade keeps the cluster from its file](kubernetes-upgrades.md#what-sync-does-with-a-version) | the upgrade of `cluster upgrade`, with sync's words on the way on |
+| `dns`        | the DNS has a change                                                                                     | makes it at the providers                                         |
+| `files`      | a file has a change                                                                                      | writes the files                                                  |
+| `vms`        | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
+
+- **Every step needs all those before it,** so a step that fails or is held stops the rest.
+- **The order is in the command's own plan,** not in the builder. `cluster sync` and `cluster upgrade` share the upgrade and differ in what is around it.
+- **A lost node and etcd without its quorum are no refusal.** They leave the `kubernetes` step out, and sync says so and goes on: the `vms` step is what makes a lost node again.
+
+## The facts
+
+`Facts` are what a sync read: which changes it has to make, what OpenTofu's plan does to the nodes, and the versions the nodes run.
+
+- **They are never changed.** What a step does to them is a pure function that gives new ones, such as `upgraded`.
+- **A run keeps them in order, in memory:** those its plan was made from, then those after the upgrade.
+- **They hold no secret.** The DNS plan holds the drivers with their credentials, so the facts only say whether it has a change, and the plan stays with its step.
+- **A node that does not answer is a fact, and no failure.** Recovering a cluster runs through sync.
+
+## The guards
+
+A guard is a small pure function with one rule. It takes the facts, and lets a step go on or refuses it with the way on. `keepsDNS` takes what the plan deletes.
+
+| Guard           | Refuses                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| `fileBehind`    | a file behind a node, when the plan makes and changes no node                                           |
+| `minorByOrder`  | a plan that moves a running node to another minor, which only the upgrade does, node by node            |
+| `versionPolicy` | a plan that makes nodes on versions that Kubernetes does not support together                           |
+| `skippedMinor`  | a file two minors or more ahead. In `cluster upgrade`, `talosctl`'s dry run refuses it in its own words |
+| `keepsDNS`      | an OpenTofu plan that deletes DNS. It is asked as soon as the plan is read, before the nodes are        |
+
+- **The guards on versions judge the facts as an upgrade leaves them,** so none has to know whether one comes first. They are asked before the question, and again just before the `vms` step, on the newest facts. Nothing is read from the cluster again for that.
+- **Where more than one refuses,** `fileBehind` is shown alone, then `minorByOrder` and `versionPolicy` together, and `skippedMinor` last.
+- **With no node answering they refuse nothing.**
+- **Rejected:** one guard on version skew that also knows whether an upgrade comes first. It was hard to follow and to test.
+
+## The files of a sync
+
+- **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing guards against it. Sync writes what it showed, over an edit.
+- **Two things are refused before the upgrade and before the DNS:** a file to create that is there by then, and two paths to change that are one file.
+- **That holds for encrypted files too, as long as sync can read them.** Some are read again just before they are written: the ingest's list of users, so that two commands that add a user at once both keep their line, a file whose password is missing, and the TSIG file that a missing key is copied from.
+- **Such a file that can't be read by then stops sync at its files,** after the upgrade and the DNS, and so does a TSIG file that is gone. No file is written then, and the next sync goes on from there once the file is back.
+- **Other commands refuse** a file that changed since they read it, `cluster sync --files-only` among them.
+- **Rejected:** a check of every file before each step. Sync does not guard against a full disk of the workstation either.
+
+## The plan of `cluster upgrade`
+
+- **It always has the Kubernetes step, and asks nothing about an upgrade being due.** After a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
+- **The command holds the private folder,** with the admin certificate of 12 hours, and removes it however the run ends.
+- **The step prints as it goes,** since an upgrade takes long and the operator follows it. What it prints to standard output and to standard error is given to it.

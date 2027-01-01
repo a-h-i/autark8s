@@ -5,7 +5,7 @@ autark8s runs Kubernetes in VMs on servers you rent or own. Three words name the
 ## A host
 
 - A server, rented or owned, that autark8s installs with AlmaLinux 10 and sets up to run VMs, with libvirt and KVM.
-- It runs no workloads itself: only the VMs, their bridges and disks, a firewall, and Alloy for its own metrics and logs.
+- It runs no workloads itself: only the VMs, their bridges and disks, a firewall, a proxy for the Kubernetes and Talos APIs where it carries a control plane, a daily check for updates, and what reports its own metrics and logs.
 
 ## A node
 

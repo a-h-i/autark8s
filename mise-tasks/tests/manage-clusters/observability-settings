@@ -73,6 +73,7 @@ set_var() { yq -i ".data.$2 = \"$3\"" "$(find "$project/kubernetes/settings" -na
 @test "the OIDC settings reach Grafana's ConfigMap, Radar's values and both egress policies" {
   set_var operator-oidc OIDC_ISSUER_URL https://sentinel.example.org
   set_var operator-oidc OIDC_HOST sentinel.example.org
+  set_var operator-oidc OIDC_HOST_PORT 8444
   set_var operator-oidc GRAFANA_OIDC_AUTH_URL https://sentinel.example.org/authorize
   set_var operator-oidc OIDC_GROUPS_CLAIM sentinel-groups
   run bash -c "built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data | .GF_AUTH_GENERIC_OAUTH_AUTH_URL + \" \" + .GF_AUTH_GENERIC_OAUTH_GROUPS_ATTRIBUTE_PATH'"
@@ -81,6 +82,8 @@ set_var() { yq -i ".data.$2 = \"$3\"" "$(find "$project/kubernetes/settings" -na
   [ "$output" = "https://sentinel.example.org sentinel-groups" ]
   run bash -c "built apps observability | yq -N 'select(.kind == \"CiliumNetworkPolicy\" and (.metadata.name == \"grafana\" or .metadata.name == \"radar-egress\")) | .spec.egress[].toFQDNs[].matchName' | grep -c '^sentinel.example.org$'"
   [ "$output" -eq 2 ]
+  run bash -c "built apps observability | yq -N 'select(.kind == \"CiliumNetworkPolicy\" and (.metadata.name == \"grafana\" or .metadata.name == \"radar-egress\")) | .spec.egress[] | select(.toFQDNs[].matchName == \"sentinel.example.org\") | .toPorts[].ports[].port'"
+  [ "$output" = "$(printf '8444\n8444')" ]
 }
 
 @test "the prefix reaches the role bindings' groups, and each app signs in as its own client" {

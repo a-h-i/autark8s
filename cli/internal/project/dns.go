@@ -7,6 +7,7 @@ package project
 import (
 	"fmt"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,10 +17,12 @@ import (
 
 // DNS is the project's DNS: its providers, its infra domain and its app zones.
 type DNS struct {
-	// Infra is the domain every cluster's infra zone is under, and the provider that serves it.
+	// Infra is the domain every cluster's infra zone is under, the provider that serves it, and the zone of Zones that
+	// sync delegates it from when it makes the domain's zone.
 	Infra struct {
 		Zone     string `yaml:"zone"`
 		Provider string `yaml:"provider"`
+		Parent   string `yaml:"parent"`
 	} `yaml:"infra"`
 	Providers map[string]DNSProvider `yaml:"providers"`
 	// Zones are the app zones, by name.
@@ -96,6 +99,24 @@ func (d DNS) WrittenProviders(appZones []string) []string {
 	return slices.Compact(names)
 }
 
+const (
+	// DNSWriterFile is the name of the file with a provider's writer credentials in a cluster's controllers folder.
+	DNSWriterFile = "dns-%s.sops.yaml"
+	// DNSNamespace holds the bridge, each external-dns and their Secrets.
+	DNSNamespace = "external-dns"
+)
+
+// DNSCredentialsPath is the file of the project's own credentials for the provider, relative to the project's root, as a command makes it.
+func DNSCredentialsPath(provider string) string { return "dns/" + provider + ".sops.yaml" }
+
+// DNSWriterPath is the file of the cluster's writer at the provider, relative to the project's root.
+func DNSWriterPath(cluster, provider string) string {
+	return path.Join("kubernetes", cluster, "controllers", fmt.Sprintf(DNSWriterFile, provider))
+}
+
+// DNSWriterSecret is the name of the Secret that file holds, in DNSNamespace.
+func DNSWriterSecret(provider string) string { return "dns-" + provider }
+
 // Held is a zone at a provider, with the name that the records written to it stay under.
 type Held struct{ Name, Writes, Provider string }
 
@@ -146,7 +167,7 @@ func (d DNS) check() error {
 		return fmt.Errorf("dns.acme_email was moved to certificates.issuers.%s.acme.email: run `autark8s update`, or move it to certificates.issuers.%s if already on this release", LetsEncryptDNS01, LetsEncryptDNS01)
 	}
 	if d.Infra.Zone != "" {
-		if err := checkZoneName(d.Infra.Zone); err != nil {
+		if err := CheckZoneName(d.Infra.Zone); err != nil {
 			return fmt.Errorf("dns.infra.zone: %w", err)
 		}
 	}
@@ -158,23 +179,56 @@ func (d DNS) check() error {
 			return err
 		}
 	}
+	if err := d.checkInfraParent(); err != nil {
+		return err
+	}
 	for _, name := range slices.Sorted(maps.Keys(d.Zones)) {
 		z := d.Zones[name]
-		if err := checkZoneName(name); err != nil {
+		if err := CheckZoneName(name); err != nil {
 			return fmt.Errorf("dns.zones: %w", err)
 		}
 		if err := d.checkProvider("dns.zones."+name+".provider", z.Provider); err != nil {
 			return err
 		}
+		if name == d.Infra.Zone && d.Infra.Provider != "" && z.Provider != d.Infra.Provider {
+			return fmt.Errorf("dns.infra has the zone %s at %s, and dns.zones.%s has it at %s: keep one provider for the zone", name, d.Infra.Provider, name, z.Provider)
+		}
 		if z.Parent == "" {
 			continue
 		}
-		if _, ok := d.Zones[z.Parent]; !ok {
-			return fmt.Errorf("dns.zones.%s.parent: %s is not in dns.zones", name, z.Parent)
+		if err := d.checkParent("dns.zones."+name+".parent", name, z.Parent); err != nil {
+			return err
 		}
-		if !strings.HasSuffix(name, "."+z.Parent) {
-			return fmt.Errorf("dns.zones.%s.parent: %s is not below %s", name, name, z.Parent)
-		}
+	}
+	return nil
+}
+
+// checkInfraParent refuses a dns.infra.parent that can't hold the domain's delegation, or that the domain's own entry in dns.zones contradicts.
+func (d DNS) checkInfraParent() error {
+	infra := d.Infra
+	if infra.Parent == "" {
+		return nil
+	}
+	if infra.Provider == "" {
+		return fmt.Errorf("dns.infra.parent needs dns.infra.provider")
+	}
+	if err := d.checkParent("dns.infra.parent", infra.Zone, infra.Parent); err != nil {
+		return err
+	}
+	app := d.Zones[infra.Zone]
+	if app.Parent != "" && app.Parent != infra.Parent {
+		return fmt.Errorf("dns.infra.parent is %s, and dns.zones.%s has the parent %s: state the same parent, or take the parent out of dns.zones.%s", infra.Parent, infra.Zone, app.Parent, infra.Zone)
+	}
+	return nil
+}
+
+// checkParent refuses a parent, stated at key, that is not a zone of dns.zones above the zone.
+func (d DNS) checkParent(key, zone, parent string) error {
+	if _, ok := d.Zones[parent]; !ok {
+		return fmt.Errorf("%s: %s is not in dns.zones", key, parent)
+	}
+	if !strings.HasSuffix(zone, "."+parent) {
+		return fmt.Errorf("%s: %s is not below %s", key, zone, parent)
 	}
 	return nil
 }
@@ -186,8 +240,8 @@ func (d DNS) checkProvider(key, name string) error {
 	return nil
 }
 
-// checkZoneName refuses a name that is not lower-case labels with no trailing dot.
-func checkZoneName(name string) error {
+// CheckZoneName refuses a name that is not lower-case labels with no trailing dot.
+func CheckZoneName(name string) error {
 	labels := strings.Split(name, ".")
 	if len(name) > 253 || len(labels) < 2 {
 		return fmt.Errorf("%q is not a zone's name, such as infra.example.com", name)

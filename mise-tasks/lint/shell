@@ -44,6 +44,7 @@ sorted=$({
   done
 } | sort -u)
 mapfile -t files <<<"$sorted"
-shellcheck "${files[@]}"
+# One shellcheck uses one core only.
+printf '%s\0' "${files[@]}" | xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN)" shellcheck
 mkdir -p .cache/lint
 echo passed >.cache/lint/shell

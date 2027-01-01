@@ -1,0 +1,60 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/kind-tests, which runs every kind test"
+#MISE sources=["scripts/traced", "scripts/kind-tests"]
+#MISE outputs=[".cache/test-notes/develop-platform-kind-tests"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/kind-tests, with a mise that lists two tasks to run side by side and two to run alone. A task of
+# the first two ends only once both have started.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export LOG=$BATS_TEST_TMPDIR/log FAIL=""
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == tasks ]]; then
+  echo '[{"name":"check","tags":[]},{"name":"kind:big","tags":["alone"]},{"name":"kind:huge","tags":["alone"]},
+    {"name":"kind:one","tags":[]},{"name":"kind:two","tags":[]}]'
+  exit
+fi
+echo "start $2" >>"$LOG"
+if [[ $2 == kind:one || $2 == kind:two ]]; then
+  for ((i = 0; i < 100; i++)); do
+    (($(grep -cE '^start kind:(one|two)$' "$LOG") == 2)) && break
+    sleep 0.1
+  done
+  ((i < 100)) || echo "$2 ran by itself" >>"$LOG"
+fi
+echo "end $2" >>"$LOG"
+[[ " $FAIL " != *" $2 "* ]]
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+@test "runs the light tests side by side, then each one tagged alone by itself" {
+  run "$repo/scripts/kind-tests"
+  [ "$status" -eq 0 ]
+  [ "$(head -n 2 "$LOG" | sort)" = "start kind:one
+start kind:two" ]
+  [ "$(sed -n 3,4p "$LOG" | sort)" = "end kind:one
+end kind:two" ]
+  [ "$(tail -n +5 "$LOG")" = "start kind:big
+end kind:big
+start kind:huge
+end kind:huge" ]
+}
+
+@test "runs every test when some fail, and names each that failed" {
+  FAIL="kind:two kind:big"
+  run "$repo/scripts/kind-tests"
+  [ "$status" -eq 1 ]
+  [ "$output" = "kind tests that failed: kind:big kind:two" ]
+  [ "$(grep -c '^end ' "$LOG")" -eq 4 ]
+}

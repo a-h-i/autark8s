@@ -355,7 +355,11 @@ class _Plan:
         bad = first if self._lacks(first) else second
         begun = self._stranger(any)
         if begun:
-            return ["A new drive is being filled. Go on with:", *self._fill_commands(begun)]
+            return [
+                "A new drive is being filled. Give the command that started it again: another id of the drive is refused. "
+                "With the id offered here, it is:",
+                *self._fill_commands(begun),
+            ]
         if self._left(bad):
             return self._still_there(bad)
         return self._after_removal(bad)
@@ -363,9 +367,16 @@ class _Plan:
     def _full(self, array):
         return len([member for member in self.arrays[array]["members"].values() if not member["gone"]]) == 2
 
+    def _offered(self):
+        """Returns the id to offer for each drive, by its kernel name: the one `host add` would write. A CD-ROM has none."""
+        ids = {}
+        for link, name in self.reading["links"].items():
+            if not name.startswith("sr") and (name not in ids or _rank(link) < _rank(ids[name])):
+                ids[name] = link
+        return ids
+
     def _fill_commands(self, name):
-        links = [link for link, target in self.reading["links"].items() if target == name]
-        return [f"  {self.command} --new {links[0]}"]
+        return [f"  {self.command} --new {self._offered()[name]}"]
 
     def _stranger(self, how_many=all):
         """Returns the drive outside the host file's mirror that has a member in every array, or in any, or nothing."""
@@ -384,9 +395,9 @@ class _Plan:
         ]
         if stranger:
             missing = next((drive for drive in self.drives if self._lacks(drive)), self.drives[1])
-            names = " or ".join(link for link, name in self.reading["links"].items() if name == stranger)
+            new = self._offered()[stranger]
             lines.append(
-                f"In topology/hosts/{self.host}.yaml, put {names} in the place of {missing}, then run autark8s host pull {self.host}."
+                f"In topology/hosts/{self.host}.yaml, put {new} in the place of {missing}, then run autark8s host pull {self.host}."
             )
         return [*lines, f"When every copy has ended: autark8s host prove mirror {self.host}"]
 
@@ -409,11 +420,7 @@ class _Plan:
         ]
 
     def _after_removal(self, bad):
-        fresh = [
-            (link, name)
-            for link, name in self.reading["links"].items()
-            if link not in self.known_drives and link not in self.drives and not self._in_use(name)
-        ]
+        fresh = [link for name, link in self._offered().items() if not self._in_use(name)]
         again = f"  {self.command} --old {bad}"
         if not fresh:
             return [
@@ -422,9 +429,9 @@ class _Plan:
             ]
         return [
             f"No array has a part of {bad}, and the host file does not name these drives of the server:",
-            *(f"  {self._describe(link)}" for link, _name in fresh),
+            *(f"  {self._describe(link)}" for link in fresh),
             "If one is the replacement, fill it:",
-            *(f"  {self.command} --new {link}" for link, _name in fresh),
+            *(f"  {self.command} --new {link}" for link in fresh),
             "If none is:",
             again,
         ]
@@ -594,9 +601,13 @@ class _FillPlan(_Plan):
                 f"The volume group {group} has no active volume. If one is missing, {BY_HAND}#3-the-provider-replaces-the-drive says how to start it."
             )
         lines.append("Then:")
-        if self.new not in self.drives:
-            gone = next(drive for drive in self.drives if drive != good)
-            lines.append(f"  in topology/hosts/{self.host}.yaml, put {self.new} in the place of {gone}")
+        # The array takes the names `host pull` writes, whichever it has now.
+        offered = self._offered()
+        replaced = next(drive for drive in self.drives if drive != good)
+        for held, drive in ((replaced, self.new), (good, good)):
+            name = offered[self.reading["links"][drive]]
+            if held != name:
+                lines.append(f"  in topology/hosts/{self.host}.yaml, put {name} in the place of {held}")
         return [
             *lines,
             f"  autark8s host pull {self.host}",
@@ -607,6 +618,15 @@ class _FillPlan(_Plan):
         """Returns the host file's volume groups of which no volume is active."""
         names = [mapping["name"] for mapping in self.reading["mappings"].values()]
         return [group for group in self.storage.get("volume_groups") or {} if not _active(group, names)]
+
+
+def _rank(link):
+    """Ranks a by-id name of a drive as `host add` picks one: a name it never writes is last, after wwn- and scsi-."""
+    if link.startswith(("nvme-eui.", "nvme-nvme.")) or (link[-1].isdigit() and link[-2:-1] == "_"):
+        return 3
+    if link.startswith("scsi-"):
+        return 2
+    return 1 if link.startswith("wwn-") else 0
 
 
 def _active(group, names):

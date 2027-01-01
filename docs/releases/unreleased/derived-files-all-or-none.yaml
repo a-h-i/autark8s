@@ -1,15 +1,15 @@
 component: Fixed
 kind: cli
 body: |-
-  The commands that write a cluster's generated files, `autark8s cluster sync`, `cluster signal add` and `remove`, `component add <cluster> app:lgtm`, and `observability set` and `unset`, now work out every file before they write the first. `update` does so for the files of the ingest's tenants and of the retention periods.
+  The commands that write a cluster's generated files, `autark8s cluster sync`, `cluster signal add` and `remove`, and `observability set` and `unset`, now work out every file before they write the first. `update` does so for the files of the ingest's tenants and of the retention periods.
 
   - A `kustomization.yaml` of yours that can't take its entry, as with `resources: bad`, stops the command with nothing written. `cluster signal` left the topology file and some generated files changed. `cluster sync --check` names such a file too.
-  - A generated file, or a `kustomization.yaml` that gets an entry, that changed after the command read it is kept, and the command stops and names it. It was overwritten or removed before. `cluster sync` checks this before it changes DNS or upgrades Kubernetes, and `observability set` and `unset` before they change `autark8s.yaml`.
+  - A generated file, or a `kustomization.yaml` that gets an entry, that changed after the command read it is kept, and the command stops and names it. It was overwritten or removed before. `observability set` and `unset` check this before they change `autark8s.yaml`. `cluster sync` writes what it showed, also over an edit made while it runs, so don't edit the project during a sync; it refuses only a file to create that is there by then, before it changes DNS.
   - Two files to change that are links to one file stop the command, which names both. `observability set` and `unset` look at the files of all clusters together, and at the credentials: two clusters that shared a file by a link got one's text or password in both.
 
   Not checked for a change since it was read: a file they only take facts from outside `topology/` and `autark8s.yaml`, such as a certificate that `trust.roots` lists, and a file edited in the moment between the check and the write. A disk that refuses a write can still stop a command halfway; the command then names the generated files it wrote before that.
 
-  `cluster signal` and `component add` now list the secrets they wrote first, and then the files created, changed and removed. When `component add <cluster> app:lgtm` can't write its secrets, it still writes the other generated files, and says that `autark8s cluster sync` makes the list of the ingest's users.
+  `cluster signal` now lists the secrets they wrote first, and then the files created, changed and removed.
 custom:
   Title: |-
-    A cluster's generated files are written all together, and never over a change of yours.
+    A cluster's generated files are written all together, and never over a change of yours, except in a sync.

@@ -8,7 +8,8 @@ A project's `topology/` folder declares what each physical host offers (`hosts/`
 - **Folder-wide impact:** one file with an invalid or mismatched name stops commands that scan the folder even when they do not name it—for example `autark8s host configure` (building the inventory from every topology file), `autark8s cluster add` (scanning clusters and vSwitches), `autark8s host remove` (scanning clusters), and `autark8s cluster sync` (scanning other clusters and vSwitches).
 - **Commands that do not refuse a bad name:** `autark8s host capacity` reads the files directly; `autark8s cluster signal list` (with no arguments) and `autark8s hetzner host list` print a `broken` row and exit `0`; `autark8s tofu clusters/<name>` does not check the topology name rule.
 - **No in-place rename:** a cluster running under a refused name cannot be renamed in place (the name is in its folders, secrets, VMs and state), and `autark8s update` renames nothing.
-- **Some names can't be given to a new one.** `autark8s host add` refuses `all`, `hosts` and `localhost`, which Ansible takes for something else. `autark8s cluster add` refuses `hosts`, the user all hosts send their telemetry with; `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
+- **Reserved physical host names.** `autark8s host add` and [generated inventory](hosts.md#inventory-and-limits) refuse the exact names `all`, `ungrouped` and `hosts` (Ansible groups) and `localhost` (the workstation). VMs may use these names.
+- **Reserved names for new clusters.** `autark8s cluster add` refuses `hosts`, the user all hosts send their telemetry with; `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
 - **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, two vSwitches (one for `ci` alone), and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host
@@ -65,25 +66,27 @@ Optional. The host's storage pools derive from it.
 
 ## `clusters/<name>.yaml`: one per cluster
 
-| Field                  | Meaning                                                                                                                                                                                                                            |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                 | The cluster's name.                                                                                                                                                                                                                |
-| `id`                   | The cluster's number, 1 to 127, unique across clusters: Cilium's cluster ID. Its pods get `10.(128+id).0.0/16`, which is why it stops at 127, and its node network comes from it too, below. Never change it on a running cluster. |
-| `requirements`         | What the cluster needs from what runs it, one class per dimension.                                                                                                                                                                 |
-| `requirements.data`    | `customer` or `internal`: whose data the cluster holds.                                                                                                                                                                            |
-| `talos_version`        | Talos version, such as `v1.15.0`. Its first two parts (`v1.15`) are the config contract.                                                                                                                                           |
-| `kubernetes_version`   | Kubernetes version, pinned to a patch; [upgrading Kubernetes](../procedures/upgrade-kubernetes.md) changes a running cluster's.                                                                                                    |
-| `extensions`           | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
-| `api_hostname`         | DNS name of the Kubernetes and Talos APIs: below `<cluster>.<dns.infra.zone>`, as `k8s.ci.infra.example.com`; `cluster sync` refuses another.                                                                                      |
-| `hosts`                | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off. One that is gone for good leaves with [`autark8s host remove`](../runbooks/remove-a-host-that-is-gone-for-good.md).                     |
-| `dns.resolvers`        | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](settings.md) applies.                                                        |
-| `dns.app_zones`        | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
-| `dns.writers`          | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
-| `telemetry.signals`    | Optional. What the cluster sends to the ingest, [described below](#telemetrysignals-what-a-cluster-sends).                                                                                                                         |
-| `telemetry.retention`  | Optional. How long the cluster's signals are kept, [described below](#telemetryretention-how-long-a-clusters-signals-are-kept).                                                                                                    |
-| `certificates.issuers` | Optional. Which `ClusterIssuer`s the cluster runs, [described below](#certificatesissuers-which-issuers-a-cluster-runs).                                                                                                           |
-| `max_pods`             | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
-| `node_pools.<pool>`    | One entry per node pool, described below.                                                                                                                                                                                          |
+| Field                         | Meaning                                                                                                                                                                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                        | The cluster's name.                                                                                                                                                                                                                |
+| `id`                          | The cluster's number, 1 to 127, unique across clusters: Cilium's cluster ID. Its pods get `10.(128+id).0.0/16`, which is why it stops at 127, and its node network comes from it too, below. Never change it on a running cluster. |
+| `requirements`                | What the cluster needs from what runs it, one class per dimension.                                                                                                                                                                 |
+| `requirements.data`           | `customer` or `internal`: whose data the cluster holds.                                                                                                                                                                            |
+| `talos_version`               | Talos version, such as `v1.15.0`. Its first two parts (`v1.15`) are the config contract.                                                                                                                                           |
+| `kubernetes_version`          | Kubernetes version, pinned to a patch; [upgrading Kubernetes](../procedures/upgrade-kubernetes.md) changes a running cluster's.                                                                                                    |
+| `extensions`                  | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
+| `api_hostname`                | DNS name of the Kubernetes and Talos APIs: below `<cluster>.<dns.infra.zone>`, as `k8s.ci.infra.example.com`; `cluster sync` refuses another.                                                                                      |
+| `hosts`                       | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off. One that is gone for good leaves with [`autark8s host remove`](../runbooks/remove-a-host-that-is-gone-for-good.md).                     |
+| `dns.resolvers`               | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](settings.md) applies.                                                        |
+| `dns.app_zones`               | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
+| `dns.writers`                 | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
+| `telemetry.signals`           | Optional. What the cluster sends to the ingest, [described below](#telemetrysignals-what-a-cluster-sends).                                                                                                                         |
+| `telemetry.retention`         | Optional. How long the cluster's signals are kept, [described below](#telemetryretention-how-long-a-clusters-signals-are-kept).                                                                                                    |
+| `certificates.issuers`        | Optional. Which `ClusterIssuer`s the cluster runs, [described below](#certificatesissuers-which-issuers-a-cluster-runs).                                                                                                           |
+| `certificates.default_issuer` | Optional. The `ClusterIssuer` for apps that use `${CLUSTER_ISSUER}`; defaults to the sole entry of `certificates.issuers`, [described below](#certificatesissuers-which-issuers-a-cluster-runs).                                   |
+| `etcd.backups`                | Optional. A schedule of etcd snapshots and the bucket they go to, [described below](#etcdbackups-etcd-snapshots-on-a-schedule).                                                                                                    |
+| `max_pods`                    | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
+| `node_pools.<pool>`           | One entry per node pool, described below.                                                                                                                                                                                          |
 
 ### `telemetry.signals`: what a cluster sends
 
@@ -148,6 +151,26 @@ certificates:
 - **Forgejo, LGTM and Radar** use the sole listed issuer automatically. To choose among several, set `certificates.default_issuer` to a lower-case DNS-1123 label (1–63 characters). An explicit choice takes precedence even with one listed issuer.
 - To use a `ClusterIssuer` you manage yourself, set `default_issuer` to its name and include its manifest in the cluster's Kustomize build. Keep `issuers: []` if you generate none.
 - Run `autark8s cluster sync <cluster> --files-only`, then `autark8s check`. A cluster needs no default until a certificate uses `${CLUSTER_ISSUER}`. You can still patch one certificate's `spec.issuerRef.name` to another available issuer.
+
+### `etcd.backups`: etcd snapshots on a schedule
+
+While it is there, a job in the cluster takes an etcd snapshot, encrypts it and uploads it. [The procedure](../procedures/schedule-etcd-snapshots.md) turns it on and off, with the bucket's key.
+
+```yaml
+etcd:
+  backups:
+    schedule: "17 2 * * *"
+    s3:
+      bucket: production-etcd-snapshots
+      endpoint: https://s3.region-1.example.com
+      region: region-1
+```
+
+| Field        | Meaning                                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `schedule`   | When, in the five fields of cron, in UTC. A short form such as `@daily` is refused.                                      |
+| `s3`         | The store: `bucket`, `endpoint`, an `https` URL, and `region`.                                                           |
+| `recipients` | Optional. The age keys that open a snapshot, all classic or all post-quantum. Without it, those of the project's admins. |
 
 ### The node network
 
@@ -246,7 +269,7 @@ Each broken rule fails the plan, with a message naming the VM, host or cluster a
   - A4 it holds none of its subnet's network, gateway or broadcast address;
   - A5 no two blocks in the file overlap, whichever cluster they belong to;
   - A6 a cluster's blocks hold at most 31 addresses in all (Hetzner allows 32 IPs per MAC, and the node's own address uses one);
-  - A7 every IPv4 subnet has a mask of 24 to 29, is aligned to it, and holds its gateway, which is neither its network nor its broadcast address;
+  - A7 every IPv4 subnet has a mask of 24 to 30, is aligned to it, and holds its gateway, which is neither its network nor its broadcast address;
   - A8 the vSwitch has at most 43 IPv4 subnets, so the Talos routing table `210 + index` stays within 1 to 252. `index` is the subnet's position among the file's IPv4 subnets, so keep their order and add a new subnet at the end. Removing one that isn't last renumbers every later subnet, and their clusters' nodes need a new config applied;
   - A9 Hetzner's per-port limit: a host's vSwitch port carries at most 32 MACs (the uplink, the bridge and one per VM of the file's clusters). The way-out NICs are not on the vSwitch.
 
@@ -254,9 +277,12 @@ The rules count one cluster at a time: the module doesn't check that clusters sh
 
 ## Rules the checks enforce
 
+The `autark8s` command holds rules A1 to A8 too. `vswitch add`, `vswitch address add`, `cluster sync` and `hetzner vswitch sync` refuse a breach before they write. `vswitch address remove` and `vswitch cluster remove` do not judge what they take out, so they repair a file. A vSwitch needs no subnet.
+
 Three checks in `autark8s check` read these files without OpenTofu, and name the file at fault:
 
-- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, and rejects repeated VM names across pools in one cluster. Between the files it rejects an `id` that two clusters have, a host in `hosts` with no host file, a VM on a host its cluster does not list, a cluster on two vSwitches, and a `vlan` that two vSwitches have. A file with a fault of its own is not compared with the others.
+- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, rejects repeated VM names across pools in one cluster, two VMs of a cluster with one `ip_last_octet`, and breaches of rules A1 to A8 in a vSwitch file. Between the files it rejects an `id` that two clusters have, a host in `hosts` with no host file, a VM on a host its cluster does not list, a cluster on two vSwitches, a `vlan` that two vSwitches have, and two hosts with one `address`. A file with a fault of its own is not compared with the others.
+  - The host commands that run a playbook refuse a repeated `address` when they act on a host that has it, and a repeated `ip_last_octet` when they act on a host of that cluster. `host configure` also refuses a repeated `address` of an API peer of a host it acts on: another host with a control plane of a cluster that has one on the named host. `host unlock`, `pull` and `prove mirror` refuse the named host's repeated `address` before they connect. A repeat elsewhere gives one warning line.
   - Commands that use one of these files refuse a fault in what they use, and a wrong name always; the exceptions are at the top of this page. When a file's name is wrong, `autark8s check` reports that first and then the file's other faults; other commands report the name alone.
 - **`host-capacity`:**
   - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;

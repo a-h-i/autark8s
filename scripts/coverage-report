@@ -9,8 +9,9 @@
                           [--base <folder> --base-commit <sha>]
 
 Each folder holds the LCOV files of the unit test tasks: `<area>.lcov`, or `<area>.below` for an area below its
-minimum (scripts/check-coverage). --base holds those of the branch --base-name. The areas, their minimums and the drop that is not flagged
-are those of scripts/coverage-minimums. The folders are untrusted: from them only numbers and package paths
+minimum (scripts/check-coverage), and of the CLI's integration suites: `<suite>.lcov` for each task in
+mise-tasks/integration. --base holds those of the branch --base-name. The areas, their minimums and the drop that is
+not flagged are those of scripts/coverage-minimums; a suite has no minimum and no flag. The folders are untrusted: from them only numbers and package paths
 are printed, a path as code and stripped to plain characters.
 """
 
@@ -21,6 +22,7 @@ import re
 import sys
 
 MINIMUMS = pathlib.Path(__file__).resolve().parent / "coverage-minimums"
+SUITES = pathlib.Path(__file__).resolve().parent.parent / "mise-tasks" / "integration"
 MARKER = "<!-- coverage -->"
 # Tenths of a point a figure may fall before it is flagged, unless its area's line says otherwise.
 TOLERANCE = 5
@@ -29,7 +31,7 @@ LIMIT = 60000
 MAX_BYTES = 32 * 1024 * 1024
 MAX_LISTED = 500
 MAX_CHANGED = 50
-RECORD = re.compile(r"DA:\d{1,9},(\d{1,18})(,|$)")
+RECORD = re.compile(r"DA:(\d{1,9}),(\d{1,18})(,|$)")
 
 
 def areas():
@@ -53,24 +55,48 @@ def clean(path):
     return re.sub(r"[^A-Za-z0-9_./+-]", "?", path)[:120] or "."
 
 
-def read(folder, area):
-    """{raw package path: (hit, found)} of every line of the area's LCOV file, or None without one."""
+def records(folder, area):
+    """(raw file path, line number, whether it ran) of every line of the area's LCOV file."""
     if folder is None:
-        return None
+        return
     for suffix in ("lcov", "below"):
         file = folder / f"{area}.{suffix}"
         if file.is_file() and not file.is_symlink() and file.stat().st_size <= MAX_BYTES:
             break
     else:
-        return None
-    packages, package = {}, None
+        return
+    source = None
     for line in file.read_text(errors="replace").split("\n"):
         if line.startswith("SF:"):
-            package = posixpath.dirname(line[3:]) or "."
-        elif package is not None and (record := RECORD.match(line)):
-            hit, found = packages.get(package, (0, 0))
-            packages[package] = (hit + (int(record[1]) > 0), found + 1)
+            source = line[3:]
+        elif source is not None and (record := RECORD.match(line)):
+            yield source, int(record[1]), int(record[2]) > 0
+
+
+def by_package(lines):
+    """{raw package path: (hit, found)} of the lines, or None without any."""
+    packages = {}
+    for source, _, ran in lines:
+        package = posixpath.dirname(source) or "."
+        hit, found = packages.get(package, (0, 0))
+        packages[package] = (hit + ran, found + 1)
     return packages or None
+
+
+def read(folder, area):
+    return by_package(records(folder, area))
+
+
+def together(folder, suites):
+    """by_package of the suites, where a line ran when any suite ran it; None when a suite has no figures."""
+    ran = {}
+    for suite in suites:
+        lines = list(records(folder, suite))
+        if not lines:
+            return None
+        for source, number, hit in lines:
+            ran[source, number] = ran.get((source, number), False) or hit
+    return by_package((source, number, hit) for (source, number), hit in ran.items())
 
 
 def total(packages):
@@ -108,6 +134,58 @@ def names(found):
     return ", ".join(f"`{name}`" for name in found)
 
 
+def fold(title, now, before, against):
+    """The packages' figures, folded under the title."""
+    listed = sorted(now.items())
+    left = len(listed) - MAX_LISTED
+    more = f"{left} more package{' is' if left == 1 else 's are'} not shown."
+    return "\n".join(
+        [
+            "<details>",
+            f"<summary>{title} — {percent(total(now))}</summary>",
+            "",
+            f"| Package | Coverage | Against {against} | Lines covered |",
+            "| --- | ---: | ---: | ---: |",
+            *(
+                f"| `{clean(package)}` | {percent(counts)} | {change(counts, (before or {}).get(package))} "
+                f"| {counts[0]} of {counts[1]} |"
+                for package, counts in listed[:MAX_LISTED]
+            ),
+            *(["", more] if left > 0 else []),
+            "",
+            "</details>",
+        ]
+    )
+
+
+def integration(head, base, against):
+    """The integration suites' part of the comment, and their packages folded."""
+    suites = sorted(file.name for file in SUITES.iterdir())
+    figures = [(f"`{suite}`", read(head, suite), read(base, suite)) for suite in suites]
+    every = together(head, suites), together(base, suites)
+    figures.append(("**Every suite**", *every))
+    out = [
+        "## Line coverage of the CLI's integration tests",
+        "",
+        "Each suite's tests in `cli/tests/` run alone. A suite's figure counts the CLI's packages except the programs and the "
+        "test helpers that the suite doesn't use, so totals differ between suites. The CLI's unit figure counts those too. The "
+        "last row counts the lines of every suite together. A line is covered only when it ran in the test's own process. There "
+        "is no minimum.",
+        "",
+        f"| Suite | Coverage | Against {against} | Lines covered |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    for name, now, before in figures:
+        if now is None:
+            out.append(f"| {name} | no figures | — | — |")
+            continue
+        hit, found = total(now)
+        out.append(
+            f"| {name} | {percent((hit, found))} | {change((hit, found), before and total(before))} | {hit} of {found} |"
+        )
+    return [*out, ""], [fold("Every integration suite", *every, against)] if every[0] else []
+
+
 def report(head, base, head_commit, base_commit, base_name):
     rows, below, missing, dropped, changed, sections, uncompared = [], [], [], [], [], [], []
     against = f"`{clean(base_name)}`"
@@ -143,28 +221,7 @@ def report(head, base, head_commit, base_commit, base_name):
                 mark = {-1: "🟡", 0: "", 1: "🟢"}[moved(new, was, tolerance)]
                 delta = "new" if was is None else change(new, was)
                 changed.append(f"| {mark} | `{clean(package)}` | {percent(new)} | {delta} | {new[0]} of {new[1]} |")
-        listed = sorted(now.items())
-        left = len(listed) - MAX_LISTED
-        more = f"{left} more package{' is' if left == 1 else 's are'} not shown."
-        sections.append(
-            "\n".join(
-                [
-                    "<details>",
-                    f"<summary><code>{area}</code> — {percent(figure)}</summary>",
-                    "",
-                    f"| Package | Coverage | Against {against} | Lines covered |",
-                    "| --- | ---: | ---: | ---: |",
-                    *(
-                        f"| `{clean(package)}` | {percent(counts)} | {change(counts, (before or {}).get(package))} "
-                        f"| {counts[0]} of {counts[1]} |"
-                        for package, counts in listed[:MAX_LISTED]
-                    ),
-                    *(["", more] if left > 0 else []),
-                    "",
-                    "</details>",
-                ]
-            )
-        )
+        sections.append(fold(f"<code>{area}</code>", now, before, against))
 
     alert, sentences = "TIP", []
     if dropped:
@@ -182,8 +239,18 @@ def report(head, base, head_commit, base_commit, base_name):
         quiet = ", with no drop to flag" + (" in the areas compared" if uncompared else "")
         sentences.append("Every area is at or above its minimum" + (quiet if compared else "") + ".")
 
-    out = [MARKER, "## Line coverage", "", f"> [!{alert}]", f"> {' '.join(sentences)}", ""]
-    out += [f"| State | Area | Coverage | Against {against} | Minimum |", "| --- | --- | ---: | ---: | ---: |", *rows, ""]
+    out = [MARKER, "## Line coverage of the unit tests", "", f"> [!{alert}]", f"> {' '.join(sentences)}", ""]
+    out += [
+        "Each area's unit tests run together, and are measured on the area's own code. A line counts when any of them ran it. "
+        "The integration suites below are not in these figures.",
+        "",
+    ]
+    out += [
+        f"| State | Area | Coverage | Against {against} | Minimum |",
+        "| --- | --- | ---: | ---: | ---: |",
+        *rows,
+        "",
+    ]
     notes = []
     if head_commit:
         notes.append(f"Coverage of `{head_commit[:10]}`.")
@@ -201,7 +268,10 @@ def report(head, base, head_commit, base_commit, base_name):
     if compared:
         out += ["### What changed, by package", ""]
         if changed:
-            out += [f"| | Package | Coverage | Against {against} | Lines covered |", "| --- | --- | ---: | ---: | ---: |"]
+            out += [
+                f"| | Package | Coverage | Against {against} | Lines covered |",
+                "| --- | --- | ---: | ---: | ---: |",
+            ]
             out += changed[:MAX_CHANGED]
             if len(changed) > MAX_CHANGED:
                 out += ["", f"{len(changed) - MAX_CHANGED} more changed, not listed here."]
@@ -210,10 +280,11 @@ def report(head, base, head_commit, base_commit, base_name):
         if uncompared:
             out += ["", f"Not compared: {names(uncompared)}."]
         out += [""]
+    suites, folds = integration(head, base, against)
     body = "\n".join(out)
-    folded = "\n".join(sections)
+    folded = "\n".join([*sections, "", *suites, *folds])
     if len(body) + len(folded) > LIMIT:
-        folded = "The packages of each area are too long for one comment."
+        folded = "\n".join(["The packages of each area are too long for one comment.", "", *suites])
     return f"{body}\n{folded}\n"
 
 

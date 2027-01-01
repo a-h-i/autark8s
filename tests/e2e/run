@@ -13,16 +13,18 @@
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
 #        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
 #        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
-#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-#        tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+#        tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+#        tests/e2e/run lost-scheduled [--keep] [--break decrypt|other|next]
 #        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
 #        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
 #        tests/e2e/run volumes [--keep] [--break ready|create|scope|remove|archive|log]
+#        tests/e2e/run schedule [--keep] [--break arrive|restarts|opens|post-quantum|off]
 #        tests/e2e/run worker|worker-shared [--keep]
 #        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
-#        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|retention|host-stops]
+#        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|snapshots|sign-in|tenants|host-sends|retention|host-stops]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -51,7 +53,7 @@
 #     cutoff     a sync interrupted after the first API server fails, lists what is done, applies nothing of the plan and leaves no talosctl
 #     carried    the next sync finishes the upgrade and applies the patch
 #     sync       with v1.37.4 in the copy, a sync without --apply shows the upgrade it would run and restarts no component
-#     skew       a dry run with a patch of every node names the nodes it would move, and one with the file a minor behind is refused
+#     skew       a dry run with a patch of every node names the nodes it would move, and with the file a minor behind is refused, with it and without
 #     dryrun     cluster upgrade without --apply shows each component's change on each node, and every node stays
 #     interrupt  an upgrade interrupted after the first API server fails, lists what is done, and leaves no talosctl
 #     resume     the next run finishes, every node runs the new version, and the last lines confirm it and name sync
@@ -126,7 +128,7 @@
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member
 #     nodes      both nodes are Ready
-#     pods       every pod is Running or Completed, after Cilium is restarted
+#     pods       every pod is Running or Completed, with neither the kubelet nor Cilium restarted
 #     flux       Flux reconciles apps again and every layer is Ready
 #     object     a ConfigMap made before the snapshot is back
 #     marker     a ConfigMap made after the snapshot is gone
@@ -139,7 +141,7 @@
 #     bootstrap  sync's dry run makes the VM and its volumes again and neither creates nor replaces talos_cluster; after its apply etcd waits
 #     recover    the API answers after the recovery, and every control plane is a voting etcd member
 #     nodes      both nodes are Ready
-#     pods       every pod is Running or Completed after Cilium is restarted, and stays so for a minute
+#     pods       every pod is Running or Completed with neither the kubelet nor Cilium restarted, and stays so for a minute
 #     flux       Flux reconciles apps again and every layer is Ready
 #     object     a ConfigMap made before the snapshot is back
 #     marker     a ConfigMap made after the snapshot is gone
@@ -194,6 +196,13 @@
 #     remove    the volume and its logical volume go with the claim
 #     archive   no new LVM archive or backup file is in the worker's /tmp
 #     log       lvmd logged the volume it made and removed, and no error
+#   schedule  runs cluster, gives the small cluster a schedule of etcd snapshots by the commands of docs/procedures/schedule-etcd-snapshots.md, with
+#             the namespace's S3 service as the store, and judges:
+#     arrive       two scheduled snapshots are in the bucket, named after the cluster and the time
+#     restarts     no node restarted when the schedule was turned on
+#     opens        the admin's age key opens one
+#     post-quantum with a post-quantum recipient stated, a snapshot run by hand opens with that key and not with the admin's
+#     off          without the section the job's namespace and its access to the Talos API are gone, the snapshots and the credential's file stay
 #   worker    runs cluster on a copy with two workers, each with a data disk and the second alone on a third host, then removes the second by the
 #             commands of docs/procedures/remove-a-worker.md, and judges:
 #     files     the checks pass on the files without the worker
@@ -234,6 +243,7 @@
 #     ingest         the stack is Ready, and the ingest refuses a writer with a wrong password and keeps a line of one with the password a command made
 #     cluster-sends  something new of each signal the cluster states arrives
 #     alerts         an alert of the cluster's, one of Loki's and one of the hosts' reach their receiver, and Watchdog the dead man's switch
+#     snapshots      the expression of EtcdSnapshotMissing is true in the cluster's metrics while the snapshot job has a wrong credential, and not before
 #     sign-in        a user of the group admin signs in to Grafana and sees the cluster's metrics, logs and trace; one of neither group doesn't
 #     host-sends     nothing of the host is there until host configure runs with the ingest stated; then its metrics and log lines arrive
 #     retention      each store keeps today's periods with nothing stated, then those the project states, minutes after the push
@@ -264,16 +274,18 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
-       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-       tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+       tests/e2e/run lost [--three [--dead moved|--one-left broken]] [--keep] [--break down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead|left]
+       tests/e2e/run lost-scheduled [--keep] [--break decrypt|other|next]
        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
        tests/e2e/run volumes [--keep] [--break ready|create|scope|remove|archive|log]
+       tests/e2e/run schedule [--keep] [--break arrive|restarts|opens|post-quantum|off]
        tests/e2e/run worker|worker-shared [--keep]
        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
-       tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|retention|host-stops]"
+       tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|snapshots|sign-in|tenants|host-sends|retention|host-stops]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
@@ -304,8 +316,9 @@ case $E2E_STAGE in
     breaks='snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
-  restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
-  lost) breaks='down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
+  restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
+  lost) breaks='down|bootstrap|recover|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
+  lost-scheduled) breaks='decrypt|other|next' range=documentation ;;
   rebuild) breaks='down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync' range=documentation ;;
   deadhost)
     breaks='off|remove|plan|etcd|nodes|dns|flux|pods|settled|object' range=documentation
@@ -325,6 +338,7 @@ case $E2E_STAGE in
     breaks='ready|create|scope|remove|archive|log' range=documentation
     E2E_DATA_DRIVES=(["small-host-2"]=ssd)
     ;;
+  schedule) breaks='arrive|restarts|opens|post-quantum|off' range=documentation ;;
   worker)
     breaks='' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
@@ -340,7 +354,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   full)
-    breaks='certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|retention|host-stops' range=documentation
+    breaks='certificates|ingest|cluster-sends|alerts|snapshots|sign-in|tenants|host-sends|retention|host-stops' range=documentation
     E2E_HOSTS=(small-host) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-80}
     ;;
   *) e2e_die "$usage" ;;
@@ -477,6 +491,8 @@ if [[ $E2E_STAGE == init || $E2E_STAGE == full ]]; then
   # shellcheck source=tests/e2e/init.sh
   source "$here/init.sh"
   if [[ $E2E_STAGE == full ]]; then
+    # shellcheck source=tests/e2e/schedule.sh
+    source "$here/schedule.sh"
     # shellcheck source=tests/e2e/full.sh
     source "$here/full.sh"
     e2e_step setup "$E2E_WORK/setup.log" e2e_full_project
@@ -601,6 +617,13 @@ if [[ $E2E_STAGE == lost ]]; then
   done
   e2e_lost_stage
 fi
+if [[ $E2E_STAGE == lost-scheduled ]]; then
+  for part in survivor lost schedule lost-scheduled; do
+    # shellcheck source=/dev/null
+    source "$here/$part.sh"
+  done
+  e2e_lost_scheduled_stage
+fi
 if [[ $E2E_STAGE == rebuild ]]; then
   for part in quorum survivor rebuild; do
     # shellcheck source=/dev/null
@@ -617,6 +640,11 @@ if [[ $E2E_STAGE == deadhost* ]]; then
 fi
 if [[ $E2E_STAGE == volumes ]]; then
   e2e_volumes_stage
+fi
+if [[ $E2E_STAGE == schedule ]]; then
+  # shellcheck source=tests/e2e/schedule.sh
+  source "$here/schedule.sh"
+  e2e_schedule_stage
 fi
 if [[ $E2E_STAGE == worker || $E2E_STAGE == worker-shared ]]; then
   # shellcheck source=tests/e2e/move.sh
