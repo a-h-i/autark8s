@@ -1,8 +1,8 @@
 # Restore Alloy monitor scraping
 
-Use this when `AlloyComponentUnhealthy` points to a cluster node and Alloy stopped discovering ServiceMonitor or PodMonitor targets while the Kubernetes API was unreachable. The alert's `cluster` and `node` labels identify the affected pod's cluster and node. Restarting that pod briefly interrupts all collection on the node. Samples Alloy never scraped during the gap are gone.
+Use this when `AlloyComponentUnhealthy` points to a cluster node and Alloy stopped discovering ServiceMonitor or PodMonitor targets while the Kubernetes API was unreachable. This procedure only covers the node Alloy DaemonSet; if `AlloyComponentUnhealthy` has no `node` label (such as `alloy-rules`), stop. The alert's `cluster` and `node` labels identify the affected pod's cluster and node. Restarting that pod briefly interrupts all collection on the node. Samples Alloy never scraped during the gap are gone, and logs still queued in memory are also lost.
 
-**If a step shows something else, stop there.** Keep the Alloy logs and leave the pods in place. If the Kubernetes API is still unreachable, see [API unreachable](../troubleshooting/api-unreachable.md).
+**If a step shows something else, stop there.** Keep the Alloy logs and leave the pods in place. If the Kubernetes API is still unreachable, see [API unreachable](../troubleshooting/api-unreachable.md); for anything else, there are no steps for your case yet.
 
 1. Load the kubeconfig for the cluster named in the alert and check the API.
 
