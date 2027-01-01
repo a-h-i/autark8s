@@ -24,7 +24,7 @@ e2e_lost_scheduled_fetch() {
 # The schedule takes a snapshot after the first objects are made and before the last one is.
 e2e_lost_scheduled_snapshot() {
   local since
-  e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
+  e2e_wait 300 e2e_layers_ready || e2e_fail snapshot "the Flux layers did not become Ready with the schedule on"
   e2e_lost_make before
   since=$(date -u +%FT%TZ)
   e2e_wait 720 e2e_lost_scheduled_newer "$since" 1 || e2e_fail snapshot "the schedule put no snapshot in the bucket after $since"
