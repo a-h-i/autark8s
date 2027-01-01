@@ -23,8 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-// The acceptance tests of design/plans/dns-provider-commands/iterations/3-cluster-dns-writer-add-scenarios.md, whose cluster "demo" is
-// ci here. Whoever builds the iteration does not change this file.
+// The acceptance tests of `cluster dns writer add`: the identity and the credentials that the cluster ci writes DNS with.
 
 const (
 	writerFile     = "kubernetes/ci/controllers/dns-main.sops.yaml"

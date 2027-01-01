@@ -20,6 +20,8 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 - **A changed project is run again, not repaired.** Edit what you state, then run the command again: it derives the files from the new facts and shows what would change on the hosts and clusters.
 - **A command that makes a thing makes all of it.** Every file a new host or cluster needs is written in one run, not in several commands that each write a part.
 - **Commands and hand edits work side by side.** A command reads what a person wrote and writes only what a person could have written. The schema is the contract between them.
+- **A command is refused for a fault in what it uses, and warns about the rest** in one line that points at `autark8s check`, which lists every fault. The sections below say what each command uses. A fault in a file's shape is named by its file and field, not its line: the position of every value would have to be carried through the schema check.
+  - **Rejected:** every command checking the whole project first, where one unrelated mistake stops all work, the repair of it included; and a flag that skips the checks, which says nothing about what is still checked.
 - **Your own files stay yours.** What a command derives goes in a file of its own, not into a file you edit, so running it again never touches your changes.
 - **A derived file is in a folder named `generated/`.** A choice, so that a folder's name says who writes it: under `kubernetes/`, a command writes everything in a `generated/` folder and nothing beside one, and you write the rest.
   - **Where:** `generated/` sits in the folder whose kustomization lists it, as one entry: `kubernetes/settings/generated/`, `kubernetes/<cluster>/generated/`, `kubernetes/<cluster>/<layer>/generated/`.
@@ -104,6 +106,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **A fault in a section the command does not use only warns,** in one line on stderr. `repo host-keys` with nothing to renew, with `--check` or for an HTTPS repository, and `repo set` with nothing to change, end before it.
 - **A repair does not judge what it replaces or takes out:** `admin remove` the admin, `repo set` the old URL.
 - **The file is written anew** by the YAML layer, so its spacing and comments may change, and only while it is the text that was read.
+  - **Rejected:** keeping every untouched line as it was. It needs rules for which comment belongs to an entry that goes, and a refusal of each layout they don't cover.
 
 ## Clusters on a vSwitch
 
@@ -278,7 +281,7 @@ Every subsystem reads the same source files under `topology/` and `autark8s.yaml
 - **OpenTofu:** each cluster root reads `hosts/`, `clusters/`, and `vswitches/` through [`tofu/modules/topology`](../tofu/modules/topology/README.md) (which enforces cross-file rules and derives networks and VM settings), then renders each VM's Talos machine config through [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) with patches from `talos/<cluster>/patches/`.
 - **Ansible:** before an `autark8s host` play (unless `ANSIBLE_INVENTORY` is set), the CLI validates `topology/`, the rules between its files, and the settings the hosts use (`admins`, `trust`, `dns`, `observability`), and writes a temporary inventory, deleted after the run. Each host gets its resolvers and the network settings of every cluster that lists it. Trust roots, admin keys, the ingest URL and the default resolvers come from `autark8s.yaml`. The project's `group_vars` and `host_vars` in `ansible/inventory/` are linked beside it (`cli/internal/ansible/`).
   - **The plays of one command read the project once** (`ansible.Hold`), and the real run gets the inventory of the dry run. Before it, the command compares every file it read, the names in the folders of `topology/`, and everything under `group_vars` and `host_vars`, and refuses when one is not what it was. It leaves out no name there: which file Ansible loads follows from its neighbours too, as an empty folder `all/` wins over `all.yml`.
-  - **An edit while a play runs is not caught.** Ansible reads `group_vars` and `host_vars` from the project itself, after the comparison.
+  - **An edit while a play runs is not caught.** Ansible reads `group_vars` and `host_vars` from the project itself, after the comparison. **Rejected:** a private copy of both folders for the two runs, built only for an edit made in that time.
   - **`host replace-drive` compares before its first write only.** Filling a drive takes many plays over hours, and stopping between two of them for an edit would leave the drive half filled.
   - **Not compared:** `ansible.cfg`, the collections, and an inventory of the person's own.
   - **No arguments for Ansible:** the host commands refuse anything after `--`. An argument could override any variable past what the dry run showed, and would tie an adopter to the tool behind the command. A variable goes in the project's `host_vars` or `group_vars`, which are committed and compared; the way to a host, such as a jump host, in the operator's `~/.ssh/config`, as it differs per person and serves every command that uses `ssh`.

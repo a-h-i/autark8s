@@ -127,4 +127,4 @@
 ### Two servers are rented once iteration 1 works
 
 - **Decided (the maintainer, 2026-12-31):** at about €17 to 21 a month each, plus an extra public IP each. The exact price goes to the maintainer before anything is ordered. Whether the model can have an extra IP is checked then too.
-- **Why:** a real path shows the MTU, the speed and what a provider filters, while there is still time to change the design. [The lab](../remote-test-servers/README.md) plans to rent two anyway.
+- **Why:** a real path shows the MTU, the speed and what a provider filters, while there is still time to change the design.

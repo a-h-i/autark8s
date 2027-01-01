@@ -22,8 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-// The acceptance tests of design/plans/dns-provider-commands/iterations/6-cluster-dns-add-scenarios.md, whose cluster "demo" is
-// ci here.
+// The acceptance tests of `cluster dns add`: a zone for the cluster ci, with its writer when the cluster has none.
 
 var secretValues = []string{firstID, firstToken, secondID, secondToken, projectID, dnstest.Credential}
 
