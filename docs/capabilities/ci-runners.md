@@ -31,7 +31,6 @@ Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted r
 - **A runner set** is one size of runner, with a name a workflow puts in `runs-on`. ARC keeps between its least and its most runners, and starts one pod per job.
 - **Two sets to start from:** `autark8s-ci-lite`, 4 GiB, for jobs that only build or check, and `autark8s-ci-heavy`, 10 GiB, for test suites and other heavy jobs. They are starter files: resize them, rename them, remove one, or add sets of your own ([Runner sets](#runner-sets)).
 - **Every set** registers with the same organisation or repository, and runs on the nodes of the `runners` pool (`autark8s.org/pool: runners`, [Topology](../project/topology.md#node_poolspool)).
-
 - **Root in a job is an ordinary user on the node.** The runner pods and BuildKit run in [user namespaces](#user-namespaces).
 
 ## 1. Add the parts to the cluster
@@ -126,7 +125,7 @@ node_pools:
 
 **An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. A build step that gives a file such an ID says `Invalid argument`. A pull says `failed to Lchown`, with a hint about `/etc/subuid` that doesn't apply here. Rebuild the image with lower IDs, or take what runs it, the runner set or BuildKit, out of the user namespace, as below.
 
-**A job that can't run in a user namespace** needs its runner set back in the node's. Add this to the set's own `kustomization.yaml`, under `patches`:
+**A job that can't run in a user namespace** (including one that needs `hostPID`, `hostIPC`, `hostNetwork`, or `volumeDevices`) needs its runner set back in the node's; for those fields, add this patch and then set the field in the set's pod template. Add this to the set's own `kustomization.yaml`, under `patches`:
 
 ```yaml
 - target:
@@ -147,7 +146,7 @@ node_pools:
         privileged: true
 ```
 
-The other sets stay as they are. For BuildKit, add this under `patches` in `buildkit/kustomization.yaml`:
+Leave the init container `writable-sys` as it is. The other sets stay as they are. For BuildKit, add this under `patches` in `buildkit/kustomization.yaml`:
 
 ```yaml
 - target:
