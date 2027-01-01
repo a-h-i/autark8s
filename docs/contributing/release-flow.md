@@ -34,7 +34,7 @@ Release versions are decoupled from GitHub milestones. Milestones track outcomes
 
 ### A note is a file
 
-Each note is its own YAML file in `docs/releases/unreleased/`, added in the same change. The file name is free text that names the change and ends in `.yaml`; no pull request number. A cherry-pick of the change brings its file and nothing else, so a backport never conflicts in the notes. [changie](https://changie.dev), configured in `.changie.yaml`, collects the files into the release's notes.
+Each note is its own YAML file in `docs/releases/unreleased/`, added in the same change. The file name is free text that names the change and ends in `.yaml`; no pull request number. A [backport](#8-backporting-a-fix) brings the file into the release branch's `unreleased/`, so a new note never conflicts. [changie](https://changie.dev), configured in `.changie.yaml`, collects the files into the release's notes.
 
 ```yaml
 component: Breaking
@@ -285,7 +285,7 @@ The newest minor line's patches are released from `main` until a breaking change
 ## 8. Backporting a fix
 
 1. **Label the `main` pull request** `backport/vX.Y` when its fix belongs in the line's next patch, before or after it is merged. Not for the newest line while its patches are [fast-forwards](#a-patch-by-fast-forward): the next patch has the fix already.
-2. **Once it is merged, the backport workflow opens the pull request into `release/vX.Y`.** `.github/workflows/backport.yaml` cherry-picks the `main` commit with `git cherry-pick -x`, onto a branch `backport/<number>-to-release/vX.Y` from `release/vX.Y`, and opens the pull request under the same title. It comments on the `main` pull request with a link to it.
+2. **Once it is merged, the backport workflow opens the pull request into `release/vX.Y`.** `.github/workflows/backport.yaml` cherry-picks the `main` commit with `git cherry-pick -x` and `merge.directoryRenames=false`, onto a branch `backport/<number>-to-release/vX.Y` from `release/vX.Y`, and opens the pull request under the same title. It comments on the `main` pull request with a link to it.
    - **It uses the release GitHub App's token,** with `contents: write` and `pull-requests: write`, so the pull request's CI runs as on a pull request into `main`.
    - **A label added after the merge** backports to that label's line only.
    - **A pull request from a fork gets no backport:** its run has no secrets. Backport it by hand.
@@ -295,10 +295,10 @@ The newest minor line's patches are released from `main` until a breaking change
    ```sh
    git fetch origin
    git switch -c fix/<summary> origin/release/vX.Y
-   git cherry-pick -x <main-commit>
+   git -c merge.directoryRenames=false cherry-pick -x <main-commit>
    ```
 
-   `-x` adds `(cherry picked from commit <main-commit>)` to the message. Then open the pull request into `release/vX.Y`:
+   `-x` adds `(cherry picked from commit <main-commit>)` to the message. `merge.directoryRenames=false` keeps a new release note in `unreleased/`: a branch that has prepared a patch moved its notes away, which Git otherwise takes for a renamed folder and reports as a conflict. Then open the pull request into `release/vX.Y`:
 
    ```sh
    git push -u origin fix/<summary>
