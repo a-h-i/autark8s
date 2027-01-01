@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  It wrote every role's talosconfig to one file, so `--role os:reader` left an open shell's `TALOSCONFIG` with the reader's rights. Now a file with other roles is named after them, such as `talosconfig-reader`, beside the admin's `talosconfig`. The command prints the path, as before.
+custom:
+  Title: |-
+    `autark8s cluster talosconfig --role` no longer replaces the admin's talosconfig.

@@ -1234,7 +1234,7 @@ Make a talosconfig and print its path
 
 **Synopsis**
 
-Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path. When it fails, it prints `/dev/null` in place of the path, so `talosctl` given it reaches no cluster.
+Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path. With other roles than the default, the file is named after them, such as `talosconfig-reader`, and the admin's stays as it is. When it fails, it prints `/dev/null` in place of the path, so `talosctl` given it reaches no cluster.
 
 It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
 

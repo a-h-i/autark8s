@@ -163,8 +163,6 @@ new_pod_ran() {
 
   eventually 180 worker_ready
   cp "$(there autark8s cluster talosconfig small --role os:etcd:backup)" "$runtime/backup"
-  # The admin's again: both roles have one file.
-  talosconfig=$(there autark8s cluster talosconfig small)
   opens_backup true
   before=$backup
   write_more &
