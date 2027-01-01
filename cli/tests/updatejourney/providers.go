@@ -19,7 +19,7 @@ const earlier = "0.0.1"
 const platformProvider = `(?:siderolabs/talos|dmacvicar/libvirt|carlpett/sops)"`
 
 var (
-	requiredVersion = regexp.MustCompile(`(source\s*=\s*"` + platformProvider + `\s*version\s*=\s*)"[^"]*"`)
+	requiredVersion = regexp.MustCompile(`(source\s*=\s*"` + platformProvider + `(?:\s|#[^\n]*\n)*version\s*=\s*)"[^"]*"`)
 	lockedEntry     = regexp.MustCompile(`(?ms)^(provider "registry\.opentofu\.org/` + platformProvider + ` \{\n).*?^\}$`)
 )
 
