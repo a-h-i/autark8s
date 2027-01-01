@@ -1,6 +1,6 @@
 # 3 · Steps that go on: scenarios
 
-Status: draft
+Status: approved 2027-01-01, by the line lead under the mandate in [#2249](https://github.com/a-h-i/autark8s/issues/2249)
 
 When a step of `cluster sync` fails, only what needs it is held, and the rest goes on. The end of the output says what was done, what failed and why, what was held and by what, and how to go on.
 
@@ -72,34 +72,7 @@ Given a sync that changes VMs and deletes a record the cluster no longer wants. 
 
 **Held by:** a command test.
 
-### 5. A host that is not set up holds only what needs it
-
-Given a new control plane on `host-4`, whose API proxy is not set up, and a file to write. When I run sync, then the list says so before the question, and my yes writes the file alone:
-
-```text
-ci: 3 changes, 2 of them held
-
- 1. Files: 1 written
- 2. DNS: change api.ci.infra.example.com A to 203.0.113.6, 203.0.113.7, from 203.0.113.6    HELD by host-4
- 3. Machines                                                                                HELD by host-4
-      make cp-2 on host-4
-
-host-4 is not set up for ci: its API proxy is missing
-  run `autark8s host configure host-4`, then sync again
-
-What needs a step that fails is held, and the rest goes on.
-make the other changes to ci? [y/N]
-```
-
-- Sync exits 1 after it, since a change is left. Where every change is held, it asks nothing and exits 1.
-- Sync looks only at a host that gets a VM or comes into the API's record. A host that a control plane leaves holds nothing, though its proxy is still to be removed.
-- Only what a VM or the API needs counts as missing: libvirt and its pools, the bridge, the firewall and the API proxy. An older Alloy holds nothing.
-- A host where the look itself fails holds the same steps, with the reason.
-- Sync changes nothing on a host.
-
-**Held by:** a command test, unit tests for what counts as missing, and live.
-
-### 6. A record that is no plain record any more stays
+### 5. A record that is no plain record any more stays
 
 Given a record with the cluster's marker that someone turned into an alias at the provider, and that the cluster no longer wants. When I run sync, then the list says that the marker goes and the record stays. After my yes only the marker is gone, and the next sync has nothing to change.
 
@@ -125,15 +98,13 @@ Given a record with the cluster's marker that someone turned into an alias at th
 ## Live proof
 
 - **Scenario 3, in `tests/e2e/run upgrade`:** a new step between `cutoff` and `carried` runs a sync with a file to write, and kills `talosctl` during the upgrade. The file is written, the patch is on no node, sync exits 1, and its end names both commands. `carried` then finishes as today.
-- **Scenario 5, in `tests/e2e/run move`:** a sync with `--apply` runs before `host configure` of the new host. It exits 1 and names that command, the API's record is unchanged and there is no new VM. After `host configure` the stage goes on as today, and its last syncs show that the host the control plane left holds nothing.
 
 **Not shown live:** a DNS server that lists its records and refuses a change. The dev platform's key may do both, and a server that is off ends the sync at the read.
 
 ## Left out
 
-- **A host that OpenTofu can't reach,** such as one without libvirt. Its plan fails, so the sync ends before the question, as today. Iteration 5 makes the plan after the host is set up.
-- **A second look at the hosts just before a step.** The one before the question counts.
-- **Setting up a host,** commit, push and branches, which come with their own iterations.
+- **A look at whether the hosts are set up.** Iteration 5 sets them up as a step. Until then the runbooks run `host configure` first.
+- **Commit, push and branches,** which come with their own iterations.
 
 ## Also in this iteration
 
@@ -141,4 +112,4 @@ Given a record with the cluster's marker that someone turned into an alias at th
 
 ## Read one by one
 
-1, 4 and 5: a mistake there tells the operator that something was done when it was not, deletes a name that is still in use, or points the API's name at a host that does not answer.
+1 and 4: a mistake there tells the operator that something was done when it was not, or deletes a name that is still in use.
