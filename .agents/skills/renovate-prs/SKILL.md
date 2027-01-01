@@ -69,7 +69,7 @@ The tick starts the `renovate` workflow (`.github/workflows/renovate.yaml`). Wai
    - Never re-run jobs on an old base.
    - **Otherwise** the bump caused it: find the cause.
 
-Then one verdict each, commented on the pull request with the head commit it read (`gh pr view <n> --json headRefOid`) and the versions.
+Then one verdict each, commented on the pull request with the head commit it read (`gh pr view <n> --json headRefOid`) and the versions. Comment again only when the head, the verdict or its reason changed.
 
 | Verdict   | When                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -82,10 +82,10 @@ Then one verdict each, commented on the pull request with the head commit it rea
 **When the head is no longer the one an earlier verdict or proof names,** compare the two:
 
 ```sh
-git fetch origin main <old> <new> && git range-diff origin/main <old> <new>
+git fetch origin main <old> <new> && git range-diff --creation-factor=100 origin/main <old> <new>
 ```
 
-When no version changed, the notes and the proof still hold: read what the comparison shows, and comment the verdict again with the new head. When one did, assess it, and prove it, from the start.
+Read what it shows, and a commit it marks `<` or `>` with `git show`. When no version, digest or checksum changed, the notes still hold, and so does a proof that passed: comment the verdict again with the new head. When one did, assess it, and prove it, from the start.
 
 ## 3. Fix
 
@@ -104,12 +104,12 @@ Run the proof `docs/contributing/live-proofs.md` names for what the dependency r
 
 When no machine can run it, comment why and what would. Then:
 
-- **Renovate's Kubernetes patch** (the `kubernetes` group in `renovate.json`, which skips the 3-day wait) never merges without a cluster run that passed. Mark it **wait**: the next run tries again. Only a run that fails because of the patch itself makes it a **fix** or a **hold**.
+- **A Kubernetes patch** (the `kubernetes` group in `renovate.json`, which skips the 3-day wait) never merges without a cluster run that passed. Mark it **wait**: the next run tries again. Only a run that fails because of the patch itself makes it a **fix** or a **hold**. One that step 8 opened into a release line gets no auto merge until then, and no `--waiting`: `open` takes it up.
 - **Any other bump** is treated as proven by its checks alone; the report says so.
 
 ## 5. Merge
 
-Only a pull request whose verdict is **merge**, as `docs/contributing/merging.md` says, with the commit its verdict names as `--match-head-commit`. A pending required check counts as a failing one.
+Only a pull request whose verdict is **merge**, as `docs/contributing/merging.md` says, with the commit its verdict names as `--match-head-commit`. A pending required check is not green yet.
 
 - **Never turn on auto merge for a branch of Renovate's.** It stays on when Renovate force-pushes, and merges versions nobody read. Wait for the checks in the run, or mark it **wait**.
 - **When GitHub refuses because the head moved,** go back to step 2.
@@ -171,7 +171,7 @@ git -C ../deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
 3. Push the branch: `git -C ../deps-vX.Y push -u origin fix/<dependency>-<version>-vX.Y`.
 4. Open it into the line: `gh pr create --base release/vX.Y --head fix/<dependency>-<version>-vX.Y`, titled as the commit. The description's first lines say what upstream fixed, with a link to its notes or advisory, why this line needs it, and why it is not a cherry-pick from `main`. Labels: the `area/` label, `agent/renovate`, and `security` for a vulnerability.
 5. Prove it as step 4 says, from this branch, and comment the command and its result on the pull request.
-6. Once its review has ended (`docs/contributing/merging.md`), enable auto merge to merge after CI passes. Turn it off before pushing to the branch again.
+6. Once its review has ended (`docs/contributing/merging.md`), and a Kubernetes patch has its proof, enable auto merge to merge after CI passes. Turn it off before pushing to the branch again.
 
 Remove the worktree once its pull requests are open.
 
@@ -181,7 +181,7 @@ Comment and record as `.agents/review-boards/scopes.md` ("The record") says. The
 
 - `merged`, with the dependency and its versions;
 - `ready for the maintainer`, with the proof run or why there is none. Name it with `--waiting` too;
-- `waits`, and on what. Name it with `--next-run '<n>=<on what, and why>'` when a later run can settle it: a proof, checks, a rebase. Use `--waiting` when only a person can, as that starts no run;
+- `waits`, and on what. Name it with `--next-run '<n>=<on what, and why>'` when it is Renovate's and a later run can settle it: a proof, checks, a rebase, another pull request that lands first. Use `--waiting` for the rest and for what only a person can settle: it starts no run;
 - `held`, with its issue;
 - `backport/vX.Y`, or `backport by hand`;
 - `into release/vX.Y`, for one the run opened into a line;

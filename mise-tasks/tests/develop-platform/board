@@ -470,6 +470,17 @@ began() {
   [ "$(cat "$GH/body.md")" = 'An older body.' ]
 }
 
+@test "refuses a wait for the next run on a pull request that is not the author's, or that also waits for a person, and writes nothing" {
+  echo '[{"number":21,"title":"a","labels":[]}]' >"$GH/authored.json"
+  board record test-board bumps --run https://example.test/1 --next-run '21=CI' --next-run '50=CI'
+  [ "$status" -eq 1 ]
+  [ "$output" = "board: --next-run takes an open pull request of app/bot, not #50" ]
+  board record test-board bumps --run https://example.test/1 --next-run '21=CI' --waiting '21=the maintainer'
+  [ "$status" -eq 1 ]
+  [ "$output" = "board: #21 is given to both --waiting and --next-run" ]
+  [ "$(cat "$GH/body.md")" = 'An older body.' ]
+}
+
 @test "a branches scope gives the branches that match its pattern" {
   printf '%s\n' main release/v0.2 feat/x release/v0.1 >"$GH/branches"
   board work test-board lines

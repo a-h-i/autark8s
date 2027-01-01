@@ -65,7 +65,7 @@ open before it reaches its limit of open ones.
   on the dashboard, across runs and scopes, until it is closed or a run gives it
   with nothing after the `=`.
 - --next-run is a --waiting for what the scope's next run can settle itself, such
-  as a proof or a rebase, on a pull request of an authored scope. From its second
+  as a proof or a rebase, on an open pull request of an authored scope. From its second
   night on, every `record` of that scope prints that the maintainer is to be told.
 
 The dashboard's body is written by this script only. Its state is the JSON in
@@ -349,6 +349,20 @@ def still_waiting(waiting, named):
     return kept
 
 
+def check_next_run(args, name, scope):
+    """Refuses a wait for the next run that the scope's next run would not be given."""
+    if scope.get("kind", name) != "authored":
+        sys.exit(f"board: --next-run is for a scope of one author's pull requests, not {name!r}")
+    opened = {str(item["number"]) for item in authored_prs(scope)}
+    for_someone = {pair.split("=", 1)[0] for pair in args.waiting}
+    for pair in args.next_run:
+        number = pair.split("=", 1)[0]
+        if number not in opened:
+            sys.exit(f"board: --next-run takes an open pull request of {scope['author']}, not #{number}")
+        if number in for_someone:
+            sys.exit(f"board: #{number} is given to both --waiting and --next-run")
+
+
 def named_waits(args, waiting):
     """What this run names as waiting. One for the next run keeps the day it began to wait for one."""
     named = {}
@@ -438,8 +452,8 @@ def work(board, name, scope, _):
 
 def record(board, name, scope, args):
     kind = scope.get("kind", name)
-    if args.next_run and kind != "authored":
-        sys.exit(f"board: --next-run is for a scope of one author's pull requests, not {name!r}")
+    if args.next_run:
+        check_next_run(args, name, scope)
     run = {"run": args.run, "date": datetime.date.today().isoformat(), "stopped": args.stopped}
     run["read"], run["queued"] = args.read or "", ""
     state = read_state(board)
