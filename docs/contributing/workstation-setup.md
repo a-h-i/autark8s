@@ -13,13 +13,13 @@ What a machine needs to work on this repo, beyond what an adopter's needs. It ne
 
 ## What to run
 
-| Command                | Runs                                                                                                                             |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `mise run check`       | Every task tagged `check`: `autark8s check` on the platform and on the fixture projects, the checks of this repo and the linters |
-| `mise run test`        | The script tests, the unit tests and the integration tests                                                                       |
-| `mise run unit:<area>` | One area's unit tests, held to its minimum coverage (`mise tasks` lists the areas)                                               |
-| `mise run pre-push`    | The first two in parallel. The pre-push hook and CI run the same, and replay what passed before on the same inputs               |
-| `mise run format`      | The formatters. The pre-commit hook and the `format` check refuse what it would change                                           |
+| Command                | Runs                                                                                                                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mise run check`       | Every task tagged `check`: `autark8s check` on the platform and on the fixture projects, the checks of this repo and the linters                                                                                                                                |
+| `mise run test`        | The script tests, the unit tests (including `unit:cli-race`, which needs a C compiler) and the integration tests                                                                                                                                                |
+| `mise run unit:<area>` | One area's unit tests, held to its minimum coverage (except `unit:cli-race`; `mise tasks` lists the areas)                                                                                                                                                      |
+| `mise run pre-push`    | The first two in parallel. The pre-push hook runs the same without `unit:cli-race`, the package publishing tests, `snapshot-containers` and `upgrade-containers` ([testing.md](testing.md#2-where-they-run)). Both replay what passed before on the same inputs |
+| `mise run format`      | The formatters. The pre-commit hook and the `format` check refuse what it would change                                                                                                                                                                          |
 
 `mise tasks` lists the rest, each with what it does. [testing.md](testing.md#2-where-they-run) says where each runs.
 

@@ -32,7 +32,7 @@ A change to the dev platform's own code is proven on a source build ([live-proof
    dnf --refresh repoquery --repo 'autark8s*' autark8s-dev
    ```
 
-5. **Upgrade the machines that run it,** as [the dev platform's README](../../dev-platform/README.md) says. On the test rig, ask the other sessions first ([live-proofs.md](live-proofs.md)): the upgrade restarts the network daemon and each user's engine.
+5. **Upgrade the machines that run it,** as [the dev platform's README](../../dev-platform/README.md#a-new-version) says. On the test rig, ask the other sessions first ([live-proofs.md](live-proofs.md)): the upgrade restarts the network daemon and each user's engine.
 
 ## 4. A local build is not a release
 
