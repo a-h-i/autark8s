@@ -133,6 +133,20 @@ findings() {
   [[ $output == *"example.org/app:1.2.0-rootless: 1.2.1-rootless clears CVE-1"* ]]
 }
 
+@test "a pattern or a renovate.json that can't be read fails the lookup, and is not taken for no newer image" {
+  findings app:1.2.0 CVE-1:CRITICAL:9
+  findings app:1.2.1
+  printf '%s\n' 1.2.0 1.2.1 >"$TAGS"
+  printf '%s\n' '{"packageRules": [{"matchDepNames": ["example.org/app"], "allowedVersions": "/[/"}]}' >"$BATS_TEST_TMPDIR/renovate.json"
+  run "$scan" example.org/app:1.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"example.org/app:1.2.0: its newest tag can't be looked up: jq: error"*"Regex failure"* ]]
+  echo 'not json' >"$BATS_TEST_TMPDIR/renovate.json"
+  run "$scan" example.org/app:1.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"example.org/app:1.2.0: its newest tag can't be looked up: jq: "* ]]
+}
+
 # A repository with a fixture that has no cluster, the bridge, and the drivers in DRIVERS; oras lists the tags in $TAGS_<driver>.
 listing_repo() {
   local d

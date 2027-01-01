@@ -170,7 +170,7 @@ newest() {
   prefix=${BASH_REMATCH[1]} version=${BASH_REMATCH[2]} suffix=${BASH_REMATCH[4]}
   allowed=$(jq -r --arg name "${repository#docker.io/}" '
     [.packageRules[]? | select(.allowedVersions and (.matchDepNames // [] | index($name))) | .allowedVersions][0] // ""' \
-    "$repo/renovate.json")
+    "$repo/renovate.json") || return 1
   # Docker Hub's short names.
   [[ $repository == */* ]] || repository=library/$repository
   [[ ${repository%%/*} == *.* ]] || repository=docker.io/$repository
@@ -180,7 +180,7 @@ newest() {
   # A pattern with ! before it names what is not allowed. A chart can add the suffix, so a pattern may be for the tag without it.
   tags=$(jq -Rr --arg allowed "$allowed" --arg suffix "$suffix" '
     ($allowed | ltrimstr("!") | ltrimstr("/") | rtrimstr("/")) as $pattern
-    | select(any(., rtrimstr($suffix); test($pattern)) != ($allowed | startswith("!")))' <<<"$tags")
+    | select(any(., rtrimstr($suffix); test($pattern)) != ($allowed | startswith("!")))' <<<"$tags") || return 1
   while IFS= read -r tag; do
     [[ $tag =~ ^([^0-9]*)([0-9]+(\.[0-9]+)+)(.*)$ ]] || continue
     [[ ${BASH_REMATCH[1]} == "$prefix" && ${BASH_REMATCH[4]} == "$suffix" && ${BASH_REMATCH[2]%%.*} == "${version%%.*}" ]] || continue
@@ -201,7 +201,7 @@ judge() {
   high=$(grep -c '^HIGH ' "$out" || true)
   if ((critical)); then
     if ! new=$(newest "$image" 2>"$out.err"); then
-      echo "$name: its tags can't be listed: $(tail -n 1 "$out.err")" >"$out.bad"
+      echo "$name: its newest tag can't be looked up: $(tail -n 1 "$out.err")" >"$out.bad"
     elif [[ -n $new ]]; then
       if scan "${name%:*}:$new" "$out.new"; then
         cleared=$(comm -23 <(grep '^CRITICAL ' "$out") <(grep '^CRITICAL ' "$out.new" || true) | cut -d' ' -f2 | paste -sd, -)
