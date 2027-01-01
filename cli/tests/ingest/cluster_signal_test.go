@@ -19,12 +19,13 @@ func TestASignalAddedBeforeTheClusterCanSendIsKept(t *testing.T) {
 	project := newIngestProject(t, []string{"mon", "ci"})
 	for name, c := range map[string]struct {
 		given func(*testing.T, ingestProject)
-		names []string
-		ready func(*testing.T, ingestProject)
+		// said is what the command says, and synced what the sync after it does.
+		said, synced []string
+		ready        func(*testing.T, ingestProject)
 	}{
 		"no ingest": {
 			func(t *testing.T, p ingestProject) { p.givenCredential(t, "ci") },
-			[]string{"ci runs no Alloy", "autark8s observability set"},
+			[]string{"ci runs no Alloy", "autark8s observability set"}, nil,
 			func(t *testing.T, p ingestProject) {
 				p.must(t, "observability", "set", "--cluster", "mon", "--apply")
 			},
@@ -33,7 +34,7 @@ func TestASignalAddedBeforeTheClusterCanSendIsKept(t *testing.T) {
 			func(t *testing.T, p ingestProject) {
 				p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
 			},
-			[]string{"ci runs no Alloy", project.credential("ci"), "autark8s secret new --k8s-secret alloy/alloy-ingest"},
+			nil, []string{"ci runs no Alloy", project.credential("ci"), "autark8s secret new --k8s-secret alloy/alloy-ingest"},
 			func(t *testing.T, p ingestProject) {
 				p.givenCredential(t, "ci")
 				p.must(t, "cluster", "sync", "ci", "--files-only")
@@ -45,7 +46,8 @@ func TestASignalAddedBeforeTheClusterCanSendIsKept(t *testing.T) {
 			p := project.copied(t)
 			c.given(t, p)
 			p.listByHand(t, "ci", []any{"metrics"})
-			saysAll(t, p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply"), c.names...)
+			saysAll(t, p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply"), c.said...)
+			saysAll(t, p.syncs(t, "ci"), c.synced...)
 			p.lists(t, "ci", "metrics", "logs")
 			p.runs(t, "ci", noAlloy)
 			c.ready(t, p)
@@ -160,7 +162,7 @@ func TestSignalListSaysOnceThatNoIngestMeansNothingIsSent(t *testing.T) {
 }
 
 // Scenario 9: a hand edit still does the same.
-func TestAHandEditOfTheSignalsGivesTheFilesTheCommandWrites(t *testing.T) {
+func TestAHandEditOfTheSignalsGivesTheFilesTheCommandGives(t *testing.T) {
 	t.Parallel()
 	project := newSendingProject(t)
 	for name, c := range map[string]struct {
@@ -176,6 +178,7 @@ func TestAHandEditOfTheSignalsGivesTheFilesTheCommandWrites(t *testing.T) {
 			t.Parallel()
 			command, byHand := project.copied(t), project.copied(t)
 			command.must(t, append(append([]string{"cluster", "signal"}, c.args...), "--apply")...)
+			command.syncs(t, "ci")
 			byHand.listByHand(t, "ci", c.list)
 			command.runs(t, "ci", c.runs)
 			byHand.runs(t, "ci", c.runs)
@@ -194,33 +197,12 @@ func (p ingestProject) applied(t *testing.T) map[string]string {
 	return files
 }
 
-func TestASignalChangeGivesTheWarningsOfASync(t *testing.T) {
-	t.Parallel()
-	p := newSendingProject(t)
-	disks := func(disks map[string]any) {
-		p.edit(t, topology("ci"), func(c map[string]any) {
-			nodes := c["node_pools"].(map[string]any)["controlplane"].(map[string]any)["nodes"].(map[string]any)
-			node := nodes["ci-cp-1"].(map[string]any)
-			node["data_disks"] = disks
-			if disks == nil {
-				delete(node, "data_disks")
-			}
-		})
-	}
-	disks(map[string]any{"data": map[string]any{"gib": 20}})
-	p.must(t, "cluster", "sync", "ci", "--files-only")
-	disks(nil)
-	p.unchanged(t, func() {
-		saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "audit"), "this removes TopoLVM from ci", "make sure no valuable data is left")
-	})
-}
-
 func TestASignalNamedTwiceOrNotListedIsSaidAndPasses(t *testing.T) {
 	t.Parallel()
 	p := newSendingProject(t)
 	saysAll(t, p.must(t, "cluster", "signal", "add", "ci", "metrics", "traces", "traces", "--apply"), "ci lists metrics already")
 	p.lists(t, "ci", "metrics", "logs", "audit", "traces")
-	saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "logs", "--apply"), "it would list metrics, audit, traces")
+	saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "logs", "--apply"), "metrics, logs, audit, traces -> metrics, audit, traces")
 	p.unchanged(t, func() {
 		saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "logs", "--apply"), "ci does not list logs", "nothing changed")
 	})
@@ -290,15 +272,67 @@ func TestASignalChangeRefusesAMisspeltDataDiskAndPlansNoRemoval(t *testing.T) {
 	}
 }
 
-func TestASignalWhoseFilesCannotFollowLeavesTheTopologyAsItWas(t *testing.T) {
+func TestASyncWhoseFilesCannotFollowChangesNothing(t *testing.T) {
 	t.Parallel()
 	p := newSendingProject(t)
 	writeFile(t, p.path("kubernetes/settings/kustomization.yaml"), "kind: Kustomization\nresources: bad\n")
-	for _, args := range [][]string{{"signal", "add", "ci", "traces", "--apply"}, {"sync", "ci", "--files-only"}} {
-		p.unchanged(t, func() {
-			if out, err := p.says(t, noTerminal(), append([]string{"cluster"}, args...)...); err == nil || !strings.Contains(err.Error(), "kubernetes/settings/kustomization.yaml") {
-				t.Errorf("%v: %v\n%s", args, err, out)
-			}
-		})
+	p.must(t, "cluster", "signal", "add", "ci", "traces", "--apply")
+	p.unchanged(t, func() {
+		if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only"); err == nil || !strings.Contains(err.Error(), "kubernetes/settings/kustomization.yaml") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+}
+
+func TestASyncNamesWhatGoesWithAlloyBeforeItAsks(t *testing.T) {
+	t.Parallel()
+	p := newSendingProject(t)
+	p.must(t, "cluster", "signal", "remove", "ci", "metrics", "logs", "audit", "--apply")
+	_, before := p.agree(t, question, "cluster", "sync", "ci")
+	saysAll(t, before, "this removes Alloy from ci: it sends nothing, and its alert rules are no longer synced\n")
+}
+
+// It stays serial: it changes PATH.
+func TestASignalChangeWritesTheTopologyFileAloneAndRunsNoTool(t *testing.T) {
+	p := newSendingProject(t)
+	p.edit(t, "autark8s.yaml", func(s map[string]any) {
+		dns := s["dns"].(map[string]any)
+		dns["providers"] = map[string]any{"public": map[string]any{"driver": "recorded", "credentials": "dns/public.sops.yaml"}}
+		dns["infra"].(map[string]any)["provider"] = "public"
+	})
+	ran := filepath.Join(t.TempDir(), "ran")
+	for _, tool := range []string{"sops", "tofu", "autark8s-dns-recorded"} {
+		stubTool(t, tool, "#!/bin/sh\necho "+tool+" >>"+ran+"\nexit 1\n")
+	}
+	for _, c := range []struct{ change, signal, list string }{
+		{"add", "traces", "metrics, logs, audit -> metrics, logs, audit, traces"},
+		{"remove", "audit", "metrics, logs, audit, traces -> metrics, logs, traces"},
+	} {
+		before := projectTree(t, p.root)
+		out, err := p.says(t, yes(), "cluster", "signal", c.change, "ci", c.signal)
+		want := "\nci: 1 change\n\n 1. Topology: what ci sends, in topology/clusters/ci.yaml\n      " + c.list + "\n\n" +
+			"make this change to ci? [y/N] changed topology/clusters/ci.yaml\n" +
+			"next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push\n"
+		if err != nil || out != want {
+			t.Errorf("%s: %v, says:\n%s\nwant:\n%s", c.change, err, out, want)
+		}
+		after := projectTree(t, p.root)
+		if before[p.path(topology("ci"))] == after[p.path(topology("ci"))] {
+			t.Errorf("%s: the topology file is as it was", c.change)
+		}
+		delete(before, p.path(topology("ci")))
+		delete(after, p.path(topology("ci")))
+		if !maps.Equal(before, after) {
+			t.Errorf("%s: a file beside the topology file changed", c.change)
+		}
+	}
+	if raw, err := os.ReadFile(ran); err == nil {
+		t.Errorf("ran %s", raw)
+	}
+	if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only"); err == nil {
+		t.Errorf("a sync runs none of the tools either:\n%s", out)
+	}
+	if _, err := os.Stat(ran); err != nil {
+		t.Errorf("a sync runs none of the tools either: %v", err)
 	}
 }

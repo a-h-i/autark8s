@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
@@ -26,8 +25,6 @@ const (
 	alloy = "../../../autark8s/controllers/alloy"
 )
 
-var outside = project.Ingest{URL: "https://ingest.example.com"}
-
 // sending is a project whose cluster ci sends the signals, with the files given by their path.
 func sending(t *testing.T, signals string, files map[string]string) string {
 	t.Helper()
@@ -35,7 +32,9 @@ func sending(t *testing.T, signals string, files map[string]string) string {
 	// No tool can be found, so a test fails where one is run.
 	t.Setenv("PATH", t.TempDir())
 	all := map[string]string{
-		"autark8s.yaml": "observability: { ingest: { url: https://ingest.example.com } }\n",
+		"autark8s.yaml": "observability: { ingest: { url: https://ingest.example.com } }\nrepo: { url: \"ssh://git@git.example.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n",
+		"topology/hosts/host-1.yaml": "name: host-1\nregion: fsn1.hetzner\naddress: 192.0.2.1\nlibvirt_uri: qemu+ssh://root@192.0.2.1/system\nreserve_mib: 1024\n" +
+			"cpus: { exclusive: [], shared: [0] }\nhardware: { memory_mib: 8192 }\n",
 		ciFile: "name: ci\nid: 7\nrequirements: { data: internal }\ntalos_version: v1.15.0\nkubernetes_version: v1.37.4\nextensions: []\napi_hostname: k8s.example.com\nhosts: [host-1]\n" +
 			"node_pools: { cp: { role: controlplane, nodes: { ci-cp-1: { host: host-1, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 } } } }\n" +
 			"telemetry: { signals: " + signals + " }\n",
@@ -57,7 +56,7 @@ func sending(t *testing.T, signals string, files map[string]string) string {
 }
 
 // plan is the plan of a change of ci's signals, and what its run has saved by then.
-func plan(t *testing.T, root string, ingest project.Ingest, change func(*model.Cluster) (model.SignalChange, error)) (syncplan.Plan, *model.Saved) {
+func plan(t *testing.T, root string, change func(*model.Cluster) (model.SignalChange, error)) (syncplan.Plan, *model.Saved) {
 	t.Helper()
 	c, err := model.Open(root).WholeCluster("ci")
 	if err != nil {
@@ -67,8 +66,12 @@ func plan(t *testing.T, root string, ingest project.Ingest, change func(*model.C
 	if err != nil {
 		t.Fatal(err)
 	}
+	used, err := c.ResolveToEdit()
+	if err != nil {
+		t.Fatal(err)
+	}
 	saved := &model.Saved{}
-	p, err := syncplan.New(Signals(root, c, done, ingest, func(s model.Saved) { *saved = s }))
+	p, err := syncplan.New(Signals(c, done, used, func(s model.Saved) { *saved = s }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +117,7 @@ func TestAChangeOfSignalsIsOneStepThatWritesTheTopologyFileAlone(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := sending(t, c.was, nil)
 			before := contents(t, root)
-			p, saved := plan(t, root, outside, c.change)
+			p, saved := plan(t, root, c.change)
 			if got, want := p.List(), []string{" 1. Topology: what ci sends, in " + ciFile, "      " + c.line}; !slices.Equal(got, want) {
 				t.Errorf("lists %q, want %q", got, want)
 			}
@@ -140,12 +143,39 @@ func TestAChangeOfSignalsIsOneStepThatWritesTheTopologyFileAlone(t *testing.T) {
 	}
 }
 
-func TestSignalsThatAreAsStatedAlreadyAreNoChange(t *testing.T) {
-	root := sending(t, "[logs]", nil)
-	for what, change := range map[string]func(*model.Cluster) (model.SignalChange, error){"add": add("logs"), "remove": remove("audit")} {
-		if p, _ := plan(t, root, outside, change); p.Len() != 0 {
-			t.Errorf("%s: lists %q", what, p.List())
-		}
+func TestWhatIsSaidOfAChangeOfSignals(t *testing.T) {
+	const without = "repo: { url: \"ssh://git@git.example.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n"
+	for name, c := range map[string]struct {
+		settings string // empty states an ingest
+		change   func(*model.Cluster) (model.SignalChange, error)
+		changes  int
+		says     []string
+	}{
+		"a change":                              {"", add("traces"), 1, nil},
+		"two that are there":                    {"", add("logs", "metrics"), 0, []string{"ci lists logs, metrics already"}},
+		"one that is not there":                 {"", remove("audit"), 0, []string{"ci does not list audit"}},
+		"one that is there and one that is not": {"", add("logs", "traces"), 1, []string{"ci lists logs already"}},
+		"a change, without an ingest":           {without, remove("logs"), 1, []string{"ci runs no Alloy: the project states no ingest: state one with `autark8s observability set`"}},
+		"no change, without an ingest":          {without, add("logs"), 0, []string{"ci lists logs already"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{}
+			if c.settings != "" {
+				files["autark8s.yaml"] = c.settings
+				files[ciDerived] = "kind: Kustomization\nresources: []\n"
+			}
+			p, _ := plan(t, sending(t, "[metrics, logs]", files), c.change)
+			var says []string
+			for _, m := range p.Messages() {
+				if m.Warning || m.Stderr {
+					t.Errorf("%q is no information", m.Text)
+				}
+				says = append(says, m.Shown()...)
+			}
+			if p.Len() != c.changes || !slices.Equal(says, c.says) {
+				t.Errorf("%d changes, says %q; want %d and %q", p.Len(), says, c.changes, c.says)
+			}
+		})
 	}
 }
 
@@ -163,10 +193,18 @@ func TestAChangeOfSignalsThatCannotWorkIsRefusedBeforeTheQuestion(t *testing.T) 
 			map[string]string{ciOwn: "kind: Kustomization\nresources: [../../autark8s/controllers/alloy]\ncomponents: [\"../../autark8s/controllers/alloy/signals/a\\eb\"]\n"},
 			"telemetry.signals decides nothing here: ci lists Alloy itself in " + ciOwn + ": none is derived for it. To let it follow the ingest, take its Alloy entries out, list its signals, `telemetry: {signals: [a?b]}`, in topology/clusters/ci.yaml, and run `autark8s cluster sync ci`",
 		},
+		"tenants listed by hand, as v0.2 has them": {
+			map[string]string{
+				"autark8s.yaml":                               "observability: { ingest: { cluster: mon } }\nrepo: { url: \"ssh://git@git.example.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n",
+				"kubernetes/mon/apps/kustomization.yaml":      "kind: Kustomization\nresources: [lgtm]\n",
+				"kubernetes/mon/apps/lgtm/kustomization.yaml": "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\nconfigMapGenerator: [{ name: alertmanager-configs }]\n",
+			},
+			"this project lists its ingest's tenants by hand: ",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, _ := plan(t, sending(t, "[logs]", c.files), outside, remove("logs"))
-			if err := p.Preview(t.Context()); err == nil || err.Error() != c.want {
+			p, _ := plan(t, sending(t, "[logs]", c.files), remove("logs"))
+			if err := p.Preview(t.Context()); err == nil || !strings.HasPrefix(err.Error(), c.want) {
 				t.Errorf("got  %v\nwant %s", err, c.want)
 			}
 		})
@@ -175,7 +213,7 @@ func TestAChangeOfSignalsThatCannotWorkIsRefusedBeforeTheQuestion(t *testing.T) 
 
 func TestATopologyFileThatChangedSinceItWasReadIsNotOverwritten(t *testing.T) {
 	root := sending(t, "[logs]", nil)
-	p, _ := plan(t, root, outside, add("traces"))
+	p, _ := plan(t, root, add("traces"))
 	if err := p.Preview(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -189,10 +189,8 @@ func (p *Plan) planTenants() error {
 	if !there && !p.passwords.receives {
 		return nil
 	}
-	if there {
-		if err := refuseListedTenants(p.root, own); err != nil {
-			return err
-		}
+	if err := refuseListedTenants(p.root, own); err != nil {
+		return err
 	}
 	tenants, err := p.tenants()
 	if err != nil {
@@ -469,8 +467,20 @@ func grafanaPatch(tenants TenantSet) any {
 	}}}
 }
 
+// CheckTenants refuses a project whose ingest still lists its tenants by hand, which `autark8s update` moves. It reads the project alone.
+func CheckTenants(root string, ingest project.Ingest) error {
+	lgtm, err := receives(root, ingest, false)
+	if err != nil || !lgtm {
+		return err
+	}
+	return refuseListedTenants(root, ownKustomization(root, ingest.Cluster))
+}
+
 // refuseListedTenants refuses a project whose own kustomization of LGTM still makes the ConfigMap of the tenants' configs.
 func refuseListedTenants(root, own string) error {
+	if !exists(filepath.Join(root, own)) {
+		return nil
+	}
 	k, err := readOverlay(filepath.Join(root, path.Dir(own)))
 	if err != nil {
 		return err

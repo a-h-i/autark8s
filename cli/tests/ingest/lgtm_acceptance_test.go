@@ -552,6 +552,10 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 			if err != nil {
 				t.Fatalf("yes: %s", out)
 			}
+			if args[1] == "signal" {
+				p.hasNoFolder(t, "mon")
+				out = p.syncs(t, "mon")
+			}
 			p.hasFolder(t, "mon", out)
 			p.hasLines(t, "mon", 0, 0)
 		})
@@ -639,7 +643,11 @@ func TestLGTMAcceptanceTheFolderIsMine(t *testing.T) {
 			{"observability", "set", "--cluster", "mon", "--apply"},
 			{"cluster", "signal", "add", "mon", "traces", "--apply"},
 		} {
-			names(t, p.must(t, args...), `tempo-patch\.yaml`)
+			out := p.must(t, args...)
+			if args[1] == "signal" {
+				out = p.syncs(t, "mon")
+			}
+			names(t, out, `tempo-patch\.yaml`)
 			if _, now := p.filesOfMon(t); !maps.Equal(mine, now) {
 				t.Errorf("autark8s %s: the folder is not as I left it", strings.Join(args, " "))
 			}
