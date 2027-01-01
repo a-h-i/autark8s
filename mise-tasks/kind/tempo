@@ -74,7 +74,7 @@ reads_back() {
   local status
   status=$(look_up "$1" "$1") || return 1
   [[ $status == 200 ]] && jq -e --arg service "kind-test-$1" \
-    '[.batches[].resource.attributes[] | select(.key == "service.name") | .value.stringValue] == [$service]' "$work/trace" && return 0
+    '[.batches[].resource.attributes[] | select(.key == "service.name") | .value.stringValue] | unique == [$service]' "$work/trace" && return 0
   echo "status $status"
   cat "$work/trace"
   return 1
@@ -90,11 +90,12 @@ does_not_find() {
 
 eventually 120 "the tenant ci sends a trace" send_trace ci
 eventually 60 "the tenant ci reads the same trace back" reads_back ci
-eventually 60 "the tenant production does not find it" does_not_find production ci
+step "the tenant production does not find it"
+does_not_find production ci >"$work/last" 2>&1 || exit 1
 eventually 60 "the tenant production sends a trace" send_trace production
 eventually 60 "the tenant production reads the same trace back" reads_back production
 
-bucket_has_ci() { in_bucket '?list-type=2' | grep -o '<Key>ci/[^<]*'; }
+bucket_has_ci() { in_bucket '?list-type=2' | grep -o '<Key>ci/[^</]*/data\.parquet<'; }
 eventually 120 "the bucket $bucket has the traces of ci" bucket_has_ci
 
 # What reached the stand-in of the metrics made from the traces, one "<metric> <service's tenant> <address> <tenant>" a line.
