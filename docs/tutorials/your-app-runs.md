@@ -181,8 +181,9 @@ What the cluster runs is now in Git. What you write in the wiki is only in the d
 
 ## Where to go next
 
+- [Give the wiki a name and a certificate](give-it-a-name.md), if you are on your own machine with the dev platform.
 - [Run an app of your own](../runbooks/add-an-app.md).
 - [Give a database backups and more copies](../capabilities/postgres.md).
-- [Give your apps names and HTTPS certificates](../capabilities/dns-and-certificates.md).
+- [Give your apps names and HTTPS certificates](../capabilities/dns-and-certificates.md), with public addresses from your provider.
 
 If something didn't work, [Troubleshooting](../troubleshooting/README.md) starts from what you see.
