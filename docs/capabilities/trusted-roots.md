@@ -15,17 +15,17 @@ Let your clusters reach services whose certificates come from your own CA: a com
 
 ## What trusts the root
 
-| What                                                      | How                                                                                                    |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Every host: Alloy's sending included                      | its trust store, from the next `autark8s host configure` ([hosts](../project/hosts.md#host-configure)) |
-| Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
-| Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                   |
-| OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                            |
-| The etcd snapshot job, uploading to its object store      | The upload reads the bundle                                                                            |
-| Postgres backups: WAL and base backups                    | An object store with the trusted roots' label names the bundle's Secret as its endpoint CA             |
-| Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                        |
+| What                                                      | How                                                                                                                          |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Every host: Alloy's sending included                      | its trust store, from the next `autark8s host configure` ([hosts](../project/hosts.md#host-configure))                       |
+| Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                                           |
+| Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                                         |
+| OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                                                  |
+| The etcd snapshot job, uploading to its object store      | The upload reads the bundle                                                                                                  |
+| Postgres backups: WAL and base backups                    | An object store with the trusted roots' label names the bundle's Secret as its endpoint CA (not yet tried on a live cluster) |
+| Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                                              |
 
-Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
+Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux's artifact and image controllers (`source-controller`, and `image-reflector-controller` and `image-automation-controller` when enabled), and Zot's pull-through registry sync. Each keeps its own roots, so it cannot reach a party behind your root. (Node image pulls themselves trust the root through Talos.)
 
 ## How it works
 
@@ -47,7 +47,7 @@ When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into 
 
   `kubectl -n forgejo get clusters.postgresql.cnpg.io` then shows `Cluster in healthy state`. Another database takes the same restart, with its namespace and name.
 
-- **The label gives a Postgres object store the bundle.** While the project names a root, an `ObjectStore` with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
+- **The label gives a Postgres object store the bundle** (not yet tried on a live cluster). While the project names a root, an `ObjectStore` with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
   - **The label works only in the cluster's `apps` or `controllers` layer,** where `cluster sync` lists the patches. A store deployed by another Flux Kustomization sets `endpointCA` itself.
   - **Forgejo's store has the label,** in your `db-postgres/objectstore.yaml`. To set an `endpointCA` of your own, remove the label; to have both, name your CA in `trust.roots`.
 
