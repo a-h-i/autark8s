@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -69,7 +70,7 @@ func removeZone(cmd *cobra.Command, cluster, zone string) error {
 	}
 	e.show(plan)
 	if removal.Removed && removal.Zone.Provider != "" {
-		if err := e.nameLeft(zone, removal); err != nil {
+		if err := e.nameLeft(zone, removal, plan.HasACMEIssuers); err != nil {
 			return err
 		}
 	}
@@ -78,8 +79,11 @@ func removeZone(cmd *cobra.Command, cluster, zone string) error {
 }
 
 // nameLeft says what the removal of a zone leaves in the project and at the provider, and what takes the former out.
-func (e *edit) nameLeft(zone string, removal model.AppZoneRemoval) error {
+func (e *edit) nameLeft(zone string, removal model.AppZoneRemoval, certificates bool) error {
 	out, cluster, provider := e.cmd.OutOrStdout(), e.cluster.Name(), removal.Zone.Provider
+	if certificates {
+		fmt.Fprintf(out, "warning: no certificate for a name in %s can be issued or renewed any more: take such names out of the apps first\n", zone)
+	}
 	fmt.Fprintf(out, "info: stays in the project: %s in %s: `autark8s dns zone remove %s` takes it out\n", zone, project.File, zone)
 	if removal.LastAtProvider {
 		file := project.DNSWriterPath(cluster, provider)
@@ -103,9 +107,15 @@ func (e *edit) nameLeft(zone string, removal model.AppZoneRemoval) error {
 
 // nameTSIGKey says that the ADI bridge's TSIG files keep the provider's key, when the cluster has them.
 func (e *edit) nameTSIGKey(provider string) {
-	file := path.Join("kubernetes", e.cluster.Name(), "controllers", entail.TSIGFile)
-	if _, err := os.Stat(filepath.Join(e.root, file)); err == nil {
-		fmt.Fprintf(e.cmd.OutOrStdout(), "info: stays in the project: a key for %s in the %s files, if they hold one\n", provider, entail.TSIGFile)
+	var files []string
+	for _, folder := range []string{"controllers", "configs"} {
+		file := path.Join("kubernetes", e.cluster.Name(), folder, entail.TSIGFile)
+		if _, err := os.Stat(filepath.Join(e.root, file)); err == nil {
+			files = append(files, file)
+		}
+	}
+	if len(files) > 0 {
+		fmt.Fprintf(e.cmd.OutOrStdout(), "info: stays in the project: a key for %s in %s, if they hold one\n", provider, strings.Join(files, " and "))
 	}
 }
 
@@ -144,6 +154,8 @@ func removeWriter(cmd *cobra.Command, cluster, provider string) error {
 	}
 	warn(cmd, e.project)
 	nameRetention(cmd, plan)
+	// The writer that is being taken out is not one to add.
+	plan.Unwritten = slices.DeleteFunc(plan.Unwritten, func(p string) bool { return p == provider })
 	out := cmd.OutOrStdout()
 	if removal.Nothing() {
 		fmt.Fprintf(out, "%s has no writer for %s\n", cluster, printable.Name(provider))
@@ -180,6 +192,7 @@ func (e *edit) nameStops(provider string, removal model.WriterRemoval, certifica
 			}
 			fmt.Fprintf(out, "warning: %s of %s stop for %s at %s: their records stay as they are and are no longer updated\n",
 				stops, cluster, strings.Join(zones, ", "), provider)
+			fmt.Fprintf(out, "info: `autark8s cluster dns writer add %s %s` gives it a writer again\n", cluster, provider)
 		}
 		e.nameTSIGKey(provider)
 	}

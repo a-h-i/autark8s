@@ -630,7 +630,7 @@ The provider's driver says which credentials it takes. In a terminal the command
 
 It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and new credentials with a driver too old to say what it takes. It does not ask the provider whether the credentials work.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. For a new writer or identity run `autark8s cluster sync` next, then commit and push the files, and Flux applies them.
 
 ```text
 autark8s cluster dns writer add <cluster> [<provider>] [flags]

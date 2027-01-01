@@ -130,6 +130,7 @@ func TestScenarioTheLastZoneAClusterHasAtAProvider(t *testing.T) {
 		"apps.example.org in autark8s.yaml",
 		"stays at other",
 		"autark8s cluster dns writer remove ci other",
+		"warning: no certificate for a name in apps.example.org can be issued or renewed any more",
 	}, "cluster", "dns", "remove", "ci", "apps.example.org")
 	appZones, writers := p.clusterDNS(t, "ci")
 	if !slices.Equal(appZones, []string{"dev.example.com"}) || len(writers) != 0 {
@@ -169,6 +170,7 @@ func TestScenarioAWriterTheClusterStillWritesAZoneWith(t *testing.T) {
 		"ci.infra.example.com",
 		"stays at main: the credentials and the grants to " + writerIdentity,
 		"would remove " + writerFile,
+		"`autark8s cluster dns writer add ci main` gives it a writer again",
 	}, "cluster", "dns", "writer", "remove", "ci", "main")
 	appZones, writers := p.clusterDNS(t, "ci")
 	if !slices.Equal(appZones, []string{"dev.example.com"}) || len(writers) != 0 {

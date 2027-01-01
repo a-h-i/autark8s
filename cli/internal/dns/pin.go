@@ -32,7 +32,7 @@ type Installed struct {
 	Env tool.Env
 	// Pinned is the version of a new pin, as <major>.<minor>; empty for a driver that mise.toml pins already.
 	Pinned string
-	// Files are mise.toml and mise.lock as they are to be, by name; none when the driver was installed already.
+	// Files are mise.toml and mise.lock as they are to be, by name; none when the driver was installed and locked already.
 	Files map[string][]byte
 }
 
@@ -53,7 +53,7 @@ func Install(ctx context.Context, env tool.Env, driver string, starting func()) 
 	_, pinned := config.Tools[name]
 	published := slices.Contains(entail.PlatformDrivers(), driver)
 	if pinned {
-		if ready, err := onPath(ctx, env, env, name); err == nil {
+		if ready, err := onPath(ctx, env, env, name); err == nil && locked(ctx, env, name) {
 			return Installed{Env: ready}, nil
 		}
 	}
@@ -104,6 +104,12 @@ func Install(ctx context.Context, env tool.Env, driver string, starting func()) 
 		}
 	}
 	return done, nil
+}
+
+// locked says whether mise.lock holds the installed driver: a locked install of one it lacks fails.
+func locked(ctx context.Context, env tool.Env, name string) bool {
+	_, err := env.Output(ctx, nil, "mise", "install", "--locked", name)
+	return err == nil
 }
 
 // onPath is env with the driver that mise runs in the folder of at first on its PATH, where a shim of another project's can be.

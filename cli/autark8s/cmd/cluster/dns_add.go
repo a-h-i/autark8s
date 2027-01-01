@@ -291,11 +291,11 @@ func (e *edit) showZone(change model.ZoneChange, appAdded bool) error {
 // saveZone shows the files that follow, saves once the person agrees, and says what comes next.
 func (e *edit) saveZone(plan entail.Plan, readable []string) error {
 	e.show(plan)
+	e.syncFirst = true
 	saved, err := e.save(plan)
 	if err != nil || !saved {
 		return err
 	}
 	credentials.WarnReadable(e.cmd.ErrOrStderr(), readable)
-	fmt.Fprintf(e.cmd.OutOrStdout(), "next: `autark8s cluster sync %s`, which makes the cluster's zones and grants\n", e.cluster.Name())
 	return nil
 }
