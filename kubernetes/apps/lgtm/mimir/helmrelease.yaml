@@ -272,7 +272,9 @@ spec:
           storage_prefix: ruler
         alertmanager_storage:
           storage_prefix: alertmanager
-        # Empty, for a JSON patch to add to.
-        limits: {}
+        # A JSON patch adds to this map and to the overrides. Each holds an entry: the API server stores null for a map that an update empties, which wipes the periods.
+        limits:
+          ruler_max_rules_per_rule_group_by_namespace: {}
     runtimeConfig:
-      overrides: {}
+      overrides:
+        no-tenant: {}

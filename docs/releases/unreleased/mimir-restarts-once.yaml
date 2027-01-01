@@ -1,0 +1,7 @@
+component: Changed
+kind: cluster
+body: |-
+  Mimir's pods restart once when Flux applies this release, its Kafka among them. Mimir takes no new metrics for about 15 seconds meanwhile. Loki restarts once too.
+custom:
+  Title: |-
+    Mimir restarts once with this release.

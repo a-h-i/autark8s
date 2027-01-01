@@ -56,7 +56,19 @@ for tenant in "${tenants[@]}"; do slack+=("--from-literal=$tenant=http://hooks.s
 kubectl -n lgtm create secret generic alertmanager-slack "${slack[@]}" >/dev/null
 kubectl -n lgtm create secret generic alertmanager-dead-mans-switch \
   --from-literal=url=http://deadman.example.com:443/ping >/dev/null
+# v0.2 had the periods in the release's own values.
+had_values mimir '.spec.values.mimir.structuredConfig.limits = {"compactor_blocks_retention_period": "30d"}
+  | .spec.values.runtimeConfig.overrides = {"hosts": {"compactor_blocks_retention_period": "8760h"}}'
 install_store mimir
+
+forward lgtm statefulset/mimir-compactor 8080
+keeps() {
+  for tenant in ci hosts production; do
+    as "$tenant" "$forwarded/api/v1/user_limits" | jq -r --arg tenant "$tenant" '"\($tenant) \(.compactor_blocks_retention_period_seconds / 86400)d"'
+  done
+}
+keeps_the_stated_periods() { [[ $(keeps | tee /dev/stderr) == $'ci 14d\nhosts 365d\nproduction 30d' ]]; }
+eventually 60 "each tenant's metrics are kept for the stated period after the update" keeps_the_stated_periods
 
 forward lgtm deployment/mimir-gateway 8080
 write_sample() {
