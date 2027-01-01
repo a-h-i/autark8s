@@ -139,4 +139,4 @@ jobs:
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
           tools=$(cd "$PROJECT" && mise bin-paths | paste -sd: -)
-          PATH=$tools:$PATH go -C cli test ./internal/{doctor,hetzner/auction,release,runtimedir,secrets}
+          PATH=$tools:$PATH go -C cli test ./{autark8s/cmd/interact,internal/{doctor,hetzner/auction,release,runtimedir,secrets}}
