@@ -352,7 +352,7 @@ ends_blanked() {
 # marks_on <drive's by-id path>: how many lines of each of leave_marks' three texts the drive has past its first 32 MiB.
 marks_on() {
   vm_ssh "set -euo pipefail
-    dd if=$1 bs=4M skip=8 iflag=direct status=none | { grep -aoE 'DISK-OF-A-VM|KEPT-BY-A-SNAPSHOT|FREED-IN-A-THIN-POOL' || true; } | sort | uniq -c | xargs"
+    dd if=$1 bs=4M skip=8 iflag=direct status=none | tr -s '\\0' '\\n' | { grep -aoE 'DISK-OF-A-VM|KEPT-BY-A-SNAPSHOT|FREED-IN-A-THIN-POOL' || true; } | sort | uniq -c | xargs"
 }
 
 # leave_marks <group>: a shut-off VM's disk, a snapshot that alone has what the disk held before, and a thin pool that has what
