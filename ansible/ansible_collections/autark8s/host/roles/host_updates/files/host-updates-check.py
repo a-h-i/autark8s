@@ -36,6 +36,7 @@ UPDATES = [
     "--security",
     "--available",
 ]
+INSTALLED = ["rpm", "-qa", "--qf", "%{NEVRA}\\n"]
 CORE = ["dnf", "--quiet", "--disablerepo=*", "needs-restarting", "-r"]
 TIMEOUT = 900
 
@@ -61,6 +62,11 @@ def security_updates():
     done = run(UPDATES)
     if done.returncode != 0:
         raise failure(done)
+    rpm = run(INSTALLED)
+    if rpm.returncode != 0:
+        raise failure(rpm)
+    # dnf lists a kernel that is installed and not yet running as available too.
+    installed = set(rpm.stdout.split())
     packages = set()
     for line in done.stdout.splitlines():
         # <advisory> <severity>/Sec. <name>-<version>-<release>.<arch>
@@ -68,7 +74,8 @@ def security_updates():
         if len(fields) != 3 or not (fields[1] == "security" or fields[1].endswith("/Sec.")):
             raise LookFailed(f"unexpected line from dnf updateinfo: {line!r}")
         name, _version, release = fields[2].rsplit("-", 2)
-        packages.add((name, release.rsplit(".", 1)[-1]))
+        if fields[2] not in installed:
+            packages.add((name, release.rsplit(".", 1)[-1]))
     return len(packages)
 
 

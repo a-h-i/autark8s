@@ -23,6 +23,15 @@ ALSA-2026:120680 Important/Sec. kernel-modules-core-6.12.0-264.29.1.el10_3.x86_6
 ALSA-2026:111468 Important/Sec. openssl-libs-1:3.5.10-1.el10_3.alma.1.x86_64
 ALSA-2026:120622 Important/Sec. sqlite-libs-3.46.1-8.el10_3.x86_64
 """
+# After `host update`, before the reboot: the new kernel is installed, and dnf still lists it.
+INSTALLED_NOT_RUNNING = "".join(WAITING.splitlines(keepends=True)[:4])
+RPM = """\
+kernel-6.12.0-264.29.1.el10_3.x86_64
+kernel-core-6.12.0-264.29.1.el10_3.x86_64
+kernel-modules-6.12.0-264.29.1.el10_3.x86_64
+kernel-modules-core-6.12.0-264.29.1.el10_3.x86_64
+openssl-libs-1:3.5.9-1.el10_3.alma.1.x86_64
+"""
 KEY_IMPORT = """\
 Importing GPG key 0x10458545:
  Userid     : "Grafana Labs <engineering@grafana.com>"
@@ -87,6 +96,7 @@ class Host:
         self.metrics.parent.mkdir()
         self.updates = answer()
         self.core = answer(0, NOT_DUE)
+        self.rpm = answer(0, "openssl-libs-1:3.5.9-1.el10_3.alma.1.x86_64\n")
         self.now = 1_000_000
         self.asked = []
         monkeypatch.setattr(self.check, "PROC", str(self.proc))
@@ -99,7 +109,7 @@ class Host:
     def dnf(self, argv, **options):
         assert options["timeout"] > 0
         self.asked.append(argv)
-        given = self.updates if "updateinfo" in argv else self.core
+        given = self.rpm if argv[0] == "rpm" else self.updates if "updateinfo" in argv else self.core
         if isinstance(given, Exception):
             raise given
         return subprocess.CompletedProcess(argv, *given)
@@ -131,6 +141,16 @@ def test_it_counts_the_packages_that_wait_not_the_notices(host):
     assert host.look()[SECURITY] == 6
 
 
+def test_a_kernel_that_is_installed_and_not_running_no_longer_waits(host):
+    host.updates, host.rpm = answer(0, INSTALLED_NOT_RUNNING), answer(0, RPM)
+    assert host.look()[SECURITY] == 0
+
+
+def test_rpm_that_fails_reports_no_zero(host):
+    host.rpm = answer(1, err="error: rpmdb open failed\n")
+    assert host.look() == {SUCCESS: 0}
+
+
 def test_a_package_that_two_notices_name_counts_once(host):
     host.updates = answer(
         0,
@@ -142,7 +162,7 @@ def test_a_package_that_two_notices_name_counts_once(host):
 
 def test_it_asks_the_repositories_anew_and_needs_none_for_the_reboot(host):
     host.look()
-    updates, core = host.asked
+    updates, core = [argv for argv in host.asked if argv[0] == "dnf"]
     assert {"--refresh", "--assumeyes", "--setopt=skip_if_unavailable=False", "--security", "--available"} <= set(
         updates
     )
