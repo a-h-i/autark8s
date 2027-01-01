@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,17 +28,31 @@ func TestRemoveWithoutApplyWritesNothing(t *testing.T) {
 	p.writesAtOther(t, "apps.example.org")
 	before := projectTree(t, p.root)
 	for _, c := range []struct {
-		args, shown []string
+		args []string
+		// ofWriters are the lines on a writer's file, its place in the list and its identity.
+		ofWriters []string
 	}{
-		{[]string{"cluster", "dns", "remove", "ci", "apps.example.org"}, []string{"would remove"}},
+		{[]string{"cluster", "dns", "remove", "ci", "apps.example.org"}, []string{
+			"would remove dns.writers.other from " + writerCluster + ": ci writes no other zone at other",
+		}},
 		{[]string{"cluster", "dns", "writer", "remove", "ci", "other"}, []string{
-			"would remove " + otherWriterFile + "\n",
+			"would remove " + otherWriterFile,
 			"would remove dns-other.sops.yaml from " + controllersList,
 			"would remove dns.writers.other from " + writerCluster,
 		}},
-		{[]string{"dns", "zone", "remove", "www.example.org"}, []string{"would remove"}},
+		{[]string{"dns", "zone", "remove", "www.example.org"}, nil},
 	} {
-		contains(t, p.remove(t, c.args...), c.shown...)
+		out := p.remove(t, c.args...)
+		contains(t, out, "would remove")
+		var ofWriters []string
+		for line := range strings.Lines(out) {
+			if strings.HasPrefix(line, "would ") && (strings.Contains(line, ".sops.yaml") || strings.Contains(line, "dns.writers")) {
+				ofWriters = append(ofWriters, strings.TrimSuffix(line, "\n"))
+			}
+		}
+		if !slices.Equal(ofWriters, c.ofWriters) {
+			t.Errorf("%v shows of writers\n%q\nwant\n%q", c.args, ofWriters, c.ofWriters)
+		}
 		if !maps.Equal(before, projectTree(t, p.root)) {
 			t.Errorf("%v changed the project", c.args)
 		}
