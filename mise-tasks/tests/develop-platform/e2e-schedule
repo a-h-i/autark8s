@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="Tests for the end-to-end test's schedule stage"
+#MISE description="Tests for the end-to-end test's schedule and lost-scheduled stages"
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "tests/e2e/**",
@@ -16,7 +16,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The schedule stage of tests/e2e/run: its breaks, and its judgements on what the bucket and the control plane answer.
+# The stages of tests/e2e/run with a schedule of etcd snapshots: their breaks, and their judgements on what the bucket and the control plane answer.
 
 load ../../../tests/scripts/e2e_run
 
@@ -90,4 +90,65 @@ stage() {
   run e2e_judge_schedule_off
   [ "$status" -eq 1 ]
   [[ "$output" == *"FAIL off: the control plane gave no access before"* ]]
+}
+
+lost_stage() {
+  stage
+  source "$repo/tests/e2e/lost-scheduled.sh"
+  E2E_STAGE=lost-scheduled L_CP_IP=10.32.1.10
+  mkdir -p "$E2E_PROJECT/talos/small"
+  file=$E2E_PROJECT/small-2026-12-31T10:03:07Z.snap.zst.age
+  echo "$file" >"$E2E_WORK/snapshot"
+}
+
+@test "lost-scheduled accepts its three breaks and refuses those of lost" {
+  require_cluster_tools
+  for step in decrypt other next; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" lost-scheduled --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"lost-scheduled stage needs DNS, registry and OIDC users"* ]]
+  done
+  run "$repo/tests/e2e/run" lost-scheduled --break claim
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"usage:"* ]]
+}
+
+@test "lost-scheduled counts only the snapshots after a time, and none when the store gives no answer" {
+  lost_stage
+  e2e_lost_scheduled_newer 2026-12-31T09:59:00Z 2
+  e2e_lost_scheduled_newer 2026-12-31T10:00:07Z 1
+  ! e2e_lost_scheduled_newer 2026-12-31T10:00:08Z 2 || false
+  ! e2e_lost_scheduled_newer 2026-12-31T10:03:08Z 1 || false
+  e2e_schedule_s3() { return 1; }
+  ! e2e_lost_scheduled_newer 2026-12-31T09:59:00Z 0 || false
+}
+
+@test "lost-scheduled fails on another cluster's snapshot that is taken, refused for another reason or sent to the node" {
+  lost_stage
+  refusal="$file can't be taken for a snapshot of small: it is another cluster's"
+  waits=true
+  e2e_etcd_waits() { $waits; }
+  e2e_etcd_shown() { :; }
+  e2e_adopter() {
+    case "$*" in
+      *"sops set"*) cat >/dev/null ;;
+      *verify*) echo "$verify" && return "$verify_status" ;;
+      *restore*) echo "$restore" && return "$restore_status" ;;
+    esac
+  }
+  verify=$refusal verify_status=1 restore="nothing was restored: $refusal" restore_status=1
+  run e2e_judge_lost_scheduled_other
+  [ "$status" -eq 0 ]
+  waits=false
+  run e2e_judge_lost_scheduled_other
+  [[ $status -eq 1 && $output == *"FAIL other: etcd no longer waits after the refusal"* ]]
+  waits=true restore="nothing was restored: small-cp-1 does not answer"
+  run e2e_judge_lost_scheduled_other
+  [[ $status -eq 1 && $output == *"FAIL other: restore refuses it for another reason"* ]]
+  restore_status=0
+  run e2e_judge_lost_scheduled_other
+  [[ $status -eq 1 && $output == *"FAIL other: restore takes another cluster's snapshot"* ]]
+  verify_status=0
+  run e2e_judge_lost_scheduled_other
+  [[ $status -eq 1 && $output == *"FAIL other: verify takes another cluster's snapshot"* ]]
 }
