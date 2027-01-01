@@ -60,8 +60,8 @@ STUB
 # pins <name> <version>...: write pins.txt, each pin in a file of the platform's kubernetes/.
 pins() { printf '%s\t%s\tkubernetes/apps/x.yaml\n' "$@" >"$co/pins.txt"; }
 
-# pin <name> <version> <file>: add a pin to pins.txt.
-pin() { printf '%s\t%s\t%s\n' "$@" >>"$co/pins.txt"; }
+# pin <name> <version> <file> [chart]: add a pin to pins.txt.
+pin() { (IFS=$'\t' && echo "$*") >>"$co/pins.txt"; }
 
 # commit: commit everything in the checkout.
 commit() { git -C "$co" add -A && git -C "$co" commit -q -m change; }
@@ -187,8 +187,10 @@ MD
 @test "groups the versions by where they run, under plain names" {
   rm "$co"/docs/releases/unreleased/*
   : >"$co/pins.txt"
-  pin ghcr.io/x/charts/csr-approver 1.0.0 kubernetes/controllers/a/ocirepository.yaml
-  pin docker.io/envoyproxy/gateway-helm 1.0.0 kubernetes/controllers/b/ocirepository.yaml
+  pin ghcr.io/x/charts/csr-approver 1.0.0 kubernetes/controllers/a/ocirepository.yaml chart
+  pin docker.io/envoyproxy/gateway-helm 1.0.0 kubernetes/controllers/b/ocirepository.yaml chart
+  pin openbao 1.0.0 kubernetes/controllers/c/helmrelease.yaml chart
+  pin quay.io/openbao/openbao 1.0.0 kubernetes/controllers/c/cronjob.yaml
   pin siderolabs/talos v1.0.0 cli/internal/project/cluster.go
   pin grafana/alloy 1.0.0 ansible/ansible_collections/autark8s/host/roles/alloy/defaults/main.yml
   pin prometheus-community/smartctl_exporter v1.0.0 packaging/smartctl-exporter/x.spec
@@ -206,11 +208,13 @@ MD
 
 ### In your clusters
 
-| Name          | From   | To     |
-| ------------- | ------ | ------ |
-| csr-approver  | 1.0.0  | 1.5.0  |
-| envoy-gateway | 1.0.0  | 1.5.0  |
-| talos         | v1.0.0 | v1.5.0 |
+| Name                | From   | To     |
+| ------------------- | ------ | ------ |
+| csr-approver chart  | 1.0.0  | 1.5.0  |
+| envoy-gateway chart | 1.0.0  | 1.5.0  |
+| openbao             | 1.0.0  | 1.5.0  |
+| openbao chart       | 1.0.0  | 1.5.0  |
+| talos               | v1.0.0 | v1.5.0 |
 
 ### On your hosts
 

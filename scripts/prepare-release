@@ -49,13 +49,10 @@ trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm 
 adopter_pins() {
   awk -F'\t' -v OFS='\t' '
     BEGIN {
-      # Names whose last part is unclear, or is also the name of another pin of its group.
+      # Names whose last part is unclear.
       plain["hashicorp/terraform"] = "OpenTofu, minimum"
       plain["envoyproxy/gateway"] = "envoy-gateway"
       plain["docker.io/envoyproxy/gateway-helm"] = "envoy-gateway"
-      plain["code.forgejo.org/forgejo-helm/forgejo"] = "forgejo chart"
-      plain["metrics-server"] = "metrics-server chart"
-      plain["openbao"] = "openbao chart"
     }
     function group(file) {
       if (file ~ /^(kubernetes|cli\/internal\/component\/starters)\// || file == "cli/internal/project/cluster.go") return 1
@@ -67,16 +64,20 @@ adopter_pins() {
       if (file == "cli/go.mod" || file == "mise.toml") return "ours"
       return "?"
     }
-    function name(pin, file) {
-      if (pin in plain) return plain[pin]
-      sub(/.*[\/:]/, "", pin)
-      if (file ~ /\.tf(\.tmpl)?$/) pin = pin " provider"
-      return pin
+    function name(pin, file, kind,    short) {
+      short = pin
+      if (pin in plain) short = plain[pin]
+      else {
+        sub(/.*[\/:]/, "", short)
+        if (file ~ /\.tf(\.tmpl)?$/) short = short " provider"
+      }
+      if (kind == "chart") short = short " chart"
+      return short
     }
     {
       g = group($3)
       if (g == "?") print "?", $3
-      else if (g != "ours") print g "|" name($1, $3), $2
+      else if (g != "ours") print g "|" name($1, $3, $4), $2
     }'
 }
 

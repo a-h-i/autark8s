@@ -91,7 +91,7 @@ It lists what an adopter runs that was added, removed or changed since the highe
 
 - **The folder of a pin's file says its group.** `group()` in `scripts/prepare-release` names the folders of each, and those that are ours: CI, builds, tests, docs, Go modules, and the parts with notes of their own.
 - **A pin in a folder no group covers stops the script,** which names the file. Add the folder to `group()`.
-- **A name is the last part of the pin's address,** with `provider` added for an OpenTofu provider. Where that says too little, or is the name of another pin of the group, `plain` in the script gives one.
+- **A name is the last part of the pin's address,** with `provider` added for an OpenTofu provider and `chart` for a Helm chart, whose version is not the program's. Where the last part says too little, `plain` in the script gives the name.
 - **A group with nothing to list is left out,** and so is the section.
 - **An update that matters by itself,** such as a security fix or a changed default, still has its [note](#a-note-is-a-file).
 
