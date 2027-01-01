@@ -7,18 +7,17 @@ package syncplan
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"strings"
 )
 
 // Step is one change: a command and the queries around it. A part that is nil does nothing.
 type Step struct {
+	// ID names the step in its part. The only step of a part needs none.
 	ID string
 	// Title says what the step does, in one line, and Lines name the parts of it that have a line of their own.
 	Title string
 	Lines []string
-	// Needs are the IDs of the steps that have to be done before this one starts. One that is not in the plan is met.
+	// Needs are the IDs of the steps of the same part that have to be done before this one starts.
 	Needs []string
 	// Preview runs before the question.
 	Preview func(context.Context) error
@@ -38,25 +37,19 @@ type Plan struct {
 	steps []Step
 }
 
-// New orders the steps by their needs, else as given, each in its middleware; it refuses an ID used twice and a circle of needs.
-func New(steps []Step, around ...Middleware) (Plan, error) {
-	ids := map[string]bool{}
-	for _, s := range steps {
-		if ids[s.ID] {
-			return Plan{}, fmt.Errorf("the plan has two steps %s", s.ID)
-		}
-		ids[s.ID] = true
+// New is the plan of the whole, its steps in the order of its parts wherever their needs allow it, each in its middleware. It refuses a
+// circle, a step ID used twice, and a name that no part or step has.
+func New(whole Part, around ...Middleware) (Plan, error) {
+	left, err := whole.steps()
+	if err != nil {
+		return Plan{}, err
 	}
 	var p Plan
 	placed := map[string]bool{}
-	left := slices.Clone(steps)
 	for len(left) > 0 {
 		next := slices.IndexFunc(left, func(s Step) bool {
-			return !slices.ContainsFunc(s.Needs, func(id string) bool { return ids[id] && !placed[id] })
+			return !slices.ContainsFunc(s.Needs, func(id string) bool { return !placed[id] })
 		})
-		if next < 0 {
-			return Plan{}, fmt.Errorf("no step of %s can start: each waits for another", strings.Join(idsOf(left), ", "))
-		}
 		placed[left[next].ID] = true
 		p.steps = append(p.steps, dressed(left[next], around))
 		left = slices.Delete(left, next, next+1)
@@ -65,7 +58,6 @@ func New(steps []Step, around ...Middleware) (Plan, error) {
 }
 
 func dressed(s Step, around []Middleware) Step {
-	s.Needs = slices.Clone(s.Needs)
 	for _, part := range []*func(context.Context) error{&s.Preview, &s.Guard, &s.Run, &s.Verify} {
 		if *part == nil {
 			*part = func(context.Context) error { return nil }
@@ -75,14 +67,6 @@ func dressed(s Step, around []Middleware) Step {
 		s = m(s)
 	}
 	return s
-}
-
-func idsOf(steps []Step) []string {
-	var ids []string
-	for _, s := range steps {
-		ids = append(ids, s.ID)
-	}
-	return ids
 }
 
 // State is how a step ended.

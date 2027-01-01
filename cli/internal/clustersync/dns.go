@@ -16,19 +16,19 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
-// DNS makes the plan's changes at the providers, once ready lets it.
-func DNS(plan dns.Plan, ready func() error, out io.Writer) Strategy {
-	return func(facts *timeline) []syncplan.Step {
-		if !facts.newest().DNS {
-			return nil
-		}
-		title, lines := dnsTitle(plan.Changes())
-		return []syncplan.Step{{
-			ID: DNSStep, Needs: []string{KubernetesStep}, Title: title, Lines: lines,
-			Guard: func(context.Context) error { return ready() },
-			Run:   func(ctx context.Context) error { return plan.Apply(ctx, out) },
-		}}
+// dnsChanges makes the plan's changes at the providers, once ready lets it.
+func dnsChanges(f Facts, plan dns.Plan, ready func() error, out io.Writer) syncplan.Part {
+	part := syncplan.Part{Name: DNSStep}
+	if !f.DNS {
+		return part
 	}
+	title, lines := dnsTitle(plan.Changes())
+	part.Steps = []syncplan.Step{{
+		Title: title, Lines: lines,
+		Guard: func(context.Context) error { return ready() },
+		Run:   func(ctx context.Context) error { return plan.Apply(ctx, out) },
+	}}
+	return part
 }
 
 // dnsTitle is the title of the DNS step and its lines; a zone that is its only change is in the title.

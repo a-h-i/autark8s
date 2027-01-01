@@ -12,13 +12,12 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
-// Upgrade is the plan of cluster upgrade: Kubernetes, whether an upgrade is due or not.
-func Upgrade(k Kubernetes) (syncplan.Plan, error) {
+// Upgrade is the strategy of cluster upgrade: Kubernetes, whether an upgrade is due or not.
+func Upgrade(k Kubernetes) syncplan.Part {
 	name, version := k.cluster.Name, k.run.Version
 	k.Kept = "no version changed"
 	k.Again = fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)
-	return syncplan.New([]syncplan.Step{{
-		ID: KubernetesStep,
+	return syncplan.Part{Name: "upgrade", Parts: []syncplan.Part{{Name: KubernetesStep, Steps: []syncplan.Step{{
 		Preview: func(ctx context.Context) error {
 			_, err := k.Preview(ctx)
 			return err
@@ -30,26 +29,12 @@ func Upgrade(k Kubernetes) (syncplan.Plan, error) {
 			}
 			return nil
 		},
-	}})
+	}}}}}
 }
 
-// BeforeChanges upgrades once ready lets it, where only the upgrade keeps the cluster from its file. told gets the facts as it leaves them.
-func (k Kubernetes) BeforeChanges(ready func() error, told func(Facts)) Strategy {
-	return func(facts *timeline) []syncplan.Step {
-		f := facts.newest()
-		if !f.Upgrades() {
-			return nil
-		}
-		done := func() {
-			facts.add(upgraded(f))
-			told(facts.newest())
-		}
-		return []syncplan.Step{k.beforeChanges(f, ready, done)}
-	}
-}
-
-// beforeChanges is the upgrade in the words of a sync, with other changes after it or alone.
-func (k Kubernetes) beforeChanges(f Facts, ready func() error, done func()) syncplan.Step {
+// beforeChanges is the upgrade in the words of a sync, once ready lets it; changes is whether others follow. done gets the facts as it
+// leaves them.
+func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, done func(Facts)) syncplan.Step {
 	name, version, out := k.cluster.Name, k.run.Version, k.run.Out
 	now := ""
 	// none ends what is said of a run that stops, where there are changes to leave.
@@ -57,7 +42,7 @@ func (k Kubernetes) beforeChanges(f Facts, ready func() error, done func()) sync
 	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
 	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", name, name)
 	k.Again = "Run " + wayOn
-	if f.DNS || f.Files || f.VMs {
+	if changes {
 		now = ": now the plan's changes"
 		none = ", and none of the plan's changes are made"
 		k.Again = "none of the plan's changes are made. " + k.Again
@@ -65,7 +50,7 @@ func (k Kubernetes) beforeChanges(f Facts, ready func() error, done func()) sync
 	k.Kept = "no version changed" + none
 	k.FailedDry = f.heldFix()
 	return syncplan.Step{
-		ID: KubernetesStep, Title: kubernetesTitle(f),
+		Title: kubernetesTitle(f),
 		Preview: func(ctx context.Context) error {
 			fmt.Fprintf(k.run.ErrOut, "waiting for talosctl's dry run, which pulls the images of Kubernetes %s to every node of %s\n", f.File, name)
 			found, err := k.Preview(ctx)
@@ -85,7 +70,7 @@ func (k Kubernetes) beforeChanges(f Facts, ready func() error, done func()) sync
 				return fmt.Errorf("%s is not on Kubernetes %s on every node%s: run %s", name, version, none, wayOn)
 			}
 			fmt.Fprintf(out, "upgraded %s to Kubernetes %s%s\n", name, version, now)
-			done()
+			done(upgraded(f))
 			return nil
 		},
 	}

@@ -12,22 +12,22 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
 
-// VMs applies the root's plan, which is saved in file, with a certificate made just before.
-func VMs(root tofu.Root, plan tofu.Plan, file string, out, errOut io.Writer) Strategy {
-	return func(facts *timeline) []syncplan.Step {
-		if !facts.newest().VMs {
-			return nil
-		}
-		return []syncplan.Step{{
-			ID: VMsStep, Needs: []string{KubernetesStep, DNSStep, FilesStep}, Title: "Machines", Lines: plan.Lines(),
-			Guard: func(context.Context) error { return refusal(facts.newest()) },
-			Run: func(ctx context.Context) error {
-				certified, err := root.WithCertificate(ctx)
-				if err != nil {
-					return err
-				}
-				return certified.Apply(ctx, file, out, errOut)
-			},
-		}}
+// vmChanges applies the root's plan, which is saved in file, with a certificate made just before.
+func vmChanges(facts *timeline, root tofu.Root, plan tofu.Plan, file string, out, errOut io.Writer) syncplan.Part {
+	part := syncplan.Part{Name: VMsStep}
+	if !facts.newest().VMs {
+		return part
 	}
+	part.Steps = []syncplan.Step{{
+		Title: "Machines", Lines: plan.Lines(),
+		Guard: func(context.Context) error { return refusal(facts.newest()) },
+		Run: func(ctx context.Context) error {
+			certified, err := root.WithCertificate(ctx)
+			if err != nil {
+				return err
+			}
+			return certified.Apply(ctx, file, out, errOut)
+		},
+	}}
+	return part
 }

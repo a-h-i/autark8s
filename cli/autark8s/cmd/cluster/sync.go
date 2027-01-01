@@ -373,12 +373,11 @@ func (s *sync) run() error {
 		kubernetes.Quiet = !s.verbose
 		kubernetes.Checked = s.trace.Checked
 	}
-	plan, err := clustersync.Sync(facts,
-		kubernetes.BeforeChanges(s.files.Conflicts, s.trace.Upgraded),
-		clustersync.DNS(found.dns, s.files.Conflicts, out),
-		clustersync.Files(s.files.Changes, func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) }),
-		clustersync.VMs(found.root, found.machines, found.planFile, out, errOut),
-	)
+	plan, err := syncplan.New(clustersync.Sync(facts, clustersync.Changes{
+		Kubernetes: kubernetes, DNS: found.dns, Files: s.files,
+		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) },
+		VMs:        found.root, Machines: found.machines, PlanFile: found.planFile, Out: out, ErrOut: errOut, Upgraded: s.trace.Upgraded,
+	}))
 	if err != nil {
 		return err
 	}

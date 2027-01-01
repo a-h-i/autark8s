@@ -2,18 +2,18 @@
 
 How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they read, a plan of steps, and the code that makes each change. What an upgrade does, and why, is in [kubernetes-upgrades.md](kubernetes-upgrades.md).
 
-| Package                    | Holds                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------ |
-| `cli/internal/syncplan`    | The step, the plan, its order, its list, what runs it, and middleware. It knows no cluster |
-| `cli/internal/clustersync` | The facts and what gathers them, the guards, a strategy for each kind of change, the chain |
-| `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                     |
-| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the question, the exit                                |
+| Package                    | Holds                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `cli/internal/syncplan`    | The step, the part and the order among parts, the plan, its list, what runs it, and middleware. It knows no cluster |
+| `cli/internal/clustersync` | The facts and what gathers them, the guards, a strategy for each kind of change, and those of the two commands      |
+| `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                                              |
+| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the question, the exit                                                         |
 
 A sync goes through them in this order:
 
 1. **Gather:** the gatherers read the DNS, the Kubernetes CA, OpenTofu's plan and the nodes' versions, and the answers become [the facts](#the-facts).
 2. **Refuse:** `Facts.Refusal` asks [the guards](#the-guards) about the facts as an upgrade leaves them.
-3. **Build:** `Sync` chains the steps that [the strategies](#a-strategy) give for the facts, and `syncplan.New` puts them in order. Neither reads anything, so a test gives them values.
+3. **Build:** `Sync` composes the parts that [the strategies](#a-strategy) give for the facts, and `syncplan.New` makes one plan of them. Neither reads anything, so a test gives them values.
 4. **Preview, list, ask, run:** the command does this with the plan, and prints and exits by the results.
 
 `--check` and `--files-only` have no plan of steps.
@@ -32,16 +32,24 @@ A sync goes through them in this order:
 
 ## A strategy
 
-A strategy is a function for one kind of change, in a file of its own in `clustersync`: `DNS`, `Files`, `VMs`, and `Kubernetes.BeforeChanges` for the upgrade. It is made with what its change needs, and gives its steps with the steps they need, or none where the facts have no such change.
+A strategy is a function from the facts to a `syncplan.Part`, which is data. A part holds steps, or other parts and the order among them, to any depth. `Sync` and `Upgrade` are the strategies of the two commands, and a command gives its own to `syncplan.New`.
 
-- **No strategy knows how another makes its change,** and `Sync` knows none of them. The command lists them.
-- **The order comes from the needs,** and not from that list.
-- **The upgrade's words depend on whether any other change follows,** which it reads from the facts.
-- **A new kind of change takes** its strategy with its tests, its gatherer, its field in the facts with a line in the trace, and its line in the command's list.
+- **The part that composes holds the order.** `After` names, for a part, the parts that all have to be done before it starts. A name can be a path further in, so a part can go between two parts of another:
+
+  ```go
+  After: map[string][]string{"vms": {"dns/cluster"}, "dns/deletes": {"vms"}}
+  ```
+
+- **A leaf knows nothing of its neighbours.** A step's `Needs` name steps of the same part only. So another strategy can use the leaf in another order.
+- **A part without a step keeps its place.** Each part has a beginning and an end in the graph. Where C waits for B and B for A, C waits for A when B has no step in this run.
+- **In the plan, a step needs the nearest steps it reaches that way,** and its ID is the path of its part with its own ID after it. The only step of a part needs no ID: it has the path alone, such as `dns`.
+- **`syncplan.New` refuses** a circle, also one across levels or of parts without a step, a name that no part or step has, two parts of one name beside each other, and two steps of one ID. The error names the part that said it: `sync: "vms" waits for "dns/clster", which is no part of it`.
+- **What a leaf can't know, `Sync` tells it:** whether changes follow the upgrade, which its words depend on, and the check of the files before the upgrade and the DNS.
+- **A new kind of change takes** its strategy with its tests, its gatherer, its field in the facts with a line in the trace, what it makes its change with in `Changes`, and its part and order in `Sync`.
 
 ## A step
 
-A step has an ID, the steps it needs, one command, and what comes before and after it:
+A step has an ID, the steps of its part that it needs, one command, and what comes before and after it:
 
 | Part      | When                            | For Kubernetes                                                                                                        |
 | --------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -55,7 +63,7 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 - **A preview changes no version, and is not read-only:** `talosctl`'s dry run pulls the images and applies each control plane's machine config again.
 - **Only a command that ended well can make a step done.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check alone can't tell. `Verify` can still fail the step, and is not asked after a failure.
 - **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed` or `held`. It is held, and its command never starts, when a guard refuses, when a step it needs is not done, or after Ctrl-C.
-- **Steps run one at a time, in the order given wherever their needs allow it.** A need for a step that is not in the plan is met. `syncplan.New` refuses needs that go round in a circle.
+- **Steps run one at a time, in the order given wherever their needs allow it.** Steps come in the order of their parts.
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
 - **Ctrl-C reads nothing more from the cluster.** Every read is under the run's context, so the list of what is done comes from what `talosctl` had shown.
 - **Middleware is a decorator around each step.** `syncplan.New` takes it, and no command gives it any. Facts, guards and strategies are not decorated: behaviour in a wrapper is hidden from their tests.
@@ -69,7 +77,7 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 | `files`      | a file has a change                                                                                      | writes the files                                                  |
 | `vms`        | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
 
-- **Every step needs all those before it,** so a step that fails or is held stops the rest.
+- **Each part waits for the one before it,** so a step that fails or is held stops the rest.
 - **`cluster sync` and `cluster upgrade` share the upgrade** and differ in what is around it.
 - **A lost node and etcd without its quorum are no refusal.** They leave the `kubernetes` step out, and sync says so and goes on: the `vms` step is what makes a lost node again.
 

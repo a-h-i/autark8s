@@ -4,9 +4,17 @@
 
 package clustersync
 
-import "github.com/a-h-i/autark8s/cli/internal/syncplan"
+import (
+	"context"
+	"io"
 
-// The IDs of the steps, each one kind of change.
+	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
+)
+
+// The names of the parts, each one kind of change, and the IDs of their steps.
 const (
 	KubernetesStep = "kubernetes"
 	DNSStep        = "dns"
@@ -14,15 +22,46 @@ const (
 	VMsStep        = "vms"
 )
 
-// Strategy gives the steps of one kind of change and what they need, or none where the facts have no such change.
-type Strategy func(*timeline) []syncplan.Step
+// Changes is what the parts of a sync make their changes with.
+type Changes struct {
+	// Kubernetes is used only where the facts say that the sync upgrades.
+	Kubernetes Kubernetes
+	DNS        dns.Plan
+	Files      entail.Plan
+	// WriteFiles writes Files and names what it wrote.
+	WriteFiles func(context.Context) error
+	// VMs is the root whose plan, Machines, is saved in PlanFile.
+	VMs         tofu.Root
+	Machines    tofu.Plan
+	PlanFile    string
+	Out, ErrOut io.Writer
+	// Upgraded gets the facts as the upgrade leaves them, once it is done.
+	Upgraded func(Facts)
+}
 
-// Sync chains the steps that the strategies give for the facts.
-func Sync(f Facts, strategies ...Strategy) (syncplan.Plan, error) {
+// Sync is the strategy of cluster sync: each kind of change that the facts call for, after the one before it.
+func Sync(f Facts, c Changes) syncplan.Part {
 	facts := &timeline{[]Facts{f}}
-	var steps []syncplan.Step
-	for _, strategy := range strategies {
-		steps = append(steps, strategy(facts)...)
+	upgrade := syncplan.Part{Name: KubernetesStep}
+	if f.Upgrades() {
+		upgraded := func(f Facts) {
+			facts.add(f)
+			c.Upgraded(f)
+		}
+		upgrade.Steps = []syncplan.Step{c.Kubernetes.beforeChanges(f, f.DNS || f.Files || f.VMs, c.Files.Conflicts, upgraded)}
 	}
-	return syncplan.New(steps)
+	return syncplan.Part{
+		Name: "sync",
+		Parts: []syncplan.Part{
+			upgrade,
+			dnsChanges(f, c.DNS, c.Files.Conflicts, c.Out),
+			fileChanges(f, c.Files.Changes, c.WriteFiles),
+			vmChanges(facts, c.VMs, c.Machines, c.PlanFile, c.Out, c.ErrOut),
+		},
+		After: map[string][]string{
+			DNSStep:   {KubernetesStep},
+			FilesStep: {DNSStep},
+			VMsStep:   {FilesStep},
+		},
+	}
 }

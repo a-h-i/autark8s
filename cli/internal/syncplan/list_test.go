@@ -25,11 +25,10 @@ func TestAPlanIsListedInTheOrderItRunsWithWhatEachStepWaitsFor(t *testing.T) {
 			{ID: "d", Title: "last", Needs: []string{"a", "b", "c"}},
 			{ID: "a", Title: "a"}, {ID: "b", Title: "b", Needs: []string{"a"}}, {ID: "c", Title: "c"},
 		}, " 1. a\n 2. b       after 1\n 3. c\n 4. last    after 2, 3"},
-		"a need that is not in the plan": {[]syncplan.Step{{ID: "a", Title: "a", Needs: []string{"x"}}}, " 1. a"},
-		"nothing":                        {nil, ""},
+		"nothing": {nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			plan, err := syncplan.New(tc.steps)
+			plan, err := syncplan.New(syncplan.Part{Steps: tc.steps})
 			if err != nil {
 				t.Fatal(err)
 			}

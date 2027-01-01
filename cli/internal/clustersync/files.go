@@ -13,14 +13,13 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
-// Files makes the changes to the project's files with write, which names what it wrote.
-func Files(changes []entail.Change, write func(context.Context) error) Strategy {
-	return func(facts *timeline) []syncplan.Step {
-		if !facts.newest().Files {
-			return nil
-		}
-		return []syncplan.Step{{ID: FilesStep, Needs: []string{KubernetesStep, DNSStep}, Title: filesTitle(changes), Run: write}}
+// fileChanges makes the changes to the project's files with write, which names what it wrote.
+func fileChanges(f Facts, changes []entail.Change, write func(context.Context) error) syncplan.Part {
+	part := syncplan.Part{Name: FilesStep}
+	if f.Files {
+		part.Steps = []syncplan.Step{{Title: filesTitle(changes), Run: write}}
 	}
+	return part
 }
 
 // filesTitle counts the files that are written and removed.
