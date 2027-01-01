@@ -197,4 +197,4 @@ The alert `ArrayDegraded` is how most operators get here. It opens [host-storage
 ## Two steps
 
 1. **The system mirror of two drives,** on BIOS and UEFI. A used drive as the new one is part of it, also on a host without LVM's devices file. Refused, with the procedure named: a mirror of three, and a drive that is also in a data mirror.
-2. **Data mirrors,** arrays of whole drives. They have no table and no boot files, and `host prove mirror` doesn't judge them, so they need a proof of their own first.
+2. **Data mirrors,** arrays of whole drives. They have no table and no boot files, and `host prove mirror` doesn't judge them, so they need a proof of their own first. This step comes after v0.3.0. Until then [the steps by hand](../../docs/procedures/replace-a-drive-of-a-data-mirror.md) cover them.

@@ -41,8 +41,8 @@ ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalc
 ```
 
 - **`recovery = <n>%`, or `resync=DELAYED`:** the member is back, and the array copies to it or waits for its turn. Let it run.
-- **The drive failed:** it is gone from `lsblk`, a member shows `(F)`, the kernel logged errors on it, or every array lacks its member on that drive. Replace it. On a system array, `autark8s host replace-drive` does that, by [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md).
-- **The array only lost its member:** other arrays still use the same drive, and the kernel logged no error on it. Add the member back, as below.
+- **The drive failed:** it is gone from `lsblk`, a member shows `(F)`, the kernel logged errors on it, or every array of the system lacks its member on that drive. Replace it. On a system array, `autark8s host replace-drive` does that, by [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md). On a data mirror, an array of two whole drives beside the system's, [replace it by hand](../procedures/replace-a-drive-of-a-data-mirror.md).
+- **The array only lost its member:** the drive is still there, the kernel logged no error on it, and on a system drive other arrays still use it. Add the member back, as below.
 
 **Adding a member back.** On the system's arrays, the missing member is the partition with the same number as the one that is left, on the other drive: 1 for `esp`, 2 for `boot`, 3 for `root`.
 
@@ -50,7 +50,13 @@ ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalc
 ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-part<n> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
 ```
 
-- `mdadm: added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS`, on BIOS and on UEFI.
+On a data mirror, the member is the whole other drive:
+
+```sh
+ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
+```
+
+- `mdadm: added` or `mdadm: re-added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS`, on BIOS and on UEFI.
 - **Don't reboot before `boot` and `esp` show `[UU]`.** GRUB and the firmware may read the member that isn't copied yet, and the host then stops at `grub rescue>`.
 - **`mdadm` can't add it, or the array loses it again:** treat the drive as failed.
 
