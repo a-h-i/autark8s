@@ -418,7 +418,7 @@ Neither has a `--break`. The judgements of the page's lists, of the sync's plan,
 
 `tests/e2e/run init` takes the path of [the quickstart](../quickstart.md) in place of the fixture's copy: `autark8s init`, `host add` from the server's own hardware, `cluster add`, and the worker and the storage block added as the page says. It runs the cluster stage's steps and judgements on that project, then states an ingest, gives the hosts their password and the cluster its credential, takes its signals out again with `cluster signal remove`, and drops the ingest. It looks at the host's Alloy with no ingest, after a reboot too, with one, and once it is dropped. Use it for a change to a starter file, to what `init`, `host add` or `cluster add` writes, or to how a cluster's or a host's Alloy follows the ingest.
 
-It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of available memory and 48 GiB of free disk, and what else `cluster` needs. Before the installation it runs `autark8s check` on the project as the commands left it.
+It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of available memory and 48 GiB of free disk, what else `cluster` needs, and `gh` signed in, or `GH_TOKEN` set: its release is the highest one GitHub has published. Before the installation it runs `autark8s check` on the project as the commands left it.
 
 | `--break` | What passes                                                                                                                           | What the break changes                 |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
@@ -456,7 +456,7 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 | `retention`     | With nothing stated each store keeps the platform's periods, which were there before it was installed. It keeps those the project states soon after the push, and Tempo still makes metrics from the cluster's traces. | Takes Flux's watch label off the ConfigMaps.            |
 | `host-stops`    | After `observability unset` and `host configure` nothing new of the host arrives, and the cluster's metrics still do.                                                                                                  | Starts the host's Alloy again.                          |
 
-- **It needs** 34 GiB of available memory and 80 GiB of free disk, and what else `cluster` needs. It makes one server of 32 GiB, with a control plane of 6 GiB and a worker of 16 GiB.
+- **It needs** 34 GiB of available memory and 80 GiB of free disk, and what else `cluster` and `init` need. It makes one server of 32 GiB, with a control plane of 6 GiB and a worker of 16 GiB.
 - **To add a judgement:** a function in [full.sh](../../tests/e2e/full.sh), its step in `e2e_full_stage`, and its `--break` in [run](../../tests/e2e/run). Write it against a cluster kept with `--keep`. `host-stops` stays last, as it leaves the host's Alloy off.
 - **The stack's memory requests are lowered in the run's project.** At the platform's they add up to about 21 GiB. The stage shows nothing about the stack's size.
 - **The cluster runs the released DNS driver,** as a cluster pulls it by its version. The commands run the tree's.

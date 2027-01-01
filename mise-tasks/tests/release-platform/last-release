@@ -95,6 +95,25 @@ v0.0.2'
   [ "$output" = v0.2.0 ]
 }
 
+@test "--prefix picks among the tags under it, by version, without drafts and candidates" {
+  STUB_RELEASES=$'adi/drivers/rfc2136/v0.9.0\nadi/drivers/rfc2136/v0.11.0 draft\nadi/drivers/rfc2136/v0.12.0-rc.1 pre\nadi/drivers/rfc2136/v0.10.0\nv1.0.0\nadi/drivers/route53/v2.0.0' \
+    run "$repo/scripts/last-release" --prefix adi/drivers/rfc2136/
+  [ "$status" -eq 0 ]
+  [ "$output" = adi/drivers/rfc2136/v0.10.0 ]
+}
+
+@test "--prefix with --before bounds the tags under it" {
+  STUB_RELEASES=$'adi/bridge/v0.3.0\nadi/bridge/v0.2.0\nv0.2.5' run "$repo/scripts/last-release" --prefix adi/bridge/ --before v0.3.0
+  [ "$status" -eq 0 ]
+  [ "$output" = adi/bridge/v0.2.0 ]
+}
+
+@test "--prefix with no release under it prints nothing" {
+  run "$repo/scripts/last-release" --prefix adi/bridge/
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "refuses a bound with a suffix other than -rc.N" {
   run "$repo/scripts/last-release" --before v0.1.0-foo
   [ "$status" -eq 2 ]
