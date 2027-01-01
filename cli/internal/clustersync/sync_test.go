@@ -5,10 +5,13 @@
 package clustersync
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
 
@@ -22,6 +25,18 @@ func worker(name, version string) Running { return Running{Name: name, Kubelet: 
 // everyChange is a sync with every change to make, of a cluster on the version with a file on v1.37.4.
 func everyChange(version string) Facts {
 	return Facts{Cluster: "ci", File: "v1.37.4", DNS: true, Files: true, VMs: true, Nodes: []Running{controlPlane("cp", version), worker("w", version)}}
+}
+
+// ids are the steps of a plan in their order, none of which is started.
+func ids(t *testing.T, plan syncplan.Plan) []string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var ids []string
+	for _, r := range plan.Execute(ctx, nil) {
+		ids = append(ids, r.ID)
+	}
+	return ids
 }
 
 func TestTheStepsASyncTakes(t *testing.T) {
@@ -43,7 +58,12 @@ func TestTheStepsASyncTakes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := everyChange(c.from)
 			c.facts(&f)
-			if got, err := Decide(f); err != nil || !slices.Equal(got, c.want) {
+			if err := f.Refusal(); err != nil {
+				t.Error(err)
+			}
+			// The steps' needs give the order, not the list of strategies.
+			plan, err := Sync(f, VMs(tofu.Root{}, tofu.Plan{}, "", nil, nil), Files(nil, nil), DNS(dns.Plan{}, nil, nil), Kubernetes{}.BeforeChanges(nil, nil))
+			if got := ids(t, plan); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
 			}
 		})

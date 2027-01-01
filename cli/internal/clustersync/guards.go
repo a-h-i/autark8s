@@ -18,6 +18,14 @@ import (
 // maxKubeletSkew is how many minors a kubelet may be older than an API server.
 const maxKubeletSkew = 3
 
+// Refusal is what the guards say of the facts as an upgrade leaves them, before the question.
+func (f Facts) Refusal() error {
+	if f.Upgrades() {
+		f = upgraded(f)
+	}
+	return refusal(f)
+}
+
 // refusal asks the guards on versions in their precedence; those on the machines are joined, and no node answering refuses nothing.
 func refusal(f Facts) error {
 	if len(f.Nodes) == 0 {

@@ -5,18 +5,39 @@ How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they 
 | Package                    | Holds                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------ |
 | `cli/internal/syncplan`    | The step, the plan, its order, its list, what runs it, and middleware. It knows no cluster |
-| `cli/internal/clustersync` | The facts and what gathers them, the guards, how each change is made, and a command's plan |
+| `cli/internal/clustersync` | The facts and what gathers them, the guards, a strategy for each kind of change, the chain |
 | `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                     |
 | `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the question, the exit                                |
 
 A sync goes through them in this order:
 
-1. **Gather:** the gatherers read the DNS, OpenTofu's plan and the nodes' versions, and the answers become the facts.
-2. **Decide:** `Decide` takes the facts and gives the steps, or a guard's refusal. It reads nothing, so a test gives it values.
-3. **Build:** `Sync` gives each step its functions, and `syncplan.New` puts them in order.
+1. **Gather:** the gatherers read the DNS, the Kubernetes CA, OpenTofu's plan and the nodes' versions, and the answers become [the facts](#the-facts).
+2. **Refuse:** `Facts.Refusal` asks [the guards](#the-guards) about the facts as an upgrade leaves them.
+3. **Build:** `Sync` chains the steps that [the strategies](#a-strategy) give for the facts, and `syncplan.New` puts them in order. Neither reads anything, so a test gives them values.
 4. **Preview, list, ask, run:** the command does this with the plan, and prints and exits by the results.
 
 `--check` and `--files-only` have no plan of steps.
+
+## What is read at once
+
+| Reads                                                    | How                                                                              |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| The DNS and the Kubernetes CA                            | At once: neither needs the other, and neither writes                             |
+| `tofu init`, then OpenTofu's plan                        | After both, in order: `init` can change the lock file, and the plan needs `init` |
+| The versions of the nodes, each asked at once            | After the plan, which says which nodes it makes: those are not asked             |
+| etcd's quorum where an upgrade is due, TopoLVM's volumes | After the versions, and the volumes only once no guard refuses                   |
+
+- **A sync that can't read the DNS or the CA runs no OpenTofu,** so it leaves the lock file as it was.
+- **Each answer is kept with its own error, and looked at in a fixed order** once both are there: the DNS, then the CA. So what is printed, and which error is shown, doesn't depend on which read ends first.
+
+## A strategy
+
+A strategy is a function for one kind of change, in a file of its own in `clustersync`: `DNS`, `Files`, `VMs`, and `Kubernetes.BeforeChanges` for the upgrade. It is made with what its change needs, and gives its steps with the steps they need, or none where the facts have no such change.
+
+- **No strategy knows how another makes its change,** and `Sync` knows none of them. The command lists them.
+- **The order comes from the needs,** and not from that list.
+- **The upgrade's words depend on whether any other change follows,** which it reads from the facts.
+- **A new kind of change takes** its strategy with its tests, its gatherer, its field in the facts with a line in the trace, and its line in the command's list.
 
 ## A step
 
@@ -37,7 +58,7 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 - **Steps run one at a time, in the order given wherever their needs allow it.** A need for a step that is not in the plan is met. `syncplan.New` refuses needs that go round in a circle.
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
 - **Ctrl-C reads nothing more from the cluster.** Every read is under the run's context, so the list of what is done comes from what `talosctl` had shown.
-- **Middleware is a decorator around each step.** The one there is adds the facts as an upgrade leaves them, once it is done, and hands them to the trace. Facts, guards and `Decide` are not decorated: behaviour in a wrapper is hidden from their tests.
+- **Middleware is a decorator around each step.** `syncplan.New` takes it, and no command gives it any. Facts, guards and strategies are not decorated: behaviour in a wrapper is hidden from their tests.
 
 ## The plan of `cluster sync`
 
@@ -49,7 +70,7 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 | `vms`        | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
 
 - **Every step needs all those before it,** so a step that fails or is held stops the rest.
-- **The order is in the command's own plan,** not in the builder. `cluster sync` and `cluster upgrade` share the upgrade and differ in what is around it.
+- **`cluster sync` and `cluster upgrade` share the upgrade** and differ in what is around it.
 - **A lost node and etcd without its quorum are no refusal.** They leave the `kubernetes` step out, and sync says so and goes on: the `vms` step is what makes a lost node again.
 
 ## The list
@@ -109,7 +130,7 @@ How it is made:
 `Facts` are what a sync read: which changes it has to make, what OpenTofu's plan does to the nodes, and the versions the nodes run.
 
 - **They are never changed.** What a step does to them is a pure function that gives new ones, such as `upgraded`.
-- **A run keeps them in order, in memory:** those its plan was made from, then those after the upgrade.
+- **A run keeps them in order, in memory:** those its plan was made from, then those after the upgrade, which its step adds once it is done and hands to the trace.
 - **They hold no secret.** The DNS plan holds the drivers with their credentials, so the facts only say whether it has a change, and the plan stays with its step.
 - **A node that does not answer is a fact, and no failure.** Recovering a cluster runs through sync.
 

@@ -25,8 +25,27 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
-// GatherDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
-func GatherDNS(ctx context.Context, env tool.Env, cluster string, d dns.Cluster) (dns.Plan, error) {
+// BeforePlan is what a sync reads before OpenTofu may change the lock file, each answer with its own error.
+type BeforePlan struct {
+	DNS    dns.Plan
+	DNSErr error
+	// CA is the certificate of the cluster's Kubernetes CA.
+	CA    []byte
+	CAErr error
+}
+
+// GatherBeforePlan reads the DNS and the Kubernetes CA at once.
+func GatherBeforePlan(ctx context.Context, env tool.Env, cluster string, d dns.Cluster) BeforePlan {
+	var found BeforePlan
+	var wait sync.WaitGroup
+	wait.Go(func() { found.DNS, found.DNSErr = gatherDNS(ctx, env, cluster, d) })
+	wait.Go(func() { found.CA, found.CAErr = access.KubernetesCA(ctx, env, cluster) })
+	wait.Wait()
+	return found
+}
+
+// gatherDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
+func gatherDNS(ctx context.Context, env tool.Env, cluster string, d dns.Cluster) (dns.Plan, error) {
 	if !d.Stated() {
 		return dns.Plan{}, nil
 	}
