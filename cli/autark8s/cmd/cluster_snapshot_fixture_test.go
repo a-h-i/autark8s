@@ -332,7 +332,8 @@ func (p snapshotProject) encrypted(t *testing.T, snapshot []byte) []byte {
 }
 
 // plane says how a control plane's etcd is: healthy, no-leader, crashing, or waits, which is without data; or how the node is:
-// installing, starting, preparing, talos-1.14, gone, which is refused at once, or silent, which never answers.
+// installing, starting, preparing, talos-1.14, unclear, which waits but can't say so of its service, gone, which is refused at once, or
+// silent, which never answers.
 func (p snapshotProject) plane(t *testing.T, name, state string) {
 	t.Helper()
 	writeFile(t, filepath.Join(p.answers, planeIP[name], "state"), state)
@@ -468,7 +469,7 @@ for node in $nodes; do
 	case $reached in 10.32.1.10) member=5d0d12a43b2d2c28 ;; 10.32.1.12) member=6bc3afb201090fb6 ;; *) member=ebdf4a9814402e31 ;; esac
 	stage=running phase=member version=5 talos=v1.15.0 why=
 	case $state in
-	waits) phase=joining version=3 why="$noMembers" ;;
+	waits | unclear) phase=joining version=3 why="$noMembers" ;;
 	refused) phase=joining version=7 why="$refusal; $noMembers" ;;
 	installing) stage=installing phase=joining version=3 why="$noMembers" ;;
 	starting) stage=booting phase= ;;
@@ -527,6 +528,11 @@ for node in $nodes; do
 		healthy) ;;
 		no-leader) event='Health check failed: etcdserver: no leader' health=Fail ;;
 		crashing) event='Error running Containerd(etcd), going to restart forever: task "etcd" failed: exit code 2' health='?' is=Waiting ;;
+		unclear)
+			echo "error from node $node: rpc error: code = DeadlineExceeded desc = context deadline exceeded" >&2
+			failed=1
+			continue
+			;;
 		talos-1.14) event='Running pre state' health='?' is=Preparing ;;
 		*)
 			echo 'service "etcd" is not registered on any nodes' >&2

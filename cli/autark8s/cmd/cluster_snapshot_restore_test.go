@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/etcdrestore"
+	"github.com/a-h-i/autark8s/cli/internal/etcdsnapshot"
 )
 
 func init() {
@@ -62,4 +63,27 @@ func TestRestoreRefusesANodeWhoseTimeIsNotAfterTheOneInTheFilesName(t *testing.T
 			p.refuses(t, said, err, "the clock of small-cp-1 is wrong")
 		})
 	}
+}
+
+func TestRestoreRefusesANodeWhoseTimeIsNotAboveTheSnapshotsRevision(t *testing.T) {
+	now := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, revision := range map[string]int64{"above": now.UnixMilli() + 1, "equal": now.UnixMilli()} {
+		t.Run(name, func(t *testing.T) {
+			p := newRestoreProject(t)
+			p.clock(t, now)
+			file := place(t, scheduled+".snap", p.snapshot(t, 500))
+			if err := etcdsnapshot.Raise(t.Context(), file, revision); err != nil {
+				t.Fatal(err)
+			}
+			said, err := p.restore(t, file)
+			p.refuses(t, said, err, "the clock of small-cp-1 is wrong")
+		})
+	}
+}
+
+func TestRestoreRefusesBesideAControlPlaneThatCannotSayWhetherItHasAnEtcd(t *testing.T) {
+	p := newRestoreProject(t)
+	p.plane(t, "small-cp-2", "unclear")
+	said, err := p.restore(t, p.goodFile(t), "--gone", "small-cp-2")
+	p.refuses(t, said, err, "nothing shows whether small-cp-2 has an etcd")
 }
