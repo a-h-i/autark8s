@@ -5,6 +5,7 @@
 package tofu
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -127,7 +128,6 @@ func TestLinesSayWhatAPlanDoes(t *testing.T) {
 		},
 		"a Talos image that is not known yet": {[]Change{installs("")}, []string{"RESTART w-1, to install another Talos image"}},
 		"a new etcd":                          {[]Change{addressed("module.cluster.module.talos_cluster.talos_cluster.this", replace)}, []string{"BOOTSTRAP the cluster, with a new etcd"}},
-		"the platform's own without words":    {[]Change{addressed("module.cluster.module.talos_cluster.talos_cluster.this", update)}, []string{"change module.cluster.module.talos_cluster.talos_cluster.this"}},
 		"resources of the project's own": {
 			[]Change{addressed("x_y.added", create), addressed("x_y.changed", update), addressed("x_y.gone", remove), addressed(`x_y.again["a"]`, replace), addressed("libvirt_volume.ours", remove),
 				addressed("libvirt_domain.this", update), addressed(`module.mine["h1"].talos_machine.this["w-1"]`, update), addressed("module.mine.terraform_data.vms", update)},
@@ -192,6 +192,50 @@ func TestNoChangeOfThePlatformsModulesIsHidden(t *testing.T) {
 	}
 }
 
+// What a VM and a talos_cluster get is told from the values in the plan's JSON.
+func TestWhatStartsAndWhatUpgradesIsReadFromThePlan(t *testing.T) {
+	const vm, cluster = `module.host["h1"].module.vm["w-1"].libvirt_domain.this`, "module.cluster.module.talos_cluster.talos_cluster.this"
+	const starts, restarts = "START w-1 on h1, which is shut off", "RESTART w-1 on h1, to change its VM"
+	const saves, upgrades = "save the cluster's addresses in OpenTofu's state", "ANSWER NO: OpenTofu would upgrade Kubernetes itself, which autark8s never means to do"
+	for name, tc := range map[string]struct{ address, before, after, want string }{
+		"a VM that is off":                       {vm, `{"running":false,"memory":4}`, `{"running":true,"memory":4}`, starts},
+		"a VM that is off, and altered":          {vm, `{"running":false,"memory":4}`, `{"running":true,"memory":8}`, starts},
+		"a VM that runs, and is altered":         {vm, `{"running":true,"memory":4}`, `{"running":true,"memory":8}`, restarts},
+		"a VM of which it is not known":          {vm, `{"running":null}`, `{"running":true}`, restarts},
+		"a VM that is not told to run":           {vm, `{"running":false}`, `{}`, restarts},
+		"a cluster with other addresses":         {cluster, `{"node":"a","kubernetes_version":"1.36.8"}`, `{"node":"b","kubernetes_version":"1.36.8"}`, saves},
+		"a cluster with another Kubernetes":      {cluster, `{"node":"a","kubernetes_version":"1.36.8"}`, `{"node":"b","kubernetes_version":"1.37.4"}`, upgrades},
+		"a cluster whose version is not known":   {cluster, `{"kubernetes_version":"1.36.8"}`, `{}`, upgrades},
+		"a cluster whose version was not stated": {cluster, `{}`, `{}`, upgrades},
+	} {
+		t.Run(name, func(t *testing.T) {
+			change := addressed(tc.address, update)
+			address, _ := json.Marshal(tc.address)
+			got := readPlan(t, fmt.Sprintf(`{"format_version":"1.2","resource_changes":[{"address":%s,"mode":"managed","type":%q,"name":"this","change":{"actions":["update"],"before":%s,"after":%s}}]}`,
+				address, change.Type, tc.before, tc.after)).Lines()
+			if !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// readPlan is what ReadPlan makes of a plan in JSON.
+func readPlan(t *testing.T, plan string) Plan {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{"tofu": "#!/bin/sh\nexec cat " + dir + "/plan.json\n", "plan.json": plan} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := Root{env: tool.Plain(dir).With("PATH", dir+":"+os.Getenv("PATH"))}.ReadPlan(t.Context(), "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 // The plan has what OpenTofu 1.13 printed for moved, imported and forgotten resources, and what a new Talos and an output add.
 func TestReadPlanKeepsWhatTheLinesNeedAndNoOtherValue(t *testing.T) {
 	const plan = `{"format_version":"1.2","resource_changes":[
@@ -204,17 +248,7 @@ func TestReadPlanKeepsWhatTheLinesNeedAndNoOtherValue(t *testing.T) {
 {"address":"module.cluster.module.talos_cluster.talos_machine.this[\"w-2\"]","mode":"managed","type":"talos_machine","name":"this","index":"w-2","change":{"actions":["update"],"before":{"image":"f.example/i/abc:v1.15.0"},"after":{},"after_unknown":{"image":true}}},
 {"address":"module.cluster.module.talos_cluster.talos_machine.this[\"w-3\"]","mode":"managed","type":"talos_machine","name":"this","index":"w-3","change":{"actions":["update"],"before":{"image":"f.example/i/abc:v1.15.0"},"after":{"image":"f.example/i/abc:v1.15.0"}}}],
 "output_changes":{"y":{"actions":["no-op"],"before":1,"after":1},"x":{"actions":["create"],"before":null,"after":"SECRET"}}}`
-	dir := t.TempDir()
-	for name, text := range map[string]string{"tofu": "#!/bin/sh\nexec cat " + dir + "/plan.json\n", "plan.json": plan} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	root := Root{env: tool.Plain(dir).With("PATH", dir+":"+os.Getenv("PATH"))}
-	got, err := root.ReadPlan(t.Context(), "plan")
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := readPlan(t, plan)
 	want := []string{
 		"move terraform_data.a to terraform_data.c in OpenTofu's state", "take terraform_data.e, which exists, into OpenTofu's state", "forget terraform_data.b", "change x_y.z",
 		"change the config of w-3", "RESTART w-1, to install the Talos image of v1.15.1", "RESTART w-2, to install another Talos image",

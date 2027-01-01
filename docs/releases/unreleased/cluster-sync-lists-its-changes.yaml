@@ -1,7 +1,7 @@
 component: Breaking
 kind: cli
 body: |-
-  Before the question, `autark8s cluster sync` lists what it will do in the order it does it: the Kubernetes upgrade, each DNS zone and record, how many files it writes, and under `Machines` a line for each node and disk, with `DELETE` and `RESTART` where something goes or restarts. What can cost data follows the list, just above the question. OpenTofu's plan, `talosctl`'s dry run, the name of each file and the `dns: would` lines are shown with the new `--verbose`. Without it, the plan and the dry run are shown only when they fail. What sync does, asks and refuses is the same, and so are its exit codes.
+  Before the question, `autark8s cluster sync` lists what it will do in the order it does it: the Kubernetes upgrade, each DNS zone and record, how many files it writes, and under `Machines` a line for each node and disk, with `DELETE`, `RESTART` and `START` where something goes, restarts or is started again. What can cost data follows the list, just above the question. OpenTofu's plan, `talosctl`'s dry run, the name of each file and the `dns: would` lines are shown with the new `--verbose`. Without it, the plan and the dry run are shown only when they fail. What sync does, asks and refuses is the same, and so are its exit codes.
 custom:
   Title: |-
     `autark8s cluster sync` shows one short numbered list in place of OpenTofu's plan and `talosctl`'s dry run.

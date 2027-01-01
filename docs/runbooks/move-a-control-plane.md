@@ -192,7 +192,7 @@ Nothing changes in this step.
    - **You should see** `<n>` members without `<old>`, and `shut off`.
    - **If not,** `<old>` can't be brought back, and there are no steps for this yet. Keep `<new>` running, and keep the snapshot of 3.2. Don't start `<old>`, reset anything again or run `cluster sync`.
 
-5. **Remove its node,** then go straight on: until step 4.1 is done, a `cluster sync` would start the old VM again.
+5. **Remove its node,** then go straight on: until step 4.1 is done, a `cluster sync` would start the old VM again. Its list then says `START <old> on <old-host>`: answer no.
 
    ```sh
    kubectl delete node <old>
@@ -211,7 +211,7 @@ Nothing changes in this step.
 
    - **You should see** both checks pass. Commit.
 
-2. **Delete the VM.** The command shows the DNS changes and OpenTofu's whole plan, then a short list and what it deletes, and asks. Answer yes only when no other control plane is among what it deletes, and the lines are these. The warning about etcd is expected: step 3 took the member out.
+2. **Delete the VM.** The command shows the DNS changes and OpenTofu's whole plan, then a short list and what it deletes, and asks. Answer yes only when no other control plane is among what it deletes, no line says `START`, and the lines are these. The warning about etcd is expected: step 3 took the member out.
 
    ```text
    dns: would change <api name> A ...                     <old-host address> is gone

@@ -34,7 +34,7 @@ func TestDNSNamesEachZoneRecordAndDelete(t *testing.T) {
 		return dns.Change{Kind: kind, Zone: "ci.example.net", Provider: "main", Record: dns.Record{Name: name, Type: "A", Values: values}, Held: held}
 	}
 	delegation := func(held ...string) dns.Change {
-		return dns.Change{Kind: dns.DelegateZone, Zone: "shop.example.net", Provider: "main", Parent: "example.net", App: true,
+		return dns.Change{Kind: dns.DelegateZone, Zone: "shop.example.net", Provider: "main", App: true,
 			Record: dns.Record{Name: "shop.example.net", Type: "NS", Values: []string{"ns1"}}, Held: held}
 	}
 	app := dns.Change{Kind: dns.MakeZone, Zone: "shop.example.net", Provider: "main", App: true}

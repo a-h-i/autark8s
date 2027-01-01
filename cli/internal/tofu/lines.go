@@ -111,7 +111,7 @@ type summary struct {
 	configs, isos []string
 	// installed are the nodes that get another Talos image, and their new config with it.
 	installed []string
-	// loud are the lines on what restarts or bootstraps, and deleted those on what goes.
+	// loud are the lines on what starts, restarts or bootstraps, and deleted those on what goes.
 	loud, deleted []string
 	// unsaid are the addresses of changes that only keep the plan's order.
 	unsaid []string
@@ -166,7 +166,7 @@ func (s *summary) platform(c Change, v vms) bool {
 	at, does := c.place(), c.effect()
 	switch at.resource {
 	case "libvirt_domain.this":
-		return s.domain(at, does, v)
+		return s.domain(c, at, does, v)
 	case "libvirt_volume.system", "libvirt_volume.system_controlplane", "libvirt_volume.data", "libvirt_volume.config_iso", "libvirt_volume.talos_iso":
 		return s.volume(c, at, does, v)
 	case "libvirt_network.out":
@@ -192,15 +192,22 @@ func (s *summary) platform(c Change, v vms) bool {
 	case "talos_machine.this":
 		return s.machine(c, at, does, v)
 	case "talos_cluster.this":
-		if does == makes || does == replaces {
+		switch {
+		case does == makes, does == replaces:
 			s.loud = append(s.loud, "BOOTSTRAP the cluster, with a new etcd")
+			return true
+		case does == changes && c.SameKubernetes:
+			s.changed = append(s.changed, "save the cluster's addresses in OpenTofu's state")
+			return true
+		case does == changes:
+			s.loud = append(s.loud, "ANSWER NO: OpenTofu would upgrade Kubernetes itself, which autark8s never means to do")
 			return true
 		}
 	}
 	return false
 }
 
-func (s *summary) domain(at placed, does effect, v vms) bool {
+func (s *summary) domain(c Change, at placed, does effect, v vms) bool {
 	on := at.node + " on " + at.host
 	switch does {
 	case makes:
@@ -215,7 +222,11 @@ func (s *summary) domain(at placed, does effect, v vms) bool {
 			s.made = append(s.made, fmt.Sprintf("make the VM of %s again, with the system disk it has", on))
 		}
 	case changes:
-		s.loud = append(s.loud, fmt.Sprintf("RESTART %s, to change its VM", on))
+		if c.Starts {
+			s.loud = append(s.loud, fmt.Sprintf("START %s, which is shut off", on))
+		} else {
+			s.loud = append(s.loud, fmt.Sprintf("RESTART %s, to change its VM", on))
+		}
 	case replaces:
 		s.loud = append(s.loud, fmt.Sprintf("RESTART %s, to make its VM again", on))
 	case deletes:

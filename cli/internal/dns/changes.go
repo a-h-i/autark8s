@@ -30,8 +30,6 @@ type Change struct {
 	Kind ChangeKind
 	// Zone is the zone that is made, delegated or granted, or that holds the record; Provider holds it, or the parent for a DelegateZone.
 	Zone, Provider string
-	// Parent is the zone that a DelegateZone writes into.
-	Parent string
 	// Record is the record as it will be; its values are empty for a DeleteRecord, and for the delegation of a zone still to make.
 	Record Record
 	// Held are the values the provider holds for the record now.
@@ -57,7 +55,7 @@ func (p Plan) Changes() []Change {
 				delegations = d.planned.list("", "", d.listed)
 			}
 			for _, c := range delegations {
-				c.Kind, c.Zone, c.Provider, c.Parent, c.App = DelegateZone, s.zone.Name, d.driver.Provider, d.parent, app
+				c.Kind, c.Zone, c.Provider, c.App = DelegateZone, s.zone.Name, d.driver.Provider, app
 				all = append(all, c)
 			}
 		}

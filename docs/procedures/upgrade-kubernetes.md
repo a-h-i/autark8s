@@ -72,7 +72,9 @@ If an upgrade stopped halfway and can't go on because a node's VM is lost, and e
 1. Set `kubernetes_version` back to what the refusal names, or to what the last sync applied, and commit it.
 2. Make the node again. Its plan then changes no machine config, and the node joins on the version in the file.
    - For a control plane, follow [replacing a control plane](../runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md).
-   - For a worker, run `autark8s cluster sync <cluster>`, and answer `y` only when `Machines` makes nothing but that worker, `make <worker> on <host>`, and no line says `DELETE` or `RESTART`.
+   - For a worker, run `autark8s cluster sync <cluster>`, and answer `y` only when `Machines` makes nothing but that worker, and no line says `DELETE`, `START` or `RESTART`:
+     - with its disk kept: `make the VM of <worker> on <host> again, with the system disk it has`;
+     - with its disk lost: `make <worker> on <host> again, with an empty system disk`, and a line for each data disk that is lost too, ``make <worker>'s data disk `<disk>` on <host>``.
    - If the sync refuses, set `kubernetes_version` to the version the refusal says to set, commit it, and sync again. If `kubernetes_version` is not what the last sync applied, the list also says `change the config of` every node; that is expected.
 3. Set `kubernetes_version` forward again, commit it, and sync.
 

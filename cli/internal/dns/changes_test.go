@@ -7,6 +7,7 @@ package dns_test
 import (
 	"context"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -19,12 +20,15 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-// printed is the line Print has for a change, without its owner and what Print says of a marked record.
+// delegatedFrom is where a printed delegation names the parent zone, which a Change does not hold.
+var delegatedFrom = regexp.MustCompile(`^(delegate \S+) from \S+|^((?:write|change|mark) \S+ NS .*) in [^\s,]+`)
+
+// printed is the line Print has for a change, without its owner, the parent of a delegation and what Print says of a marked record.
 func printed(c dns.Change) string {
 	values := strings.Join(c.Held, ", ")
-	zone := c.Zone
+	in := " in " + c.Zone
 	if c.Kind == dns.DelegateZone {
-		zone = c.Parent
+		in = ""
 	}
 	switch {
 	case c.Kind == dns.MakeZone:
@@ -36,13 +40,13 @@ func printed(c dns.Change) string {
 	case c.Kind == dns.DeleteRecord:
 		return "delete " + c.Record.String() + values + " from " + c.Zone + " at " + c.Provider
 	case c.Kind == dns.DelegateZone && len(c.Record.Values) == 0:
-		return "delegate " + c.Zone + " from " + c.Parent + " at " + c.Provider + ", to the name servers it is made with"
+		return "delegate " + c.Zone + " at " + c.Provider + ", to the name servers it is made with"
 	case values == "":
-		return "write " + c.Record.String() + " in " + zone
+		return "write " + c.Record.String() + in
 	case slices.Equal(c.Held, c.Record.Values):
-		return "mark " + c.Record.String() + " in " + zone
+		return "mark " + c.Record.String() + in
 	}
-	return "change " + c.Record.String() + " in " + zone + ", from " + values
+	return "change " + c.Record.String() + in + ", from " + values
 }
 
 // wantEachPrintedChange requires the plan's changes to be those it prints, each once.
@@ -55,7 +59,7 @@ func wantEachPrintedChange(t *testing.T, plan dns.Plan, out string) {
 	for line := range strings.Lines(out) {
 		if change, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "dns: would "); ok {
 			change, _, _ = strings.Cut(change, " as the ")
-			want = append(want, change)
+			want = append(want, delegatedFrom.ReplaceAllString(change, "$1$2"))
 		}
 	}
 	slices.Sort(got)
@@ -104,10 +108,10 @@ func TestChangesAreThoseOfThePlan(t *testing.T) {
 		}, []dns.Change{
 			{Kind: dns.MakeZone, Zone: zone, Provider: "main"},
 			{Kind: dns.WriteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: api, Type: "A", Values: both}},
-			{Kind: dns.DelegateZone, Zone: zone, Provider: "main", Parent: infra, Record: dns.Record{Name: zone, Type: "NS"}},
+			{Kind: dns.DelegateZone, Zone: zone, Provider: "main", Record: dns.Record{Name: zone, Type: "NS"}},
 			{Kind: dns.GrantZone, Zone: zone, Provider: "main", Writer: "writer-ci"},
 			{Kind: dns.MakeZone, Zone: "dev.example.com", Provider: "main", App: true},
-			{Kind: dns.DelegateZone, Zone: "dev.example.com", Provider: "main", Parent: "example.com", App: true, Record: dns.Record{Name: "dev.example.com", Type: "NS"}},
+			{Kind: dns.DelegateZone, Zone: "dev.example.com", Provider: "main", App: true, Record: dns.Record{Name: "dev.example.com", Type: "NS"}},
 			{Kind: dns.GrantZone, Zone: "dev.example.com", Provider: "main", Writer: "writer-ci", App: true},
 		}},
 		"a control plane gone from a host": {true, func(_ *testing.T, w *world) { w.cluster.Nodes = w.cluster.Nodes[1:] }, []dns.Change{
@@ -122,7 +126,7 @@ func TestChangesAreThoseOfThePlan(t *testing.T) {
 			w.fake.Put(t, infra, &adiv1.RecordSet{Name: zone, Type: "NS", Ttl: 60, Values: servers})
 		}, []dns.Change{
 			{Kind: dns.WriteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: api, Type: "A", Values: both}, Held: both},
-			{Kind: dns.DelegateZone, Zone: zone, Provider: "main", Parent: infra, Record: dns.Record{Name: zone, Type: "NS", Values: servers}, Held: servers},
+			{Kind: dns.DelegateZone, Zone: zone, Provider: "main", Record: dns.Record{Name: zone, Type: "NS", Values: servers}, Held: servers},
 		}},
 		"records no longer wanted, one of them gone": {true, func(t *testing.T, w *world) {
 			for _, name := range []string{"old", "gone"} {

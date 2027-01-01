@@ -40,6 +40,10 @@ type Change struct {
 	// NewImage is whether a talos_machine gets another Talos image, and Image that image, "" where it is not known yet.
 	NewImage bool
 	Image    string
+	// Starts is whether a VM that does not run is started.
+	Starts bool
+	// SameKubernetes is whether a talos_cluster is known to keep its Kubernetes version; its provider upgrades the cluster to another.
+	SameKubernetes bool
 }
 
 // ReadPlan reads the plan saved in file into its resource changes. The plan's JSON holds secrets: no error repeats it.
@@ -61,11 +65,15 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 					Hash any `json:"machine_configuration_hash"`
 				} `json:"after_unknown"`
 				Before struct {
-					Scope any `json:"scope"`
-					Image any `json:"image"`
+					Scope      any `json:"scope"`
+					Image      any `json:"image"`
+					Running    any `json:"running"`
+					Kubernetes any `json:"kubernetes_version"`
 				} `json:"before"`
 				After struct {
-					Image any `json:"image"`
+					Image      any `json:"image"`
+					Running    any `json:"running"`
+					Kubernetes any `json:"kubernetes_version"`
 				} `json:"after"`
 			}
 		} `json:"resource_changes"`
@@ -82,7 +90,12 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 		unknown, _ := c.Change.AfterUnknown.Hash.(bool)
 		change := Change{Address: c.Address, Type: c.Type, Name: c.Name, Index: c.Index, Actions: c.Change.Actions, Scope: scope, ConfigUnknown: unknown,
 			Mode: c.Mode, PreviousAddress: c.PreviousAddress, Imported: len(c.Change.Importing) > 0, Deposed: c.Deposed}
-		if c.Type == "talos_machine" {
+		switch c.Type {
+		case "libvirt_domain":
+			change.Starts = c.Change.Before.Running == false && c.Change.After.Running == true
+		case "talos_cluster":
+			change.SameKubernetes = c.Change.After.Kubernetes == c.Change.Before.Kubernetes && c.Change.After.Kubernetes != nil
+		case "talos_machine":
 			had, _ := c.Change.Before.Image.(string)
 			change.Image, _ = c.Change.After.Image.(string)
 			change.NewImage = had != change.Image

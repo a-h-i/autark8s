@@ -13,6 +13,19 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
+// A tofu that plans a change and leaves no log stands for one whose log has another form.
+func TestAQuietPlanWhoseLogCannotBeReadIsShownInFull(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tofu"), []byte("#!/bin/sh\necho 'the whole plan, with its warnings'\necho 'and its errors' >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	changes, err := Root{env: tool.Plain(dir).With("PATH", dir+":"+os.Getenv("PATH"))}.PlanQuietly(t.Context(), filepath.Join(dir, "plan"), &out, &errOut)
+	if err != nil || !changes || out.String() != "the whole plan, with its warnings\n" || errOut.String() != "and its errors\n" {
+		t.Errorf("changes %v, error %v\nstdout: %q\nstderr: %q", changes, err, out.String(), errOut.String())
+	}
+}
+
 func TestAQuietPlanShowsTheWarningsAndOnlyAFailureInFull(t *testing.T) {
 	const check = "resource \"terraform_data\" \"a\" {\n  input = \"x\"\n}\n\ncheck \"c\" {\n  assert {\n    condition     = terraform_data.a.input == \"y\"\n    error_message = \"the check says so\"\n  }\n}\n"
 	for name, tc := range map[string]struct {
