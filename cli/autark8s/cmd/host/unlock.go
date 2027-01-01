@@ -139,7 +139,7 @@ func waitForSystems(cmd *cobra.Command, u unlock.Unlocker, hosts []string, addre
 			}
 		}
 		if len(starting) > 0 {
-			return fmt.Errorf("%w while waiting for %s: the passphrase was accepted, and the system is still starting", cut, strings.Join(starting, ", "))
+			return fmt.Errorf("%w while waiting for %s: the passphrase was accepted, and the host is still starting", cut, strings.Join(starting, ", "))
 		}
 	}
 	return errors.Join(failed...)

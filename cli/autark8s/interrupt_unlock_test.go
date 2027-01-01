@@ -21,7 +21,7 @@ func TestAnInterruptWhileAHostIsWaitedForSaysThatItIsStillStarting(t *testing.T)
 	run.await(t, reached)
 	run.ctrlC(t)
 	run.ends(t, "waiting up to 10 minutes for the system of 192.0.2.8 to answer over SSH\n"+
-		"autark8s: interrupted while waiting for 192.0.2.8: the passphrase was accepted, and the system is still starting\n")
+		"autark8s: interrupted while waiting for 192.0.2.8: the passphrase was accepted, and the host is still starting\n")
 	if got := run.stdout.String(); got != "192.0.2.8: passphrase accepted\n" {
 		t.Errorf("stdout %q", got)
 	}
