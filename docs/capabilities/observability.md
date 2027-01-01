@@ -212,6 +212,6 @@ autark8s host configure <host>...
 
 Each command ends with what is left for you, such as the hosts to configure.
 
-## 7. Dashboards
+## Where to go next
 
-Grafana shows the dashboards of a repository's `dashboards/` folder. [The Project dashboards page](../project/dashboards.md) explains how dashboards follow the project's release and how Grafana syncs them from your project repository.
+- [Dashboards](../project/dashboards.md): how dashboards in a repository's `dashboards/` folder follow the project's release and how Grafana syncs them from your project repository.

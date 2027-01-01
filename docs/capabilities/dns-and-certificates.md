@@ -79,4 +79,8 @@ kubectl get clusterissuer
 kubectl -n gateway get gateway
 ```
 
-The issuer is Ready, and the Gateway has an address from the cluster's pool. [A public address doesn't answer](../troubleshooting/public-address-not-answering.md) covers what can go wrong on the way in.
+The issuer is Ready, and the Gateway has an address from the cluster's pool.
+
+## Where to go next
+
+- [A public address doesn't answer](../troubleshooting/public-address-not-answering.md): what can go wrong on the way in.
