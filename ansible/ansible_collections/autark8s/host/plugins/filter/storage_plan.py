@@ -1970,9 +1970,16 @@ class Planner:
                 extents = sum(_int(x["pvseg_size"]) for x in o.segments if x["pv_name"] == dev and x.get("lv_name"))
                 size += extents * _int(o.vgs[a["vg_uuid"]]["vg_extent_size"])
             if size:
-                names = [lv["lv_name"] for lv in o.lvs if lv["vg_uuid"] == a["vg_uuid"] and lv["lv_name"][0] != "["]
+                names = [lv["lv_name"] for lv in o.lvs if lv["vg_uuid"] == a["vg_uuid"]]
+                names = [n for n in names if n[0] != "["] or names
                 minutes = size / HARD_DISK_SPEED / 60
-                time = f"{minutes / 60:.0f} hours" if minutes > 120 else f"{max(minutes, 1):.0f} minutes"
+                time = (
+                    f"{minutes / 60:.0f} hours"
+                    if minutes > 120
+                    else f"{minutes:.0f} minutes"
+                    if minutes >= 2
+                    else "a minute"
+                )
                 a["overwrites"] = (
                     f"first overwrites its volumes {', '.join(sorted(names))} with zeros: {gib(size)}, "
                     f"about {time} on a hard disk that writes 150 MB/s"

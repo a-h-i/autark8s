@@ -30,8 +30,8 @@
 #             which LVM's devices file doesn't list, with its mirror; that run is killed part way, and the next one finishes it. Each run has to take exactly the steps
 #             named for it, a second run of it has to change nothing, and what stays has to keep its layers and its content, also after a reboot.
 #             What it deleted or wiped has to read as zeros at both ends. Then the unencrypted group goes while it holds the disk of a VM
-#             that is shut off, a snapshot and a thin pool: the power is cut while they are overwritten, which has to leave the group
-#             there, and after the next run nothing of them can be read on the drive.
+#             that is shut off, a snapshot and a thin pool: the power is cut while they are overwritten, and the next run is killed right
+#             after that, which both have to leave the group there, and after a third nothing of them can be read on the drive.
 #   clone     sets a mirror up, replaces it by two volume groups, `data` encrypted and `plain` not, and copies the drive of the group --only names
 #             onto a spare drive, whose partitions the links in /dev/disk/by-partuuid then lead to. A run that changes nothing
 #             has to pass and name both, and one that resizes or removes the group has to refuse, name both and leave
@@ -564,7 +564,9 @@ elif [[ $scenario == in-use ]]; then
   say "on the drive of plain after the cut: $marks"
   [[ -n $marks ]] || vm_die "the overwrite had ended before the power was cut"
   vm_ssh "vgs plain" >&2 || vm_die "the cut run removed the group while its disks can still be read"
-  in_use_change "the unencrypted group removed, after the cut" "$HOST_VM_STATE/overwrite.log" retire_pool remove_vg wipe_drive
+  stopped_run "a run that is killed once it overwrote the volumes, the thin pool's own records too" "$HOST_VM_STATE/overwritten.log" "Overwrite the logical volumes"
+  vm_ssh "vgs plain" >&2 || vm_die "the group went before its overwrite ended"
+  in_use_change "the unencrypted group removed, after both" "$HOST_VM_STATE/overwrite.log" retire_pool remove_vg wipe_drive
   marks=$(marks_on "$two")
   say "on the drive of plain after its removal: ${marks:-nothing}"
   [[ -z $marks ]] || vm_die "what the removed group's volumes held can still be read"

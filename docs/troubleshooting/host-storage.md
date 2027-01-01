@@ -68,7 +68,7 @@ ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-par
 - A closed LUKS volume the run doesn't keep is erased without being opened. A volume from an earlier install shows this way.
 - **`remove_vg <group> (first overwrites its volumes ...)`:** the group isn't encrypted and still holds the disks of VMs, also of VMs that are shut off. The run writes zeros over each of them before it removes the group, so that no later VM can read them. The line names the volumes, their size on the drives and how long that takes on a hard disk: about 35 minutes for 300 GiB. The run shows one `ASYNC POLL` line every 30 seconds meanwhile.
   - **The data is lost from the moment the overwrite starts,** also when the run is then cut off.
-  - **When the run is cut off or the overwrite fails,** the group stays. Run again: it starts from the beginning. An overwrite that had begun goes on without the run, and until it ends (`pgrep -x blkdiscard` on the host prints nothing), a new run stops at `Activate the volume groups`.
+  - **When the run is cut off or the overwrite fails,** the group stays. Run again: it starts from the beginning. An overwrite that had begun goes on without the run, and until it ends (`pgrep -x blkdiscard` on the host prints nothing), a new run stops too, with `blkdiscard: ... Device or resource busy`.
   - **A volume that was deleted from the group before** isn't overwritten: the group no longer knows where it was. `autark8s cluster sync` overwrites a VM's disk when it deletes it.
 - An encrypted group shows no overwrite: its keys are destroyed, which takes seconds.
 - Everything the `storage` block doesn't declare is removed: a drive it doesn't use, and anything undeclared on a drive it uses.

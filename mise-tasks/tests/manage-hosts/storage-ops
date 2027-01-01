@@ -76,7 +76,7 @@ EOF
 }
 
 # The disk tools the ops call, which answer, and the ones they must never call, which only record and fail.
-tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm)
+tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm sync)
 tripwires=(dd parted dmsetup)
 # What Ansible and the stubs run besides.
 basics=(sh bash env cat cp mv rm mkdir chmod id uname sleep python3)
@@ -475,6 +475,7 @@ order() {
   order '^vgchange --activate n ' \
     '^blkdiscard --zeroout --offset 1048576 --length 209715200 /dev/nvme0n1p5$' \
     '^blkdiscard --zeroout --offset 252706816 --length 8388608 /dev/nvme0n1p5$' \
+    '^sync /dev/nvme0n1p5$' \
     '^vgremove '
   only_devices_scrubbed 4
   only_the_drive_written
