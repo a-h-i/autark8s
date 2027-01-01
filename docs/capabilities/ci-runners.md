@@ -125,7 +125,7 @@ node_pools:
 
 **An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. A build step that gives a file such an ID says `Invalid argument`. A pull says `failed to Lchown`, with a hint about `/etc/subuid` that doesn't apply here. Rebuild the image with lower IDs, or take what runs it, the runner set or BuildKit, out of the user namespace, as below.
 
-**A job that can't run in a user namespace** (including one that needs `hostPID`, `hostIPC`, `hostNetwork`, or `volumeDevices`) needs its runner set back in the node's. Add this to the set's own `kustomization.yaml`, under `patches`:
+**A job that can't run in a user namespace** (including one that needs `hostPID`, `hostIPC`, `hostNetwork`, or `volumeDevices`) needs its runner set back in the node's; for those fields, add this patch and then set the field in the set's pod template. Add this to the set's own `kustomization.yaml`, under `patches`:
 
 ```yaml
 - target:
@@ -146,7 +146,7 @@ node_pools:
         privileged: true
 ```
 
-The patch leaves `initContainers/3` (`writable-sys`, `privileged: true`, `command: ["true"]`) in place, which is harmless when `hostUsers: true`. The other sets stay as they are. For BuildKit, add this under `patches` in `buildkit/kustomization.yaml`:
+Leave the init container `writable-sys` as it is. The other sets stay as they are. For BuildKit, add this under `patches` in `buildkit/kustomization.yaml`:
 
 ```yaml
 - target:
