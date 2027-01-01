@@ -317,6 +317,10 @@ func TestAnAlertOfOursIsPatchedAndOneOfTheAdoptersHasItsOwnFile(t *testing.T) {
 			if _, err := fmt.Sscanf(patch[0].Path, "/spec/groups/%d/rules/%d/alert", &group, &index); err != nil {
 				t.Fatal(err)
 			}
+			list := edits[slices.IndexFunc(edits, func(l edit) bool { return strings.Contains(l.Text, "- path: "+e.File+"\n") })].Text
+			if !strings.Contains(list, "      name: ours\n") || len(patch) != 2 || patch[1].Op != "replace" || patch[1].Path != fmt.Sprintf("/spec/groups/%d/rules/%d/for", group, index) {
+				t.Errorf("seed %d: the patch\n%s\nlisted as\n%s", seed, e.Text, list)
+			}
 			if got := rule.Spec.Groups[group].Rules[index].Alert; patch[0].Op != "test" || patch[0].Value != got || got != "One" && got != "Two" {
 				t.Errorf("seed %d patches %s, and the newest version has %s there", seed, patch[0].Value, got)
 			}

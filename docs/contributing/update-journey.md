@@ -7,7 +7,7 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 `mise run update-journey` does what an adopter does, on files only:
 
 1. The released CLI of the oldest supported version makes a project. [tests/update-journey/oldest-supported](../../tests/update-journey/oldest-supported) names that version.
-2. An adopter's files and edits are added. The kinds are in `cli/tests/updatejourney/edits.go`, and a seed picks which, where and with what words. An alert of ours is changed by a patch, and one of the adopter's own is in a file of its own, as [the adopter's page](../project/kubernetes.md#an-alert) says. One comment always goes where a release adds an alert, so a merge conflicts. Some files that the releases rewrite are also written another way ([below](#files-written-another-way)).
+2. An adopter's files and edits are added. The kinds are in `cli/tests/updatejourney/edits.go`, and a seed picks which, where and with what words. An alert of ours is changed by a patch, and one of the adopter's own is in a file of its own, as [the adopter's page](../project/kubernetes.md#an-alert) says. A comment always goes where a release adds an alert, so a merge conflicts. Some files that the releases rewrite are also written another way ([below](#files-written-another-way)).
 3. A copy of the project goes each way an adopter may take to your checkout, which stands for the version in progress:
    - **By way of the latest release:** one update to that release, then one to your checkout.
    - **In one update:** from the oldest version to your checkout, as adopters do once it is released.

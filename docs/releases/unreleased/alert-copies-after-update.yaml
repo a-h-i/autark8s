@@ -1,7 +1,7 @@
 component: Notes
 kind: cli
 body: |-
-  This is only for you if you edited `AlloyLogsStopped`, `HostSilent` or `ArrayDegraded` in the file autark8s gave you, `hosts/alloy.yaml` or `hosts/host.yaml` under `configs/platform-monitoring/lgtm/`, and the same file also holds a copy of that alert or of its group. Compare the two after the update: our change can land in the copy, without a conflict, and leave the alert you edited as it was. To be safe from it in later updates, [change our alert with a patch and keep yours in a file of its own](https://autark8s.org/docs/latest/project/kubernetes/#an-alert).
+  This is only for you if you edited `AlloyLogsStopped` in the file autark8s gave you, `configs/platform-monitoring/lgtm/hosts/alloy.yaml`, and the same file also holds a copy of that alert or of its group. Compare the two after the update: our change can land in the copy, without a conflict, and leave the alert you edited as it was. To be safe from it in later updates, [change our alert with a patch and keep yours in a file of its own](https://autark8s.org/docs/latest/project/kubernetes/#an-alert).
 custom:
   Title: |-
-    Compare an alert of ours that you edited with your copy of it in the same file.
+    Compare `AlloyLogsStopped` with your copy of it, if you edited it.
