@@ -44,8 +44,8 @@ setup() {
   cd "$fx" || return
 
   for h in a b; do
-    printf 'name: %s\naddress: 192.0.2.%s\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 4096\npreallocate_memory: true\ncpus: { exclusive: [], shared: [0] }\nstorage: { system: { on: nvme-1, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs }, volume_groups: { vms: { on: nvme-1, size_gib: 10, encrypted: true } } }\nhardware: { memory_mib: 65536, uplink: { mac: "02:00:00:00:00:0%s" } }\n' \
-      "$h" "$([[ $h == a ]] && echo 1 || echo 2)" "$([[ $h == a ]] && echo 1 || echo 2)" >"$fx/topology/hosts/$h.yaml"
+    printf 'name: %s\naddress: 192.0.2.%s\nregion: west\nlibvirt_uri: qemu+ssh://root@%s/system\nreserve_mib: 4096\npreallocate_memory: true\ncpus: { exclusive: [], shared: [0] }\nstorage: { system: { on: nvme-1, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs }, volume_groups: { vms: { on: nvme-1, size_gib: 10, encrypted: true } } }\nhardware: { memory_mib: 65536, uplink: { mac: "02:00:00:00:00:0%s" } }\n' \
+      "$h" "$([[ $h == a ]] && echo 1 || echo 2)" "$h" "$([[ $h == a ]] && echo 1 || echo 2)" >"$fx/topology/hosts/$h.yaml"
   done
   cat >"$fx/topology/clusters/c1.yaml" <<'EOF'
 name: c1
@@ -157,7 +157,7 @@ EOF
 }
 
 @test "a host with no cluster needs no uplink MAC" {
-  yq '.name = "z" | .address = "192.0.2.9" | del(.hardware.uplink)' "$fx/topology/hosts/a.yaml" >"$fx/topology/hosts/z.yaml"
+  yq '.name = "z" | .address = "192.0.2.9" | .libvirt_uri = "qemu+ssh://root@z/system" | del(.hardware.uplink)' "$fx/topology/hosts/a.yaml" >"$fx/topology/hosts/z.yaml"
   run generated_inventory
   [ "$status" -eq 0 ]
   [ "$(yq -p json '.hosts.hosts.z.clusters | length' <<<"$output")" = 0 ]
@@ -317,7 +317,7 @@ SETTINGS
 }
 
 @test "a host doesn't get a cluster that lists a host whose name contains its own" {
-  yq '.name = "ab" | .address = "192.0.2.3" | del(.hardware.uplink)' "$fx/topology/hosts/a.yaml" >"$fx/topology/hosts/ab.yaml"
+  yq '.name = "ab" | .address = "192.0.2.3" | .libvirt_uri = "qemu+ssh://root@ab/system" | del(.hardware.uplink)' "$fx/topology/hosts/a.yaml" >"$fx/topology/hosts/ab.yaml"
   yq -i '.hardware.uplink.mac = "02:00:00:00:00:03"' "$fx/topology/hosts/ab.yaml"
   cat >"$fx/topology/clusters/c3.yaml" <<'CLUSTER'
 name: c3
