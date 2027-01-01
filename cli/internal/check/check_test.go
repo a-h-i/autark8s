@@ -326,6 +326,29 @@ func TestAnInterruptedCheckLeavesNoToolRunningThatIgnoredSIGTERM(t *testing.T) {
 	}
 }
 
+func TestWhatACheckStartedEndsWithIt(t *testing.T) {
+	p := newProject(t)
+	pidFile := filepath.Join(p.state, "pid")
+	results := drain(p.start(t, t.Context(), map[string]string{"ours": `(trap '' TERM; exec sleep 60) >/dev/null 2>&1 & echo $! >` + pidFile}))
+	if want := []Result{{Name: "ours", Verdict: Pass}}; !reflect.DeepEqual(results, want) {
+		t.Errorf("results %+v, want %+v", results, want)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); alive(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("what the check started, pid %d, outlived it", pid)
+		}
+	}
+}
+
 func TestAnInterruptStopsTheBuildsTheChecksShare(t *testing.T) {
 	grace := termGrace
 	termGrace = 200 * time.Millisecond

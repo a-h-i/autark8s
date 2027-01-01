@@ -325,23 +325,20 @@ func fluxClusters(root string) []string {
 // termGrace is the longest an interrupted check has to stop after SIGTERM before its process group is killed.
 var termGrace = 5 * time.Second
 
-// runGroup runs cmd in a process group of its own, which a cancel ends: what cmd started stops with it.
+// runGroup runs cmd in a process group of its own, and ends the group with it: nothing that cmd started, such as the git
+// of a stopped tofu, outlives it or the TMPDIR that the run removes.
 func runGroup(cmd tool.Cmd) error {
-	interrupted := false
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		if errors.Is(err, syscall.ESRCH) {
 			return os.ErrProcessDone
-		} else if err != nil {
-			return err
 		}
-		interrupted = true
-		return nil
+		return err
 	}
 	cmd.WaitDelay = termGrace
 	err := cmd.Run()
-	if interrupted {
-		// A tool that outlived the SIGTERM must not outlive the run, which removes its TMPDIR.
+	if cmd.Process != nil {
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	return err

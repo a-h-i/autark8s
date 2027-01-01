@@ -47,12 +47,11 @@ _tofu_fetch() {
     status=0
     out=$(_watched "$TMPDIR" tofu -chdir="$root" "$@" -no-color 2>&1) || status=$?
     ((status != 0)) || return 0
-    if ((status == 124)); then
-      why="$(_silence) after \"$(sed '/^Error: /,$d' <<<"$out" | sed '/^ *$/d' | tail -n 1)\""
-    elif ! why=$(_tofu_outage "$out"); then
+    if ! why=$(_tofu_outage "$out") && [[ $status -ne 124 || $out == *'Error: '* ]]; then
       printf '%s\n' "$out"
       return 1
     fi
+    ((status != 124)) || why="$(_silence) after \"$(sed '/^Error: /,$d' <<<"$out" | sed '/^ *$/d' | tail -n 1)\""
     ((attempt < attempts)) || break
     sleep "$(_retry_wait "$attempt" "$RANDOM")"
   done
@@ -65,16 +64,18 @@ _retry_wait() {
   printf '%d.%03d\n' "$((ms / 1000))" "$((ms % 1000))"
 }
 
-# _tofu_outage <what tofu said>: the first error, when each one is a server that gave no answer; fails otherwise.
+# _tofu_outage <what tofu said>: the first error, when each one is a server that gave no answer, or a download that was
+# stopped; fails otherwise.
 _tofu_outage() {
   local errors error first=''
-  local silent='dial tcp|connection reset|[Tt]imeout|deadline exceeded|unexpected EOF|giving up after|code:? (429|5[0-9][0-9])|(429|5[0-9][0-9]) (Too Many|Internal Server|Bad Gateway|Service Unavailable|Gateway Timeout)'
+  local stopped='context canceled|download was interrupted|error running [^ ]+: *$'
+  local silent='dial tcp|Could not connect to server|connection reset|[Tt]imeout|deadline exceeded|unexpected EOF|giving up after|code:? (429|5[0-9][0-9])|(429|5[0-9][0-9]) (Too Many|Internal Server|Bad Gateway|Service Unavailable|Gateway Timeout)'
   errors=$(tr -s ' \n' ' ' <<<"$1")
   [[ $errors == *'Error: '* ]] || return 1
   errors=${errors#*Error: }
   while [[ -n $errors ]]; do
     error=${errors%%Error: *}
-    [[ $error == 'Failed to '* && $error =~ $silent ]] || return 1
+    [[ $error == 'Module installation canceled '* || $error == 'Failed to '* && $error =~ $silent|$stopped ]] || return 1
     first=${first:-$error}
     errors=${errors:${#error}}
     errors=${errors#Error: }
