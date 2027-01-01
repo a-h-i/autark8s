@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -34,6 +35,34 @@ type Play struct {
 	// BeforeRun writes host and group variables after inventory preflight.
 	BeforeRun func() error
 }
+
+// KeepAlive has SSH ask a silent host for an answer every so many seconds and end the connection after count without one:
+// a host that loses its power closes no connection. The options the environment gives SSH stay and come first. Those of an
+// ansible.cfg stay alone, since the variable would replace them.
+func KeepAlive(env tool.Env, seconds, count int) tool.Env {
+	const extra = "ANSIBLE_SSH_EXTRA_ARGS"
+	given := env.Get(extra)
+	if given == "" && configSetsExtraArgs(env) {
+		return env
+	}
+	return env.With(extra, strings.TrimSpace(fmt.Sprintf("%s -o ServerAliveInterval=%d -o ServerAliveCountMax=%d", given, seconds, count)))
+}
+
+// configSetsExtraArgs looks in every ansible.cfg Ansible could take.
+func configSetsExtraArgs(env tool.Env) bool {
+	for _, path := range []string{
+		env.Get("ANSIBLE_CONFIG"), filepath.Join(env.Root(), "ansible", "ansible.cfg"),
+		"ansible.cfg", filepath.Join(env.Get("HOME"), ".ansible.cfg"), "/etc/ansible/ansible.cfg",
+	} {
+		raw, err := os.ReadFile(path)
+		if err == nil && extraArgsSetting.Match(raw) {
+			return true
+		}
+	}
+	return false
+}
+
+var extraArgsSetting = regexp.MustCompile(`(?m)^\s*ssh_extra_args\s*[=:]`)
 
 // Run lays out the inventory and runs the playbook from the caller's folder.
 func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (err error) {

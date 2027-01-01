@@ -371,12 +371,7 @@ func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[stri
 	}
 	hosts := []string{r.host.Name}
 	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Args: []string{"-e", "@" + varsFile}}
-	env := r.env
-	if env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
-		// A host that loses its power in the middle of a task closes no connection.
-		env = env.With("ANSIBLE_SSH_EXTRA_ARGS", "-o ServerAliveInterval=10 -o ServerAliveCountMax=4")
-	}
-	played := ansible.Run(ctx, env, run, out, errOut)
+	played := ansible.Run(ctx, ansible.KeepAlive(r.env, 10, 4), run, out, errOut)
 	raw, err := os.ReadFile(reportFile)
 	if played != nil && os.IsNotExist(err) {
 		return drivePlan{}, played
