@@ -11,12 +11,14 @@
 # Prints the pull request's URL. It downloads the tag's CLI for this machine from the release and
 # verifies its build attestation by the release workflow on the tag, as
 # docs/runbooks/update-a-project.md does, and runs `update` in a temporary worktree of origin's main,
-# with mise reading the project's own config only. It then formats the result with this repository's
-# `mise run format` for YAML, JSON and Markdown, as main has it, in a commit after `update`'s, installing
-# only those formatters' tools and giving them no GitHub token. When `update` stops for a fix, it commits what
+# with mise reading the project's own config only. When `update` stops for a fix, it commits what
 # `update` left as it is, conflict markers included, and opens the pull request as a draft with
 # `update`'s output in its body; when `update` ends before <tag> (a version deployed on its own), the
-# same. A candidate's pull request says it is not to be merged. It opens none, saying why, when the
+# same. When `update` reaches <tag>, it formats the result with this repository's `mise run format`
+# for YAML, JSON and Markdown, as main has it, in a commit after `update`'s, installing only those
+# formatters' tools and giving them no GitHub token. When `update` succeeds and leaves a change of the
+# project uncommitted, or a new file Git does not ignore, it fails, naming the files. A candidate's
+# pull request says it is not to be merged. It opens none, saying why, when the
 # reference project is already on <tag>. When the branch already exists on origin it pushes nothing,
 # and prints the branch's pull request, any state, or opens one as a draft when it has none, so a
 # rerun repairs a run that pushed but opened none. It leaves the checkout as it is. It needs a git
@@ -130,6 +132,11 @@ said="\`update\` said:
 \`\`\`text
 $(cat "$tmp/out")
 \`\`\`"
+if ((status == 0)); then
+  left=$(git -C "$work" status --porcelain --untracked-files=all -- "$project") || fail "could not read what update left"
+  [[ -z $left ]] || fail "autark8s update succeeded and left changes it did not commit: $(cut -c4- <<<"$left" | paste -sd' ' -)"
+fi
+
 if ((status != 0)); then
   [[ -f $stopped ]] || fail "autark8s update failed; its output is above"
   git -C "$work" add --all -- "$project"
@@ -151,8 +158,8 @@ else
   body="Moves \`$project\` to $tag with $tag's \`autark8s update\`, as an adopter's project moves."
 fi
 
-# A stop is left as `update` left it.
-if ((status == 0)); then
+# A draft is left as `update` left it.
+if ((${#draft[@]} == 0)); then
   { formatter install --locked node yq prettier && formatter run --force 'format-{yaml,json,markdown}'; } \
     || fail "could not format what update wrote"
   git -C "$work" add --update -- "$project"

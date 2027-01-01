@@ -20,6 +20,9 @@
 # $CLI_LOG, and does what $UPDATE says: `finish` commits the target's pin on a branch deps/autark8s as
 # `update` does, `alone` commits an earlier version only, `stop` commits one version and leaves a
 # conflict uncommitted with a stop's state, `fail` changes a file and fails, `current` changes nothing.
+# It ends with success and leaves a change for `leaves` (commits an earlier pin under the target's
+# subject and writes the target's), `leaves-new` (a new file) and `staged` (commits nothing, stages
+# the pin); `ignored` leaves a new file Git ignores.
 # A stub `mise` records its arguments and the tokens it was given in $MISE_LOG; its `run` does what
 # $FORMAT says: `change` adds a line to the project's pins, `fail` fails, else it changes nothing.
 
@@ -35,12 +38,18 @@ to=$3
 pin() { sed "s/^version = .*/version = \"$1\"/" mise.toml >mise.toml.new && mv mise.toml.new mise.toml; }
 case $UPDATE in
   current) echo "already on $to"; exit 0 ;;
+  staged) pin "$to"; git add mise.toml; exit 0 ;;
   fail) pin "$to"; echo "cosign does not verify ghcr.io/a-h-i/autark8s/kubernetes:$to" >&2; exit 1 ;;
 esac
 git checkout --quiet -b deps/autark8s
 echo "updating v0.0.4 to $to on branch deps/autark8s"
 case $UPDATE in
   finish) pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to" ;;
+  leaves) pin v0.0.5; git commit --quiet -am "chore(deps): update autark8s to $to"; pin "$to" ;;
+  leaves-new) pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to"; echo new >new.yaml ;;
+  ignored)
+    pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to"
+    echo new.log >>"$(git rev-parse --git-path info/exclude)"; echo new >new.log ;;
   alone) pin v0.1.0; git commit --quiet -am "chore(deps): update autark8s to v0.1.0" ;;
   stop)
     pin v0.1.0
@@ -221,8 +230,9 @@ run --force format-{yaml,json,markdown} | tokens:  | auto install: false" ]
 }
 
 @test "an update that ends before the tag opens a draft that says so" {
-  UPDATE=alone run "$repo/scripts/update-reference" v0.2.0
+  FORMAT=change UPDATE=alone run "$repo/scripts/update-reference" v0.2.0
   [ "$status" -eq 0 ]
+  [ ! -e "$MISE_LOG" ]
   [ "$(origin log -1 --format=%s reference-update/v0.2.0)" = "chore(deps): update autark8s to v0.1.0" ]
   grep -qx -- --draft "$GH_LOG"
   grep -qF 'ended before v0.2.0' "$GH_LOG"
@@ -236,6 +246,34 @@ run --force format-{yaml,json,markdown} | tokens:  | auto install: false" ]
   [ -z "$(origin branch --list 'reference-update/*')" ]
   [ ! -e "$GH_LOG" ]
   [ "$(git worktree list | wc -l)" -eq 1 ]
+}
+
+# left_behind <stub case> <file>: update-reference fails, naming the file, and pushes nothing.
+left_behind() {
+  UPDATE=$1 run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 1 ]
+  [ "${lines[-1]}" = "update-reference: autark8s update succeeded and left changes it did not commit: $2" ]
+  [ -z "$(origin branch --list 'reference-update/*')" ]
+  [ ! -e "$GH_LOG" ]
+  [ ! -e "$MISE_LOG" ]
+}
+
+@test "fails on a tracked change a successful update left uncommitted" {
+  left_behind leaves examples/reference/mise.toml
+}
+
+@test "fails on a new file a successful update left uncommitted" {
+  left_behind leaves-new examples/reference/new.yaml
+}
+
+@test "fails on a staged change of an update that committed nothing" {
+  left_behind staged examples/reference/mise.toml
+}
+
+@test "a new file Git ignores is not a change left behind" {
+  UPDATE=ignored run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = https://github.com/a-h-i/autark8s/pull/400 ]
 }
 
 @test "opens none when the reference project is already on the tag" {
