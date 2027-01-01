@@ -318,28 +318,6 @@ func (n *Node) SetText(text string, keys ...string) {
 	}
 }
 
-// SetTexts is Set for a list of texts, and keeps its items' comments: a text that stays keeps its own, and those of one that
-// goes stand above the list's key.
-func (n *Node) SetTexts(texts []string, keys ...string) {
-	old := n.Get(keys...).Items()
-	n.Set(texts, keys...)
-	list := n.Get(keys...)
-	if n.file.err != nil {
-		return
-	}
-	key := list.parent.Content[index(list.parent, keys[len(keys)-1])]
-	above, added := []string{key.HeadComment}, slices.Clone(list.raw.Content)
-	for _, item := range old {
-		if i := slices.IndexFunc(added, func(to *yaml.Node) bool { return to.Value == deref(item.raw).Value }); i >= 0 {
-			added[i].HeadComment, added[i].LineComment, added[i].FootComment = item.raw.HeadComment, item.raw.LineComment, item.raw.FootComment
-			added = slices.Delete(added, i, i+1)
-			continue
-		}
-		above = append(above, item.raw.HeadComment, item.raw.LineComment, item.raw.FootComment)
-	}
-	key.HeadComment = strings.Join(slices.DeleteFunc(above, func(c string) bool { return c == "" }), "\n")
-}
-
 // replace puts v where this value stands, and leaves the handle on v.
 func (n *Node) replace(v *yaml.Node) {
 	holders := []*yaml.Node{n.parent}

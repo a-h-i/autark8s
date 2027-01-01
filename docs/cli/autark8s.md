@@ -3455,7 +3455,7 @@ Compare the Git host's SSH host keys with the project's, and renew them
 
 **Synopsis**
 
-Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `autark8s.yaml`. The list then holds exactly the keys of this host: every other line goes, such as one for another host, a pattern, a line with a marker such as `@cert-authority` or a comment, and is listed before the question.
+Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `autark8s.yaml`. The list then holds exactly the keys of this host: every other line goes, such as one for another host, a pattern, a line with a marker such as `@cert-authority` or an entry that is only a `#` comment, and is listed before the question.
 
 A repository on github.com with nothing in `repo.known_hosts` is compared with the keys this release ships, which the bootstrap then uses.
 
@@ -3498,7 +3498,7 @@ Set the repository the clusters sync from
 
 Sets `repo.url` in `autark8s.yaml` to the URL every cluster's Flux reads this repository at, and renders `kubernetes/settings/repo-vars.yaml` from it. Without a URL it takes the one of the git remote `origin`, or of the remote the branch follows when there is no `origin`. Flux reads a repository with the cluster's SSH deploy key, so a remote such as `git@host:org/project`, or a github.com one over HTTPS, becomes its `ssh://` URL. Any other remote over HTTPS is not taken: give the repository's `ssh://` URL.
 
-For an `ssh://` URL it also fetches the SSH host keys of the Git host, prints their fingerprints and puts them in `repo.known_hosts`: GitHub's from its API over HTTPS, any other host's with `ssh-keyscan`, which takes the first answer it gets. Compare those with what the host's admin publishes before you agree. The list then holds exactly these keys: every other line goes, such as one for another host, a pattern or a comment, and is listed before the question.
+For an `ssh://` URL it also fetches the SSH host keys of the Git host, prints their fingerprints and puts them in `repo.known_hosts`: GitHub's from its API over HTTPS, any other host's with `ssh-keyscan`, which takes the first answer it gets. Compare those with what the host's admin publishes before you agree. The list then holds exactly these keys: every other line goes, such as one for another host, a pattern or an entry that is only a `#` comment, and is listed before the question.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A cluster that runs already needs its bootstrap again for new host keys: `autark8s cluster bootstrap <cluster> --only flux`.
 

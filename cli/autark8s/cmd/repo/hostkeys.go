@@ -24,7 +24,7 @@ func hostKeysCommand() *cobra.Command {
 		Use:   "host-keys",
 		Short: "Compare the Git host's SSH host keys with the project's, and renew them",
 		Long: "Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `" + project.File + "`. " +
-			"The list then holds exactly the keys of this host: every other line goes, such as one for another host, a pattern, a line with a marker such as `@cert-authority` or a comment, and is listed before the question.\n\n" +
+			"The list then holds exactly the keys of this host: every other line goes, such as one for another host, a pattern, a line with a marker such as `@cert-authority` or an entry that is only a `#` comment, and is listed before the question.\n\n" +
 			"A repository on github.com with nothing in `repo.known_hosts` is compared with the keys this release ships, which the bootstrap then uses.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A key that changed without its host's admin saying so can be someone else answering: ask before you take it. " +
 			"A cluster that runs already gets the new keys from `autark8s cluster bootstrap <cluster> --only flux`.",

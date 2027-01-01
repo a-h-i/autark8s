@@ -219,7 +219,7 @@ func extraLines(t *testing.T) string {
 	root := repoProject(t, forgeKey)
 	_, key, _ := strings.Cut(newKey, " ")
 	writeFile(t, filepath.Join(root, "autark8s.yaml"), projectFile(t, root)+"repo:\n  url: "+forge+"\n  known_hosts:\n"+
-		"    # checked by Ada\n    - \""+forgeKey+"\" # the forge\n    - \"*.example.com "+key+"\" # all of them\n    - \"# a comment line\"\n    - nonsense\n")
+		"    - \""+forgeKey+"\"\n    - \"*.example.com "+key+"\"\n    - \"# a comment line\"\n    - nonsense\n")
 	return root
 }
 
@@ -242,11 +242,9 @@ func TestRepoCommandsListEveryLineThatGoesBeforeTheQuestion(t *testing.T) {
 		if out, err = run(t, append(args, "--apply")...); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		after := projectFile(t, root)
-		if _, list, _ := strings.Cut(after, "known_hosts:\n"); list != "    # checked by Ada\n    - \""+forgeKey+"\" # the forge\n" {
+		if _, list, _ := strings.Cut(projectFile(t, root), "known_hosts:\n"); list != "    - \""+forgeKey+"\"\n" {
 			t.Errorf("the list is\n%s", list)
 		}
-		contains(t, after, "  # all of them\n  known_hosts:\n")
 	}
 }
 

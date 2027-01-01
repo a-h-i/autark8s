@@ -158,7 +158,7 @@ autark8s repo set ssh://git@git.example.com:2222/org/project
 
 When the host changes its keys, Flux stops fetching. `autark8s repo host-keys` fetches the keys again, shows what differs and asks before it writes, and `--check` fails on a difference.
 
-**After either command, `repo.known_hosts` holds exactly the keys of the host in an `ssh://` `repo.url`.** Every other line goes: one for another host, a pattern such as `*.example.com`, a line with a marker such as `@cert-authority`, a comment in the list. Each is listed before the question. For a Git source of your own on another host, use a Secret of its own, not `flux-system`.
+**After either command, `repo.known_hosts` holds exactly the keys of the host in an `ssh://` `repo.url`.** Every other line goes: one for another host, a pattern such as `*.example.com`, a line with a marker such as `@cert-authority`, an entry that is only a `#` comment. Each is listed before the question. For a Git source of your own on another host, use a Secret of its own, not `flux-system`.
 
 Then give the keys to each cluster that runs already:
 
