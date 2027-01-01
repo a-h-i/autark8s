@@ -5,6 +5,7 @@
 ### They write only what is stated
 
 - **Decided (the maintainer, 2027-01-01):** such a command changes the topology or `autark8s.yaml` alone. Before it asks, it shows what a sync would then do, in the same view and with the same warnings. Only a sync writes the generated files.
+- **The preview is no condition.** Where the command can't look, such as before a cluster exists, it says so and still writes what was stated.
 - **Why:** there is then one way to get a generated file. `autark8s check` already fails on a stale one, so a sync that was forgotten is found.
 - **Rejected:** that it writes the generated files too, through the shared strategy. It saves a command, and leaves two ways to the same files.
 
@@ -13,6 +14,10 @@
 - **Decided (the maintainer, 2027-01-01):** the topology entails everything but a few secrets. A command can ask for one, or take it from a file or from stdin, and a sync finds one that is missing, a key in an encrypted file too.
 
 ## Commands that carry out
+
+### `autark8s update` carries out
+
+- **Decided (the maintainer, 2027-01-01):** it writes the generated files through the same strategy as a sync, so a project is never stale after an update.
 
 ### `host install` is a strategy
 
