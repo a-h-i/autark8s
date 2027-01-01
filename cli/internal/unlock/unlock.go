@@ -168,7 +168,7 @@ func (u Unlocker) Back(ctx context.Context, address string) error {
 	}
 }
 
-// why says what a try to reach the installed system ended on.
+// why says what a try to reach the installed system ended on, in one line.
 func why(err error) string {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
@@ -177,8 +177,9 @@ func why(err error) string {
 	if exit.ExitCode() == 1 {
 		return "the initramfs still answers"
 	}
-	if said := strings.TrimSpace(string(exit.Stderr)); said != "" {
-		return said
+	lines := strings.Split(strings.TrimSpace(string(exit.Stderr)), "\n")
+	if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
+		return last
 	}
 	return err.Error()
 }

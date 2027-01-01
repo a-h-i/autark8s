@@ -107,7 +107,7 @@ The kernel's command line, the host's network profile, the firewall and the host
 
    Expected: `KEPT`.
 
-3. **Unlock it:** `autark8s host unlock <host>`. It ends once the system answers SSH, about a minute later. When it fails because the system did not answer, the network wasn't kept: power cycle the host, and start at step 1 with step 2.
+3. **Unlock it:** `autark8s host unlock <host>`. It ends once the system answers SSH, about a minute later. When it fails, read [its last try](#causes-seen) first. Only with the network confirmed lost, power cycle the host, and start at step 1 with step 2.
 4. **Put the new card in the host file:** `autark8s host pull <host>`. It prints the new `mac`.
 5. **Repair the host:** look at `autark8s host configure <host>`, which says which profile gets the new MAC, then answer yes, or run it with `--apply`. It changes the profile and switches the host to it, then changes every kernel's command line, takes out `rd.bootif=0`, and changes the firewall. Until then the API ports, the nodes' way out and the vSwitch are closed on this host.
    - **It stops and names the saved profiles:** none has the host's address, or more than one has. Do what the message says, then run it again.

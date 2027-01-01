@@ -28,6 +28,7 @@ case $BACK_MODE in
 	hangs) $first && exec sleep 30 ;;
 	proxy) sleep 30 & ;;
 	refused) echo "ssh: connect to host 192.0.2.7 port 22: Connection refused" >&2; exit 255 ;;
+	verbose) printf '%s\r\n' "debug1: Executing proxy command: exec nc -P FAKE_TOKEN" "debug1: Connecting" "Permission denied (publickey)." "" >&2; exit 255 ;;
 	initramfs) exit 1 ;;
 	silent) exec sleep 30 ;;
 esac
@@ -72,6 +73,7 @@ func TestBackGivesUpAfterItsWaitAndSaysWhatTheLastTryEndedOn(t *testing.T) {
 	for mode, last := range map[string]string{
 		"refused":   "ssh: connect to host 192.0.2.7 port 22: Connection refused",
 		"initramfs": "the initramfs still answers",
+		"verbose":   "Permission denied (publickey).",
 		"silent":    "signal: killed",
 	} {
 		t.Run(mode, func(t *testing.T) {
