@@ -56,7 +56,7 @@ exclude:
   - `page`: the path of the Markdown file.
   - `route`: the last part of its URL, one lowercase segment without `/`. The default is the file name without `.md`, in lower case.
   - `label`: its name in the sidebar. The default is its first `#` heading.
-  - `was`: URLs it used to have, as full routes, with no `/` at either end. The site redirects them here.
+  - `was`: URLs it used to have, as full routes, with no `/` at either end. The site redirects them here. [A page keeps its URLs inside a minor line](#a-page-keeps-its-urls-inside-a-minor-line).
 - `glob`: adds every file the pattern matches, ordered by file name, at its own place in the list. It skips files listed before it or matched by `exclude`. A page listed after a glob that took its file is listed twice, which fails. `*` stays inside a folder. `**` crosses folders.
 - `group`: a named set of pages in the sidebar.
   - `route`: a URL folder inside its section. Optional.
@@ -71,6 +71,15 @@ exclude:
 - A file appears once. Two pages cannot share a route.
 - A `was:` cannot be the route of a live page, and cannot be on two pages.
 
+### A page keeps its URLs inside a minor line
+
+The site holds one set of docs for each minor line, built from the line's newest patch. A patch that moves or removes a page breaks its URL, and alerts and the CLI link to those URLs. So when you move, rename or remove a page, put each URL it had in the `was:` of the page that now holds its content. Between minor lines nothing is needed.
+
+The check compares the tree with the highest tag `vX.Y.Z` of the next release's line, which is the line of the highest `docs/releases/vX.Y.Z.md`. A candidate's tag does not count. It compares nothing, and says why, when:
+
+- the line has no tag yet, or the clone lacks its tags (`git fetch --tags`);
+- a `Breaking` note in `docs/releases/unreleased/` makes the next release a new minor.
+
 ## The check
 
 `mise run check:web-docs` fails, and prints each path, when:
@@ -80,6 +89,7 @@ exclude:
 - a page or an index listed in `nav.yaml` does not exist;
 - a file is listed twice, or two pages have the same route;
 - a `was:` is the route of a live page or is on two pages;
+- a URL of the release it compares with is neither a route nor a `was:`;
 - the top-level `index` is not a listed page;
 - a `runbook_url` in `kubernetes/`, `cli/internal/component/starters/` or `examples/reference/` is not `https://autark8s.org/docs/latest/<route>/`, with or without an `#anchor`, for a page or index in `nav.yaml`.
 
