@@ -28,7 +28,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 ## 1. State the DNS and add the Gateway
 
-State the project's DNS in `autark8s.yaml`: `dns.infra`, `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. Then add the Gateway:
+Give the project its DNS provider and domain, and the cluster its app zones, with the commands in [DNS](../project/dns.md#give-a-cluster-dns). Then add the Gateway:
 
 ```sh
 autark8s cluster component add <cluster> infra:envoy-gateway
@@ -36,9 +36,9 @@ autark8s cluster component add <cluster> infra:envoy-gateway
 
 `autark8s cluster sync` writes the cluster's `external-dns`, and for the issuers selected under `certificates.issuers` in `topology/clusters/<cluster>.yaml`, writes `ClusterIssuer`s in `configs/generated/clusterissuers.yaml` (plus the standalone ADI bridge when an opted-in ACME issuer has a DNS writer file) ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside sets `certificates: { issuers: [selfsigned] }` in `topology/clusters/<cluster>.yaml` with no writer file.
 
-## 2. State the domain and the ACME issuers
+## 2. Check the domain and set the ACME issuers
 
-In `autark8s.yaml`, once for every cluster:
+In `autark8s.yaml`, once for every cluster. `autark8s dns provider add` and `autark8s dns infra set` write the domain; edit the issuers by hand:
 
 | Setting                            | Set it to                                                                                                                                                                                | Used by                                                                            |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
