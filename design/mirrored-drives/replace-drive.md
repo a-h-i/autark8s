@@ -139,6 +139,13 @@ md copies past a place that the good drive can't read, notes it in the `bad_bloc
 - **Most show up only during the copy,** since md knows a place only once it has tried it. For an array that is still copying when the run ends, the run says to give the same command again after the copy. `host prove mirror`, which comes then too, prints a `WARNING` for them.
 - **The list holds 512 entries for each member.** Beyond that md gives the copy up and the new member never gets `in_sync`. By the kernel's source, an array without such a list gives up at the first place. The run says that the copy can't be finished and that the host has to be installed again.
 
+## What it can't prevent or undo
+
+- **The provider pulls the good drive in place of the failed one.** The host can then start from the failed drive, with old data, and nothing on it shows that. `--old` names the serial that must stay, and `--new` the drive it copies from. When that is the one that should be gone, switch the host off and have the good drive put back.
+- **The power goes in the seconds while `/boot` is copied.** Someone may have to pick the good drive in the firmware's boot menu. That drive is unharmed.
+- **The good drive dies during the copy, or never answers.** The copy can't be finished: install the host again, and the apps restore.
+- **The boot loader can't be put on the good drive.** `--old` stays refused, and the host runs until its next reboot: move the apps, and install it again.
+
 ## The proof
 
 `host prove mirror` stays the one judge of whether a drive can start the host. The CLI asks it before and after `--old`, and before `--new`. The play refuses to write when it isn't told that the proof passed, and what the person was shown. It does these five things:

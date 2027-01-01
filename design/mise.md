@@ -34,6 +34,7 @@ For a development project, build the CLI on PATH, run `mise run collection-build
 ## 3. Working with it
 
 - **Changing a version:** edit it in [mise.toml](../mise.toml), run `mise lock`, and commit `mise.toml`, `mise.lock` and what changed under `.mise/locks/`. Go is pinned in [images/go/mise.toml](../images/go/mise.toml) too: edit it there, run `mise -C images/go lock`, and commit both `images/go/mise.toml` and `images/go/mise.lock`. A tool projects run is changed in the CLI's `mise/autark8s.toml` and in the Forgejo fixture and its lock too. Renovate opens the same change as a pull request.
+- **A new project runs `mise install` before and after `mise lock`.** The lock resolves `ansible-core` with `uv`, which has to be installed first. It then moves `ansible-core` and `prettier` to a folder named after the hash of what it locked, so they are missing until the second install. Seen with mise 2026.12.12.
 - **In a shell without `mise activate`,** run a tool as `mise exec -- <tool>`.
 - **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl.
 - **mise's own version is pinned where it is installed for you:** in the workflows and the container images under `images/`. `images/shell-test-host/Containerfile` tracks the starter's `min_version` instead of moving with Renovate (`renovate.json`), and `completion-container` fails if they differ.

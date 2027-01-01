@@ -4,9 +4,9 @@ Agreed with the maintainer on 2026-12-17 and 2026-12-18.
 
 ## The problem
 
-A project whose identity provider, object storage, ACME server or registry serves a certificate from a private root CA cannot run a cluster's default path. The platform has no setting for a private root, and about fifteen callers each check certificates against their own bundle ([#456](https://github.com/a-h-i/autark8s/issues/456)).
+A project names a private root in `trust.roots`, but not every caller reads it yet. The sign-in of Grafana, Radar and OpenBao, a cluster's Alloy, Flux's artifact sources and zot's sync each check certificates against their own roots, so each refuses a party behind the project's root ([#456](https://github.com/a-h-i/autark8s/issues/456)).
 
-- **Who needs it now:** the dev platform. It stands in for every outside party behind one private root, so no cluster there has sign-in, certificates or object storage without this.
+- **Who needs it now:** the dev platform. It stands in for every outside party behind one private root, so a cluster there needs a patch by hand for each caller that is left.
 - **Who it serves later:** a company with its own CA, and a setup with no public names. No adopter has asked.
 
 ## The outcome
@@ -20,14 +20,6 @@ A project names its roots once, and every caller the platform runs trusts them.
 ## The first version
 
 Every caller a project meets except those [out of scope](#out-of-scope), not only the three that stand before a first cluster: a host's Alloy sends to the cluster's ingest route, whose certificate comes from the cluster's issuer, so any project on the dev platform needs them all.
-
-## The names
-
-An adopter's files carry these, so they are costly to change:
-
-- **`trust.roots`** in `autark8s.yaml`: a list of PEM files in the project. A file can sit anywhere in the project; `trust.roots: [trust/company-root.pem]` is one example.
-- **`trust-roots`:** the component. A cluster's files name it; `cluster sync` writes them, and no command takes the name.
-- **No `trust` command** in the CLI.
 
 ## Out of scope
 
