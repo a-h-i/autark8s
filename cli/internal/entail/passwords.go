@@ -463,7 +463,11 @@ func (w writer) fillable(ctx context.Context, env tool.Env) error {
 	case err != nil:
 		return err
 	case user != "" && user != w.user:
-		return fmt.Errorf("%s has the user %s, not %s, and no password: put its password in by hand with `sops edit %s`, or empty the username to have both made", w.file, user, w.user, w.file)
+		text := "%s has the user %s, not %s, and no password: put its password in by hand with `sops edit %s`, or empty the username to have both made"
+		return &tool.Quoted{
+			Text: fmt.Sprintf(text, w.file, user, w.user, w.file),
+			Err:  fmt.Errorf("%s has another user than %s, and no password", w.file, w.user),
+		}
 	}
 	return nil
 }

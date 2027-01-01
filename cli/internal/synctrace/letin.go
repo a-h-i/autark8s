@@ -28,7 +28,7 @@ import (
 // What may enter a trace is listed here: what is not on a list is replaced.
 const (
 	notShown = "(not shown)"
-	leftOut  = " (what it printed is left out)"
+	leftOut  = " (what it quotes is left out)"
 )
 
 // arguments are the words that sync gives each tool.
@@ -91,7 +91,7 @@ func operations() []string {
 
 // value is an argument that is an address, a version, a field's name or a path that may be shown.
 func (t *Trace) value(arg string) string {
-	if _, err := netip.ParseAddr(arg); err == nil || version.MatchString(arg) {
+	if addr, err := netip.ParseAddr(arg); err == nil && addr.Zone() == "" || version.MatchString(arg) {
 		return arg
 	}
 	if keyPath.MatchString(arg) {
@@ -138,7 +138,7 @@ var codes = []sdk.Code{sdk.Unsupported, sdk.InvalidArgument, sdk.Unauthenticated
 // Errors of plain packages say what we gave them and what they wrap. Those of ownWords are types of the CLI that quote nobody.
 var (
 	plain    = []string{"errors", "fmt", "context"}
-	ownWords = []string{"topology", "yamledit", "upgrade"}
+	ownWords = []string{"topology", "yamledit"}
 )
 
 // foreign is the text of an error within another that others worded, and what the trace has in its place.
@@ -146,16 +146,20 @@ type foreign struct{ text, instead string }
 
 // words are an error as sync shows it, without what others worded.
 func (t *Trace) words(err error) string {
-	text := err.Error()
-	for _, f := range t.foreign(err) {
+	text, others := err.Error(), t.foreign(err)
+	// The longest comes first, so that none is replaced as the start of another.
+	slices.SortStableFunc(others, func(a, b foreign) int { return len(b.text) - len(a.text) })
+	var pairs []string
+	for _, f := range others {
 		if f.text == "" {
 			continue
 		}
-		if !strings.Contains(err.Error(), f.text) {
+		if !strings.Contains(text, f.text) {
 			return "an error that quotes what others said, " + notShown
 		}
-		text = strings.ReplaceAll(text, f.text, f.instead)
+		pairs = append(pairs, f.text, f.instead)
 	}
+	text = strings.NewReplacer(pairs...).Replace(text)
 	if t.root != "" {
 		text = strings.ReplaceAll(text, t.root, "<project>")
 	}

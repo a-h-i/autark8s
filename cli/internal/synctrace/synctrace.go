@@ -74,17 +74,20 @@ func (t *Trace) Watch() tool.Watch {
 	}
 }
 
-// Read records the facts that the sync read, and the files that would change.
-func (t *Trace) Read(f clustersync.Facts, files []entail.Change) {
-	if t == nil {
+// Files records files that would change.
+func (t *Trace) Files(files []entail.Change) {
+	if len(files) == 0 {
 		return
 	}
-	lines := known(f)
+	var lines []string
 	for _, c := range files {
 		lines = append(lines, fmt.Sprintf("%s %s", c.Action, c.Path))
 	}
-	t.add("read:", lines...)
+	t.add("files that would change:", lines...)
 }
+
+// Read records the facts that the sync read.
+func (t *Trace) Read(f clustersync.Facts) { t.add("read:", known(f)...) }
 
 // Upgraded records the facts as a finished upgrade leaves them.
 func (t *Trace) Upgraded(f clustersync.Facts) {
@@ -94,12 +97,8 @@ func (t *Trace) Upgraded(f clustersync.Facts) {
 // Planned records the list that the operator sees.
 func (t *Trace) Planned(p syncplan.Plan) { t.add("plan:", p.List()...) }
 
-// Answered records the question and its answer; --apply is a yes.
-func (t *Trace) Answered(question string, yes bool) {
-	answer := "no"
-	if yes {
-		answer = "yes"
-	}
+// Answered records the question and what came of it.
+func (t *Trace) Answered(question, answer string) {
 	t.add("asked: " + question + " " + answer)
 }
 

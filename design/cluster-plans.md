@@ -85,7 +85,7 @@ If a step fails, those after it are not started.
 
 `cluster sync --trace <file>` records the run, to find out later what happened or to send to someone who helps. In order, each with its time in UTC:
 
-- the facts, the files that would change, the list, and the question with its answer;
+- the files that would change, the facts, the list, and the question with its answer. The warnings above the question are not in it;
 - each step as it starts, and how it ended and why;
 - each command as it starts, with its arguments, and its exit code and duration once it ends;
 - the facts after an upgrade, marked as worked out and not read again.
@@ -96,8 +96,8 @@ How it is made:
 - **A process starts in two ways,** and the trace sees both through the `Watch` of `tool.Env`: a tool as a `tool.Cmd`, `mise env` included, and a DNS driver through `Env.Run`, which the ADI client is given to start it with (`client.ExecBy`). A new package that starts a process goes through one of them, or the trace misses it.
 - **What may enter is a list,** in `cli/internal/synctrace/letin.go`; the rest is replaced by `(not shown)` or a note that something was left out. An environment, standard input and output have no way in at all.
   - **An argument** enters when it is a word that sync gives that tool, an address, a version, the name of a field sync reads, a path in the project, or a file sync makes in its private folder. An argument that is new in the code is not shown until it is on the list.
-  - **An error** enters in the words of the CLI and of Go's plain errors. What a tool or a driver said in it is left out, since a tool can quote a secret, and so is the text of any other library's error. `tool.Quoted` is the error that holds a tool's words: an error that repeats what a tool printed has to be one.
-  - **It can't tell a secret in our own words.** An error the CLI words itself, the list and the question enter whole.
+  - **An error** enters in the words of the CLI. The text of an error type of another library is left out, and so is the message of a DNS driver's error. `tool.Quoted` has two texts, one for the operator and one without what it quotes: an error that repeats what a tool printed, or a value of a decrypted file, has to be one.
+  - **It can't tell a secret in plain words.** An error made with `fmt.Errorf` or `errors.New` enters whole, in the CLI and in a library alike. So do the list and the question. Such an error can hold a path outside the project, a DNS record's value, or a driver's name. So sync asks the operator to read the file before sending it.
 - **It names hosts, addresses and domains,** and sync says so when it starts one.
 - **`--check` and `--files-only` take no `--trace`,** and nothing reads a trace back.
 - **Rejected:** taking known secrets out of what a tool said. A secret that a tool shortens, quotes or encodes would pass.

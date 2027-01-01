@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
@@ -58,12 +59,14 @@ func TestATraceTellsWhatASyncReadPlannedAndRan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	contains(t, out, "it holds no secret, but names hosts, addresses and domains\n")
+	contains(t, out, "read it before you send it\n")
 	inOrder(t, trace,
 		`^autark8s test, cluster sync, \d{4}-\d\d-\d\d, times in UTC$`,
 		at+`cluster ci$`,
 		at+`command \d+: autark8s-dns-fake version$`,
 		at+`command \d+ ended: exit status 0, after \d+ms$`,
+		at+`files that would change:$`,
+		`^    change kubernetes/ci/cluster-vars\.yaml$`,
 		at+`command \d+: autark8s-dns-fake records-list$`,
 		at+`command \d+: tofu -chdir=<project>/tofu/clusters/ci plan -input=false -detailed-exitcode -out=…/plan -json-into=…/plan\.log$`,
 		at+`command \d+ ended: exit status 2, after `,
@@ -75,11 +78,10 @@ func TestATraceTellsWhatASyncReadPlannedAndRan(t *testing.T) {
 		`^    small-cp-3 \(10\.32\.1\.\d+\) gave no version$`,
 		`^    OpenTofu changes the config of small-cp-1, small-cp-2, small-cp-3, small-worker-1$`,
 		`^    has changes: DNS, files, OpenTofu's plan$`,
-		`^    change kubernetes/ci/cluster-vars\.yaml$`,
 		at+`plan:$`,
 		`^     1\. Kubernetes v1\.36\.8 -> v1\.37\.4`,
 		`^     4\. Machines +after 3$`,
-		at+`asked: upgrade ci to Kubernetes v1\.37\.4 and then make these changes\? yes$`,
+		at+`asked: upgrade ci to Kubernetes v1\.37\.4 and then make these changes\? yes, by --apply$`,
 		at+`step kubernetes: running$`,
 		at+`command \d+: talosctl --talosconfig …/talosconfig upgrade-k8s --nodes 127\.0\.0\.1 --to v1\.37\.4$`,
 		at+`worked out after the upgrade, not read again:$`,
@@ -114,6 +116,42 @@ func TestATraceSaysWhyAStepFailedAndWhatWasNotStarted(t *testing.T) {
 		at+`step kubernetes: failed: talosctl upgrade-k8s failed with exit status 1`,
 		at+`step dns: held$`, at+`step files: held$`, at+`step vms: held$`,
 		at+`sync ended: talosctl upgrade-k8s failed with exit status 1`)
+}
+
+// Scenario 6, a sync that fails before it has a plan: what it knew by then is there, and nobody is said to have answered.
+func TestATraceHasWhatWasReadUntilASyncStopped(t *testing.T) {
+	p, _ := everythingProject(t)
+	p.answer(t, "init", "1")
+	trace, _, err := p.traced(t, "--apply")
+	if err == nil {
+		t.Fatal("it passed")
+	}
+	inOrder(t, trace, at+`files that would change:$`, `^    change kubernetes/ci/cluster-vars\.yaml$`, at+`sync ended: tofu init: `)
+}
+
+func TestATraceSaysWhatCameOfTheQuestion(t *testing.T) {
+	t.Run("without a terminal", func(t *testing.T) {
+		p, _ := everythingProject(t)
+		trace, _, err := p.traced(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inOrder(t, trace, at+`asked: .*\? not asked, without a terminal or --apply$`, at+`sync ended well$`)
+	})
+	for answer, want := range map[string]string{"y": "yes", "n": "no"} {
+		t.Run(want, func(t *testing.T) {
+			p, _ := everythingProject(t)
+			file := filepath.Join(t.TempDir(), "sync.trace")
+			if out, err := p.sync(t, interact.AsTerminal(strings.NewReader(answer+"\n")), "--trace", file); err != nil {
+				t.Fatalf("%v:\n%s", err, out)
+			}
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inOrder(t, string(raw), at+`asked: .*\? `+want+`$`)
+		})
+	}
 }
 
 // Every start of a process is in the trace: each stub of a tool notes that it ran.
@@ -347,17 +385,17 @@ func TestATraceHoldsNoSecret(t *testing.T) {
 		// quotes is the secret that the error shown holds, and says what the trace has in its place.
 		quotes, says string
 	}{
-		"of a mise that fails":      {"mise-fails", "", "what mise says", `sync ended: mise env in <project>: exit status 1 \(what it printed is left out\)$`},
-		"of a sops that fails":      {"sops-fails", "", "what sops says", `sync ended: decrypt dns/main\.sops\.yaml: sops: exit status 1 \(what it printed is left out\)$`},
-		"of a tofu init that fails": {"init", "1", "what tofu says", `sync ended: tofu init: exit status 1 \(what it printed is left out\)$`},
-		"of a tofu show that fails": {"show", "1", "what tofu says", `sync ended: reading the plan: tofu: exit status 1 \(what it printed is left out\)$`},
+		"of a mise that fails":      {"mise-fails", "", "what mise says", `sync ended: mise env in <project>: exit status 1 \(what it quotes is left out\)$`},
+		"of a sops that fails":      {"sops-fails", "", "what sops says", `sync ended: decrypt dns/main\.sops\.yaml: sops: exit status 1 \(what it quotes is left out\)$`},
+		"of a tofu init that fails": {"init", "1", "what tofu says", `sync ended: tofu init: exit status 1 \(what it quotes is left out\)$`},
+		"of a tofu show that fails": {"show", "1", "what tofu says", `sync ended: reading the plan: tofu: exit status 1 \(what it quotes is left out\)$`},
 		"of a driver that fails": {"driver-fails", "permission-denied", "a driver's error",
-			`step dns: failed: autark8s-dns-fake records-apply .* at main: permission-denied \(what it printed is left out\)$`},
+			`step dns: failed: autark8s-dns-fake records-apply .* at main: permission-denied \(what it quotes is left out\)$`},
 		"of a driver whose error code is a secret": {"driver-fails", "s3cret-as-a-code", "a driver's error",
-			`step dns: failed: autark8s-dns-fake records-apply .* at main: an unknown error \(what it printed is left out\)$`},
+			`step dns: failed: autark8s-dns-fake records-apply .* at main: an unknown error \(what it quotes is left out\)$`},
 		"of a talosctl that takes too long": {"upgrade", "echo 'updating \"kubelet\" to version \"1.37.4\"'\necho ' > \"10.32.1.11\": starting update'\n" +
 			"echo ' > \"10.32.1.11\": s3cret-of-a-wait'\nexec sleep 60\n", "a wait",
-			`step kubernetes: failed: the upgrade of ci was stopped: kubelet on small-worker-1 \(10\.32\.1\.11\) took more than 1s \(what it printed is left out\)$`},
+			`step kubernetes: failed: the upgrade of ci was stopped: kubelet on small-worker-1 \(10\.32\.1\.11\) took more than 1s \(what it quotes is left out\)$`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, known := secretProject(t)

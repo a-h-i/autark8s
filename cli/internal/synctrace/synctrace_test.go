@@ -59,6 +59,7 @@ func TestAnArgumentIsShownOnlyWhereItIsKnown(t *testing.T) {
 		"a flag's value":                  {[]string{"tofu", "-chdir=" + root + "/talos/ci", "-out=/run/user/1/x/plan", "-out=" + secret}, "tofu -chdir=<project>/talos/ci -out=…/plan -out=(not shown)"},
 		"a flag that is not known":        {[]string{"tofu", "-var=token=" + secret}, "tofu (not shown)"},
 		"a value":                         {[]string{"kubectl", "get", secret}, "kubectl get (not shown)"},
+		"an address with a zone":          {[]string{"kubectl", "get", "fe80::1%" + secret}, "kubectl get (not shown)"},
 		"a version that says more":        {[]string{"talosctl", "--to", "v1.37.4-" + secret}, "talosctl --to (not shown)"},
 		"a path elsewhere":                {[]string{"sops", "decrypt", "/home/" + secret + "/x"}, "sops decrypt (not shown)"},
 		"a path out of the project":       {[]string{"sops", "decrypt", "../" + secret}, "sops decrypt (not shown)"},
@@ -87,11 +88,13 @@ func TestAnErrorIsShownWithoutWhatOthersWorded(t *testing.T) {
 		err  error
 		want string
 	}{
-		"our own words":                      {fmt.Errorf("a: %w", errors.Join(errors.New("b"), errors.New("c"))), "a: b\n    c"},
-		"the project's folder":               {fmt.Errorf("mise env in %s", root), "mise env in <project>"},
-		"a tool's words":                     {fmt.Errorf("decrypt x: %w", quoted), "decrypt x: sops: exit status 1 (what it printed is left out)"},
-		"two of them":                        {errors.Join(quoted, errors.New("b"), quoted), "sops: exit status 1 (what it printed is left out)\n    b\n    sops: exit status 1 (what it printed is left out)"},
-		"a path elsewhere":                   {fmt.Errorf("read: %w", noFile), "read: open (not shown): no such file or directory"},
+		"our own words":        {fmt.Errorf("a: %w", errors.Join(errors.New("b"), errors.New("c"))), "a: b\n    c"},
+		"the project's folder": {fmt.Errorf("mise env in %s", root), "mise env in <project>"},
+		"a tool's words":       {fmt.Errorf("decrypt x: %w", quoted), "decrypt x: sops: exit status 1 (what it quotes is left out)"},
+		"two of them":          {errors.Join(quoted, errors.New("b"), quoted), "sops: exit status 1 (what it quotes is left out)\n    b\n    sops: exit status 1 (what it quotes is left out)"},
+		"a path elsewhere":     {fmt.Errorf("read: %w", noFile), "read: open (not shown): no such file or directory"},
+		"one that starts like another": {errors.Join(&tool.Quoted{Text: "bad", Err: errors.New("a")}, &tool.Quoted{Text: "bad " + secret, Err: errors.New("b")}),
+			"a (what it quotes is left out)\n    b (what it quotes is left out)"},
 		"a tool that is absent":              {noTool, "executable file not found in $PATH"},
 		"another library's":                  {fmt.Errorf("parse: %w", notJSON), "parse: an error *json.UnmarshalTypeError, (not shown)"},
 		"words that were changed on the way": {reworded{fmt.Errorf("x: %w", quoted)}, "an error synctrace_test.reworded, (not shown)"},
@@ -115,7 +118,7 @@ func (r reworded) Unwrap() error { return r.error }
 
 // A text from elsewhere can't pass for a line of the trace, or reach the reader's terminal.
 func TestALineBreakOrAControlCharacterMakesNoLineOfTheTrace(t *testing.T) {
-	got := written(t, t.TempDir(), func(trace *synctrace.Trace) { trace.Answered("go on?\nstep a: done\x1b[2J", true) })
+	got := written(t, t.TempDir(), func(trace *synctrace.Trace) { trace.Answered("go on?\nstep a: done\x1b[2J", "yes") })
 	if want := "asked: go on?\n    step a: done?[2J yes"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

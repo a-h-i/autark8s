@@ -59,7 +59,7 @@ func syncCommand() *cobra.Command {
 			"and a change sync has no words for has its address in OpenTofu. What can cost data follows the list, just above the question. " +
 			"`--verbose` first shows the name of each file, each DNS change, OpenTofu's whole plan and `talosctl`'s dry run; without it, OpenTofu's plan and the dry run are shown only when they fail.\n\n" +
 			"`--trace <file>` records the run in a new file, to find out later what happened or to send to someone who helps: what sync read, the list, your answer, how each step ended, and each command with its arguments, its exit code and how long it took. " +
-			"It holds no secret: what a tool printed is left out, also where an error quotes it, and an argument that sync does not know as harmless is replaced. It does name hosts, addresses and domains, so only you can read it. It is written as the run goes, so a sync that is killed leaves what it had. Keep it out of git.\n\n" +
+			"It is made to hold no secret: what a tool printed is left out, also where an error quotes it, and an argument that sync does not know as harmless is replaced. It does name hosts, addresses, domains and your own resources, so only you can read the file, and read it before you send it. It is written as the run goes, so a sync that is killed leaves what it had. Keep it out of git.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
 			"The zone of the domain, `dns.infra.zone`, is made at `dns.infra.provider` and delegated from `dns.infra.parent` first, when that is set and the provider's driver can make zones; otherwise it is yours to make, and sync stops before it changes anything while it is missing. " +
 			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
@@ -154,7 +154,7 @@ func startTrace(cmd *cobra.Command, path string) (*synctrace.Trace, error) {
 	if err != nil {
 		return nil, fmt.Errorf("--trace: %w", err)
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "recording this sync in %s: it holds no secret, but names hosts, addresses and domains\n", printable.Text(path))
+	fmt.Fprintf(cmd.ErrOrStderr(), "recording this sync in %s: what tools print is left out, but it names hosts, addresses and domains: read it before you send it\n", printable.Text(path))
 	return trace, nil
 }
 
@@ -333,6 +333,7 @@ func (s sync) run() error {
 	if p := s.files.Passwords; len(p.Made) == 0 && len(p.Unopened) > 0 && (p.NoList || slices.Contains(p.Unopened, p.List)) {
 		fmt.Fprintln(out, "alloy: "+report.NotCompared(p))
 	}
+	s.trace.Files(s.files.Changes)
 	dnsPlan, err := clustersync.GatherDNS(ctx, s.env, s.cluster, s.dns)
 	if err != nil {
 		return s.withoutPlan(err)
@@ -346,6 +347,7 @@ func (s sync) run() error {
 	if err := s.files.WithCA(access.CAFile(s.cluster), ca); err != nil {
 		return s.withoutPlan(err)
 	}
+	s.trace.Files(s.files.Changes[named:])
 	if s.verbose {
 		s.nameFiles(s.files.Changes[named:])
 	}
@@ -383,7 +385,7 @@ func (s sync) run() error {
 	if err != nil {
 		return err
 	}
-	s.trace.Read(facts, s.files.Changes)
+	s.trace.Read(facts)
 	for _, line := range facts.Lines() {
 		fmt.Fprintln(errOut, line)
 	}
@@ -439,8 +441,20 @@ func (s sync) make(plan syncplan.Plan, warnings, question, unchanged string) err
 		fmt.Fprint(out, "If a step fails, those after it are not started.\n\n")
 	}
 	fmt.Fprint(out, warnings)
-	yes, err := interact.New(s.cmd).Confirm(question, unchanged)
-	s.trace.Answered(question, yes)
+	session := interact.New(s.cmd)
+	given, answer := session.ApplyGiven(), "no"
+	yes, err := session.Confirm(question, unchanged)
+	switch {
+	case err != nil:
+		answer = "no answer"
+	case given:
+		answer = "yes, by --apply"
+	case yes:
+		answer = "yes"
+	case !session.CanConfirm():
+		answer = "not asked, without a terminal or --apply"
+	}
+	s.trace.Answered(question, answer)
 	if err != nil || !yes {
 		return err
 	}

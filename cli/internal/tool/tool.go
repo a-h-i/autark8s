@@ -286,7 +286,7 @@ func output(ctx context.Context, cmd Cmd, stdin []byte) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// Quoted is an error whose text holds what a tool printed. It wraps the same error in words of ours alone.
+// Quoted is an error whose text holds what a tool printed or a decrypted file holds. It wraps the same error in words of ours alone.
 type Quoted struct {
 	Text string
 	Err  error
