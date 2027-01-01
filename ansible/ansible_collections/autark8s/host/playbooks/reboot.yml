@@ -9,6 +9,8 @@
   vars:
     # A command on the host then runs to its end when the connection to it is lost.
     ansible_ssh_use_tty: false
+    # Each task opens an SSH session of its own: one that is shared ends at the reboot, and again at the unlock.
+    ansible_control_path: none
     # The command that reboots the host.
     reboot_command: systemctl reboot
     reboot_unlocks: "{{ ((storage | default({})).system | default({})).encrypted | default(false) is true }}"
@@ -73,10 +75,6 @@
           delegate_to: localhost
           changed_when: true
           when: reboot_unlocks | bool
-
-        # The session opened before the unlock went to the initramfs.
-        - name: Drop the connection to the host
-          ansible.builtin.meta: reset_connection
 
         - name: Wait until the booted host answers
           ansible.builtin.wait_for_connection:

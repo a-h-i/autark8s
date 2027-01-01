@@ -63,6 +63,9 @@ ended_well() {
   start_again_after 5
   reboot false
   ended_well
+  [[ "$output" != *"[WARNING]"* ]] || {
+    echo "$output"; return 1
+  }
   [ "$(<boot_id)" != "$first_boot" ]
   [ ! -e unlocks ]
 }

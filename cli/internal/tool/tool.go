@@ -127,7 +127,7 @@ type Env struct {
 	watch     Watch
 }
 
-// For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when it has one and mise is on PATH.
+// For returns the environment of the project at root: this process's, with PATH and PYTHONWARNINGS from the project's mise.toml when it has one and mise is on PATH.
 func For(root string) (Env, error) { return Watched(root, nil) }
 
 // Watched is For whose every command, the one that reads the environment included, watch is told of.
@@ -160,6 +160,9 @@ func Watched(root string, watch Watch) (Env, error) {
 			return Env{}, fmt.Errorf("mise env in %s: %w", root, &Quoted{err.Error() + "\n" + said, err})
 		}
 		return Env{}, fmt.Errorf("mise env in %s: %w", root, err)
+	}
+	if warnings, ok := vars["PYTHONWARNINGS"]; ok {
+		e = e.With("PYTHONWARNINGS", warnings)
 	}
 	return e.With("PATH", vars["PATH"]), nil
 }

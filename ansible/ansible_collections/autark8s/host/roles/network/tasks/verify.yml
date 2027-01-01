@@ -1,6 +1,5 @@
 ---
 # Verifies the activation from a new SSH session: the host's network again, compared with the declared one.
-# Included, so meta: reset_connection carries no inherited `when`, which it doesn't support.
 - name: Close the SSH connection, so the next task needs a new session
   ansible.builtin.meta: reset_connection
 

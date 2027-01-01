@@ -34,8 +34,7 @@ flowchart TB
     n6["See whether a host with an unconfirmed reboot answers now"]:::step
     n7{{"Refuse to go on after a reboot that could not be confirmed"}}:::refuse
     n8[["Unlock the encrypted root"]]:::operator
-    n9["Drop the connection to the host"]:::step
-    n10["Wait until the booted host answers"]:::step
+    n9["Wait until the booted host answers"]:::step
   end
   s2(("Start")):::step
   s2 -->|"dry run"| n1
@@ -45,5 +44,4 @@ flowchart TB
   n6 --> n7
   n7 --> n8
   n8 --> n9
-  n9 --> n10
 ```
