@@ -61,6 +61,18 @@ func TestAStatedPeriodThatWasNotSyncedIsWrittenByTheSameSet(t *testing.T) {
 	p.passesCheck(t)
 }
 
+func TestTakingTheLastPeriodOutSaysThatNoClusterRunsLGTM(t *testing.T) {
+	p := newIngestProject(t, []string{"mon"})
+	p.retains(t, "mon", map[string]any{"logs": "7d"})
+	saysAll(t, p.mustRetention(t, "unset", "mon", "logs", "--apply"), "no cluster of this project runs LGTM")
+}
+
+func TestATracePeriodInMillisecondsIsNamedWhenItBecomesShorter(t *testing.T) {
+	p := newTenantsProject(t, []string{"mon"})
+	p.mustRetention(t, "set", "clusters", "traces=30d1ms", "--apply")
+	saysAll(t, p.mustRetention(t, "set", "clusters", "traces=7d"), "retention: traces of mon: from 720h0m0.001s to 7 days\n")
+}
+
 func TestAnArgumentThatIsNoPeriodIsRefused(t *testing.T) {
 	p := newIngestProject(t, []string{"mon"})
 	p.refusesRetention(t, []string{"set", "mon", "logs"}, `logs is no period: give <signal>=<period>`)

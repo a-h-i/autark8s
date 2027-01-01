@@ -33,11 +33,12 @@ func TestAChangedPeriodLeavesTheRestOfTheProjectFile(t *testing.T) {
 	}{
 		"the first period":               {ingest, setLogs("hosts", "2y"), ingest + "  retention:\n    hosts:\n      logs: 2y\n"},
 		"a project without the section":  {"# mine\nrepo: {}\n", setLogs("clusters", "60d"), "# mine\nrepo: {}\nobservability:\n  retention:\n    clusters:\n      logs: 60d\n"},
-		"another period":                 {ingest + "  retention:\n    clusters:\n      logs: 7d # why\n      audit: 2y # law\n", setLogs("clusters", "60d"), ingest + "  retention:\n    clusters:\n      logs: 60d\n      audit: 2y # law\n"},
+		"another period":                 {ingest + "  retention:\n    clusters:\n      logs: 7d # why\n      audit: 2y # law\n", setLogs("clusters", "60d"), ingest + "  retention:\n    clusters:\n      logs: 60d # why\n      audit: 2y # law\n"},
 		"the last period of the hosts":   {ingest + "  retention:\n    hosts: {logs: 2y}\n    clusters: {logs: 7d}\n", unsetLogs("hosts"), ingest + "  retention:\n    clusters: {logs: 7d}\n"},
 		"the last period of the project": {ingest + "  retention:\n    hosts: {logs: 2y}\n", unsetLogs("hosts"), ingest},
 		"the last of the section":        {"# mine\nrepo: {}\nobservability:\n  retention:\n    clusters: {logs: 7d}\n", unsetLogs("clusters"), "# mine\nrepo: {}\n"},
-		"a period that is not stated":    {ingest + "  retention: {clusters: {}}\n", unsetLogs("clusters"), ingest + "  retention: {clusters: {}}\n"},
+		"a period that is not stated":    {"observability: {  retention: { } }\n", unsetLogs("clusters"), "observability: {  retention: { } }\n"},
+		"a period that is stated":        {"observability: {  retention: { clusters: { logs: '60d' } } }\n", setLogs("clusters", "60d"), "observability: {  retention: { clusters: { logs: '60d' } } }\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := clusterProject(t, "")

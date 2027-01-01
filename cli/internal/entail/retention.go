@@ -192,8 +192,12 @@ func goDuration(period string) string {
 		return period
 	}
 	d := length(period)
-	if d%time.Hour == 0 {
+	switch {
+	case d%time.Hour == 0:
 		return fmt.Sprintf("%dh", d/time.Hour)
+	case d%time.Second != 0:
+		// A Prometheus duration has no fraction of a second.
+		return fmt.Sprintf("%dms", d.Milliseconds())
 	}
 	return d.String()
 }
@@ -337,6 +341,7 @@ func ForStatedRetention(root string, files *model.Files, ingest project.Ingest) 
 		return p, err
 	}
 	p.Retention = notesOn(p.periods, all, stacks)
+	p.Retention.Unapplied = len(all) == 0
 	if err := p.checkEveryStack(all, stacks); err != nil {
 		return p, err
 	}

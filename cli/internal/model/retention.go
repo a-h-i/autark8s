@@ -46,7 +46,7 @@ func (p *Project) SetRetention(scope string, periods topology.Retention) (Retent
 	return p.changeRetention(scope, signals,
 		func(stated topology.Retention, signal string) bool { return stated[signal] != periods[signal] },
 		func(root *yamledit.Node, path []string, signal string) {
-			root.Set(periods[signal], append(slices.Clone(path), signal)...)
+			root.SetText(periods[signal], append(slices.Clone(path), signal)...)
 		})
 }
 
@@ -81,6 +81,10 @@ func (p *Project) changeRetention(scope string, signals []string, changes func(t
 		} else {
 			done.NoChange = append(done.NoChange, signal)
 		}
+	}
+	if len(done.Changed) == 0 {
+		done.Is, done.Files = done.Was, p.NewFiles()
+		return done, nil
 	}
 	done.Files, err = in.edit(func(root *yamledit.Node) {
 		for _, signal := range done.Changed {
