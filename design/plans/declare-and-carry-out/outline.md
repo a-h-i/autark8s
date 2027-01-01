@@ -20,16 +20,16 @@ Status: approved 2027-01-01
 
 Every command a newcomer runs works its final way in v0.3.0: those of the quickstart and the tutorials, of observability, and of a cluster's certificate issuers. The rest can follow in patches. The list is closed: something new gets in only when a newcomer meets it, and fixing it later would change how a command behaves.
 
-| In v0.3.0                                                                                                                                     | Later                                                                                |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [`cluster sync`](../cluster-sync/README.md), its iterations 3 to 7                                                                            | The sync of the whole project ([#443](https://github.com/a-h-i/autark8s/issues/443)) |
-| `cluster signal`, `cluster dns`, `cluster component`, `cluster add`, `host add`, `observability set` and `unset`, and `repo set` declare only | `host install` in the shared plan                                                    |
-| The certificate issuers by command ([#1676](https://github.com/a-h-i/autark8s/issues/1676))                                                   | Rare jobs, such as replacing a drive                                                 |
-| The host commands have switches of their own, and pass no arguments to Ansible                                                                |                                                                                      |
+| In v0.3.0                                                                                                                                         | Later                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [`cluster sync`](../cluster-sync/README.md), its iterations 3 to 7                                                                                | The sync of the whole project ([#443](https://github.com/a-h-i/autark8s/issues/443)) |
+| `cluster signal`, `cluster dns`, `cluster component`, `cluster add`, `host add`, the six commands of `observability`, and `repo set` declare only | `host install` in the shared plan                                                    |
+| The certificate issuers by command ([#1676](https://github.com/a-h-i/autark8s/issues/1676))                                                       | Rare jobs, such as replacing a drive                                                 |
+| The host commands have switches of their own, and pass no arguments to Ansible                                                                    |                                                                                      |
 
 ## The order
 
 1. **The host commands' switches.** They wait for nothing.
 2. **`cluster signal`** comes first of the commands that declare. It waits for the plan made of parts ([#2415](https://github.com/a-h-i/autark8s/pull/2415)).
-3. **`cluster dns`, `cluster component`, `host add`, `cluster add`, `observability`** and the certificate issuers. In a project of several clusters, `observability set` ends with the syncs to run.
+3. **`cluster dns`, `cluster component`, `host add`, `cluster add`, `observability`** (`set`, `unset`, `retention set`, `retention unset`, `slack add`, `slack remove`) and the certificate issuers. In a project of several clusters, `observability set` ends with the syncs to run.
 4. **`repo set`, last:** the sync first has to write `repo-vars.yaml`, and to bring new Git host keys to a cluster.

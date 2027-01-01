@@ -10,6 +10,11 @@
 - **Rejected:** that it writes the generated files too, through the shared strategy. It saves a command, and leaves two ways to the same files.
 - **Rejected (the maintainer, 2027-01-01):** that it previews what a sync would do. Gathering the facts can be slow, and the sync shows the same and asks before it changes anything.
 
+### The observability commands declare only, all six
+
+- **Decided (the maintainer, 2027-01-01):** `set` and `unset`, `retention set` and `unset`, and `slack add` and `remove` change only what the project states. This replaces that `retention set` and `unset` write the files in the same run.
+- **To solve with it:** `slack remove` writes the tenant's config in the same run [for a reason](../../observability/observability.md). A push before the next sync would leave a config that reads a webhook that is gone, and the tenant without an Alertmanager.
+
 ### `cluster add` also makes what can be made only once
 
 - **Decided (the maintainer, 2027-01-01):** it states the cluster, and makes its keys, its Talos secrets and its state passphrase, which no sync can work out again. What follows from the topology comes from the sync. Starter files that the adopter edits count as stated.
