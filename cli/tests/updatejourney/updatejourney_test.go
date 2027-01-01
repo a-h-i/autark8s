@@ -163,9 +163,10 @@ func TestAProjectIsMadeByTheNewestScriptAtOrBelowItsVersion(t *testing.T) {
 func TestAConflictTakesTheReleasesSideAndTheAdoptersChanges(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string][2]string{
-		"both add":                              {"a\n<<<<<<< ours\nmine\n||||||| v1\n=======\ntheirs\n>>>>>>> v2\nb\n", "a\nmine\ntheirs\nb\n"},
-		"the adopter's value beside a new line": {"<<<<<<< ours\nfor: 90m\n||||||| v1\nfor: 5m\n=======\nfor: 5m\nnew\n>>>>>>> v2\n", "for: 90m\nnew\n"},
-		"the adopter adds in the middle":        {"<<<<<<< ours\nx\nmine\ny\n||||||| v1\nx\ny\n=======\nx\ny2\n>>>>>>> v2\n", "x\nmine\ny2\n"},
+		"both add":                               {"a\n<<<<<<< ours\nmine\n||||||| v1\n=======\ntheirs\n>>>>>>> v2\nb\n", "a\nmine\ntheirs\nb\n"},
+		"the adopter's value beside a new line":  {"<<<<<<< ours\nfor: 90m\n||||||| v1\nfor: 5m\n=======\nfor: 5m\nnew\n>>>>>>> v2\n", "for: 90m\nnew\n"},
+		"the adopter adds in the middle":         {"<<<<<<< ours\nx\nmine\ny\n||||||| v1\nx\ny\n=======\nx\ny2\n>>>>>>> v2\n", "x\nmine\ny2\n"},
+		"the adopter adds after rewritten lines": {"<<<<<<< ours\nx\ny\nmine\n||||||| v1\nx\ny\n=======\nx2\ny2\n>>>>>>> v2\n", "x2\ny2\nmine\n"},
 	} {
 		if got, err := resolve(c[0]); err != nil || got != c[1] {
 			t.Errorf("%s: %q, %v; want %q", name, got, err, c[1])

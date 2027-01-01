@@ -38,24 +38,29 @@ func resolve(text string) (string, error) {
 	return strings.Join(out, ""), nil
 }
 
-// replay makes the changes from base to ours in theirs.
+// replay makes the changes from base to ours in theirs. What ours adds at the end, after a line theirs rewrote, goes at the end.
 func replay(base, ours, theirs []string) []string {
 	out := slices.Clone(theirs)
 	at := 0
 	b, o := 0, 0
+	rewritten := false
 	for _, p := range append(commonLines(base, ours), [2]int{len(base), len(ours)}) {
 		for _, gone := range base[b:p[0]] {
 			if i := slices.Index(out[at:], gone); i >= 0 {
 				out = slices.Delete(out, at+i, at+i+1)
 				at += i
+				rewritten = false
 			}
+		}
+		if rewritten && p[0] == len(base) {
+			at = len(out)
 		}
 		out = slices.Insert(out, at, ours[o:p[1]]...)
 		at += p[1] - o
 		if p[0] < len(base) {
-			if i := slices.Index(out[at:], base[p[0]]); i >= 0 {
-				at += i + 1
-			}
+			i := slices.Index(out[at:], base[p[0]])
+			at += i + 1
+			rewritten = i < 0
 		}
 		b, o = p[0]+1, p[1]+1
 	}
