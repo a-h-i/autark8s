@@ -1,12 +1,14 @@
 # An encrypted root, and its unlock over SSH
 
-When configured with `encrypted: true`, a host autark8s installs keeps its system on an encrypted drive. Someone who takes the drives, or the whole server, can't read them without the passphrase. The cost: a person must give the passphrase each time the host boots. Setting `encrypted: false` on `storage.system` skips LUKS for the system drive.
+When configured with `encrypted: true`, a host autark8s installs keeps its system on an encrypted drive. Someone who takes the drives, or the whole server, can't read them without the passphrase. The cost: a person must give the passphrase each time the host boots.
 
 ## What is encrypted
 
 - **The root:** the partition the system runs from, encrypted with LUKS2, Linux's standard disk encryption. On a mirrored system it sits on the RAID 1 array.
-- **The other volume groups,** such as the one for the VMs' disks: each one configured with `encrypted: true` is encrypted too, and opens with a key file kept on the root. Once the root is open, they open by themselves. Setting `encrypted: false` on `storage.volume_groups.<vg>` skips LUKS for that volume group.
+- **The other volume groups,** such as the one for the VMs' disks: each one configured with `encrypted: true` is encrypted too, and opens with a key file kept on the root. Once the root is open, they open by themselves.
 - **Not `/boot` and the EFI partition:** the firmware must read the kernel before anything is unlocked.
+
+`storage.system.encrypted` and each `storage.volume_groups.<vg>.encrypted` choose this. An encrypted volume group needs an encrypted system, and changing the system's is a reinstall.
 
 ## How a boot goes
 
