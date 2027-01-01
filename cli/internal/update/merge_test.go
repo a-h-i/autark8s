@@ -158,6 +158,98 @@ func TestAListWithANameRepeatedOnEachSideMerges(t *testing.T) {
 	}
 }
 
+func TestAReleasesChangeNeverGoesIntoTheAdoptersCopyOfAnItem(t *testing.T) {
+	t.Parallel()
+	item := "- a: X\n  c: 1\n  v: 1\n"
+	alerts := strings.SplitAfterN(hostsAlloyRulesV001, "        - alert: ", 3)
+	stopped := strings.TrimSuffix(alerts[1], "        - alert: ")
+	reworded := edit(t, stopped, "# Logs and metrics leave through different writers, so this can fire while metrics flow.", "# Reworded.")
+	ownAlert := "        - alert: " + edit(t, stopped, "AlloyLogsStopped", "Own")
+	cases := []struct {
+		name                     string
+		ours, base, theirs, want string
+	}{
+		{
+			name:   "an edited item with an exact copy after it",
+			ours:   "- a: X\n  c: 9\n  v: 1\n- a: Own\n  c: 1\n  v: 1\n",
+			base:   item,
+			theirs: edit(t, item, "v: 1", "v: 2"),
+			want:   "- a: X\n<<<<<<< ours\n  c: 9\n  v: 1\n- a: Own\n  c: 1\n  v: 1\n||||||| v0.2.0\n  c: 1\n  v: 1\n=======\n  c: 1\n  v: 2\n>>>>>>> v0.3.0\n",
+		},
+		{
+			name:   "AlloyLogsStopped with its comment reworded and a copy after it",
+			ours:   alerts[0] + reworded + ownAlert + "        - alert: " + alerts[2],
+			base:   hostsAlloyRulesV001,
+			theirs: hostsAlloyRulesV030,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, by, err := mergeFile("alerts.yaml", c.ours, c.base, c.theirs, "v0.2.0", "v0.3.0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if by != mergedConflict {
+				t.Errorf("merged by rule %d, want the conflict:\n%s", by, got)
+			}
+			if c.want != "" && got != c.want {
+				t.Errorf("merged:\n%s\nwant:\n%s", got, c.want)
+			}
+			if strings.Contains(got, "\x01") {
+				t.Errorf("the merge still has the lines' owners:\n%q", got)
+			}
+		})
+	}
+}
+
+func TestAnEditOfALineAboveManyOthersLeavesThemToMerge(t *testing.T) {
+	t.Parallel()
+	for name, e := range map[string][]string{
+		"a comment on the group":   {"- name: alloy\n", "- name: alloy # Ours.\n"},
+		"a comment on the list":    {"rules:\n", "rules: # Ours.\n"},
+		"a comment on the alert":   {"- alert: AlloyLogsStopped\n", "- alert: AlloyLogsStopped # Ours.\n"},
+		"a comment above an alert": {"        - alert: AlloyConfigNotLoaded\n", "        # Ours.\n        - alert: AlloyConfigNotLoaded\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, by, err := mergeFile("alerts.yaml", edit(t, hostsAlloyRulesV001, e...), hostsAlloyRulesV001, hostsAlloyRulesV030, "v0.2.0", "v0.3.0")
+			if want := edit(t, hostsAlloyRulesV030, e...); err != nil || by != mergedByGit || got != want {
+				t.Errorf("merged by rule %d (%v):\n%s\nwant:\n%s", by, err, got, want)
+			}
+		})
+	}
+	t.Run("a renamed group conflicts only near the change", func(t *testing.T) {
+		got, by, err := mergeFile("alerts.yaml", edit(t, hostsAlloyRulesV001, "- name: alloy\n", "- name: mine\n"), hostsAlloyRulesV001, hostsAlloyRulesV030, "v0.2.0", "v0.3.0")
+		if err != nil || by != mergedConflict {
+			t.Fatalf("merged by rule %d (%v):\n%s", by, err, got)
+		}
+		before, conflict, _ := strings.Cut(got, "<<<<<<< ours\n")
+		conflict, after, _ := strings.Cut(conflict, ">>>>>>> v0.3.0\n")
+		if n := strings.Count(conflict, "\n"); n != 11 || !strings.HasSuffix(before, "annotations:\n") || !strings.HasSuffix(hostsAlloyRulesV030, after) {
+			t.Errorf("the conflict has %d lines, want the 11 around the last change:\n%s", n, got)
+		}
+	})
+}
+
+func TestACleanMergeKeepsEveryByteOfTheLines(t *testing.T) {
+	t.Parallel()
+	for name, base := range map[string]string{
+		"block text, blank lines and a comment": "a:\n  - b: |\n      x  \n\n        # y\n\n  # Above.\n  - c: 1\n\n\nend: 1\nlast: 1\n",
+		"tabs":                                  "a:\n\t- b\n\t\tc \n\t- d\n\t\te\nend: 1\nlast: 1\n",
+		"CRLF":                                  "a:\r\n  - b: 1\r\n\r\n    c: 1\r\nend: 1\r\nlast: 1\r\n",
+		"no indentation":                        "a\n\nb\nc\nend: 1\nlast: 1\n",
+		"no newline at the end":                 "a:\n  - b: 1\n    c: 1\n  - d: 1\nend: 1\nlast: 1",
+		"bytes of our own mark":                 "a:\n  - \x01b\n    \x010123456789abcdef\n  - d: 1\nend: 1\nlast: 1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ours, theirs := "# Ours.\n"+base, edit(t, base, "last: 1", "last: 2")
+			got, by, err := mergeFile("notes.txt", ours, base, theirs, "v0.2.0", "v0.3.0")
+			if want := "# Ours.\n" + theirs; err != nil || by != mergedByGit || got != want {
+				t.Errorf("merged by rule %d (%v):\n%q\nwant:\n%q", by, err, got, want)
+			}
+		})
+	}
+}
+
 func TestOnlyAYAMLFileIsCheckedForDuplicates(t *testing.T) {
 	t.Parallel()
 	ours, base, theirs := "a\nk: 1\nb\nc\nd\n", "a\nb\nc\nd\n", "a\nb\nc\nd\nk: 2\n"
