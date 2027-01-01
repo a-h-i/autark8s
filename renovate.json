@@ -292,6 +292,12 @@
       "groupName": "adi-proto"
     },
     {
+      "description": "ADI's own modules and the CLI take the SDK from this repository by a replace line, so its version there says nothing",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["github.com/a-h-i/autark8s/adi"],
+      "enabled": false
+    },
+    {
       "description": "The Flux Operator in the ResourceSet and the flux-operator CLI in mise.toml must be the same version (the lb-pools check): one pull request",
       "matchDepNames": ["flux-operator", "controlplaneio-fluxcd/flux-operator"],
       "groupName": "flux-operator"

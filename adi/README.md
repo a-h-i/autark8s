@@ -33,6 +33,16 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 
 ## Write a driver in Go
 
+A driver outside this repository takes the schema, the SDK and the conformance test as one Go module, and its `go.mod` pins the version:
+
+```sh
+go get github.com/a-h-i/autark8s/adi@latest
+```
+
+- **The module is at `v0.x`:** a new minor version can change the SDK in a way a driver must follow, and a patch version never does.
+- **Its version is not the protocol's.** A driver says with `version` which versions of ADI it speaks, and the schema only adds to ADI 1.
+- **To run your driver,** see [a driver of your own](../docs/project/dns.md#the-drivers-and-their-credentials).
+
 1. Describe it as an `sdk.Driver`: its name, its capabilities for given settings, and `Open`, which makes an `sdk.Provider` from settings and credentials.
    - **`Description`** is what `describe` answers. `sdk.Describe` makes it from the two structs that `Open` decodes into, so each key has one home:
 
@@ -347,6 +357,6 @@ For the others, run the same command in `adi/drivers/google` with `ADI_GOOGLE_LI
 
 ## Release it
 
-Each driver and the bridge has its own versions, apart from autark8s's: a signed tag `adi/drivers/<driver>/vX.Y.Z` or `adi/bridge/vX.Y.Z` on main publishes it. [The release flow](../docs/contributing/release-flow.md#9-adis-releases) says how.
+Each driver and the bridge has its own versions, apart from autark8s's: a signed tag `adi/drivers/<driver>/vX.Y.Z` or `adi/bridge/vX.Y.Z` on main publishes it. [The release flow](../docs/contributing/release-flow.md#9-adis-releases) says how. A signed tag `adi/vX.Y.Z` is a version of the Go module with the schema and the SDK, and publishes nothing else.
 
 A project installs a driver for the CLI through mise, from its release's archives, on a minor line whose newest patch it takes: [the drivers and their credentials](../docs/project/dns.md#the-drivers-and-their-credentials).
