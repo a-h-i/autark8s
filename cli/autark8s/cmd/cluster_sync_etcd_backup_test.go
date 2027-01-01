@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,19 @@ func TestTheSnapshotJobEndsBeforeItsAlertIsDue(t *testing.T) {
 	const alertAfter = 2 * 60 * 60
 	if deadline, _ := field(job, "spec", "jobTemplate", "spec", "activeDeadlineSeconds").(int); deadline <= 0 || deadline >= alertAfter {
 		t.Errorf("the job's deadline is %d seconds, want one below the alert's %d", deadline, alertAfter)
+	}
+}
+
+func TestAPostQuantumAdminsKeyOpensAScheduledSnapshot(t *testing.T) {
+	p := newBackupProject(t)
+	quinn := postQuantumRecipient(t)
+	p.must(t, "admin", "add", "quinn", "--age", quinn)
+	p.makeCredential(t)
+	p.must(t, "admin", "remove", "test-admin")
+	p.state(t, backupSection)
+	p.syncs(t)
+	if got := p.opensWith(t); !slices.Equal(got, []string{quinn}) {
+		t.Errorf("a snapshot opens with %v, want %s", got, quinn)
 	}
 }
 
