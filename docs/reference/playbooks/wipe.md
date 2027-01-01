@@ -86,14 +86,15 @@ flowchart TB
     subgraph p45 ["Erase the drives"]
       n46[["Follow the wipe"]]:::operator
       n47{{"Refuse to power off a server that is not wiped"}}:::refuse
-      n48[["Power the server off"]]:::operator
-      n49[["Wait until the server no longer answers"]]:::operator
-      n50{{"Refuse to call a server off that still answers"}}:::refuse
-      n51[/"Say what was erased"/]:::inform
+      n48["Word the warning of a drive that only the host file names"]:::step
+      n49[["Power the server off"]]:::operator
+      n50[["Wait until the server no longer answers"]]:::operator
+      n51{{"Refuse to call a server off that still answers"}}:::refuse
+      n52[/"Say what was erased"/]:::inform
     end
   end
-  subgraph p52 ["Always, at the end"]
-    n53[["Remove this run's known_hosts files"]]:::operator
+  subgraph p53 ["Always, at the end"]
+    n54[["Remove this run's known_hosts files"]]:::operator
   end
   n1 --> n4
   n4 --> n5
@@ -134,5 +135,6 @@ flowchart TB
   n48 --> n49
   n49 --> n50
   n50 --> n51
-  n51 --> n53
+  n51 --> n52
+  n52 --> n54
 ```

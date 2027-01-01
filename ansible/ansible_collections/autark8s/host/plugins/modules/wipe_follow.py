@@ -28,7 +28,7 @@ options:
   disks:
     description:
       - Every disk the server showed before the wipe, as C(wipe_guard) returns it in C(disks); one the installer lacks is a problem.
-      - A disk is the same one when it shares a by-id name; one that had none, when it has the same size in bytes.
+      - A disk is the same one when it shares a by-id name; one that has none in either, when it has the same size in bytes.
     type: list
     elements: dict
     required: true
@@ -64,11 +64,6 @@ erased:
   returned: always
 problems:
   description: What keeps the wipe from being complete, one text each; empty when every disk of the server was erased.
-  type: list
-  elements: str
-  returned: always
-unseen:
-  description: The disks the server showed before the wipe and the installer doesn't; each is in C(problems) too.
   type: list
   elements: str
   returned: always

@@ -142,7 +142,6 @@ def test_a_disk_of_the_old_system_that_the_installer_lacks_is_a_problem(server, 
     path = server.disk("sda", "ata-A")
     verdict = server.followed(declared, [old("ata-A", "ata-A"), gone])
     assert verdict["erased"] == ["ata-A"]
-    assert verdict["unseen"] == [gone["id"]]
     assert verdict["problems"] == [
         f"{gone['id']} was not erased: the server showed it before the wipe, and the installer doesn't"
     ]
@@ -161,7 +160,15 @@ def test_disks_without_a_name_are_told_apart_by_size_and_each_counts_once(server
     same = [old("/dev/sdx", size=20 * MIB), old("/dev/sdy"), old("ata-C", "ata-C")]
     assert server.followed([], same) == {"erased": [*map(str, paths[:2]), "ata-C"], "problems": []}
     verdict = server.followed([], [*same, old("/dev/sdz")])
-    assert verdict["unseen"] == ["/dev/sdz"]
+    assert [problem.split(" ")[0] for problem in verdict["problems"]] == ["/dev/sdz"]
+
+
+def test_another_disk_of_the_same_size_does_not_stand_in_for_one_without_a_name(server):
+    server.disk("sda", "ata-OTHER")
+    assert server.followed([], [old("/dev/sda")]) == {
+        "erased": ["ata-OTHER"],
+        "problems": ["/dev/sda was not erased: the server showed it before the wipe, and the installer doesn't"],
+    }
 
 
 def test_a_disk_only_the_installer_shows_is_erased_and_no_problem(server):

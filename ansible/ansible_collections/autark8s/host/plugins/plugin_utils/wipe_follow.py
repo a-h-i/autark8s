@@ -54,19 +54,11 @@ def drive_name(device, ids, declared):
 
 
 def unseen(disks, drives):
-    """Returns the disks of the old system that are none of the installer's: one without a by-id name is known by its size."""
-    left, nameless, missing = dict(drives), [], []
-    for disk in disks:
-        if not disk["ids"]:
-            nameless.append(disk)
-            continue
-        found = next((device for device, drive in left.items() if set(disk["ids"]) & set(drive["ids"])), None)
-        if found is None:
-            missing.append(disk)
-        else:
-            del left[found]
-    for disk in nameless:
-        found = next((device for device, drive in left.items() if drive.get("size", 0) == disk["size"]), None)
+    """Returns the disks of the old system that are none of the installer's: one that has a by-id name in neither is known by its size."""
+    left, missing = dict(drives), []
+    # The disks with a name first: only what is left can be one without.
+    for disk in sorted(disks, key=lambda disk: not disk["ids"]):
+        found = next((device for device, drive in left.items() if _same(disk, drive)), None)
         if found is None:
             missing.append(disk)
         else:
@@ -74,13 +66,19 @@ def unseen(disks, drives):
     return missing
 
 
+def _same(disk, drive):
+    if disk["ids"] or drive["ids"]:
+        return bool(set(disk["ids"]) & set(drive["ids"]))
+    return drive.get("size", 0) == disk["size"]
+
+
 def judge(declared, disks, status):
-    """Returns {erased, problems, unseen, absent}: the disks that were overwritten, everything that keeps the wipe from being
-    one, the old system's disks the installer lacks, and the host file's drives that neither of them showed."""
+    """Returns {erased, problems, absent}: the disks that were overwritten, everything that keeps the wipe from being one,
+    and the host file's drives that neither the old system nor the installer showed."""
     known = {did for disk in disks for did in disk["ids"]}
     if not status or not status["drives"]:
         problems = [*(status or {}).get("problems", []), "no disk is known to be erased"]
-        return {"erased": [], "problems": problems, "unseen": [], "absent": [d for d in declared if d not in known]}
+        return {"erased": [], "problems": problems, "absent": [d for d in declared if d not in known]}
     erased, problems, seen = [], [str(p) for p in status["problems"]], set()
     for device, drive in status["drives"].items():
         name = drive_name(device, drive["ids"], declared)
@@ -96,7 +94,7 @@ def judge(declared, disks, status):
         f"{name} was not erased: the server showed it before the wipe, and the installer doesn't" for name in missing
     ]
     absent = [did for did in declared if did not in seen | known]
-    return {"erased": erased, "problems": problems, "unseen": missing, "absent": absent}
+    return {"erased": erased, "problems": problems, "absent": absent}
 
 
 def _progress(name, drive):
