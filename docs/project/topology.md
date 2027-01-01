@@ -124,7 +124,6 @@ autark8s cluster signal list
 ```
 
 - **Until the sync** the cluster sends what it sent before, also when you push the topology file alone. `autark8s check` fails then and names the sync. `cluster signal list` shows what is stated already.
-
 - **`autark8s cluster add`** writes `[metrics, logs, audit]`.
 - **Without the key** a cluster sends nothing and runs no Alloy. In a project with an ingest, `autark8s cluster sync` and `autark8s observability set` name such a cluster.
 - **`signals: []`** does the same, and says that you mean it: no command names the cluster as one that states none. It is what is left when you remove the last signal.
