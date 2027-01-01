@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -84,7 +85,7 @@ func realTalosctl() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, run)
 	}
-	if file, err := filepath.EvalSymlinks(found); err != nil || filepath.Base(file) == "mise" {
+	if file, err := filepath.EvalSymlinks(found); err != nil || strings.HasPrefix(filepath.Base(file), "mise") {
 		return "", fmt.Errorf("%s is mise's shim, not talosctl itself: %s", found, run)
 	}
 	return found, nil

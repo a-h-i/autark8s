@@ -13,15 +13,17 @@ import (
 )
 
 func TestTheTestsDoNotStartWithoutTheRealTalosctl(t *testing.T) {
-	for name, want := range map[string]string{
-		"mise's shim": "is mise's shim, not talosctl itself: run the tests with `mise x -- go test`",
-		"none":        "executable file not found in $PATH: run the tests with `mise x -- go test`",
+	const shim = "is mise's shim, not talosctl itself: run the tests with `mise x -- go test`"
+	for name, c := range map[string]struct{ linkTo, want string }{
+		"mise's shim":               {"mise", shim},
+		"a shim of a mise download": {"mise-v2026.12.18-linux-x64", shim},
+		"none":                      {"", "executable file not found in $PATH: run the tests with `mise x -- go test`"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bin := t.TempDir()
 			t.Setenv("PATH", bin)
-			if name != "none" {
-				mise := filepath.Join(t.TempDir(), "mise")
+			if c.linkTo != "" {
+				mise := filepath.Join(t.TempDir(), c.linkTo)
 				WriteProgram(t, mise, "#!/bin/sh\nexit 1\n")
 				if err := os.Symlink(mise, filepath.Join(bin, "talosctl")); err != nil {
 					t.Fatal(err)
@@ -32,16 +34,16 @@ func TestTheTestsDoNotStartWithoutTheRealTalosctl(t *testing.T) {
 				remove()
 				t.Fatal("the tests start")
 			}
-			if !strings.Contains(err.Error(), want) {
+			if !strings.Contains(err.Error(), c.want) {
 				t.Errorf("got %v", err)
 			}
 		})
 	}
 }
 
-func TestATestBinaryThatATestStartsHasTheStandInsToo(t *testing.T) {
+func TestTheStandInsGoAroundStandInsThatAreOnPATHAlready(t *testing.T) {
 	Stub(t, "talosctl", `echo real "$1"`)
-	for _, which := range []string{"the test", "the test binary it starts"} {
+	for _, which := range []string{"the first", "the second"} {
 		remove, err := standIns()
 		if err != nil {
 			t.Fatalf("%s: %v", which, err)
