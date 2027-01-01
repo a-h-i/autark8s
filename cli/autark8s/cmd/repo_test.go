@@ -132,7 +132,7 @@ func TestRepoHostKeysShowsAndRenewsAChangedKey(t *testing.T) {
 	if err == nil || projectFile(t, root) != before {
 		t.Fatalf("a changed key passed the check: %v", err)
 	}
-	contains(t, out, "new keys of [git.example.com]:2222", "no longer has")
+	contains(t, out, "new keys of [git.example.com]:2222", "lines that go:")
 	if out, err := run(t, "--project", root, "repo", "host-keys", "--apply"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -152,8 +152,8 @@ func TestRepoHostKeysOfAHostWithNoKeyYetAreAllNew(t *testing.T) {
 	if shown := strings.Count(out, "ssh-ed25519 SHA256:"); shown != 2 {
 		t.Errorf("shows %d keys, want both:\n%s", shown, out)
 	}
-	if strings.Contains(out, "no longer has") {
-		t.Errorf("names a key that was never there:\n%s", out)
+	if strings.Contains(out, "lines that go") {
+		t.Errorf("lists a line that was never there:\n%s", out)
 	}
 	contains(t, projectFile(t, root), forgeKey, newKey)
 }
@@ -213,28 +213,51 @@ func TestRepoSetRefusesBeforeTheFirstWrite(t *testing.T) {
 	}
 }
 
-func TestRepoHostKeysNamesAPatternLineThatStillTrustsTheOldKey(t *testing.T) {
+// extraLines is a project whose list holds the host's key and lines that are not.
+func extraLines(t *testing.T) string {
+	t.Helper()
 	root := repoProject(t, forgeKey)
-	if out, err := run(t, "--project", root, "repo", "set", forge, "--apply"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	_, key, _ := strings.Cut(newKey, " ")
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), projectFile(t, root)+"repo:\n  url: "+forge+"\n  known_hosts:\n"+
+		"    # checked by Ada\n    - \""+forgeKey+"\" # the forge\n    - \"*.example.com "+key+"\" # all of them\n    - \"# a comment line\"\n    - nonsense\n")
+	return root
+}
+
+const extraLinesShown = "lines that go:\n    *.example.com ssh-ed25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU\n    \"# a comment line\"\n    \"nonsense\"\n"
+
+func TestRepoCommandsListEveryLineThatGoesBeforeTheQuestion(t *testing.T) {
+	for _, args := range [][]string{{"host-keys"}, {"set", forge}} {
+		root := extraLines(t)
+		before := projectFile(t, root)
+		args = append([]string{"--project", root, "repo"}, args...)
+		out, err := runIn(t, interact.AsTerminal(strings.NewReader("n\n")), args...)
+		if err != nil || projectFile(t, root) != before {
+			t.Fatalf("%v, wrote\n%s", err, projectFile(t, root))
+		}
+		shown, _, asked := strings.Cut(out, "write this to autark8s.yaml?")
+		if !asked {
+			t.Fatalf("no question in\n%s", out)
+		}
+		contains(t, shown, extraLinesShown)
+		if out, err = run(t, append(args, "--apply")...); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		after := projectFile(t, root)
+		if _, list, _ := strings.Cut(after, "known_hosts:\n"); list != "    # checked by Ada\n    - \""+forgeKey+"\" # the forge\n" {
+			t.Errorf("the list is\n%s", list)
+		}
+		contains(t, after, "  # all of them\n  known_hosts:\n")
 	}
-	_, oldKey, _ := strings.Cut(forgeKey, " ")
-	held := "    - \"" + forgeKey + "\"\n"
-	writeFile(t, filepath.Join(root, "autark8s.yaml"), strings.Replace(projectFile(t, root), held, held+"    - \"[*.example.com]:2222 "+oldKey+"\"\n", 1))
-	hostAnswers(t, newKey)
-	const still = "stay as they are, and hold a key [git.example.com]:2222 did not answer with:\n    [*.example.com]:2222 ssh-ed25519 SHA256:dlY0CzUT8CwhJKqoG967xwmCzp8AYFbYtxvZ5w8178M\n"
-	out, err := run(t, "--project", root, "repo", "host-keys", "--apply")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
+}
+
+func TestRepoHostKeysCheckFailsOnALineThatIsNotTheHostsKey(t *testing.T) {
+	root := extraLines(t)
+	before := projectFile(t, root)
+	out, err := run(t, "--project", root, "repo", "host-keys", "--check")
+	if err == nil || !strings.Contains(err.Error(), "repo.known_hosts is not exactly the host keys of [git.example.com]:2222") || projectFile(t, root) != before {
+		t.Errorf("got %v, wrote\n%s", err, projectFile(t, root))
 	}
-	contains(t, out, still)
-	out, err = run(t, "--project", root, "repo", "host-keys", "--check")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	if out != extraLinesShown {
+		t.Errorf("printed\n%s", out)
 	}
-	contains(t, out, "are current", still)
-	if out, err = run(t, "--project", root, "repo", "set", forge); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	contains(t, out, still)
 }

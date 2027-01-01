@@ -1,0 +1,11 @@
+component: Breaking
+kind: cli
+body: |-
+  After `autark8s repo set` with an `ssh://` URL, or `autark8s repo host-keys`, `repo.known_hosts` in `autark8s.yaml` holds exactly the keys of the host in `repo.url`. Before, both kept patterns such as `*.example.com <key>`, lines with `@cert-authority` or `@revoked`, lines for other hosts and comments in the list, and a host's old key written after a tab. Flux takes the first key of each type that matches a host, so such a line could make it go on trusting a key the host no longer has, or refuse the new one. Both commands now list every line that goes, with its host names and fingerprint, before they ask. Comments of the YAML file stay.
+
+  This costs you something in two cases. If you use the Secret `flux-system` for a Git source of your own on another host, that host's key goes. If you trust your Git host by a `@cert-authority` line, the host's current keys take its place. `autark8s repo host-keys --check` now fails while the list has any extra line.
+custom:
+  Title: |-
+    `autark8s repo set` and `autark8s repo host-keys` leave only the Git host's own keys in `repo.known_hosts`.
+  Action: |-
+    if a Git source of your own on another host uses the Secret `flux-system`, give it a Secret of its own with that host's key first. Then run `autark8s repo host-keys`, compare the fingerprints with those your Git host's admin publishes, and agree. Commit and push, then run `autark8s cluster bootstrap <cluster> --only flux` for each cluster that runs already. A project on github.com with nothing in `repo.known_hosts` has nothing to do.

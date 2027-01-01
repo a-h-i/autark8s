@@ -261,7 +261,8 @@ func (s *Settings) SetRepo(to project.Repo) error {
 		s.set("repo", to.URL.String(), "url")
 	}
 	if !slices.Equal(from.KnownHosts, to.KnownHosts) {
-		s.set("repo", append([]string{}, to.KnownHosts...), "known_hosts")
+		s.root.SetTexts(append([]string{}, to.KnownHosts...), "repo", "known_hosts")
+		s.changed = append(s.changed, "repo")
 	}
 	if _, err := s.text("repo"); err != nil {
 		return err

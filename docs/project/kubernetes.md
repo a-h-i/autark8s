@@ -156,7 +156,11 @@ autark8s repo set ssh://git@git.example.com:2222/org/project
 - **Without a URL,** it takes the one of the git remote `origin`, or of the remote the branch follows. The deploy key is an SSH key, so a remote such as `git@host:org/project`, or a github.com one over HTTPS, becomes its `ssh://` URL. For any other HTTPS remote, give the `ssh://` URL yourself.
 - **It renders `settings/repo-vars.yaml`,** as `autark8s cluster sync` does: `REPO_SYNC_URL`, the URL itself, and `REPO_URL`, its HTTPS form, which [image automation](../capabilities/image-automation.md) pushes to. Don't edit the file by hand.
 
-When the host changes its keys, Flux stops fetching. `autark8s repo host-keys` fetches the keys again, shows what differs and asks before it writes, and `--check` fails on a difference. It changes only the lines of the repository's host. Then give them to each cluster that runs already:
+When the host changes its keys, Flux stops fetching. `autark8s repo host-keys` fetches the keys again, shows what differs and asks before it writes, and `--check` fails on a difference.
+
+**After either command, `repo.known_hosts` holds exactly the keys of the host in an `ssh://` `repo.url`.** Every other line goes: one for another host, a pattern such as `*.example.com`, a line with a marker such as `@cert-authority`, a comment in the list. Each is listed before the question. For a Git source of your own on another host, use a Secret of its own, not `flux-system`.
+
+Then give the keys to each cluster that runs already:
 
 ```sh
 autark8s cluster bootstrap <cluster> --only flux

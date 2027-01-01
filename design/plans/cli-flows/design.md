@@ -60,7 +60,7 @@ Every command follows these rules:
   - `repo set` without a URL takes the checkout's SSH remote.
   - `cluster bootstrap --only security` always applies the policies, so there is no `--force`.
   - `cluster bootstrap` writes `known_hosts` into Flux's `flux-system` Secret. With a `github.com` URL and no `known_hosts`, it uses the GitHub keys the release ships. With another host and no entry for it (`[host]:port` when the port isn't 22), it stops before it changes the cluster.
-  - `repo set` fetches the host's keys, prints their fingerprints and asks before writing them: GitHub's from `api.github.com/meta` over HTTPS, others with `ssh-keyscan`, which trusts the first key it sees. `repo host-keys` fetches them again and shows what differs; `--check` fails on a difference. Either edits only its host's lines.
+  - `repo set` fetches the host's keys, prints their fingerprints and asks before writing them: GitHub's from `api.github.com/meta` over HTTPS, others with `ssh-keyscan`, which trusts the first key it sees. `repo host-keys` fetches them again and shows what differs; `--check` fails on a difference. Either leaves exactly its host's keys in the list.
 
 - **A cluster's OpenTofu state** is the cluster's own, as each cluster's tofu root already holds it. `autark8s.yaml` keeps an optional project default, so a second cluster isn't asked again:
 

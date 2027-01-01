@@ -120,6 +120,14 @@ func TestAnEmptiedMapOrListUnderACommentedKeyReadsBack(t *testing.T) {
 	}
 }
 
+func TestAListSetAgainKeepsTheCommentsOfItsItems(t *testing.T) {
+	f := parse(t, "# the list\nl: # beside\n  # on a\n  - a # by a\n  # on b\n  - b # by b\n  # below\n\n# on z\nz: 1\n")
+	f.Docs()[0].SetTexts([]string{"b", "c"}, "l")
+	if got, want := written(t, f), "# the list\n# on a\n# by a\nl: # beside\n  # on b\n  - b # by b\n  # below\n\n  - c\n# on z\nz: 1\n"; string(got) != want {
+		t.Errorf("wrote\n%s", got)
+	}
+}
+
 const shared = "base: &base\n" +
 	"  k: v\n" +
 	"  deep: {d: 1}\n" +
