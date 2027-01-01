@@ -1,7 +1,7 @@
 component: Changed
 kind: cli
 body: |-
-  The OpenTofu modules take one exact version of the talos, libvirt and sops providers, and a cluster's root names them too. `autark8s update` now sets them in `versions.tf` and `.terraform.lock.hcl` of every cluster, in the commit of the version you update to. `mise run check` and `autark8s cluster sync` then work without an edit by hand when a release moves a provider. Your own providers, the backend and your comments stay as they are. Where it can't change both files safely, it leaves the root and says what to do. If your Renovate raises these three providers, turn that off: they move with the modules.
+  The OpenTofu modules take one exact version of the talos, libvirt and sops providers, and a cluster's root names them too. `autark8s update` now sets them in `versions.tf` and `.terraform.lock.hcl` of every cluster, in the commit of the version you update to. `mise run check` and `autark8s cluster sync` then work without an edit by hand when a release moves a provider. Your own providers, the backend and your comments stay as they are, except a comment inside a lock entry that is replaced. Where it can't change both files safely, it leaves the root and says what to do. If your Renovate raises these three providers, turn that off: they move with the modules.
 custom:
   Title: |-
     `autark8s update` moves the OpenTofu providers of your clusters.
