@@ -283,6 +283,20 @@ func TestRunScenarioRejectsUnknownCommand(t *testing.T) {
 	}
 }
 
+func TestLaterVersionsAreThoseAfterThePinnedRelease(t *testing.T) {
+	tags := []string{"v0.3.0", "v0.2.3", "v0.2.4"}
+	for pin, want := range map[string][]string{
+		"v0.2.3":      {"v0.2.4", "v0.3.0"},
+		"v0.3.0-rc.1": {"v0.3.0"},
+		"v0.3.0":      nil,
+	} {
+		at, later, err := laterVersions([]byte("[tools.autark8s]\nversion = \""+pin+"\"\n"), tags)
+		if err != nil || at != pin || !slices.Equal(later, want) {
+			t.Errorf("pin %s: got %q, %v, %v; want %v", pin, at, later, err, want)
+		}
+	}
+}
+
 func hasResourceKind(resources []ResourceInfo, kind string) bool {
 	return slices.ContainsFunc(resources, func(r ResourceInfo) bool { return r.Kind == kind })
 }

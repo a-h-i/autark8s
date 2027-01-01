@@ -11,7 +11,9 @@
 # Prints the pull request's URL. It downloads the tag's CLI for this machine from the release and
 # verifies its build attestation by the release workflow on the tag, as
 # docs/runbooks/update-a-project.md does, and runs `update` in a temporary worktree of origin's main,
-# with mise reading the project's own config only. When `update` stops for a fix, it commits what
+# with mise reading the project's own config only. It then formats the result with this repository's
+# `mise run format` for YAML, JSON and Markdown, as main has it, in a commit after `update`'s, installing
+# only those formatters' tools and giving them no GitHub token. When `update` stops for a fix, it commits what
 # `update` left as it is, conflict markers included, and opens the pull request as a draft with
 # `update`'s output in its body; when `update` ends before <tag> (a version deployed on its own), the
 # same. A candidate's pull request says it is not to be merged. It opens none, saying why, when the
@@ -90,6 +92,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# formatter <mise args>: runs mise on main's config, without the GitHub token and installing nothing by itself.
+formatter() {
+  env -u GH_TOKEN -u GITHUB_TOKEN -u MISE_GITHUB_TOKEN CI=true MISE_AUTO_INSTALL=false \
+    MISE_CEILING_PATHS="$tmp" MISE_TRUSTED_CONFIG_PATHS="$work" mise -C "$work" "$@" </dev/null >&2
+}
+
 archive=autark8s-${tag#v}-$os-$arch.tar.gz
 mkdir "$tmp/cli"
 gh release download "$tag" --pattern "$archive" --dir "$tmp/cli" || fail "could not download $archive of $tag"
@@ -141,6 +149,20 @@ elif [[ $(git -C "$work" log -1 --format=%s) != "chore(deps): update autark8s to
 $said"
 else
   body="Moves \`$project\` to $tag with $tag's \`autark8s update\`, as an adopter's project moves."
+fi
+
+# A stop is left as `update` left it.
+if ((status == 0)); then
+  { formatter install --locked node yq prettier && formatter run --force 'format-{yaml,json,markdown}'; } \
+    || fail "could not format what update wrote"
+  git -C "$work" add --update -- "$project"
+  if ! git -C "$work" diff --cached --quiet; then
+    git -C "$work" commit --quiet -m "style(example): format what autark8s update wrote" \
+      || fail "could not commit the formatting"
+    body="$body
+
+The last commit is this repository's formatting, as an adopter with a formatter would run it. The commits before it are what \`update\` wrote."
+  fi
 fi
 body="$body
 $candidate

@@ -20,6 +20,8 @@
 # $CLI_LOG, and does what $UPDATE says: `finish` commits the target's pin on a branch deps/autark8s as
 # `update` does, `alone` commits an earlier version only, `stop` commits one version and leaves a
 # conflict uncommitted with a stop's state, `fail` changes a file and fails, `current` changes nothing.
+# A stub `mise` records its arguments and the tokens it was given in $MISE_LOG; its `run` does what
+# $FORMAT says: `change` adds a line to the project's pins, `fail` fails, else it changes nothing.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -84,6 +86,20 @@ case "$1 $2" in
 esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == -C ]] || exit 1
+dir=$2
+shift 2
+echo "$* | tokens: ${GH_TOKEN-}${GITHUB_TOKEN-}${MISE_GITHUB_TOKEN-} | auto install: ${MISE_AUTO_INSTALL-}" >>"$MISE_LOG"
+[[ $1 == run ]] || exit 0
+case ${FORMAT-} in
+  change) echo "# formatted" >>"$dir/examples/reference/mise.toml" ;;
+  fail) echo "yq: bad file" >&2; exit 1 ;;
+esac
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  export MISE_LOG=$BATS_TEST_TMPDIR/mise.log
   export ARCHIVE=$BATS_TEST_TMPDIR/archive
   printf '#!/usr/bin/env bash\n[[ $1 == -m ]] && echo x86_64 || echo Linux\n' >"$BATS_TEST_TMPDIR/bin/uname"
   chmod +x "$BATS_TEST_TMPDIR/bin/uname"
@@ -115,6 +131,33 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   [ "$(sed -n 1,6p "$GH_LOG" | paste -sd' ' -)" = "--base main --head reference-update/v0.1.0 --title chore(example): update the reference project to v0.1.0" ]
   [ "$(grep -cx -- --draft "$GH_LOG")" -eq 0 ]
   [ "$(grep -cF "not to be merged" "$GH_LOG")" -eq 0 ]
+}
+
+@test "adds the repository's formatting as a commit of its own after update's" {
+  export FORMAT=change
+  run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "$(origin log --format=%s main..reference-update/v0.1.0 | paste -sd'|' -)" = "style(example): format what autark8s update wrote|chore(deps): update autark8s to v0.1.0" ]
+  [ "$(origin show reference-update/v0.1.0^:examples/reference/mise.toml | grep -cx '# formatted')" -eq 0 ]
+  [ "$(origin show reference-update/v0.1.0:examples/reference/mise.toml | tail -1)" = "# formatted" ]
+  [ "$(grep -cF "last commit is this repository's formatting" "$GH_LOG")" -eq 1 ]
+}
+
+@test "gives the formatters no token, and installs only their tools" {
+  export GH_TOKEN=app-token GITHUB_TOKEN=app-token MISE_GITHUB_TOKEN=app-token
+  run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "$(cat "$MISE_LOG")" = "install --locked node yq prettier | tokens:  | auto install: false
+run --force format-{yaml,json,markdown} | tokens:  | auto install: false" ]
+}
+
+@test "pushes nothing when formatting fails" {
+  export FORMAT=fail
+  run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"update-reference: could not format what update wrote"* ]]
+  [ -z "$(origin branch --list 'reference-update/*')" ]
+  [ ! -e "$GH_LOG" ]
 }
 
 @test "runs the release's own update to the tag in the reference project, with mise reading its config only" {
@@ -174,6 +217,7 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   grep -qx -- --draft "$GH_LOG"
   grep -qF 'stopped at v0.1.1 on branch deps/autark8s; committed: v0.1.0' "$GH_LOG"
   grep -qF 'patch.yaml: conflict' "$GH_LOG"
+  [ ! -e "$MISE_LOG" ]
 }
 
 @test "an update that ends before the tag opens a draft that says so" {

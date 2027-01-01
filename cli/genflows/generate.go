@@ -319,24 +319,16 @@ func runScenario(root string, sc Scenario, catalog componentCatalog) (Flow, erro
 	}, nil
 }
 
-var pinnedRelease = regexp.MustCompile(`(?s)\[tools\.autark8s\]\n[^\[]*?version = "v?(\d+\.\d+\.\d+)"`)
+var pinnedRelease = regexp.MustCompile(`(?s)\[tools\.autark8s\]\n[^\[]*?version = "v?(\d+\.\d+\.\d+(?:-rc\.\d+)?)"`)
 
 // takeLaterSteps runs the update steps of the versions after the reference project's release on its files: the project moves
 // only once a release is out, and the CLI here is ahead of it.
 func takeLaterSteps(repoDir string, pins []byte) error {
-	m := pinnedRelease.FindSubmatch(pins)
-	if m == nil {
-		return errors.New("no release of autark8s in the reference project's mise.toml")
-	}
-	at := "v" + string(m[1])
 	snapshots := update.Registered()
-	var later []string
-	for tag := range snapshots {
-		if compareTags(tag, at) > 0 {
-			later = append(later, tag)
-		}
+	at, later, err := laterVersions(pins, slices.Collect(maps.Keys(snapshots)))
+	if err != nil {
+		return err
 	}
-	slices.SortFunc(later, compareTags)
 	for _, tag := range later {
 		for _, step := range snapshots[tag].Steps {
 			if _, err := step.Apply(update.Env{Root: repoDir, Version: tag, From: at, Out: io.Discard}); err != nil {
@@ -348,10 +340,37 @@ func takeLaterSteps(repoDir string, pins []byte) error {
 	return nil
 }
 
+// laterVersions returns the release the pins name, and those of tags after it, oldest first.
+func laterVersions(pins []byte, tags []string) (string, []string, error) {
+	m := pinnedRelease.FindSubmatch(pins)
+	if m == nil {
+		return "", nil, errors.New("no release of autark8s in the reference project's mise.toml")
+	}
+	at := "v" + string(m[1])
+	var later []string
+	for _, tag := range tags {
+		if compareTags(tag, at) > 0 {
+			later = append(later, tag)
+		}
+	}
+	slices.SortFunc(later, compareTags)
+	return at, later, nil
+}
+
+// compareTags orders release tags by their numbers, a candidate before its release.
 func compareTags(a, b string) int {
-	x, _, _ := release.ParseTag(a)
-	y, _, _ := release.ParseTag(b)
-	return slices.Compare(x[:], y[:])
+	x, xSuffix, _ := release.ParseTag(a)
+	y, ySuffix, _ := release.ParseTag(b)
+	if c := slices.Compare(x[:], y[:]); c != 0 {
+		return c
+	}
+	switch {
+	case (xSuffix == "") == (ySuffix == ""):
+		return 0
+	case xSuffix == "":
+		return 1
+	}
+	return -1
 }
 
 func execCLI(repoDir string, args []string) (string, error) {
