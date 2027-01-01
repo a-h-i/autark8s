@@ -41,13 +41,13 @@ When the proxies are healthy and every server is down because the control plane'
   talosctl -n <node ip> service kubelet
   ```
 
-  If it shows that error, start the kubelet. This is not read only:
+  Start the kubelet only if `STATE` is `Failed` with that error. This is not read only:
 
   ```sh
   talosctl -n <node ip> service kubelet start
   ```
 
-  Expected: the first command then shows `STATE` `Running`.
+  Run `talosctl -n <node ip> service kubelet` again. Expected: `STATE` is `Running`.
 
 ## Likely causes
 
