@@ -91,7 +91,7 @@ func writerOf(root, cluster string, signals []string, ingest project.Ingest, lgt
 		return "write/local", "", nil
 	case !exists(filepath.Join(root, w.file)):
 		return "", w.file, nil
-	case ingest.Cluster != "" && cluster != project.HostsUser:
+	case ingest.Cluster != "":
 		if none, err := lacksPassword(root, w); err != nil || none {
 			return "", w.file, err
 		}
@@ -189,10 +189,6 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 // there with a password.
 func (p *Plan) planPassword(cluster string, parts *alloyParts) {
 	if p.ingest.Cluster == "" || parts.writer == "write/local" || parts.writer == "" && p.Alloy.Lacks == "" {
-		return
-	}
-	if cluster == project.HostsUser {
-		p.keptByHand(ByHand{cluster, project.HostsUser, true})
 		return
 	}
 	p.sends = []writer{clusterWriter(cluster)}

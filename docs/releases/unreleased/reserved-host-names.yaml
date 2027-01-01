@@ -1,9 +1,0 @@
-component: Breaking
-kind: host
-body: |-
-  `host add` and generated inventory refuse physical hosts named exactly `all`, `ungrouped`, `hosts` or `localhost`, even outside the play's limit. The first three are Ansible groups. Ansible uses `localhost` for the workstation. A host named `ungrouped` can lose its `ansible_host` to the group, so SSH can reach the wrong machine by resolving `ungrouped`. VM names are unaffected.
-custom:
-  Title: |-
-    `ungrouped` is now a reserved host name.
-  Action: |-
-    Choose a different name for the physical host.

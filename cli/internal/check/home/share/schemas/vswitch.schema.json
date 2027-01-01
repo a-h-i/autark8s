@@ -50,7 +50,13 @@
     }
   },
   "$defs": {
-    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "not": {
+        "enum": ["all", "ungrouped", "localhost", "host", "hosts", "cluster", "clusters", "vswitch", "vswitches"]
+      }
+    }
   },
   "examples": [
     {

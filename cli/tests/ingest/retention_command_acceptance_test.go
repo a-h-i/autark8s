@@ -304,7 +304,7 @@ func TestRetentionCommandAcceptanceRefusals(t *testing.T) {
 			if err == nil {
 				t.Errorf("a cluster gets the name clusters:\n%s", out)
 			}
-			names(t, out, `\bclusters\b`, `(?i)\bretention\b`)
+			names(t, out, `"clusters" is a reserved name`)
 		})
 	})
 }

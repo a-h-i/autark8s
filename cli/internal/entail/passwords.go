@@ -78,8 +78,6 @@ type passwords struct {
 	known map[string]string
 	// receives says the plan lists the ingest's LGTM, which its files do not yet.
 	receives bool
-	// hostsByHand says a cluster has the hosts' name, so their line in the list is a person's.
-	hostsByHand bool
 }
 
 // join takes in the passwords another plan makes, and its list unless there is one already.
@@ -92,7 +90,6 @@ func (w *passwords) join(other passwords) {
 	if w.list == "" {
 		w.list, w.known = other.list, other.known
 	}
-	w.hostsByHand = w.hostsByHand || other.hostsByHand
 }
 
 // lacksPassword says whether the writer's file is missing or holds no password, without decrypting it: sops leaves an empty value
@@ -247,9 +244,6 @@ func (p *Plan) writers() ([]writer, error) {
 		if len(signals) == 0 || byHand {
 			continue
 		}
-		if e.Cluster == project.HostsUser {
-			continue
-		}
 		out = append(out, clusterWriter(e.Cluster))
 	}
 	return append(out, hostsWriter), nil
@@ -270,7 +264,8 @@ func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error 
 			return err
 		}
 	}
-	if err := p.leaveHostsLine(); err != nil {
+	// A cluster in a file of the hosts' name may send with their line.
+	if _, _, err := p.stated(project.HostsUser); err != nil {
 		return err
 	}
 	list := listPath(p.ingest.Cluster)
@@ -318,13 +313,9 @@ func (p *Plan) planList(ctx context.Context, env tool.Env, list string, there bo
 		}
 		have = values[listKey]
 	}
-	byHand := p.passwords.hostsByHand
-	made := slices.ContainsFunc(p.passwords.missing, func(w writer) bool { return !w.isHosts() || !byHand })
+	made := len(p.passwords.missing) > 0
 	known := map[string]string{}
 	for _, w := range bring {
-		if w.isHosts() && byHand {
-			continue
-		}
 		lacks, err := lacksPassword(p.root, w)
 		if err != nil {
 			return err
@@ -384,7 +375,7 @@ func (p *Plan) sharedUser(ctx context.Context, env tool.Env, have string, known 
 		}
 	}
 	for _, w := range p.passwords.missing {
-		if hasLine(have, w.user) && (!w.isHosts() || !p.passwords.hostsByHand) {
+		if hasLine(have, w.user) {
 			changed[w.user] = w.file
 		}
 	}
@@ -481,24 +472,6 @@ func needsKey(file string, err error) error {
 	return fmt.Errorf("%s holds no password, and is not opened to make one: run this with an admin's key: %w", file, err)
 }
 
-// leaveHostsLine keeps the plan off the hosts' line in the list while a cluster of their name sends with it.
-func (p *Plan) leaveHostsLine() error {
-	if p.ingest.Cluster == project.HostsUser {
-		return nil
-	}
-	c, there, err := p.stated(project.HostsUser)
-	if err != nil || !there {
-		return err
-	}
-	if signals, err := c.Signals(); err != nil || len(signals) == 0 {
-		return err
-	}
-	p.passwords.hostsByHand = true
-	p.keptByHand(ByHand{project.HostsUser, project.HostsUser, true})
-	p.Passwords.Made = slices.DeleteFunc(p.Passwords.Made, func(user string) bool { return user == project.HostsUser })
-	return nil
-}
-
 func hasLine(list, user string) bool {
 	return strings.HasPrefix(list, user+":") || strings.Contains(list, "\n"+user+":")
 }
@@ -570,9 +543,7 @@ func (w passwords) stage(ctx context.Context, env tool.Env, overwrite bool) (sta
 			return staged, err
 		}
 		staged = append(staged, s)
-		if !m.isHosts() || !w.hostsByHand {
-			users[m.user] = password
-		}
+		users[m.user] = password
 	}
 	if w.list != "" {
 		s, err := stageList(ctx, env, w.list, users)

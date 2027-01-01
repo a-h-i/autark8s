@@ -16,6 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func addCommand() *cobra.Command {
@@ -59,7 +60,7 @@ func addCommand() *cobra.Command {
 			if err := session.Fill(required, nil); err != nil {
 				return err
 			}
-			if err := project.CheckNewHostName(name); err != nil {
+			if err := topology.CheckName(topology.HostKind, name); err != nil {
 				return err
 			}
 			host.Name = name

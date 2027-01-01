@@ -41,10 +41,13 @@ func TestCheckFileRefusesAnotherNameAndAMissingOne(t *testing.T) {
 	}
 }
 
+var reserved = []string{"all", "ungrouped", "localhost", "host", "hosts", "cluster", "clusters", "vswitch", "vswitches"}
+
 // The Go rule and the three schemas each give the listed answer.
 func TestTheNameRuleAndTheSchemasAgree(t *testing.T) {
-	allowed := []string{"ci", "a", "a1-b", "a-", strings.Repeat("a", 70)}
+	allowed := []string{"ci", "a", "a1-b", "hosts-east", "a-", strings.Repeat("a", 70)}
 	refused := []string{"", "Ci", "1ci", "-ci", "ci_1", "ci.1", "a/b", "é", "a b", " a", "a\n"}
+	refused = append(refused, reserved...)
 	for _, kind := range []string{"host", "cluster", "vswitch"} {
 		s, err := schema(kind, "name")()
 		if err != nil {
@@ -65,8 +68,10 @@ func TestTheNameRuleAndTheSchemasAgree(t *testing.T) {
 		}
 	}
 	for name, want := range answers(allowed, refused) {
-		if err := CheckName(ClusterKind, name); (err == nil) != want {
-			t.Errorf("the Go rule, %q: %v", name, err)
+		for _, kind := range []Kind{HostKind, ClusterKind, VSwitchKind} {
+			if err := CheckName(kind, name); (err == nil) != want {
+				t.Errorf("the Go rule for a %s, %q: %v", kind, name, err)
+			}
 		}
 	}
 }
@@ -74,8 +79,9 @@ func TestTheNameRuleAndTheSchemasAgree(t *testing.T) {
 // The two places of the project schema that hold a cluster's name, each alone in an otherwise valid file.
 func TestTheNameRuleAndTheProjectSchemaAgree(t *testing.T) {
 	long := strings.Repeat("a", 70)
-	allowed := []string{"ci", "a", "a1-b", "a-", long}
+	allowed := []string{"ci", "a", "a1-b", "hosts-east", "a-", long}
 	refused := []string{"", "Ci", "1ci", "-ci", "ci_1", "ci.1", "a/b", "é", "a b", " a", "a\n"}
+	refused = append(refused, reserved...)
 	s, err := schema("project")()
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +120,7 @@ func TestTheNameRuleAndTheProjectSchemaAgree(t *testing.T) {
 func TestValidateSaysWhichNamesOfTheSettingsAreBad(t *testing.T) {
 	const (
 		rule  = " is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
+		taken = " is a reserved name, which no cluster can have: give the cluster another name and update its references"
 		key   = "; if this is a stray key and no cluster runs under it, correct or remove it by hand"
 		other = "; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`"
 		head  = "autark8s.yaml:\n"
@@ -134,6 +141,10 @@ func TestValidateSaysWhichNamesOfTheSettingsAreBad(t *testing.T) {
 		"an empty name of the ingest": {
 			"observability: { ingest: { cluster: '' } }\n",
 			head + "  - observability.ingest.cluster: must be a string that is not empty; correct it by hand",
+		},
+		"a reserved name in both": {
+			"clusters: { all: {} }\nobservability: { ingest: { cluster: all } }\n",
+			head + "  - clusters.all: \"all\"" + taken + key + "\n  - observability.ingest.cluster: \"all\"" + taken + other,
 		},
 		"two names that are not plain": {
 			"clusters: { a b: {}, c d: {} }\n",

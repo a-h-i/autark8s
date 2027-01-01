@@ -462,21 +462,6 @@ func TestAPasswordMadeAnewDoesNotTakeTheLineAnotherClusterSendsWith(t *testing.T
 	}
 }
 
-func TestAClusterNamedHostsKeepsItsLineAndTheHostsAreLeftToAPerson(t *testing.T) {
-	root, env := ingestProject(t)
-	addCluster(t, root, "hosts", sendMetrics)
-	seal(t, env, ingestList, listText(line("hosts", "theirs")))
-	p := forWriters(t, env)
-	if !slices.Equal(p.Passwords.ByHand, []ByHand{{"hosts", "hosts", true}}) || slices.Contains(p.Passwords.Made, "hosts") {
-		t.Fatalf("%+v", p.Passwords)
-	}
-	apply(t, env, p)
-	got := decrypted(t, env, ingestList)[".htpasswd"]
-	if !strings.HasPrefix(got, line("hosts", "theirs")) || strings.Count(got, "hosts:") != 1 {
-		t.Fatalf("list %q", got)
-	}
-}
-
 func forHosts(t *testing.T, env tool.Env) (Plan, string, error) {
 	t.Helper()
 	settings, err := model.Open(env.Root()).Settings()

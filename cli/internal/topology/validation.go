@@ -264,6 +264,8 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 		for _, name := range k.Missing {
 			add("missing property '" + name + "'")
 		}
+	case *kind.FalseSchema:
+		add("not allowed")
 	case *kind.Format:
 		add("invalid " + k.Want + " format")
 	case *kind.InvalidJsonValue:

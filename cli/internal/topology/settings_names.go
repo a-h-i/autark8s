@@ -31,6 +31,7 @@ func anyName(schema map[string]any) {
 	for _, entry := range schema["patternProperties"].(map[string]any) {
 		schema["additionalProperties"] = entry
 	}
+	delete(schema, "properties")
 }
 
 // CheckOtherSettings judges every section of the text of autark8s.yaml that the schema knows, but for the named ones.
@@ -56,8 +57,8 @@ func checkSettings(raw []byte, change func(schema map[string]any)) error {
 // sayBadNames replaces the schema's lines for a bad name in the decoded autark8s.yaml with the rule and the way out.
 func sayBadNames(value any, lines []string) []string {
 	file, _ := value.(map[string]any)
-	// refused adds the line for a name at place, and takes out the schema's line that starts with said.
-	refused := func(err error, name, place, wayOut, said string) {
+	// refused adds the line for a name at place, and takes out the schema's lines that start with one of said.
+	refused := func(err error, name, place, wayOut string, said ...string) {
 		if err == nil {
 			return
 		}
@@ -65,7 +66,9 @@ func sayBadNames(value any, lines []string) []string {
 		if name != "" {
 			reason = strings.Replace(reason, strconv.Quote(name), strconv.Quote(field(name)), 1)
 		}
-		lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, said) })
+		lines = slices.DeleteFunc(lines, func(line string) bool {
+			return slices.ContainsFunc(said, func(start string) bool { return strings.HasPrefix(line, start) })
+		})
 		lines = append(lines, fmt.Sprintf("  - %s: %s%s", place, reason, wayOut))
 	}
 	observability, _ := file["observability"].(map[string]any)
@@ -80,7 +83,7 @@ func sayBadNames(value any, lines []string) []string {
 	clusters, _ := file["clusters"].(map[string]any)
 	for name := range clusters {
 		refused(CheckName(ClusterKind, name), name, "clusters."+field(name), "; if this is a stray key and no cluster runs under it, correct or remove it by hand",
-			"  - at '/clusters': additional properties '"+field(name)+"' not allowed")
+			"  - at '/clusters': additional properties '"+field(name)+"' not allowed", "  - at '/clusters/"+field(name)+"': not allowed")
 	}
 	return lines
 }

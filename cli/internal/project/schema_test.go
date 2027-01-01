@@ -6,13 +6,9 @@ package project
 
 import "testing"
 
-func TestCheckNewHostRefusesTheNamesAnsibleTakesForSomethingElse(t *testing.T) {
-	for name, want := range map[string]string{
-		"all":       "no host is named all: it is an Ansible group",
-		"hosts":     "no host is named hosts: it is an Ansible group",
-		"ungrouped": "no host is named ungrouped: it is an Ansible group",
-		"localhost": "no host is named localhost: it is Ansible's name for the workstation, whose own tasks would run on this host",
-	} {
+func TestCheckNewHostRefusesAReservedName(t *testing.T) {
+	for _, name := range []string{"all", "hosts", "ungrouped", "localhost"} {
+		want := `"` + name + `" is a reserved name, which no host can have: give the host another name and update its references`
 		err := Host{Name: name, Address: "192.0.2.1"}.CheckNewHost(t.TempDir())
 		if err == nil || err.Error() != want {
 			t.Errorf("%s: got %v, want %s", name, err, want)

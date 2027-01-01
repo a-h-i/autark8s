@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -38,6 +39,9 @@ func (k Kind) file(root, name string) string {
 // namePattern is the grammar of the names of clusters, hosts and vSwitches; the schemas hold the same one.
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
+// reservedNames are what commands and Ansible call every host, cluster or vSwitch by, or the workstation; the schemas hold the same ones.
+var reservedNames = []string{"all", "ungrouped", "localhost", "host", "hosts", "cluster", "clusters", "vswitch", "vswitches"}
+
 // NameError refuses a name, or a file that says another one.
 type NameError struct{ message string }
 
@@ -45,10 +49,13 @@ func (e *NameError) Error() string { return e.message }
 
 // CheckName refuses a name that no file of the kind can have.
 func CheckName(kind Kind, name string) error {
-	if namePattern.MatchString(name) {
-		return nil
+	switch {
+	case !namePattern.MatchString(name):
+		return &NameError{fmt.Sprintf("%q is not a %s's name: lower-case letters, digits and dashes, starting with a letter", name, kind)}
+	case slices.Contains(reservedNames, name):
+		return &NameError{fmt.Sprintf("%q is a reserved name, which no %s can have: give the %s another name and update its references", name, kind, kind)}
 	}
-	return &NameError{fmt.Sprintf("%q is not a %s's name: lower-case letters, digits and dashes, starting with a letter", name, kind)}
+	return nil
 }
 
 // hostLabel is what one part of a host name can be.

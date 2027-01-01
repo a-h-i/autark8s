@@ -6,7 +6,12 @@
   "additionalProperties": false,
   "required": ["name", "region", "address", "libvirt_uri", "hardware", "reserve_mib", "cpus"],
   "properties": {
-    "name": { "$ref": "#/$defs/name" },
+    "name": {
+      "$ref": "#/$defs/name",
+      "not": {
+        "enum": ["all", "ungrouped", "localhost", "host", "hosts", "cluster", "clusters", "vswitch", "vswitches"]
+      }
+    },
     "provider_id": { "type": ["integer", "string"] },
     "hardware": {
       "type": "object",

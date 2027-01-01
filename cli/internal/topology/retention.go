@@ -53,7 +53,7 @@ func (c Cluster) Retention() (Retention, error) {
 	if err := c.telemetry.Decode(&telemetry); err != nil {
 		return nil, fmt.Errorf("%s: telemetry: %w", c.path, err)
 	}
-	r, err := clusterRetention(c.Name, telemetry)
+	r, err := clusterRetention(telemetry)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", c.path, err)
 	}
@@ -61,7 +61,7 @@ func (c Cluster) Retention() (Retention, error) {
 }
 
 // clusterRetention reads retention of a cluster's telemetry section.
-func clusterRetention(cluster string, telemetry any) (Retention, error) {
+func clusterRetention(telemetry any) (Retention, error) {
 	section, ok := telemetry.(map[string]any)
 	if !ok {
 		return nil, errors.New("telemetry must be a mapping")
@@ -69,9 +69,6 @@ func clusterRetention(cluster string, telemetry any) (Retention, error) {
 	value, stated := section["retention"]
 	if !stated {
 		return nil, nil
-	}
-	if cluster == HostsTenant {
-		return nil, fmt.Errorf("telemetry.retention: a cluster named %s can't state a period, which would be the hosts': state theirs as observability.retention.hosts in autark8s.yaml, or give the cluster another name", HostsTenant)
 	}
 	return parseRetention("telemetry.retention", value, signals)
 }
@@ -140,8 +137,7 @@ func checkRetention(path string, doc map[string]any) error {
 	if path == "autark8s.yaml" {
 		_, _, err = ProjectRetention(doc["observability"])
 	} else if telemetry, stated := doc["telemetry"]; stated {
-		name, _ := doc["name"].(string)
-		_, err = clusterRetention(name, telemetry)
+		_, err = clusterRetention(telemetry)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)

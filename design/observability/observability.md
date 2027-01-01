@@ -91,7 +91,7 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **A list that is missing is made whole or not at all.** One that lacks a writer whose file could not be opened would look finished. With no password yet it is not made: an empty list accepts nobody, and the `sops-encrypted` check asks for a value.
 - **Before LGTM is there,** the writer still gets its password, and the sync that lists LGTM makes the list. The first host is set up before the cluster behind the ingest exists.
 - **A user that is not the cluster's name is left alone,** with its line. To follow the user it finds, two clusters with one user would overwrite each other's line at every sync. Where such a user is also another writer's, the hosts' or a cluster's, a command that would replace its line stops and names both files. A user without a line yet gets one, as nobody loses access by it.
-- **No cluster takes the name `hosts`.** An older one that has it is left by hand, since refusing its sync would stop a cluster that works. The line `hosts` is then a person's: the hosts still get their password, and no command brings it in.
+- **No cluster takes the name `hosts`,** which is [reserved](../the-project-model.md#names-of-clusters-hosts-and-vswitches). A command that would write the hosts' line in the list first refuses a cluster's file of that name, as that cluster sends with the line.
 - **A host command makes the password after the yes.** The dry run gives Ansible a stand-in, as `host install` does for a new disk passphrase, so a no leaves the project as it was. Where the hosts have a password, no host command looks at the list.
 - **`cluster sync --check` fails on a cluster without a password,** and can't see a list that is behind, because it runs without a key.
 - **No command prints a password** or its hash.
@@ -296,7 +296,7 @@ How long telemetry is kept is a fact of the project, per tenant and per signal: 
 
 `autark8s observability retention set|unset <scope>` changes the setting and every LGTM's derived folder in one run, and `list` shows each tenant's periods and who states them.
 
-- **Choice: one command with a scope, not a second one under `cluster`.** `clusters` and `hosts` are `observability.retention` in `autark8s.yaml`, and any other scope is a cluster's own `telemetry.retention`. So `cluster add` refuses the name `clusters`. For a cluster that has it already, the word still means all clusters: its own periods are an edit by hand, and `list` does not show them.
+- **Choice: one command with a scope, not a second one under `cluster`.** `clusters` and `hosts` are `observability.retention` in `autark8s.yaml`, and any other scope is a cluster's own `telemetry.retention`. Both words are [reserved names](../the-project-model.md#names-of-clusters-hosts-and-vswitches), so no cluster has one.
 - **Choice: it writes the setting and the derived folders, and nothing else a sync would bring,** such as a password. A project can be far behind a sync, and a change of a period should not carry that along.
 - **What a sync would refuse beside a person's patch is refused before the setting is written.** The project would otherwise hold a period that stops every later sync.
 - **Choice: a cluster's period equal to the one it has anyway is still written.** It holds when the project's changes.
