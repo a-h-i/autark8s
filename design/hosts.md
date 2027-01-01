@@ -186,6 +186,8 @@ A new card has a new MAC, so the initramfs gives no card the address. A person a
 3. **`host configure` repairs the profile, then the rest.** The `network` role finds the one saved profile with the host's address, puts the MAC in it and brings it up, inside a NetworkManager checkpoint: unless a new SSH session finds the uplink on it, with the address and the default route, the host goes back to the initramfs's profile, and the run fails. Only then do the kernels' command lines lose `rd.bootif=0`, and the firewall gets the new card.
 
 - **The role does this only when the uplink runs on a profile in `/run`,** or its saved profile names another MAC. No saved profile with the address, or more than one, stops the run before it changes the network.
+- **A run stopped at any point leaves a host that unlocks at the next boot and answers SSH,** and the next run finishes the repair. Stopped in VMs after the MAC, the switch, the end of the checkpoint, the command lines and the firewall's rule for the card. With a switch that wasn't confirmed, the host is back on the initramfs's profile when the checkpoint ends, after 80 seconds.
+- **That holds while `rd.bootif=0` is in the boot entries.** Added at a console it counts for one boot, so a reboot before the command lines are changed needs the console again.
 - **The storage role writes the unit, and the install doesn't:** a host is configured before it holds anything, and a host without the unit needs one command more, in the initramfs.
 
 ### What it costs
