@@ -69,7 +69,7 @@ func (r Run) Do(ctx context.Context, dryRun bool) (Progress, error) {
 	stdout := &lines{mu: &mu, to: r.Out, read: read}
 	stderr := &lines{mu: &mu, to: r.ErrOut, read: read}
 	// One writer for both gives talosctl one pipe, which keeps the order of its lines.
-	if samePlace(r.Out, r.ErrOut) {
+	if SamePlace(r.Out, r.ErrOut) {
 		stderr = stdout
 	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -92,8 +92,8 @@ func (r Run) Do(ctx context.Context, dryRun bool) (Progress, error) {
 	return progress, fmt.Errorf("talosctl upgrade-k8s: %w", err)
 }
 
-// samePlace says whether what is written to a and to b is read in one place, as in a terminal.
-func samePlace(a, b io.Writer) bool {
+// SamePlace says whether what is written to a and to b is read in one place, as in a terminal.
+func SamePlace(a, b io.Writer) bool {
 	x, isFile := a.(*os.File)
 	y, isToo := b.(*os.File)
 	if !isFile || !isToo {

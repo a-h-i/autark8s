@@ -87,7 +87,7 @@ e2e_move3_join() {
   e2e_move_commit_topology 'Add the fourth control plane and its host'
   e2e_move3_proxy
   local dry=$E2E_WORK/sync-join.log
-  e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
+  e2e_runbook "autark8s cluster sync $M_CLUSTER --verbose" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   rg -q "would change $M_API A .*$M_NEW_ADDR" "$dry.plain" || e2e_fail join "the DNS plan does not add $M_NEW_HOST's address to the API name"

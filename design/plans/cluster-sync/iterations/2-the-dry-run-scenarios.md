@@ -2,6 +2,8 @@
 
 Status: approved 2027-01-01, by the line lead under the mandate in [#2249](https://github.com/a-h-i/autark8s/issues/2249)
 
+Scenarios 1 to 5 are [built](../../../cluster-plans.md#the-list). 6 and 7, `--trace`, come in a pull request of their own.
+
 `cluster sync` shows one numbered list of what it will do, in the order it does it. The full output of OpenTofu and `talosctl` moves behind `--verbose`, and `--trace <file>` records the run.
 
 ## What a sync prints

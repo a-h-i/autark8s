@@ -149,7 +149,7 @@ e2e_deadquorum_sync() {
   if e2e_broken "$E2E_STAGE:plan" || e2e_broken "$E2E_STAGE:bootstrap"; then
     e2e_adopter autark8s cluster tofu small -- taint module.cluster.module.talos_cluster.talos_cluster.this
   fi
-  if ! e2e_runbook "autark8s cluster sync small" >"$dry" 2>&1; then
+  if ! e2e_runbook "autark8s cluster sync small --verbose" >"$dry" 2>&1; then
     e2e_plain "$dry"
     e2e_fail plan "the sync fails: $(grep -m 1 -A 4 'Error: ' "$dry.plain" | tr -s ' \n' ' ')"
   fi

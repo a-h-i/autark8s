@@ -389,7 +389,7 @@ e2e_lost_cps_plan() {
   if e2e_broken "$E2E_STAGE:bootstrap"; then
     e2e_adopter autark8s cluster tofu small -- taint module.cluster.module.talos_cluster.talos_cluster.this
   fi
-  e2e_runbook "autark8s cluster sync small" >"$dry"
+  e2e_runbook "autark8s cluster sync small --verbose" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   rg -q '^Plan: ' "$dry.plain" || e2e_fail bootstrap "sync printed no plan"

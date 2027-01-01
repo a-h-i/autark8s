@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"io"
 	"sync"
+
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
 // held keeps what a tool prints, to show it only where the tool fails.
@@ -27,10 +29,10 @@ type heldStream struct {
 	to   io.Writer
 }
 
-// streams hold back what is written for out and errOut; they are one stream where those are.
+// streams hold back what is written for out and errOut; they are one stream where those lead to one place.
 func (h *held) streams(out, errOut io.Writer) (io.Writer, io.Writer) {
 	first := &heldStream{h, out}
-	if out == errOut {
+	if upgrade.SamePlace(out, errOut) {
 		return first, first
 	}
 	return first, &heldStream{h, errOut}

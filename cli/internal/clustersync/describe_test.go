@@ -6,6 +6,8 @@ package clustersync
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -88,5 +90,21 @@ func TestWhatIsHeldBackIsShownInItsOrderOnItsStreams(t *testing.T) {
 	h.show()
 	if both.String() != "123" || o != e {
 		t.Errorf("one place for both has %q", &both)
+	}
+}
+
+func TestTwoFilesOfOnePlaceAreHeldAsOneStream(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "terminal")
+	open := func() *os.File {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return f
+	}
+	var h held
+	if out, errOut := h.streams(open(), open()); out != errOut {
+		t.Error("they are two streams, so the lines of a tool can change their order")
 	}
 }

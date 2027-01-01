@@ -201,7 +201,7 @@ e2e_lost3_replace() {
     e2e_adopter autark8s cluster tofu "$M_CLUSTER" -- taint "module.host[\"small-host-2\"].module.vm[\"${L_KEEP[0]}\"].libvirt_domain.this"
   fi
   local dry=$E2E_WORK/sync-replace.log stops
-  e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
+  e2e_runbook "autark8s cluster sync $M_CLUSTER --verbose" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   stops=$(e2e_lost3_plan_refused "$dry.plain" "$L_DEAD_HOST" "$L_DEAD")

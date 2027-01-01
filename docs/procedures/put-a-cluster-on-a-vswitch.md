@@ -76,7 +76,7 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
    - Expected: `br-vlan<vlan>` exists, with the port `vlan<vlan>` on the uplink, MTU 1400.
    - The old bridge, such as `br-local-<id>`, stays: the role keeps a bridge the topology dropped while VMs have ports on it, and only removes its addresses. It has none, so the running VMs and the forwarded API ports are untouched.
 2. Tell the cluster's users that it goes down for about a minute (allow a few minutes' margin).
-3. **The NICs:** `autark8s cluster sync <cluster>`. It shows the plan and asks: read it before you answer.
+3. **The NICs:** `autark8s cluster sync <cluster> --verbose`. It shows OpenTofu's whole plan, then a short list, and asks: read the plan before you answer.
    - Expected: each VM changes in place, and only its node NIC's bridge, from the old bridge to `br-vlan<vlan>`. `terraform_data.vms` changes in place too. Any other change to the cluster in the same commit, such as new VMs, shows up beside them.
    - **Answer no** if a volume is destroyed or replaced, or a VM is on another host's provider.
 4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The sync restarts each running VM to move its NIC. When one still shows the old bridge, restart the VMs one at a time, the control plane first.

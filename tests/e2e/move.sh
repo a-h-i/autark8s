@@ -101,7 +101,7 @@ e2e_move_join() {
   e2e_move_commit_topology 'Add the second control plane'
   e2e_move_proxy_new
   local dry=$E2E_WORK/sync-join.log
-  e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
+  e2e_runbook "autark8s cluster sync $M_CLUSTER --verbose" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   rg -q "would change $M_API A .*$M_NEW_ADDR" "$dry.plain" || e2e_fail join "the DNS plan does not add $M_NEW_HOST's address to the API name"
@@ -173,7 +173,7 @@ e2e_move_starts_old() {
 # The old VM is reset and still in the topology. Nothing is applied: the dry run shows what the runbook warns of.
 e2e_move_hazard() {
   local dry=$E2E_WORK/sync-hazard.log
-  e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
+  e2e_runbook "autark8s cluster sync $M_CLUSTER --verbose" >"$dry"
   e2e_plain "$dry"
   rg -n 'libvirt_domain\.this will be|running +=|^Plan:' "$dry.plain" || true
   e2e_move_starts_old "$dry.plain" \
@@ -191,7 +191,7 @@ e2e_move_leave() {
   fi
   e2e_move_commit_topology 'Remove the old control plane'
   local dry=$E2E_WORK/sync-leave.log
-  e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
+  e2e_runbook "autark8s cluster sync $M_CLUSTER --verbose" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   rg -q "^ +$M_OLD's system disk on $M_OLD_HOST$" "$dry.plain" || e2e_fail disk "sync's dry run does not list $M_OLD's system disk among the volumes it deletes"

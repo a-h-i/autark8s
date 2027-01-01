@@ -19,6 +19,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -73,9 +74,9 @@ func planQuietly(root tofu.Root, ctx context.Context, file string, out, errOut i
 	var shown, said bytes.Buffer
 	changes, err := root.Plan(ctx, file, &shown, &said)
 	if err != nil {
-		_, _ = out.Write(shown.Bytes())
+		_, _ = terminal.Raw(out).Write(shown.Bytes())
 	}
-	_, _ = errOut.Write(said.Bytes())
+	_, _ = terminal.Raw(errOut).Write(said.Bytes())
 	return changes, err
 }
 

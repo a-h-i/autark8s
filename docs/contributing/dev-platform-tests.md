@@ -93,10 +93,10 @@ The judgements run in the order of the table. Each step's output is in its log.
 
 | `--break`   | What passes                                                                                                                              | What the break changes                   |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `preview`   | A sync without `--apply` shows the plan and the dry run, no component restarts and no node has the patch.                                | Passes `--apply`.                        |
+| `preview`   | A sync without `--apply` lists the upgrade and the patch, no component restarts and no node has the patch.                               | Passes `--apply`.                        |
 | `cutoff`    | A sync interrupted after the first API server fails, lists what it finished, applies no patch and leaves no `talosctl`.                  | Doesn't interrupt.                       |
 | `carried`   | The next sync upgrades the rest and applies the patch: everything runs v1.37.3 and every node has it.                                    | Skips the second sync.                   |
-| `sync`      | With v1.37.4 in the file, a sync without `--apply` shows the upgrade it would run, and no component restarts.                            | Restarts the worker's kubelet.           |
+| `sync`      | With v1.37.4 in the file, a sync without `--apply` lists the upgrade, `--verbose` shows each change, and no component restarts.          | Restarts the worker's kubelet.           |
 | `skew`      | A dry run with a patch of every node names the four nodes it moves. With the file on v1.36.8 it is refused, with the patch and without.  | Leaves the patch out.                    |
 | `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                        | Passes `--apply`.                        |
 | `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                          | Doesn't interrupt.                       |

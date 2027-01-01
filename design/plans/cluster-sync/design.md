@@ -66,6 +66,7 @@ package syncplan
 
 type Step struct {
   ID, Title string
+  Lines     []string
   Needs     []string
   Preview   func(context.Context) error // before the question
   Guard     func(context.Context) error // observes, then asks the guards
@@ -320,12 +321,11 @@ ci: 7 changes
 What needs a step that fails is held, and the rest goes on.
 ```
 
-- **A numbered list, in the order the steps run,** with what each one waits for. A branch is shown below its step, as `if it fails:`.
+The list of a sync and `--verbose` are built ([how](../../cluster-plans.md#the-list)). What is to come:
+
+- **A branch is shown below its step,** as `if it fails:`.
 - **An app zone is one line,** though its actions are steps of their own.
-- **What erases, wipes or restarts** is said again just above the question.
-- **Always named:** what deletes data or restarts a node, shorter retention, TopoLVM or the trust bundle going away, a control plane whose loss can break quorum, and each DNS change. An OpenTofu change that sync does not know is printed as it is.
-- **The runbooks that tell the operator to read the plan** move to `--verbose` in the same iteration.
-- **`--verbose`** adds OpenTofu's whole plan and `talosctl`'s dry run. Without it, the steps of each node are folded into one box.
+- **Without `--verbose`** the steps of each node are folded into one box.
 
 ## A Talos node, a first sketch
 
@@ -364,7 +364,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 0. **A sketch that is thrown away:** done. What it showed is in this page.
 1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
-2. **The new dry run:** the numbered list, `--verbose` and `--trace`.
+2. **The new dry run:** the numbered list and `--verbose` are built ([how](../../cluster-plans.md#the-list)). `--trace` is to come.
 3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.

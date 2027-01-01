@@ -106,7 +106,7 @@ Nothing changes in this step.
      - **With one control plane:** also new `use_backend ..._here` lines with `<new-host address>`, and a new `..._here` backend for each API, which lists `<host>`'s own control plane.
      - **With three:** also `<new-host address>` added to each `use_backend ..._here` line.
 
-4. **Make the VM.** The command shows the DNS changes and the plan, then asks. Answer yes only when the lines are these:
+4. **Make the VM.** The command shows the DNS changes and OpenTofu's whole plan, then a short list, and asks. Answer yes only when the lines are these:
 
    ```text
    dns: would change <api name> A ...                     <new-host address> is added
@@ -122,7 +122,7 @@ Nothing changes in this step.
    ```
 
    ```sh
-   autark8s cluster sync <cluster>
+   autark8s cluster sync <cluster> --verbose
    ```
 
    - **If it fails with `connection refused` to `<new ip>:50000`,** the VM is still booting. Wait a minute and run it again. Answer yes only when every change it shows is on the list above.
@@ -211,11 +211,9 @@ Nothing changes in this step.
 
    - **You should see** both checks pass. Commit.
 
-2. **Delete the VM.** The command shows what it deletes, the DNS changes and the plan, then asks. Answer yes only when no other control plane is named there, and the lines are these. The warning about etcd is expected: step 3 took the member out.
+2. **Delete the VM.** The command shows the DNS changes and OpenTofu's whole plan, then a short list and what it deletes, and asks. Answer yes only when no other control plane is among what it deletes, and the lines are these. The warning about etcd is expected: step 3 took the member out.
 
    ```text
-   this deletes volumes of <cluster>:                     <old>'s disk and config ISO, and <old-host>'s Talos ISO if no VM of the cluster is left there
-   <old> is a control plane: its etcd member is lost and is not removed for you; this can break quorum
    dns: would change <api name> A ...                     <old-host address> is gone
    ...talos_cluster.talos_cluster.this                    updated in-place, never created or replaced
    ...talos_cluster.terraform_data.vms                    updated in-place
@@ -226,10 +224,12 @@ Nothing changes in this step.
    module.host["<old-host>"].libvirt_network.out          destroyed, if no VM of the cluster is left there
    module.host["<old-host>"].libvirt_volume.talos_iso     destroyed, if no VM of the cluster is left there
    Plan: <one for each other node> to add, ...
+   this deletes volumes of <cluster>:                     <old>'s disk and config ISO, and <old-host>'s Talos ISO if no VM of the cluster is left there
+   <old> is a control plane: its etcd member is lost and is not removed for you; this can break quorum
    ```
 
    ```sh
-   autark8s cluster sync <cluster>
+   autark8s cluster sync <cluster> --verbose
    ```
 
    - The disk is overwritten with zeros before it is deleted, at the drive's write speed.

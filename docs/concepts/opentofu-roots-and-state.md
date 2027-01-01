@@ -19,7 +19,7 @@ State holds the cluster's keys. So OpenTofu encrypts it, and every plan, on your
 
 ## Running OpenTofu
 
-`autark8s cluster sync <cluster>` plans a root, shows the plan and applies it on your yes. Run any other `tofu` command through `cluster tofu`, never directly:
+`autark8s cluster sync <cluster>` plans a root, lists what the plan does and applies it on your yes. With `--verbose` it shows the whole plan too. Run any other `tofu` command through `cluster tofu`, never directly:
 
 ```sh
 autark8s cluster tofu <cluster> -- plan

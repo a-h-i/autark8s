@@ -31,7 +31,7 @@ The cluster also needs something that knows how to run Postgres: CloudNativePG, 
 autark8s cluster component add demo infra:cloudnative-pg
 ```
 
-Now change the machine. The command shows a long plan and asks first. The plan counts one thing to destroy: the task that writes the worker's settings, which then runs again. The worker keeps the disk it has, and restarts to get the new one:
+Now change the machine. The command lists what it will do and asks first. Under `Machines` it makes the new disk and restarts the worker, `RESTART`, to give it the disk. Nothing there says `DELETE`: the worker keeps the disk it has:
 
 ```sh
 autark8s cluster sync demo

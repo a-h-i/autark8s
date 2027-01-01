@@ -20,7 +20,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
    autark8s cluster sync <cluster>
    ```
 
-   It shows the plan, which updates each node's `talos_machine` and replaces each config ISO, and then `would upgrade <cluster> from Kubernetes <old> to <version> first, one component and one node at a time, and then make this plan's changes`. Next comes the dry run: a line such as `update kubelet: 1.37.3 -> 1.37.4` for each component on each node. The dry run changes no version, but it is not free of effects: it pulls the new images onto every node and applies each control plane's machine config again. Answer `n` if a `talos_machine` in the plan changes `image`: that is a Talos upgrade. Answer `y` to upgrade and then apply the plan. Outside a terminal, `--apply` does both without asking.
+   It lists what it will do and asks: `1. Kubernetes <old> -> <version>, one component and one node at a time`, then under `Machines` the nodes that get the version written to their machine config and config ISO. Before that it runs `talosctl`'s dry run, which changes no version but is not free of effects: it pulls the new images onto every node and applies each control plane's machine config again. Answer `n` if a line says `RESTART <node>, to install the Talos image of <version>`: that is a Talos upgrade. Answer `y` to upgrade and then make the other changes. Outside a terminal, `--apply` does both without asking.
 
    - Expected: the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when a node is not `Ready`, `kubectl get nodes` fails, or a node reports no kubelet version; see [What is checked](#what-is-checked)), `upgraded <cluster> to Kubernetes <version>: now the plan's changes` and the apply.
    - A sync with nothing else to apply, because an earlier one wrote the version to the config ISOs, upgrades and ends at `upgraded <cluster> to Kubernetes <version>`.
@@ -36,7 +36,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
    - Expected: every node `Ready`, with the new version under `VERSION`.
 
-**To see the dry run and change nothing,** answer `n`, or run the sync outside a terminal without `--apply`. `autark8s cluster upgrade <cluster>`, run the same way, shows the dry run with no plan.
+**To see each component's change and change nothing,** run `autark8s cluster sync <cluster> --verbose` and answer `n`. It shows OpenTofu's whole plan too, and the dry run, with a line such as `update kubelet: 1.37.3 -> 1.37.4` for each component on each node. `autark8s cluster upgrade <cluster>` shows the dry run alone.
 
 ## Upgrading without a sync
 
@@ -47,7 +47,7 @@ autark8s cluster upgrade <cluster>
 autark8s cluster sync <cluster>
 ```
 
-It shows the same dry run and asks its own question. Its last line is ``upgraded <cluster> to Kubernetes <version>: run `autark8s cluster sync <cluster>` next``. That sync writes the version to each config ISO and restarts nothing.
+It shows the dry run and asks its own question. Its last line is ``upgraded <cluster> to Kubernetes <version>: run `autark8s cluster sync <cluster>` next``. That sync writes the version to each config ISO and restarts nothing.
 
 ## When a sync does not upgrade
 
@@ -72,8 +72,8 @@ If an upgrade stopped halfway and can't go on because a node's VM is lost, and e
 1. Set `kubernetes_version` back to what the refusal names, or to what the last sync applied, and commit it.
 2. Make the node again. Its plan then changes no machine config, and the node joins on the version in the file.
    - For a control plane, follow [replacing a control plane](../runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md).
-   - For a worker, run `autark8s cluster sync <cluster>`, and answer `y` only when the plan creates nothing but that worker's VM, disks and config ISO.
-   - If the sync refuses, set `kubernetes_version` to the version the refusal says to set, commit it, and sync again. If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
+   - For a worker, run `autark8s cluster sync <cluster>`, and answer `y` only when `Machines` makes nothing but that worker, `make <worker> on <host>`, and no line says `DELETE` or `RESTART`.
+   - If the sync refuses, set `kubernetes_version` to the version the refusal says to set, commit it, and sync again. If `kubernetes_version` is not what the last sync applied, the list also says `change the config of` every node; that is expected.
 3. Set `kubernetes_version` forward again, commit it, and sync.
 
 Where a lost control plane can't be made again on its host and the host is gone for good, go to [removing a host that is gone for good](../runbooks/remove-a-host-that-is-gone-for-good.md), with `kubernetes_version` as step 1 above set it; this was not run after a stopped upgrade. Otherwise there are no steps yet: leave the control planes that run as they are, and don't take the lost one out of the file.
@@ -97,7 +97,7 @@ Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feat
 
   1. Set `kubernetes_version` back to what the nodes run, and commit it.
   2. Take the setting out of the patch, commit it, and run `autark8s cluster sync <cluster>`.
-     - Expected: no `would upgrade` line, and the plan's changes are applied.
+     - Expected: no `Kubernetes` step in the list, and its changes are made.
   3. Set `kubernetes_version` forward again, commit it, and sync.
      - Expected: the upgrade, as under **Sync** at the top of this page.
 

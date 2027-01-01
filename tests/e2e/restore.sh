@@ -71,7 +71,7 @@ e2e_restore_sync_down() {
     e2e_adopter autark8s cluster tofu "$R_CLUSTER" -- taint module.cluster.module.talos_cluster.talos_cluster.this
   fi
   local dry=$E2E_WORK/sync-down.log
-  e2e_runbook "autark8s cluster sync $R_CLUSTER" >"$dry"
+  e2e_runbook "autark8s cluster sync $R_CLUSTER --verbose" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   rg -q "^Plan: |^$R_CLUSTER matches its topology: nothing changed$" "$dry.plain" || e2e_fail bootstrap "sync printed neither a plan nor that the cluster matches its topology"

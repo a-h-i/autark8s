@@ -158,7 +158,7 @@ func (s *summary) platform(c Change, v vms) bool {
 		return s.network(at, does)
 	case "terraform_data.config_iso":
 		switch {
-		case does == makes && slices.Contains(v.made[at.node], at.host), does == deletes && slices.Contains(v.gone[at.node], at.host):
+		case (does == makes || does == replaces) && slices.Contains(v.made[at.node], at.host), does == deletes && slices.Contains(v.gone[at.node], at.host):
 			return true
 		case does == makes, does == replaces:
 			s.isos = append(s.isos, at.node)

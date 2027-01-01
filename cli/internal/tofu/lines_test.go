@@ -78,6 +78,10 @@ func TestLinesSayWhatAPlanDoes(t *testing.T) {
 			append(madeNode("h4", "w-2"), addressed(`module.host["h4"].libvirt_network.out`, create), addressed(`module.host["h4"].libvirt_volume.talos_iso`, create)),
 			[]string{"make w-2 on h4", "make the cluster's network on h4", "make h4's Talos ISO"},
 		},
+		"a node whose VM and disks are gone": {
+			[]Change{vmsOrder, vmChange("h1", "w-1", "libvirt_domain.this", create), vmChange("h1", "w-1", "libvirt_volume.config_iso", create), vmChange("h1", "w-1", "libvirt_volume.system[0]", create), vmChange("h1", "w-1", "terraform_data.config_iso", replace)},
+			[]string{"make w-1 on h1"},
+		},
 		"a VM gone, its disk left": {
 			[]Change{vmChange("h1", "w-1", "libvirt_domain.this", create)}, []string{"make the VM of w-1 on h1 again, with the system disk it has"},
 		},

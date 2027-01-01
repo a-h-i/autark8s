@@ -182,7 +182,7 @@ e2e_deadhost_sync() {
   if e2e_broken "$E2E_STAGE:plan"; then
     e2e_adopter autark8s cluster tofu small -- taint module.cluster.module.talos_cluster.talos_cluster.this
   fi
-  e2e_runbook "autark8s cluster sync small" >"$dry" || e2e_fail plan "the sync without $D_DEAD fails (log $dry)"
+  e2e_runbook "autark8s cluster sync small --verbose" >"$dry" || e2e_fail plan "the sync without $D_DEAD fails (log $dry)"
   cat "$dry"
   e2e_plain "$dry"
   e2e_say "finding: the plan: $(grep -E '^Plan: |^  # [a-z]|would ' "$dry.plain" | tr -s ' ' | tr '\n' ';')"
