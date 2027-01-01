@@ -129,10 +129,9 @@ spec:
       compactor:
         retention_enabled: true
         delete_request_store: s3
-      # A JSON patch adds to this map and to the overrides. Keep both filled: the API server can store null for an emptied map, which wipes the periods.
+      # A JSON patch adds to this map and to the overrides. Each holds an entry: the API server stores null for a map that an update empties, which wipes the periods.
       limits_config:
-        # The chart's own value, so it changes nothing.
-        volume_enabled: true
+        shard_streams: {}
       runtimeConfig:
         overrides:
           no-tenant: {}
