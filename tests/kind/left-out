@@ -1,0 +1,28 @@
+# The components of kubernetes/ that have no kind test, one a line: `<folder>: <its issue, or why it has none>`.
+apps/arc-runners: #2234
+apps/buildkit: #2237
+apps/forgejo: #2235
+apps/lgtm/grafana: #2221
+apps/lgtm/ingest: #2222
+apps/lgtm/loki: #2219
+apps/lgtm/retention: part of Mimir, Loki and Tempo, whose periods it renders
+apps/lgtm/tempo: #2220
+apps/radar: #2238
+apps/zot: #2236
+controllers/actions-runner-controller: #2234
+controllers/adi-bridge: #2229
+controllers/alloy: #2223
+controllers/cilium: runs in every cluster of these tests, with four settings kind forces
+controllers/cloudnative-pg: #2233
+controllers/envoy-gateway: #2230
+controllers/external-dns: #2228
+controllers/external-secrets: #2231
+controllers/gateway-api-crds: definitions only, installed for the components that need them
+controllers/kube-state-metrics: #2224
+controllers/kubelet-csr-approver: #2226
+controllers/metrics-server: #2225
+controllers/openbao: #2232
+controllers/prometheus-operator-crds: definitions only, installed for the components that need them
+controllers/topolvm: needs drives of its own
+controllers/trust-roots: #2227
+etcd-backup: needs the Talos API, which kind has not

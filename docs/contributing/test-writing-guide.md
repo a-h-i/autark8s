@@ -194,6 +194,16 @@ The forms that work with both:
 - prefer a single-form `ls -l` check for file modes (for example, `[[ $(ls -l "$key") == -rw-------* ]]`); `stat -c %a` exists only in GNU, so use `stat -c %a "$file" 2>/dev/null || stat -f %Lp "$file"` only when the octal mode is required;
 - `wc -l` and `wc -c` pad their counts with spaces on macOS: use them in `$((...))` or with numeric `-eq`, never in a string.
 
+### Kind tests
+
+A component's test is the file task `mise-tasks/kind/<its folder's name>` ([testing.md](testing.md#the-kind-tests)). It sources [tests/kind/lib.sh](../../tests/kind/lib.sh), installs the component and what it depends on with `apply` and `released`, and does its job with `eventually`, which waits for a condition with a limit and names the step that failed.
+
+- **Its sources** are every folder it reads, whole. A folder left out replays a pass the change broke.
+- **The job is what an adopter gets from the component,** not that its pods are ready.
+- **An outside service is a `container` beside the cluster,** under the name the sample project gives it. Secrets are made for the run.
+- **A test that needs much of a 16 GB runner's memory,** or times out beside another, runs by itself: `#MISE tags=["alone"]` in its file.
+- **Take its line out** of [tests/kind/left-out](../../tests/kind/left-out).
+
 ## 5. Go tests
 
 The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage. The CLI's tests also run under Go's race detector each night (`mise run unit:cli-race`), so a test of code that goroutines share calls it from more than one.
