@@ -43,14 +43,11 @@ teardown() {
   [ -z "$runtime" ] || rm -rf -- "$runtime"
   [ -n "$name" ] || return 0
   podman rm -f -i -v -t 0 "$name"-{proxy,small-cp-1,small-worker-1,s3,backup} >/dev/null 2>&1 || true
-  podman volume rm -f "$name-images" >/dev/null 2>&1 || true
   podman network rm -f "$name" >/dev/null 2>&1 || true
 }
 
-# start_control_plane: one made again pulls no image twice, and has nothing else of the one before it.
 start_control_plane() {
-  start_node small-cp-1 10 "$runtime/configs/controlplane.yaml" --network-alias "$api" --memory 2g \
-    -v "$name-images:/var/lib/containerd"
+  start_node small-cp-1 10 "$runtime/configs/controlplane.yaml" --network-alias "$api" --memory 2g
 }
 
 # start_cluster: one control plane with its API up, a Secret in it, and a worker that joins meanwhile.
