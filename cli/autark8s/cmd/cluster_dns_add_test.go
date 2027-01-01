@@ -71,7 +71,7 @@ func TestClusterDNSAddAsksOnlyWhatTheZoneNeeds(t *testing.T) {
 		p.write(t, "autark8s.yaml", strings.ReplaceAll(p.read(t, "autark8s.yaml"), ", parent: example.com", ""))
 		dnstest.Capabilities(t, "fake", "")
 		p.hasWriterByHand(t)
-		p.atTerminal(t, []string{"y", "y"}, []string{"would add dns.zones.apps.example.org (provider: main)"}, "ci", "apps.example.org")
+		p.atTerminal(t, []string{"y", "y"}, []string{"would add dns.zones.apps.example.org (provider: main)", "make sure apps.example.org exists at main"}, "ci", "apps.example.org")
 	})
 }
 

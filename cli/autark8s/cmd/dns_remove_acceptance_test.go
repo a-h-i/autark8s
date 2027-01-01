@@ -152,6 +152,9 @@ func TestScenarioOneOfTwoZonesAtAProviderFromAScript(t *testing.T) {
 	p.writesAtOther(t, "apps.example.org", "www.example.org")
 	out := p.remove(t, "cluster", "dns", "remove", "ci", "apps.example.org", "--apply")
 	asksNothing(t, out)
+	if strings.Contains(out, "dns.writers") || strings.Contains(out, "dns writer remove") {
+		t.Errorf("it speaks of taking out the writer that www.example.org needs:\n%s", out)
+	}
 	appZones, writers := p.clusterDNS(t, "ci")
 	if !slices.Equal(appZones, []string{"dev.example.com", "www.example.org"}) || writers["other"] != otherIdentity {
 		t.Errorf("ci has the app zones %v and the writers %v", appZones, writers)
@@ -189,6 +192,9 @@ func TestScenarioTheWriterARemovedZoneLeftBehind(t *testing.T) {
 	p.remove(t, "cluster", "dns", "remove", "ci", "apps.example.org", "--apply")
 	out := p.remove(t, "cluster", "dns", "writer", "remove", "ci", "other", "--apply")
 	asksNothing(t, out)
+	if strings.Contains(out, "stop for") {
+		t.Errorf("it names zones that stop, and the cluster writes none there:\n%s", out)
+	}
 	p.gone(t, otherWriterFile)
 	if strings.Contains(p.read(t, controllersList), "dns-other.sops.yaml") {
 		t.Error("the writer file is still listed")
