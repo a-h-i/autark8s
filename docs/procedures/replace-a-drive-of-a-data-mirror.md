@@ -74,6 +74,7 @@ When the host is back and its root is encrypted, run `autark8s host unlock <host
 mdadm --detail /dev/md/<array>
 ls -l /dev/disk/by-id/ | grep -v -e -part -e /dm- -e /md
 lsblk -o NAME,SIZE,LOG-SEC,SERIAL,MODEL,TYPE,MOUNTPOINTS
+ls -l /dev/md/
 ```
 
 - The array still has the good drive, `active sync`.
@@ -83,7 +84,8 @@ lsblk -o NAME,SIZE,LOG-SEC,SERIAL,MODEL,TYPE,MOUNTPOINTS
   - Its serial is the one the provider gave, if they gave one.
 - **`<new id>` is its id,** in the form that the good drive's has in the host file. An NVMe drive has more ids, which start with `nvme-nvme.` or end in `_1`: don't take those.
 - It is at least as big as the good drive, with the same `LOG-SEC`. If not, ask the provider for another: `mdadm` doesn't compare them with the good drive's.
-- **A blank drive has nothing below it in `lsblk`.** A used one may have partitions, and an array of its own that the host has started, such as `md127`. Stop if anything below it has a mount point, or is an array that the host file names. When that is `<array>` itself, it copies to the drive already: watch it in step 5.
+- **A blank drive has nothing below it in `lsblk`.** A used one may have partitions, and an array of its own that the host has started, such as `md127`. Stop if anything below it has a mount point.
+- **The last command shows the name of each array,** such as `<array> -> ../md127`. Is the one below the new drive `<array>` itself? Then it copies to the drive already: erase and add nothing, and only watch the copy, as in step 5. Stop if it has another name from the host file.
 
 Only when there is an array below the new drive, stop it:
 
