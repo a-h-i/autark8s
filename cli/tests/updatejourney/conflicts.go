@@ -38,33 +38,55 @@ func resolve(text string) (string, error) {
 	return strings.Join(out, ""), nil
 }
 
-// replay makes the changes from base to ours in theirs. What ours adds at the end, after a line theirs rewrote, goes at the end.
+// replay makes the changes from base to ours in theirs. A line ours adds goes after theirs that are indented deeper, so it never splits what they belong to.
 func replay(base, ours, theirs []string) []string {
 	out := slices.Clone(theirs)
 	at := 0
 	b, o := 0, 0
-	rewritten := false
 	for _, p := range append(commonLines(base, ours), [2]int{len(base), len(ours)}) {
 		for _, gone := range base[b:p[0]] {
 			if i := slices.Index(out[at:], gone); i >= 0 {
 				out = slices.Delete(out, at+i, at+i+1)
 				at += i
-				rewritten = false
 			}
 		}
-		if rewritten && p[0] == len(base) {
-			at = len(out)
+		for i, line := range ours[o:p[1]] {
+			// As many lines as are gone take their place.
+			if i >= p[0]-b {
+				at += deeper(out[at:], line)
+			}
+			out = slices.Insert(out, at, line)
+			at++
 		}
-		out = slices.Insert(out, at, ours[o:p[1]]...)
-		at += p[1] - o
 		if p[0] < len(base) {
-			i := slices.Index(out[at:], base[p[0]])
-			at += i + 1
-			rewritten = i < 0
+			at += slices.Index(out[at:], base[p[0]]) + 1
 		}
 		b, o = p[0]+1, p[1]+1
 	}
 	return out
+}
+
+// deeper counts the lines at the start of lines up to the last that is indented deeper than line. Blank lines decide nothing.
+func deeper(lines []string, line string) int {
+	n := 0
+	for i, l := range lines {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		if strings.TrimSpace(line) == "" || depth(l) <= depth(line) {
+			break
+		}
+		n = i + 1
+	}
+	return n
+}
+
+// depth is a line's indentation; the start of a document is above every other line.
+func depth(line string) int {
+	if line == "---\n" {
+		return -1
+	}
+	return indent(line)
 }
 
 // commonLines pairs the indexes of a longest common subsequence of a and b.
