@@ -206,7 +206,7 @@ func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T
 	}
 	for _, rel := range []string{
 		"topology/clusters/ci.yaml", "talos/ci/patches/all/.gitkeep", "talos/ci/patches/pools/controlplane/.gitkeep",
-		"tofu/clusters/ci/versions.tf", "kubernetes/ci/kustomization.yaml", "talos/ci/kubernetes-ca.crt",
+		"tofu/clusters/ci/versions.tf", "tofu/clusters/ci/.terraform.lock.hcl", "kubernetes/ci/kustomization.yaml", "talos/ci/kubernetes-ca.crt",
 	} {
 		if !slices.Contains(added.Created, filepath.Join(root, rel)) {
 			t.Errorf("%s is not created", rel)

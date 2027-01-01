@@ -20,14 +20,15 @@ The first cluster's bucket becomes the project's default, `state.default.s3` in 
 
 ## What a root holds
 
-| File                | Holds                                                                                                                                               |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `versions.tf`       | The S3 backend (bucket, endpoint, region and the state's key) and the pinned providers                                                              |
-| `providers.tf`      | The cluster's name, and one libvirt provider per host in the `hosts` list of `topology/clusters/<cluster>.yaml`, with the URI from each host's file |
-| `main.tf`           | The `cluster` module once, and the `cluster-host` module once per host that runs VMs                                                                |
-| `outputs.tf`        | The API endpoint, the node addresses, the Image Factory schematic and installer image, and the DNS records                                          |
-| `state.sops.yaml`   | The passphrase that encrypts the state and plans, made by `autark8s cluster add`                                                                    |
-| `backend.sops.yaml` | The state bucket's S3 keys, written empty by `autark8s cluster add`; deleted when the store needs none                                              |
+| File                  | Holds                                                                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `versions.tf`         | The S3 backend (bucket, endpoint, region and the state's key) and the pinned providers                                                              |
+| `providers.tf`        | The cluster's name, and one libvirt provider per host in the `hosts` list of `topology/clusters/<cluster>.yaml`, with the URI from each host's file |
+| `main.tf`             | The `cluster` module once, and the `cluster-host` module once per host that runs VMs                                                                |
+| `outputs.tf`          | The API endpoint, the node addresses, the Image Factory schematic and installer image, and the DNS records                                          |
+| `.terraform.lock.hcl` | The checksums of the pinned providers ([Providers](#providers))                                                                                     |
+| `state.sops.yaml`     | The passphrase that encrypts the state and plans, made by `autark8s cluster add`                                                                    |
+| `backend.sops.yaml`   | The state bucket's S3 keys, written empty by `autark8s cluster add`; deleted when the store needs none                                              |
 
 - **Commit `state.sops.yaml`.** State and plans are encrypted before they leave your machine, and `cluster add` never replaces the file: a lost passphrase loses the state. [design/secrets.md](../../design/secrets.md) says how state is encrypted.
 - **The modules on `ghcr.io` are pinned by digest.** Given `oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@`, the command reads the digest the tag names, verifies its cosign signature from the platform's release workflow, and writes each `source` as `oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:…`. OpenTofu then fetches only what was verified, even if the tag is moved later. OpenTofu takes a `?tag=` or a `?digest=`, not both, so the `source` doesn't name the release: the project's other pins do, and `autark8s update` checks that the digest is that release's before it moves it. An absolute `--modules` folder (including `~`, expanded before writing) is written relative to `tofu/clusters/<cluster>`; only a mirror (`oci://`) or a relative folder is written as given, and a mirror's modules are fetched by tag, unverified.
@@ -72,7 +73,7 @@ Both supply the state's encryption, the bucket's credentials, a short-lived Talo
 
 ## Providers
 
-The lock file in each root (`.terraform.lock.hcl`) is committed: it pins the providers' checksums. After you change a provider's version, run `tofu init -backend=false` in the root, and `tofu providers lock` with the platforms your team uses (`-platform=linux_amd64`, `-platform=darwin_arm64`, and so on), and commit the file.
+The lock file in each root (`.terraform.lock.hcl`) is committed: it pins the providers' checksums. `autark8s cluster add` writes it, with the checksums for every platform the providers are built for. After you change a provider's version, run `tofu init -backend=false` in the root, and `tofu providers lock` with the platforms your team uses (`-platform=linux_amd64`, `-platform=darwin_arm64`, and so on), and commit the file.
 
 ## DNS
 

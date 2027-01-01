@@ -7,6 +7,7 @@
 #MISE   "fixture-projects/forgejo/topology/hosts/ryzen-8700.yaml",
 #MISE   "go.work",
 #MISE   "kubernetes/**",
+#MISE   "tofu/modules/**",
 #MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-clusters-cluster-add"]
@@ -18,7 +19,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # `autark8s cluster add` end to end: a cluster written with flags only, its credentials filled in with throwaway
-# values, passes `autark8s check`. Leaves out tofu-validate, which fetches the providers.
+# values, passes `autark8s check`. tofu-validate fetches the providers, and refuses a root whose modules, versions.tf and lock
+# file do not name the same versions.
 
 setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -30,6 +32,7 @@ setup() {
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   PATH=$BATS_FILE_TMPDIR/bin:$PATH
   export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  export TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$repo/.cache/tofu-providers}
   export AUTARK8S_PLATFORM=$repo/kubernetes
   fx=$BATS_TEST_TMPDIR/project
   export AUTARK8S_PROJECT=$fx
@@ -75,7 +78,7 @@ fill() {
   [[ "$output" == *"$ingest: stringData.username is empty: fill it in with sops edit $ingest"* ]]
   fill "$ingest" '["stringData"]' username password
   autark8s cluster sync web --files-only >/dev/null
-  run autark8s check --skip tofu-validate
+  run autark8s check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
