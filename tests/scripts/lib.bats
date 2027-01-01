@@ -497,7 +497,7 @@ platform_fixture() {
 #!/usr/bin/env bash
 echo "flux $*" >>"$BATS_TEST_TMPDIR/pulls"
 while (($#)); do [[ $1 == --output ]] && out=$2; shift; done
-if [[ -n ${STUB_RACE:-} ]]; then mkdir -p "$XDG_CACHE_HOME/autark8s/kubernetes/abc" && echo other >"$XDG_CACHE_HOME/autark8s/kubernetes/abc/cluster"; fi
+if [[ -n ${STUB_RACE:-} ]]; then mkdir -p "${out%.*}" && echo other >"${out%.*}/cluster"; fi
 echo pulled >"$out/cluster"
 STUB
   cat >"$BATS_TEST_TMPDIR/bin/mv" <<'STUB'
@@ -533,7 +533,7 @@ verify_block() {
   platform_fixture
   run platform_dir p
   [ "$status" -eq 0 ]
-  [ "$output" = "$home/cache/autark8s/kubernetes/abc" ]
+  [ "$output" = "$(echo "$home"/cache/autark8s/kubernetes/abc*)" ]
   [ "$(cat "$output/cluster")" = pulled ]
   run platform_dir p
   [ "$status" -eq 0 ]
@@ -544,10 +544,10 @@ verify_block() {
   platform_fixture
   STUB_RACE=1 run platform_dir p
   [ "$status" -eq 0 ]
-  [ "$output" = "$home/cache/autark8s/kubernetes/abc" ]
+  [ "$output" = "$(echo "$home"/cache/autark8s/kubernetes/abc*)" ]
   [ "$(cat "$output/cluster")" = other ]
   [ "$(ls -A "$output")" = cluster ]
-  [ -z "$(find "$home/cache/autark8s/kubernetes" -mindepth 1 -maxdepth 1 ! -name abc)" ]
+  [ "$(ls -A "$home/cache/autark8s/kubernetes")" = "${output##*/}" ]
 }
 
 @test "platform_dir verifies nothing when the file has no verify block" {
@@ -562,7 +562,7 @@ verify_block() {
   verify_block '^good$'
   run platform_dir p
   [ "$status" -eq 0 ]
-  [ "$output" = "$home/cache/autark8s/kubernetes/abc" ]
+  [ "$output" = "$(echo "$home"/cache/autark8s/kubernetes/abc*)" ]
   [ "$(cat "$BATS_TEST_TMPDIR/verifies")" = 'cosign verify --certificate-oidc-issuer-regexp ^https://issuer$ --certificate-identity-regexp ^good$ registry.test/autark8s/kubernetes@sha256:abc' ]
   run platform_dir p
   [ "$status" -eq 0 ]
@@ -584,7 +584,51 @@ verify_block() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"registry.test/autark8s/kubernetes@sha256:abc has no valid signature"*"no matching signature"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/pulls" ]
-  [ ! -e "$home/cache/autark8s/kubernetes/abc" ]
+  [ ! -e "$home/cache/autark8s/kubernetes" ]
+}
+
+@test "platform_dir refuses a cached release that the file's verify block refuses" {
+  platform_fixture
+  cp "$fx/kubernetes/p/p.autark8s.yaml" "$BATS_TEST_TMPDIR/unverified"
+  for cached in '' '^good$'; do
+    cp "$BATS_TEST_TMPDIR/unverified" "$fx/kubernetes/p/p.autark8s.yaml"
+    [[ -z $cached ]] || verify_block "$cached"
+    run platform_dir p
+    [ "$status" -eq 0 ]
+    cp "$BATS_TEST_TMPDIR/unverified" "$fx/kubernetes/p/p.autark8s.yaml"
+    verify_block '^bad$'
+    run platform_dir p
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"has no valid signature"*"no matching signature"* ]]
+  done
+}
+
+@test "platform_dir verifies a cached release again for another address, issuer or insecure" {
+  platform_fixture
+  verify_block '^good$'
+  cp "$fx/kubernetes/p/p.autark8s.yaml" "$BATS_TEST_TMPDIR/verified"
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  while IFS='|' read -r change want; do
+    sed "$change" "$BATS_TEST_TMPDIR/verified" >"$fx/kubernetes/p/p.autark8s.yaml"
+    rm "$BATS_TEST_TMPDIR/verifies"
+    run platform_dir p
+    [ "$status" -eq 0 ]
+    [[ "$(cat "$BATS_TEST_TMPDIR/verifies")" == *"$want"* ]]
+  done <<'EOF_CASES'
+s/registry.test/other.test/| other.test/autark8s/kubernetes@sha256:abc
+s/https:..issuer/https:\/\/other/| ^https://other$
+s/^  ref:/  insecure: true\n  ref:/| --allow-insecure-registry
+EOF_CASES
+}
+
+@test "platform_dir takes nothing from a cache folder named after the digest alone" {
+  platform_fixture
+  verify_block '^bad$'
+  mkdir -p "$home/cache/autark8s/kubernetes/abc"
+  run platform_dir p
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no matching signature"* ]]
 }
 
 @test "platform_dir refuses a verify block it cannot check" {
@@ -621,6 +665,17 @@ STUB
   [ "$status" -eq 0 ]
   [ "$(cat "$BATS_TEST_TMPDIR/asks")" = 'curl https://api.github.com/repos/o/r/compare/main...v1.2.3?per_page=1' ]
   [ "$(cat "$BATS_TEST_TMPDIR/verifies")" = 'cosign verify --certificate-oidc-issuer-regexp ^https://issuer$ --certificate-identity-regexp ^good$ --certificate-github-workflow-repository o/r --certificate-github-workflow-ref refs/tags/v1.2.3 --certificate-github-workflow-sha 0123456789abcdef0123456789abcdef01234567 ghcr.io/o/r/kubernetes@sha256:abc' ]
+}
+
+@test "platform_dir asks for the commit of another tag of a cached ghcr release" {
+  ghcr_release v1.2.3 behind
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  sed 's/tag: v1.2.3/tag: v1.2.4/' "$fx/kubernetes/p/p.autark8s.yaml" >"$BATS_TEST_TMPDIR/moved"
+  cp "$BATS_TEST_TMPDIR/moved" "$fx/kubernetes/p/p.autark8s.yaml"
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [[ "$(tail -n 1 "$BATS_TEST_TMPDIR/verifies")" == *" refs/tags/v1.2.4 "* ]]
 }
 
 @test "platform_dir takes a ghcr release tagged on main's tip" {

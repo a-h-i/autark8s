@@ -189,10 +189,22 @@ verify_platform() {
   die "$ref has no valid signature from the identities in $file: $said"
 }
 
+# source_key <file>: a hash of all that verify_platform and the pull read from <file>'s OCIRepository.
+source_key() {
+  local file=${1:?} spec sum
+  spec=$(yq -N -o=json -I=0 'select(.kind == "OCIRepository") | .spec | explode(.) | [.url, .ref.tag, .ref.digest, .insecure, .verify]' "$file") || return 1
+  if command -v sha256sum >/dev/null; then
+    sum=$(sha256sum <<<"$spec") || return 1
+  else
+    sum=$(shasum -a 256 <<<"$spec") || return 1
+  fi
+  printf '%s\n' "${sum%% *}"
+}
+
 # platform_dir <cluster>: the folder that holds the platform's Kubernetes files for the cluster:
 # $AUTARK8S_PLATFORM when it is set, else the release that kubernetes/<cluster>/<cluster>.autark8s.yaml
 # pins by digest, verified with cosign when the file has a verify block, and pulled once into
-# ${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/<digest>/.
+# ${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/<digest>-<source_key>/.
 platform_dir() {
   local cluster=${1:?platform_dir: cluster name required}
   if [[ -n ${AUTARK8S_PLATFORM:-} ]]; then
@@ -200,7 +212,7 @@ platform_dir() {
     (cd -- "$AUTARK8S_PLATFORM" && pwd -P)
     return
   fi
-  local root file url digest insecure cache tmp q='select(.kind == "OCIRepository") | '
+  local root file url digest insecure key cache tmp q='select(.kind == "OCIRepository") | '
   root=${REPO_ROOT:-$(project_root)} || return 1
   file=$root/$(cluster_dir "$cluster")/$cluster.autark8s.yaml
   [[ -f $file ]] || die "no ${file#"$root/"}"
@@ -208,7 +220,8 @@ platform_dir() {
   digest=$(yq -N "$q.spec.ref.digest // \"\"" "$file")
   insecure=$(yq -N "$q.spec.insecure // false" "$file")
   [[ $url == oci://* && $digest == sha256:* ]] || die "${file#"$root/"} pins no release by digest"
-  cache=${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/${digest#sha256:}
+  key=$(source_key "$file") || die "${file#"$root/"}: cannot hash its OCIRepository"
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/${digest#sha256:}-$key
   if [[ ! -d $cache ]]; then
     if [[ $(yq -N "$q.spec.verify // \"\"" "$file") != "" ]]; then
       verify_platform "$file" "${url#oci://}@$digest" "$insecure" || return 1
