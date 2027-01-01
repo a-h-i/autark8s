@@ -9,7 +9,7 @@ ARG RELEASE=45
 FROM registry.fedoraproject.org/fedora:45@sha256:e8f557c53f9cf21c1d1ee7a48630a1ab719ce43e3d3685b3c09ece33954eae8e AS release-45
 
 # Go at mise.lock's pin, not Fedora's; CI=1 skips mise.toml's postinstall hook.
-FROM ghcr.io/jdx/mise:2026.12.18-debian@sha256:be3c27c4f603c8bba9a4ab09ab9d6d1ed98ec06133f20c53ced9de7d54ffca30 AS go
+FROM ghcr.io/jdx/mise:2026.12.22-debian@sha256:a72fb7f95454e00d68ee063456b62ef714d6d23a962247c2a92d6f4a2f501bd0 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=mise.lock,target=/src/mise.lock \
