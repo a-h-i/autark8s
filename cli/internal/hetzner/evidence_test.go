@@ -25,7 +25,8 @@ func answer(t *testing.T, body string) {
 func TestAVSwitchReplyIsRefusedForEachPartItLacks(t *testing.T) {
 	const (
 		members = `[{"server_number":101,"server_ip":"198.51.100.10","status":"ready"},{"server_number":202,"server_ip":"198.51.100.11","status":"failed"}]`
-		whole   = `{"id":42,"vlan":4012,"name":"blue","cancelled":false,"subnet":[],"server":` + members + `}`
+		subnet  = `{"ip":"203.0.113.0","mask":28,"gateway":"203.0.113.1"}`
+		whole   = `{"id":42,"vlan":4012,"name":"blue","cancelled":false,"subnet":[` + subnet + `],"server":` + members + `}`
 		partial = "incomplete Robot vSwitch identity, server or subnet list"
 		member  = "invalid or duplicate Robot member"
 	)
@@ -35,7 +36,10 @@ func TestAVSwitchReplyIsRefusedForEachPartItLacks(t *testing.T) {
 		"a name with a control code":  {`"blue"`, `"bl\u001bue"`, partial},
 		"no cancellation state":       {`"cancelled":false,`, "", partial},
 		"no server list":              {`,"server":` + members, "", partial},
-		"no subnet list":              {`"subnet":[],`, "", partial},
+		"no subnet list":              {`"subnet":[` + subnet + `],`, "", partial},
+		"a subnet without an address": {`"ip":"203.0.113.0",`, "", partial},
+		"a subnet without a mask":     {`"mask":28,`, "", partial},
+		"a subnet without a gateway":  {`,"gateway":"203.0.113.1"`, "", partial},
 		"a member without a number":   {`"server_number":101,`, "", member},
 		"a member without an address": {`"server_ip":"198.51.100.10",`, "", member},
 		"two members of one number":   {`:202`, `:101`, member},
