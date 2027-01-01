@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
@@ -120,7 +121,7 @@ func ForSlackAdd(ctx context.Context, env tool.Env, ingest project.Ingest, tenan
 			return fmt.Errorf("%s has an Alertmanager config of its own, %s, which decides where its alerts go: an empty place in %s would do nothing. How such a config sends to Slack: %s", tenant, own, s.File, ownConfigDocs)
 		}
 		if !slices.Contains(s.Tenants.All, tenant) {
-			return fmt.Errorf("%s is no tenant of the ingest, whose tenants are %s: a cluster becomes one with its first signal, `autark8s cluster signal add <cluster> <signal>`", topology.Printable(tenant), strings.Join(s.Tenants.All, ", "))
+			return fmt.Errorf("%s is no tenant of the ingest, whose tenants are %s: a cluster becomes one with its first signal, `autark8s cluster signal add <cluster> <signal>`", printable.Name(tenant), strings.Join(s.Tenants.All, ", "))
 		}
 		return nil
 	})

@@ -23,7 +23,7 @@ func TestCheckFileRefusesAnotherNameAndAMissingOne(t *testing.T) {
 		"a null name":        {ClusterKind, "ci", "name:\n", file + "it has no name, and the file is ci.yaml: add name: ci"},
 		"an empty file":      {HostKind, "atlas", "", "topology/hosts/atlas.yaml: it has no name, and the file is atlas.yaml: add name: atlas"},
 		"a vSwitch's":        {VSwitchKind, "blue", "name: red\n", "topology/vswitches/blue.yaml: name is red, but the file is blue.yaml: correct the one that is wrong"},
-		"an escape":          {ClusterKind, "ci", "name: \"o\\x1b[2J\"\n", file + `name is "o\x1b[2J", but the file is ci.yaml: correct the one that is wrong`},
+		"an escape":          {ClusterKind, "ci", "name: \"o\\x1b[2J\"\n", file + `name is o?[2J, but the file is ci.yaml: correct the one that is wrong`},
 		"an empty name":      {ClusterKind, "ci", "name: \"\"\n", file + `name is "", but the file is ci.yaml: correct the one that is wrong`},
 		"a list":             {ClusterKind, "ci", "name: [ci]\n", file + "name is not a string, but the file is ci.yaml: correct the one that is wrong"},
 		"the name":           {ClusterKind, "ci", "name: ci\n", ""},

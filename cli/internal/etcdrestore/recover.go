@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
@@ -38,7 +37,7 @@ func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
 		}
 		membership, err := t.get(ctx, target.Address, "etcdmembershipstatus")
 		if err == nil && refusedSince(target.said, membership.Error) {
-			return fmt.Errorf("etcd refused the snapshot, and %s waits for one again: %s", target.Name, printable.Lines(membership.Error))
+			return fmt.Errorf("etcd refused the snapshot, and %s waits for one again: %s", target.Name, membership.Error)
 		}
 		select {
 		case <-ctx.Done():
