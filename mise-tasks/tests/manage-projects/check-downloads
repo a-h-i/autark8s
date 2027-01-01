@@ -111,6 +111,17 @@ module_error=$'\nError: Failed to download module\n\n  on main.tf line 1:\n   1:
   [ "$(cut -c1 waits | xargs)" = "1 2" ]
 }
 
+@test "each attempt at a silent module starts with nothing left of the one before" {
+  mkdir -p tofu/clusters/a
+  stub tofu <<<'if [[ -e $STATE/git ]] && kill -0 "$(<"$STATE/git")"; then echo "$*" >>"$STATE/beside"; fi
+bash -c "sleep 60 & echo \$! >\"\$STATE/git\"; wait" >/dev/null 2>&1 &
+wait'
+  check_tofu_validate
+  [ "$(runs ' get ')" -eq 3 ]
+  [ ! -e beside ]
+  run ! kill -0 "$(<git)"
+}
+
 @test "a module that does not arrive is recorded after three attempts, and nothing else is fetched" {
   no_waits
   mkdir -p tofu/clusters/{a,b}

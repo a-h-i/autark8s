@@ -51,7 +51,7 @@ download_silence=60
 _silence() { printf 'nothing arrived for %s seconds\n' "$download_silence"; }
 
 # _watched <folder> <command>...: run the command, which downloads into the folder. Once nothing arrived there for
-# $download_silence seconds, stop it and return 124.
+# $download_silence seconds, stop it and all it started, and return 124.
 _watched() {
   local folder=$1 silent tool watcher status=0
   shift
@@ -64,12 +64,17 @@ _watched() {
   wait "$tool" 2>/dev/null || status=$?
   kill "$watcher" 2>/dev/null
   wait "$watcher" 2>/dev/null
-  ((status == 0)) || [[ ! -s $silent ]] || status=124
+  if ((status != 0)) && [[ -s $silent ]]; then
+    status=124
+    # What a stopped tool leaves running, as tofu does its git, would write beside the next attempt.
+    tail -n +2 "$silent" | xargs kill -KILL 2>/dev/null
+  fi
   rm -f -- "$silent"
   return "$status"
 }
 
-# _stop_when_silent <folder> <pid> <file>: wait until nothing arrives in the folder, write to the file and stop the process.
+# _stop_when_silent <folder> <pid> <file>: wait until nothing arrives in the folder, write the process and all it started to
+# the file, one per line, and stop the process.
 _stop_when_silent() {
   local seen='' now since=$SECONDS
   while sleep 1; do
@@ -80,10 +85,19 @@ _stop_when_silent() {
       break
     fi
   done
-  echo silent >"$3"
+  _process_tree "$2" >"$3"
   kill -TERM "$2"
   sleep 5
   kill -KILL "$2"
+}
+
+# _process_tree <pid>: the process, then all it started that still runs, one per line.
+_process_tree() {
+  local child
+  echo "$1"
+  for child in $(pgrep -P "$1"); do
+    _process_tree "$child"
+  done
 }
 
 # flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
