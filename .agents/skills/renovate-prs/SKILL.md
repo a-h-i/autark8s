@@ -21,7 +21,7 @@ A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../r
 - **What you may merge** (step 5 says how):
   - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use, test images, scanners. It may change `.github/` or `mise.toml`.
   - **Adopter facing dependencies** `cli/internal/project/starter/mise/autark8s.toml` and other pins in kubernetes may be merged as long as they are not breaking.
-  - **No breaking changes** These are left for the maintainer to review after you fix any issues with the PR
+  - **Never an update with breaking changes.** Fix what you can on its pull request, and leave the merge to the maintainer.
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
 - **A fix on Renovate's branch** stays the bump's own: a changed call, a regenerated or vendored file, a fixture or a test that pinned the old version. Anything larger is an issue, and the pull request is held.
 - **The newest release line takes no backport while its patches are fast-forwards of `main`** (`docs/contributing/release-flow.md`, "A patch by fast-forward"): no `backport/vX.Y` label, and no pull request into its branch. Either one stops the fast-forward, and the line gets the update from `main` anyway. Steps 7 and 8 leave it out until its patches are cherry-picks.
