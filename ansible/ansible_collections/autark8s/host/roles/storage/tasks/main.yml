@@ -63,16 +63,6 @@
     msg: "{{ storage_plan_result.errors | join('\n') }}"
   when: storage_plan_result.errors | length > 0
 
-- name: Activate every volume group the run keeps
-  ansible.builtin.command:
-    argv: >-
-      {{ ['vgchange', '--activate', 'ay']
-      + (['--select', storage_removed | map('regex_replace', '^', 'vg_uuid!=') | join(' && ')] if storage_removed else []) }}
-  changed_when: false
-  when: not ansible_check_mode
-  vars:
-    storage_removed: "{{ storage_plan_result.actions | selectattr('action', 'equalto', 'remove_vg') | map(attribute='vg_uuid') | list }}"
-
 - name: Apply each action in order
   ansible.builtin.include_tasks: ops/{{ storage_action.action }}.yml
   loop: "{{ storage_plan_result.actions }}"

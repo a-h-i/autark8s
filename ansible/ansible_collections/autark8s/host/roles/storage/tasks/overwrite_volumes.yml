@@ -1,6 +1,6 @@
 ---
 # Writes zeros over every extent that a logical volume has on the physical volume storage_ref names. By extent and not
-# through the volumes: a snapshot's copies and a thin pool's freed blocks are in no volume that can be written.
+# through the volumes: what is written to a volume doesn't reach a snapshot's copies of it.
 - name: "Check that nothing on it is active before overwriting it: {{ storage_action.vg }}"
   ansible.builtin.include_tasks: claim.yml
 

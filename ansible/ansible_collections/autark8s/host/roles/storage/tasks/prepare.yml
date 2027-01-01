@@ -11,11 +11,9 @@
   ansible.builtin.command: udevadm settle
   changed_when: false
 
-# One that can't be activated may be one the run removes, half overwritten by a run that was stopped: main.yml activates those it keeps.
 - name: Activate the volume groups
   ansible.builtin.command: vgchange --activate ay
   changed_when: false
-  failed_when: false
 
 - name: Observe the drives before opening anything
   ansible.builtin.include_tasks: observe.yml
@@ -62,5 +60,4 @@
 - name: Activate the volume groups on what was opened
   ansible.builtin.command: vgchange --activate ay
   changed_when: false
-  failed_when: false
   when: storage_observe_again

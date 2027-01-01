@@ -68,7 +68,7 @@ ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-par
 - A closed LUKS volume the run doesn't keep is erased without being opened. A volume from an earlier install shows this way.
 - **`remove_vg <group> (first overwrites its volumes ...)`:** the group isn't encrypted and still holds the disks of VMs, also of VMs that are shut off. The run writes zeros over each of them before it removes the group, so that no later VM can read them. The line names the volumes, their size on the drives and how long that takes on a hard disk: about 35 minutes for 300 GiB. The run shows one `ASYNC POLL` line every 30 seconds meanwhile.
   - **The data is lost from the moment the overwrite starts,** also when the run is then cut off.
-  - **When the run is cut off or the overwrite fails,** the group stays. Run again: it starts from the beginning. An overwrite that had begun goes on without the run, and until it ends (`pgrep -x blkdiscard` on the host prints nothing), a new run stops too, with `blkdiscard: ... Device or resource busy`.
+  - **When the run is cut off or the overwrite fails,** the group stays. Run again: it starts from the beginning. An overwrite that had begun goes on without the run, and until it ends (`pgrep -x blkdiscard` on the host prints nothing), a new run stops at `Activate the volume groups`, with `Device or resource busy`.
   - **A volume that was deleted from the group before** isn't overwritten: the group no longer knows where it was. `autark8s cluster sync` overwrites a VM's disk when it deletes it.
 - An encrypted group shows no overwrite: its keys are destroyed, which takes seconds.
 - Everything the `storage` block doesn't declare is removed: a drive it doesn't use, and anything undeclared on a drive it uses.
@@ -89,7 +89,7 @@ The plan refuses before any change, and names the command and the device. On a r
   ssh root@<ip> "sed -i '/^<name>[[:space:]]/d' /etc/crypttab"
   ```
 
-- **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first.
+- **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first. A thin pool that someone made by hand always shows as open: overwrite its volumes and remove it by hand.
 - **The system drive isn't the install's GPT layout, or isn't the drive under `/`.** Changing it is a reinstall.
 - **A root on md, and `storage.system.on` names a drive:** the host file must name the array. Or the reverse: `system.on` names an array, and the root isn't on one.
 - **A mirrored root that isn't the install's:** the root's array isn't RAID1, has a member on a drive the array doesn't list, has no member on a listed drive and isn't degraded, or has no member on any listed drive (the running root isn't the system the host file describes). Or `/boot` isn't an array on the same drives, a drive's table isn't GPT, or `root_gib` or `boot_gib` isn't the partitions' size. Changing it is a reinstall.
