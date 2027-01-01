@@ -16,7 +16,7 @@
 
 # Tests for `autark8s host replace-drive`: the command, its playbook, filter and module run for real, against a host made of files
 # (tests/unit/plugins/replace_drive_host.py of the collection). Its mdadm records each call with the drive it reaches. The answer
-# to `host prove mirror` comes from a stub ssh. Scenarios are those of `host replace-drive`, step one.
+# to `host prove mirror` comes from a stub ssh.
 
 s1=virtio-VMSYS0001 s2=virtio-VMSYS0002 s3=virtio-VMNEW0001
 
@@ -111,7 +111,7 @@ taken_out() {
   }
 }
 
-@test "scenario 1: with no flag it prints each drive and the next command, and changes nothing" {
+@test "with no flag it prints each drive and the next command, and changes nothing" {
   replace
   [ "$status" -eq 0 ]
   says "$s1: vda, QEMU disk, serial VMSYS0001, 14 GiB" "$s2: vdb, QEMU disk, serial VMSYS0002, 14 GiB" "Nothing is missing" \
@@ -119,14 +119,14 @@ taken_out() {
   untouched
 }
 
-@test "scenario 1: --old without --apply shows which drive goes, which stays and what would be done, and changes nothing" {
+@test "--old without --apply shows which drive goes, which stays and what would be done, and changes nothing" {
   replace --old "$s2"
   [ "$status" -eq 0 ]
   says "This one goes: $s2" "This one stays: $s1" "vdb2 leaves md126 (/boot)" "dry run: nothing changed; pass --apply to make the change"
   untouched
 }
 
-@test "scenario 2: --old takes the drive out of every array, and ends with the serial to swap and the one that stays" {
+@test "--old takes the drive out of every array, and ends with the serial to swap and the one that stays" {
   replace --old "$s2" --apply
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -137,7 +137,7 @@ taken_out() {
   }
 }
 
-@test "scenario 2: a drive that is already gone is forgotten by every array" {
+@test "a drive that is already gone is forgotten by every array" {
   python3 - "$host" <<'PY'
 import os, shutil, sys
 root = sys.argv[1]
@@ -155,7 +155,7 @@ PY
   says "Have swapped:  $s2, which is already gone from the server"
 }
 
-@test "scenario 3: a good drive without a boot loader is refused, and goes through once it has one" {
+@test "a good drive without a boot loader is refused, and goes through once it has one" {
   touch "$host/no-loader"
   replace --old "$s2" --apply
   refused "m would not come up again after the swap, for which it is switched off" "Put the boot loader on $s1"
@@ -165,13 +165,13 @@ PY
   taken_out vdb
 }
 
-@test "scenario 4: the drive the server runs on is refused, and the one with parts missing is named" {
+@test "the drive the server runs on is refused, and the one with parts missing is named" {
   echo faulty >"$host/sys/block/md125/md/dev-vdb4/state"
   replace --old "$s1" --apply
   refused "$s1 is the drive m runs on, and it has to stay. $s2 is the one with parts missing: md125 (vms)"
 }
 
-@test "scenario 4: while the drives are compared after a crash, either is refused, with how far it is" {
+@test "while the drives are compared after a crash, either is refused, with how far it is" {
   echo resync >"$host/sys/block/md127/md/sync_action"
   echo "4000 / 16000" >"$host/sys/block/md127/md/sync_completed"
   for drive in "$s1" "$s2"; do
@@ -180,7 +180,7 @@ PY
   done
 }
 
-@test "scenario 8: an empty list of mounts stops it before any write, and is named" {
+@test "an empty list of mounts stops it before any write, and is named" {
   : >"$host/proc/self/mountinfo"
   replace --old "$s2" --apply
   refused "/proc/self/mountinfo: it is empty"
@@ -199,7 +199,7 @@ PY
   done
 }
 
-@test "scenario 8: a host that no longer answers is to be switched off, and the drive taken out and kept" {
+@test "a host that no longer answers is to be switched off, and the drive taken out and kept" {
   printf '#!/bin/sh\nexec sleep 60\n' >"$bin/ssh"
   MIRROR_LIMIT=1 replace --old "$s2" --apply
   [ "$status" -ne 0 ]
@@ -207,7 +207,7 @@ PY
   untouched
 }
 
-@test "scenario 9: a host that is lost while --old takes the drive out says to give the same command again" {
+@test "a host that is lost while --old takes the drive out says to give the same command again" {
   sed -i "s#^ansible_connection: .*#ansible_connection: \"{{ 'ssh' if lookup('fileglob', '$host/lost') else 'local' }}\"#" ansible/inventory/host_vars/m.yml
   sed -i '2i [ ! -e "$HOST/lost" ] || { echo "ssh: connect to host 192.0.2.7 port 22: No route to host" >\&2; exit 255; }' "$bin/ssh"
   echo "touch lost" >"$host/before-3"
@@ -218,7 +218,7 @@ PY
   untouched
 }
 
-@test "scenario 9: a run that was cut off goes on, and with nothing left it says so, changes nothing and succeeds" {
+@test "a run that was cut off goes on, and with nothing left it says so, changes nothing and succeeds" {
   rm -r "$host/sys/block/md125/md/dev-vdb4" && echo 1 >"$host/sys/block/md125/md/degraded"
   replace --old "$s2" --apply
   [ "$status" -eq 0 ] || {
@@ -232,7 +232,7 @@ PY
   untouched
 }
 
-@test "scenario 10: places that can't be read are listed, and refuse nothing" {
+@test "places that can't be read are listed, and refuse nothing" {
   printf '60000 8\n70000 16\n' >"$host/sys/block/md125/md/dev-vda4/bad_blocks"
   replace --old "$s2"
   [ "$status" -eq 0 ]
@@ -302,7 +302,7 @@ filled() {
   }
 }
 
-@test "scenario 1 and 6: --new without --apply shows what would be erased, and changes nothing" {
+@test "--new without --apply shows what would be erased, and changes nothing" {
   new_drive
   replace --new "$s3"
   [ "$status" -eq 0 ] || {
@@ -312,7 +312,7 @@ filled() {
   untouched
 }
 
-@test "scenario 5, 6 and 9: --new erases and fills the drive, waits for the copies, and given again does nothing" {
+@test "--new erases and fills the drive, waits for the copies, and given again does nothing" {
   new_drive
   replace --new "$s3" --apply
   [ "$status" -eq 0 ] || {
@@ -327,7 +327,7 @@ filled() {
   untouched
 }
 
-@test "scenario 5 and 9: given again while only the root is still copied, --new erases nothing, and waits before it says that the server may be rebooted" {
+@test "given again while only the root is still copied, --new erases nothing, and waits before it says that the server may be rebooted" {
   new_drive
   replace --new "$s3" --apply
   [ "$status" -eq 0 ]
@@ -379,20 +379,20 @@ filled() {
   filled 11
 }
 
-@test "scenario 7: --new with the drive that holds the system is refused" {
+@test "--new with the drive that holds the system is refused" {
   new_drive
   replace --new "$s1" --apply
   refused "$s1 holds the system. Name the new drive"
 }
 
-@test "scenario 3: a good drive that can't start the host is not copied from" {
+@test "a good drive that can't start the host is not copied from" {
   new_drive
   touch "$host/no-loader"
   replace --new "$s3" --apply
   refused "nothing shows that m can start from $s1" "Put the boot loader on that drive"
 }
 
-@test "scenario 8 and 9: an answer that is missing in the middle of --new stops it there, and it says what was done and not that nothing changed" {
+@test "an answer that is missing in the middle of --new stops it there, and it says what was done and not that nothing changed" {
   new_drive
   echo ': >proc/swaps' >"$host/after-dmsetup"
   replace --new "$s3" --apply
@@ -402,7 +402,7 @@ filled() {
   [[ $output != *"othing was changed"* && $output != *"The run was cut off"* ]]
 }
 
-@test "scenario 9: a later round that is refused does not say that nothing was changed" {
+@test "a later round that is refused does not say that nothing was changed" {
   new_drive
   echo ': >proc/swaps' >"$host/after-mdadm-add"
   replace --new "$s3" --apply
@@ -412,7 +412,7 @@ filled() {
   [[ $output != *"othing was changed"* ]]
 }
 
-@test "scenario 9: a comparison that starts after the yes is waited for, and the boot loader is still written" {
+@test "a comparison that starts after the yes is waited for, and the boot loader is still written" {
   new_drive
   # The look and the real run read the server first; the writer's own reading is the third.
   echo 'echo resync >sys/block/md127/md/sync_action' >"$host/before-3"
@@ -439,7 +439,7 @@ filled() {
   }
 }
 
-@test "scenario 5 and 9: what changes before the last reading is said to be left, and not that the server may be rebooted" {
+@test "what changes before the last reading is said to be left, and not that the server may be rebooted" {
   new_drive
   replace --new "$s3" --apply
   [ "$status" -eq 0 ]
@@ -486,7 +486,7 @@ INV
   [ -s "$host/calls" ]
 }
 
-@test "scenario 9: a crash is waited for before anything is written" {
+@test "a crash is waited for before anything is written" {
   new_drive
   echo resync >"$host/sys/block/md127/md/sync_action"
   echo "10 / 100" >"$host/sys/block/md127/md/sync_completed"
@@ -499,7 +499,7 @@ INV
   filled 11
 }
 
-@test "scenario 7 and 9: a drive that is swapped while a crash is waited for is not erased" {
+@test "a drive that is swapped while a crash is waited for is not erased" {
   new_drive
   echo resync >"$host/sys/block/md127/md/sync_action"
   echo 'echo idle >sys/block/md127/md/sync_action; echo 44 >sys/block/vdc/diskseq' >"$host/before-3"
@@ -509,7 +509,7 @@ INV
   untouched
 }
 
-@test "scenario 10: with places that can't be read the rest is copied, and it ends with an error that says how much is lost" {
+@test "with places that can't be read the rest is copied, and it ends with an error that says how much is lost" {
   new_drive
   printf '60000 8\n70000 16\n' >"$host/sys/block/md125/md/dev-vda4/bad_blocks"
   replace --new "$s3" --apply
@@ -525,7 +525,7 @@ INV
   untouched
 }
 
-@test "scenario 8: a drive that gives no answer at --new is named as the likely cause, with the way on" {
+@test "a drive that gives no answer at --new is named as the likely cause, with the way on" {
   new_drive
   printf '#!/bin/sh\nexec sleep 60\n' >"$host/bin/dmsetup"
   echo 'replace_drive_read_limit: 2' >>ansible/inventory/host_vars/m.yml

@@ -141,7 +141,10 @@ md copies past a place that the good drive can't read, notes it in the `bad_bloc
 
 ## What it can't prevent or undo
 
-- **The provider pulls the good drive in place of the failed one.** The host can then start from the failed drive, with old data, and nothing on it shows that. `--old` names the serial that must stay, and `--new` the drive it copies from. When that is the one that should be gone, switch the host off and have the good drive put back.
+- **The provider pulls the good drive in place of the failed one.** The host can then start from the failed drive, with the older data on it, and no message says so. Only the serials show it:
+  1. `--old` is given the failed drive. It ends with `Have swapped:`, the serial of that one, and `Has to stay:`, the serial of the good one.
+  2. After the swap, `--new` is given the drive that was put in, which it erases. Before it asks, it prints `Copied from:` with the serial of the drive that is there, and `Filled:` with that of the new one. Nothing is written before the yes.
+  3. The serial after `Copied from:` has to be the one after `Has to stay:`. If it isn't, the wrong drive was pulled. Answer no: the copy would put the older data on the new drive too. Switch the host off, have the good drive put back and the failed one taken out, and give `--new` again, with the same new drive.
 - **The power goes in the seconds while `/boot` is copied.** Someone may have to pick the good drive in the firmware's boot menu. That drive is unharmed.
 - **The good drive dies during the copy, or never answers.** The copy can't be finished: install the host again, and the apps restore.
 - **The boot loader can't be put on the good drive.** `--old` stays refused, and the host runs until its next reboot: move the apps, and install it again.

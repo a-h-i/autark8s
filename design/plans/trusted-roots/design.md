@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-18
 
-**The outline:** [outline.md](outline.md). **How it works today, and why:** [design/trusted-roots.md](../../trusted-roots.md). Both iterations add callers to what is there: a caller's patch goes into the platform's `controllers/trust-roots/callers/`, which each layer with a caller already lists.
+**The outline:** [outline.md](outline.md). **How it works today, and why:** [design/trusted-roots.md](../../trusted-roots.md). A caller that runs in one of a cluster's layers gets its patch in the platform's `controllers/trust-roots/callers/`, which the `controllers` and `apps` layers already list. Flux's source of the platform's artifact can't ([iteration 5](#5-flux-and-the-registry-behind-a-private-root)).
 
 ## What keeps holding
 
@@ -31,4 +31,6 @@ Status: approved 2026-12-18
 - **Outcome:** a cluster takes the platform's artifact and its images from parties behind the root.
 - **Holds:** the CA for Flux's artifact sources; zot's sync.
 - **Done when:** designed when it is reached.
-- **Watch:** an artifact source takes its CA from a reference of its own, `certSecretRef`, not from the `flux-system` Secret.
+- **Watch:**
+  - An artifact source takes its CA from a reference of its own, `certSecretRef`, not from the `flux-system` Secret.
+  - The source of the platform's artifact has to trust the root before it can fetch the artifact, and trust-manager and the callers' patches come in that artifact. So its CA has to be in the project's own files, beside the source that the CLI writes (`cli/internal/project/kubernetes/autark8s.yaml.tmpl`), and in the cluster before the first fetch.
