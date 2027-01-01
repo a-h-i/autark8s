@@ -130,6 +130,7 @@ telemetry:
 ```
 
 - **A signal without a period** has that of [`observability.retention.clusters`](settings.md#observabilityretention) in `autark8s.yaml`, or else the platform's. That section says what a period may be, and how a change reaches the stores.
+- **`autark8s observability retention set <cluster> logs=14d`** states a period, and `unset <cluster> logs` takes it out. Each writes the topology file anew: its comments and layout may change.
 - **It does not depend on `signals`:** the period holds for what is stored, also once the cluster stops sending. `telemetry` may hold `retention` alone.
 - **A cluster named `hosts` can't state one:** its tenant would be the hosts'.
 

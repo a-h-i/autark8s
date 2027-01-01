@@ -42,9 +42,13 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
    ```
 
 5. **How long it is kept,** only where that differs from [the project's periods](../project/settings.md#observabilityretention):
-   - **A cluster of this project:** state it in [`telemetry.retention`](../project/topology.md#telemetryretention-how-long-a-clusters-signals-are-kept) of its topology file, before you run the command of step 3.
-   - **The hosts:** `observability.retention.hosts` in `autark8s.yaml`, then the command of 4.
-   - **A writer from another project** has the periods of `observability.retention.clusters`.
+   - **A cluster of this project, or the hosts:** state it with the cluster's name or `hosts`, which writes the derived files too:
+
+     ```sh
+     autark8s observability retention set <tenant> logs=14d
+     ```
+
+   - **A writer from another project** has the periods of `clusters`, as every tenant without its own.
 
 ## 3. In the writer
 

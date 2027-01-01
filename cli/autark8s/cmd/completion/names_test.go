@@ -216,3 +216,24 @@ func TestTheTenantsThatCanGainOrLoseSlack(t *testing.T) {
 	link(t, cmd, lgtm+"alertmanager-slack.sops.yaml")
 	wantOffers(t, "remove with a linked file", cmd, Repeated(SlackRemovable), nil, nil)
 }
+
+func TestTheScopesAndSignalsOfRetention(t *testing.T) {
+	cmd := inProject(t, map[string]string{
+		"autark8s.yaml":               "observability: {retention: {clusters: {logs: 60d}, hosts: {audit: 2y, logs: 2y}}}\n",
+		"topology/clusters/mon.yaml":  "name: mon\n",
+		"topology/clusters/prod.yaml": "name: prod\ntelemetry: {retention: {traces: 3d}}\n",
+	})
+	scopes := []string{"clusters", "hosts", "mon", "prod"}
+	wantOffers(t, "list", cmd, Names(RetentionScope), nil, scopes)
+	wantOffers(t, "unset", cmd, UnsetRetention, nil, scopes)
+	wantOffers(t, "unset for the hosts", cmd, UnsetRetention, []string{"hosts", "logs"}, []string{"audit"})
+	wantOffers(t, "unset for a cluster", cmd, UnsetRetention, []string{"prod"}, []string{"traces"})
+	wantOffers(t, "unset for a cluster without periods", cmd, UnsetRetention, []string{"mon"}, nil)
+	wantOffers(t, "set", cmd, SetRetention, nil, scopes)
+	for scope, want := range map[string][]string{"mon": {"metrics=", "audit=", "traces="}, "hosts": {"metrics=", "audit="}} {
+		got, directive := SetRetention(cmd, []string{scope, "logs=7d"}, "")
+		if !slices.Equal(got, want) || directive != cobra.ShellCompDirectiveNoFileComp|cobra.ShellCompDirectiveNoSpace {
+			t.Errorf("set offers %v for %s with directive %d, want %v", got, scope, directive, want)
+		}
+	}
+}

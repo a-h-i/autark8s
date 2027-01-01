@@ -111,7 +111,17 @@ observability:
 
 - **A cluster's own periods** are [`telemetry.retention`](topology.md#telemetryretention-how-long-a-clusters-signals-are-kept) in its topology file, and win over `clusters`. A writer from another project has those of `clusters`.
 - **A period** is a Prometheus duration of `24h` or more, such as `48h`, `30d`, `4w` or `1y`. There is none for forever: state a long one.
-- **After an edit,** run `autark8s cluster sync <cluster>` for any one cluster, commit and push. It writes the periods for every cluster of the project that runs LGTM.
+- **Change it by command.** It writes the periods for every cluster of the project that runs LGTM too. Commit and push what it changed:
+
+  ```sh
+  autark8s observability retention set clusters metrics=60d traces=7d
+  autark8s observability retention unset clusters traces
+  autark8s observability retention list
+  ```
+
+  The first argument is `clusters`, `hosts` or the name of a cluster, whose own periods it then sets. After `unset`, the next period holds: the project's for a cluster, and otherwise the platform's. `list` shows every tenant's periods, and whether the cluster, the project or the platform states each.
+
+- **After an edit by hand,** run `autark8s cluster sync <cluster>` for any one cluster. It writes the same files.
 - **A shorter period deletes data.** The command names each period that becomes shorter. Once Flux has applied it, what is older is deleted for good.
 - **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated. One that sets `spec.valuesFrom` has to keep the platform's entry, the ConfigMap `<store>-retention`, first in its list: sync refuses it otherwise.
 - **A limit of one tenant, or a log rule of your own,** stays in a patch. Write it as a merge patch, which leaves the periods as stated: the `HelmRelease` has no entry for a tenant that a JSON patch could change. A list of Loki's rules replaces the platform's, so it needs the audit log's rule too:

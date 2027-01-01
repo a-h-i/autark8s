@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s observability retention set <scope> <signal>=<period>...` states how long signals are kept: for every cluster with the scope `clusters`, for the hosts with `hosts`, and for one cluster with its name. `unset <scope> <signal>...` takes a period out, so the next one holds. Both also write the periods for every cluster of the project that runs LGTM, so no `cluster sync` is needed, and name each period that becomes shorter before they ask. `list` shows every tenant's periods, and whether the cluster, the project or the platform states each ([`observability.retention`](https://github.com/a-h-i/autark8s/blob/main/docs/project/settings.md#observabilityretention)).
+
+  No new cluster can be named `clusters`, which the command uses for all of them. One that has the name already stays as it is.
+custom:
+  Title: |-
+    `autark8s observability retention` sets how long telemetry is kept, and lists it for every tenant.

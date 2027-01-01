@@ -22,7 +22,7 @@ func Retention(r entail.Retention) []string {
 		if tenant == "" {
 			tenant = "every tenant without a period of its own"
 		}
-		lines = append(lines, fmt.Sprintf("%s of %s: from %s to %s", s.Signal, tenant, period(s.From), period(s.To)))
+		lines = append(lines, fmt.Sprintf("%s of %s: from %s to %s", s.Signal, tenant, Period(s.From), Period(s.To)))
 	}
 	if len(r.Shorter) > 0 {
 		lines = append(lines, fmt.Sprintf("data older than that is deleted for good once the change reaches %s", strings.Join(r.Stacks, " and ")))
@@ -50,8 +50,8 @@ func Retention(r entail.Retention) []string {
 	return lines
 }
 
-// period is a period in days, or as Go writes it when it is no whole number of them.
-func period(d time.Duration) string {
+// Period is a period in days, or as Go writes it when it is no whole number of them.
+func Period(d time.Duration) string {
 	const day = 24 * time.Hour
 	switch {
 	case d%day != 0:

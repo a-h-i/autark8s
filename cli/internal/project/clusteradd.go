@@ -64,6 +64,8 @@ func checkNewClusterName(name string) error {
 		return fmt.Errorf("no cluster is named %s: YAML can read it as true, false or null, and the platform's files need it to be text", name)
 	case HostsUser:
 		return fmt.Errorf("no cluster is named %s: it is the user all hosts send their telemetry with, and a cluster sends with its own name", HostsUser)
+	case topology.AllClusters:
+		return fmt.Errorf("no cluster is named %s: `autark8s observability retention` uses it for every cluster of the project", name)
 	case "autark8s":
 		return fmt.Errorf("no cluster is named %s: kubernetes/%s/ is where Flux lays the platform's files", name, name)
 	}
