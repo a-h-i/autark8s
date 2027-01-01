@@ -21,7 +21,7 @@ systemctl show virtqemud.service -p After --value | tr ' ' '\n' | grep network-o
 virsh net-list --all
 ```
 
-- **The uplink:** exactly one physical NIC prints `Permanent address: <mac>`. The default route is on it, and its active profile is the install's, `uplink`, in `/etc/NetworkManager/system-connections/`. The role never writes that profile.
+- **The uplink:** exactly one physical NIC prints `Permanent address: <mac>`. The default route is on it, and its active profile is the install's, `uplink`, in `/etc/NetworkManager/system-connections/`. The role writes that profile only to put a new card's MAC in it, on a host that was started with `rd.bootif=0` and runs on the initramfs's profile, or whose profile names another MAC.
 - **The role's profiles:** `autark8s-br-vlan4000` and `autark8s-vlan4000`, and nothing else named `autark8s-`.
 - **The bridge:** no IPv4 address (`ip -br addr show br-vlan4000`), `mtu 1400` on a vSwitch, `stp_state 0`, and a MAC that isn't `<mac>`.
 - **The VLAN port:** `vlan4000@<uplink>`, `vlan id 4000`, `mtu 1400`, `master br-vlan4000`.
@@ -52,4 +52,4 @@ Not seen on a running host; move it up to "Causes seen" when it is.
 
 ## The way back
 
-To get the host back on its uplink, delete `/etc/NetworkManager/system-connections/autark8s-*` and `/etc/modprobe.d/autark8s-no-br-netfilter.conf` from the initramfs over SSH, or from a rescue system, with the root unlocked and mounted ([host-boot-and-unlock.md](host-boot-and-unlock.md#the-way-back)), and reboot. The uplink's profile was never changed, so the server answers on its main address again. The role also writes `/etc/sysctl.d/90-autark8s.conf` and `/etc/systemd/system/virtqemud.service.d/50-autark8s-network.conf` (and updates the kernel command line on encrypted hosts), which you can leave or remove separately.
+To get the host back on its uplink, delete `/etc/NetworkManager/system-connections/autark8s-*` and `/etc/modprobe.d/autark8s-no-br-netfilter.conf` from the initramfs over SSH, or from a rescue system, with the root unlocked and mounted ([host-boot-and-unlock.md](host-boot-and-unlock.md#the-way-back)), and reboot. The uplink's profile stays as it is, so the server answers on its main address again. The role also writes `/etc/sysctl.d/90-autark8s.conf` and `/etc/systemd/system/virtqemud.service.d/50-autark8s-network.conf` (and updates the kernel command line on encrypted hosts), which you can leave or remove separately.
