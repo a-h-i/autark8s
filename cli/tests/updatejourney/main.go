@@ -33,7 +33,7 @@ func main() {
 	flag.Parse()
 	if flag.NFlag() == 1 {
 		code := 0
-		for _, n := range []uint64{876890, 124154} {
+		for _, n := range []uint64{876890, 124154, 175055, 692218} {
 			if err := journey(*repo, n, false); err != nil {
 				fmt.Printf("SEED %d FAILED: %v\n", n, err)
 				code = 1
