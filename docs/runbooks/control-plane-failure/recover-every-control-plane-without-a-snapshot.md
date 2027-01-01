@@ -142,7 +142,7 @@ kubectl get pods -A
 autark8s cluster sync <cluster>
 ```
 
-- Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer `no`. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
+- Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer `no`. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md): if the question is only `upgrade <cluster> to Kubernetes <version>?`, answer `no` here (it ends with `nothing changed: <cluster> still runs Kubernetes <old>`) and run the upgrade after this check; if it adds `and then make these changes`, answer `no` and stop.
 
 The cluster is recovered. What it lost, listed under "You lose", is yours to deal with.
 
