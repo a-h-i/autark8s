@@ -218,3 +218,36 @@ func TestAnEncryptedFileEditedDuringTheSyncIsKeptAndStopsIt(t *testing.T) {
 		t.Errorf("it went on, ran %v:\n%s", p.calls(t), out)
 	}
 }
+
+func TestAnEditDuringTheSyncDoesNotStopItAndIsNotApplied(t *testing.T) {
+	const written, stated = "kubernetes/ci/cluster-vars.yaml", "topology/clusters/ci.yaml"
+	for name, upgrades := range map[string]bool{"with an upgrade": true, "without one": false} {
+		t.Run(name, func(t *testing.T) {
+			p, fake := everythingProject(t)
+			if !upgrades {
+				p.runs(t, "v1.37.4", cp1, cp2, cp3, wk1)
+			}
+			clean := p.read(t, stated)
+			edit := func() {
+				p.write(t, stated, clean+"# mine\n")
+				p.write(t, written, "mine\n")
+			}
+			out, err := p.sync(t, interact.AsTerminal(&editing{edit, strings.NewReader("y\n")}))
+			if err != nil {
+				t.Fatalf("%v:\n%s", err, out)
+			}
+			if p.read(t, stated) != clean+"# mine\n" {
+				t.Error("the edit of the topology is gone")
+			}
+			if got := p.read(t, written); got == "mine\n" || !strings.Contains(got, "kind: ConfigMap") {
+				t.Errorf("%s is not as shown:\n%s", written, got)
+			}
+			if !slices.Contains(p.calls(t), "tofu:apply") || len(zones(t, fake)) == 0 {
+				t.Errorf("it did not go on:\n%s", out)
+			}
+			if out, err := p.sync(t, noTerminal(), "--check"); err != nil {
+				t.Errorf("the files are not as shown: %v:\n%s", err, out)
+			}
+		})
+	}
+}

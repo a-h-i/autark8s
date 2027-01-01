@@ -111,7 +111,7 @@ func (s State) Behind() bool {
 }
 
 func (s State) behind(n ListedNode) bool {
-	return s.Wanted != "" && n.Kubelet != "" && withV(n.Kubelet) != withV(s.Wanted)
+	return s.Wanted != "" && n.Kubelet != "" && WithV(n.Kubelet) != WithV(s.Wanted)
 }
 
 // Confirmation says that every listed node is Ready on the wanted version, or is empty where that is not so.
@@ -120,10 +120,11 @@ func (s State) Confirmation() string {
 	if s.Wanted == "" || len(s.Nodes) == 0 || slices.ContainsFunc(s.Nodes, other) {
 		return ""
 	}
-	return fmt.Sprintf("all %d nodes of %s are Ready on Kubernetes %s", len(s.Nodes), s.Cluster, withV(s.Wanted))
+	return fmt.Sprintf("all %d nodes of %s are Ready on Kubernetes %s", len(s.Nodes), s.Cluster, WithV(s.Wanted))
 }
 
-func withV(version string) string { return "v" + strings.TrimPrefix(version, "v") }
+// WithV is the version with its leading v.
+func WithV(version string) string { return "v" + strings.TrimPrefix(version, "v") }
 
 // Lines are the state as text: a line for each fault, each kubelet behind and each read that failed.
 func (s State) Lines() []string {

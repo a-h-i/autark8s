@@ -533,6 +533,19 @@ func (p Plan) Check(others ...string) error {
 	if err := p.files.Check(); err != nil {
 		return err
 	}
+	return p.oneFile(others...)
+}
+
+// Conflicts is what Overwrite refuses before it writes: a file to create that is there, and two to change that are one.
+func (p Plan) Conflicts() error {
+	if err := p.files.Conflicts(); err != nil {
+		return err
+	}
+	return p.oneFile()
+}
+
+// oneFile refuses two paths to change that are one file, those of secrets and the others included.
+func (p Plan) oneFile(others ...string) error {
 	for _, rel := range p.Paths() {
 		others = append(others, filepath.Join(p.root, rel))
 	}
@@ -552,11 +565,24 @@ func (p Plan) Save(ctx context.Context, env tool.Env) ([]Change, error) {
 	if err := p.Check(); err != nil {
 		return nil, err
 	}
+	return p.save(ctx, env, (*model.Files).Save)
+}
+
+// Overwrite is Save over files that were edited since the plan read them: it refuses what Conflicts does, and a secret that
+// WriteSecrets keeps.
+func (p Plan) Overwrite(ctx context.Context, env tool.Env) ([]Change, error) {
+	if err := p.Conflicts(); err != nil {
+		return nil, err
+	}
+	return p.save(ctx, env, (*model.Files).Overwrite)
+}
+
+func (p Plan) save(ctx context.Context, env tool.Env, write func(*model.Files) (model.Saved, error)) ([]Change, error) {
 	secret, err := p.WriteSecrets(ctx, env)
 	if err != nil || p.files == nil {
 		return secret, err
 	}
-	saved, err := p.files.Save()
+	saved, err := write(p.files)
 	written := slices.Concat(saved.Created, saved.Changed, saved.Removed)
 	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
 		return !c.secret && !slices.Contains(written, filepath.Join(p.root, c.Path))

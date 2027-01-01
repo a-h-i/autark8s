@@ -71,6 +71,13 @@ func Save(ctx context.Context, w io.Writer, env tool.Env, p entail.Plan) error {
 	return err
 }
 
+// Overwrite is Save over files that were edited since the plan read them.
+func Overwrite(ctx context.Context, w io.Writer, env tool.Env, p entail.Plan) error {
+	made, err := p.Overwrite(ctx, env)
+	Changes(w, made)
+	return err
+}
+
 // Changes prints a line for each change that was made.
 func Changes(w io.Writer, changes []entail.Change) {
 	done := map[entail.Action]string{entail.Create: "created", entail.Update: "changed", entail.Remove: "removed", entail.Replace: "replaced the passphrase in"}

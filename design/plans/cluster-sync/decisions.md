@@ -8,12 +8,6 @@
 - **Why:** one sync can need DNS, files and an upgrade together. A rollout that cordons, drains and upgrades each node has dozens of steps, which a plain list does not order well.
 - **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans.
 
-### The order is in the command's strategy, and guards are one rule each
-
-- **Decided (the maintainer, 2026-12-31):** a strategy builds the plan that chains the sub-plans, and so has their order. The version skew guard becomes several guards, one of them for the versions alone.
-- **Why:** a guard on versions that also has to know whether an upgrade comes first is hard to follow and to test. `cluster sync` and `cluster upgrade` differ only in their chain.
-- **Rejected:** order in the builder, which would change with each new kind of change.
-
 ### Middleware can branch, and only along what the plan declares
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
@@ -58,11 +52,6 @@
 
 - **Decided (the maintainer, 2026-12-31):** `host configure` runs from any sync that needs it. A change to another cluster's proxy means that proxy was out of date.
 - **Rejected:** a guard that refuses it and names the other cluster.
-
-### Nothing checks that the project's files stay the same during a sync
-
-- **Decided (the maintainer, 2026-12-31):** the operator is told not to edit them, as with OpenTofu modules during a run. Today's check goes when `cluster sync` moves to the core.
-- **Rejected:** a guard on every step. Sync does not guard against a full disk of the workstation either.
 
 ### OpenTofu's plan waits for a host that is not set up
 
