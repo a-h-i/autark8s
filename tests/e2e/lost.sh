@@ -158,11 +158,12 @@ e2e_judge_lost_nodes() {
   e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "every node must be Ready after the recovery"
 }
 
+# e2e_judge_lost_pods [lister]: what lists the workloads that are not ready.
 e2e_judge_lost_pods() {
   e2e_list_failed_pods
   # Hubble Relay connects again 30 s after it lost the lost node's Cilium, and counts as Ready for some seconds of them.
   sleep 45
-  e2e_judge_pods_stay 600 e2e_workloads_not_ready gone
+  e2e_judge_pods_stay 600 "${1:-e2e_workloads_not_ready}" gone
   e2e_runbook "kubectl get pods -A"
 }
 

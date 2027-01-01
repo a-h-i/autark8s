@@ -67,13 +67,18 @@ e2e_schedule_has() {
   objects=$(e2e_schedule_objects) && [[ $(rg -c . <<<"$objects") -ge $1 ]]
 }
 
+# Takes the job's way to the store away, and Flux doesn't give it back.
+e2e_schedule_cut() {
+  kubectl --request-timeout=30s -n etcd-backup delete ciliumnetworkpolicy etcd-backup-to-object-store
+  flux --timeout=1m suspend kustomization etcd-backup
+}
+
 # Two scheduled snapshots arrive under the names the pages give, and no node restarted.
 e2e_judge_schedule_arrive() {
   local other limit=720
   if e2e_broken schedule:arrive; then
     limit=240
-    kubectl --request-timeout=30s -n etcd-backup delete ciliumnetworkpolicy etcd-backup-to-object-store
-    flux --timeout=1m suspend kustomization etcd-backup
+    e2e_schedule_cut
   fi
   if ! e2e_wait "$limit" e2e_schedule_has 2; then
     kubectl --request-timeout=30s -n etcd-backup get cronjobs,jobs,pods || true
@@ -117,9 +122,9 @@ e2e_schedule_encrypts_to() {
   [[ $(kubectl --request-timeout=30s -n etcd-backup get configmap etcd-backup -o jsonpath='{.data.AGE_RECIPIENT_PUBLIC_KEY}') == "$1" ]]
 }
 
-# With a post-quantum recipient, a run by hand uploads a snapshot that this key opens and the admin's does not.
+# With a post-quantum recipient, a run by hand uploads a snapshot that `verify` accepts with this key, and that the admin's does not open.
 e2e_judge_schedule_post_quantum() {
-  local key=$E2E_WORK/post-quantum.key recipient
+  local key=$E2E_WORK/post-quantum.key recipient file
   age-keygen -o "$key"
   recipient=$(age-keygen -y "$key")
   [[ $recipient == age1pq1* ]] || e2e_fail post-quantum "age-keygen made no post-quantum key"
@@ -129,9 +134,12 @@ e2e_judge_schedule_post_quantum() {
   flux --timeout=5m reconcile kustomization flux-system --with-source
   e2e_wait 300 e2e_schedule_encrypts_to "$recipient" || e2e_fail post-quantum "the new recipient did not reach the job"
   e2e_schedule_by_hand by-hand
-  e2e_schedule_newest "$E2E_WORK/post-quantum.age"
-  e2e_schedule_opens "$key" "$E2E_WORK/post-quantum.age" || e2e_fail post-quantum "the post-quantum key does not open its snapshot"
-  ! e2e_schedule_opens "$SOPS_AGE_KEY_FILE" "$E2E_WORK/post-quantum.age" || e2e_fail post-quantum "the admin's key opens a snapshot that was not encrypted to it"
+  file=$E2E_WORK/post-quantum.snap.zst.age
+  e2e_schedule_newest "$file"
+  # The Talos secrets open with the admin's key, which the last judgement shows not to open the snapshot.
+  cat "$SOPS_AGE_KEY_FILE" >>"$key"
+  e2e_adopter env SOPS_AGE_KEY_FILE="$key" autark8s cluster snapshot verify small "$file" || e2e_fail post-quantum "verify does not open the snapshot with its post-quantum key"
+  ! e2e_schedule_opens "$SOPS_AGE_KEY_FILE" "$file" || e2e_fail post-quantum "the admin's key opens a snapshot that was not encrypted to it"
 }
 
 e2e_schedule_gone() {
