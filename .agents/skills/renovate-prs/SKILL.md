@@ -9,11 +9,11 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 
 A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, its few limits and how it is recorded.
 
-| Scope   | `scripts/board work renovate <scope>` gives                                           | The run does     |
-| ------- | ------------------------------------------------------------------------------------- | ---------------- |
-| `bumps` | Renovate's open pull requests, without the held ones; those that wait under `waiting` | steps 1 to 7     |
-| `lines` | The release branches                                                                  | step 8           |
-| `open`  | The round's own open pull requests and issues, and what waits                         | what closes each |
+| Scope   | `scripts/board work renovate <scope>` gives                                           | The run does                   |
+| ------- | ------------------------------------------------------------------------------------- | ------------------------------ |
+| `bumps` | Renovate's open pull requests, without the held ones; those that wait under `waiting` | steps 1 to 7                   |
+| `lines` | The release branches                                                                  | step 1's dashboard, and step 8 |
+| `open`  | The round's own open pull requests and issues, and what waits                         | what closes each               |
 
 ## Rules
 
@@ -21,14 +21,14 @@ A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../r
 - **What you may merge** (step 5 says how):
   - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use, test images, scanners. It may change `.github/` or `mise.toml`.
   - **Adopter facing dependencies** `cli/internal/project/starter/mise/autark8s.toml` and other pins in kubernetes may be merged as long as they are not breaking.
-  - **No breaking changes** These are left for the maintainer to review after you fix any issues with the PR
+  - **Never an update with breaking changes.** Fix what you can on its pull request, and leave the merge to the maintainer.
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
 - **A fix on Renovate's branch** stays the bump's own: a changed call, a regenerated or vendored file, a fixture or a test that pinned the old version. Anything larger is an issue, and the pull request is held.
 - **The newest release line takes no backport while its patches are fast-forwards of `main`** (`docs/contributing/release-flow.md`, "A patch by fast-forward"): no `backport/vX.Y` label, and no pull request into its branch. Either one stops the fast-forward, and the line gets the update from `main` anyway. Steps 7 and 8 leave it out until its patches are cherry-picks.
-- **Renovate Actions** You may edit GH issue #3 to trigger renovate actions, the checkboxes on the PRs themselves do nothing.
+- **The Dependency Dashboard, a-h-i/autark8s#3, is the round's to manage.** It may tick any box there, the "all at once" ones included. The checkboxes on the pull requests themselves do nothing.
 - **Follow `AGENTS.md`** (checks, safety rules), `docs/contributing/live-proofs.md` and `docs/contributing/release-flow.md` ("Release branches").
 
-## 1. List the open pull requests
+## 1. List the pull requests, and read the dashboard
 
 ```sh
 scripts/board work renovate bumps
@@ -38,22 +38,36 @@ gh pr view <n> --json statusCheckRollup
 
 `waiting` gives the ones the last runs left waiting, and on what. Check that first: a rebase may have finished, or the maintainer may have acted.
 
+The dashboard holds the updates that have no pull request, so read it too, and decide on each by your own judgement:
+
+- **Pending Approval:** why `renovate.json` holds it (the rule's `description`), whether that reason still applies, what upstream fixed, and whether this run can finish it.
+- **Rate-Limited:** open what this run can finish.
+- **Pending Status Checks:** mostly the `minimumReleaseAge` wait, which guards against a compromised release. Leave it, unless it is a security fix. An update that young is listed here even when `renovate.json` also gates it.
+
+A security fix goes first, and a `dependencyDashboardApproval` gate on it does not stop the run: open it and work on it. The dashboard does not say which these are: read upstream's notes and advisories for every version since the pin.
+
+Tick no more than `may_open` allows. A tick only opens a pull request: what may merge does not change. To tick a box, by the comment in its line (`approve-branch=<branch>`, `unlimit-branch=<branch>`, `unpend-branch=<branch>`, `rebase-branch=<branch>`):
+
+```sh
+box='approve-branch=<branch>'
+scripts/comments 3 | jq -er .body > /tmp/dashboard.md &&
+  sed -i "s|- \[ \] \(<!-- $box -->\)|- [x] \1|" /tmp/dashboard.md &&
+  grep -qF -- "- [x] <!-- $box -->" /tmp/dashboard.md &&
+  gh issue edit 3 --body-file /tmp/dashboard.md
+```
+
+The tick starts the `renovate` workflow (`.github/workflows/renovate.yaml`). Wait for it, and take the new pull requests through steps 2 to 7.
+
 ## 2. Assess each
 
 1. **What changes:** the dependency, from and to, and the kind: digest, patch, minor or major.
 2. **Where the repo uses it:** search for the name and the old version. Sort it as CI-only or runtime, and name the published parts it reaches, if any.
 3. **What upstream says:** read the release notes and list what they break, as [One change](../../../docs/contributing/changes.md#one-change) says of a version bump. Note migrations and CVEs fixed too.
 4. **The checks:** green, red or pending. For red, first compare the branch's base with `origin/main`, then read the failing job's log:
-   - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it through the Dependency Dashboard issue, a-h-i/autark8s#3. Tick the `<!-- rebase-branch=<headRefName> -->` checkbox under "Open" in the issue's body, and mark the pull request **wait** until the next round. Ticking starts the `renovate` workflow (`.github/workflows/renovate.yaml`)
+   - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it with its `rebase-branch` box (step 1), and mark the pull request **wait** until the next round.
    - **It fails again on the current base:** stop the run (`--stopped` when it is recorded), and file an issue for the flaky check as step 6 says.
    - Never re-run jobs on an old base.
    - **Otherwise** the bump caused it: find the cause.
-
-   ```sh
-   scripts/comments 3 | jq -er .body > /tmp/dashboard.md &&
-     sed -i 's|- \[ \] \(<!-- rebase-branch=<headRefName> -->\)|- [x] \1|' /tmp/dashboard.md &&
-     gh issue edit 3 --body-file /tmp/dashboard.md
-   ```
 
 Then one verdict each:
 
@@ -147,7 +161,7 @@ Comment and record as `.agents/review-boards/scopes.md` ("The record") says. The
 - `held`, with its issue;
 - `backport/vX.Y`, or `backport by hand`;
 - `into release/vX.Y`, for one the run opened into a line;
-- `left out`, with the dependency, the line and why;
+- `left out`, with the dependency, the line and why, and for each update left unticked under Pending Approval, why;
 - `skipped`, for each one `work` lists under `held`: it carries `DO NOT MERGE`.
 
 `--read` names the pull requests or the lines the run went through.
