@@ -24,7 +24,7 @@ func Upgrade(k Kubernetes) syncplan.Plan {
 		},
 		Run: k.Run,
 		Verify: func(ctx context.Context) error {
-			if k.Verify(ctx) {
+			if k.LeftBehind(ctx) {
 				return fmt.Errorf("%s is not on Kubernetes %s on every node: %s", name, version, k.Again)
 			}
 			return nil

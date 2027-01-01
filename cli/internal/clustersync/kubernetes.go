@@ -96,8 +96,8 @@ func (k Kubernetes) Run(ctx context.Context) error {
 	return stopped
 }
 
-// Verify checks the cluster after an upgrade, and says whether a kubelet is on another version.
-func (k Kubernetes) Verify(ctx context.Context) bool {
+// LeftBehind checks the cluster after an upgrade, and says whether a kubelet is on another version.
+func (k Kubernetes) LeftBehind(ctx context.Context) bool {
 	after := k.run.Check(ctx, k.cluster, k.dir)
 	after.Wanted = k.run.Version
 	k.say(after)

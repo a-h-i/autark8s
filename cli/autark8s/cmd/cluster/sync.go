@@ -450,7 +450,7 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 	if err := u.Run(ctx); err != nil {
 		return err
 	}
-	behind := u.Verify(ctx)
+	behind := u.LeftBehind(ctx)
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("%w: %s is upgraded to Kubernetes %s%s", ctx.Err(), s.cluster, version, none)

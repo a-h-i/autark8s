@@ -47,7 +47,7 @@ flowchart TB
 - **Middleware** is the chain of decorators around each step, and each has one job: the trace, reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the trace and the time limit the same way.
 - **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
-- **`cluster upgrade` has its plan of one step already** ([how it is built](../../cluster-plans.md)). It takes the edges, the held steps and the guards as they come, and its words stay.
+- **`cluster upgrade` has its plan of one step already** ([how it is built](../../cluster-plans.md)). It moves to the gatherers it needs, and takes the edges, the held steps and the guards, as they come. Its words stay.
 - **`--check` and `--files-only`** stay outside the planner.
 
 One part decides at each moment:

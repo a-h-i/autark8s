@@ -12,7 +12,7 @@ How `autark8s cluster upgrade` is built: a plan of steps, and the code that make
 
 ## A step
 
-A step has an ID, one command, and a query before and after it:
+A step has an ID, one command, and what comes before and after it:
 
 | Part      | When                            | For Kubernetes                                                                                                        |
 | --------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -21,6 +21,7 @@ A step has an ID, one command, and a query before and after it:
 | `Verify`  | after a command that ended well | [the check once more](kubernetes-upgrades.md#after-a-successful-upgrade), which fails on a kubelet on another version |
 
 - **A preview that fails ends the command before the question.**
+- **A preview changes no version, and is not read-only:** `talosctl`'s dry run pulls the images and applies each control plane's machine config again.
 - **Only a command that ended well can make a step done.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check alone can't tell. `Verify` can still fail the step, and is not asked after a failure.
 - **The plan alone decides what runs next and how a step ended.** A step starts once the one before it is done. The command reads the results, and prints and exits by them.
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
