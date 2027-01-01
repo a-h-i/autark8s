@@ -2747,7 +2747,7 @@ def test_a_group_with_only_a_hidden_volume_left_names_it():
     sc["drives"][B]["content"]["pv"]["lvs"] = [{"name": "[lvol0_pmspare]", "extents": 1}]
     line = storage_erases(plan(sc, declared(("vms", {"on": A, "size_gib": 100})))["actions"])[1]
     assert line.startswith(
-        "remove_vg data (first overwrites its volumes [lvol0_pmspare] with zeros: 0.00 GiB, about 1 minutes"
+        "remove_vg data (first overwrites its volumes [lvol0_pmspare] with zeros: 0.00 GiB, about a minute on"
     )
 
 
