@@ -222,7 +222,22 @@ func (e Env) Command(ctx context.Context, name string, args ...string) Cmd {
 
 // Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr. Cancelling ctx stops the tool with SIGTERM.
 func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
+	return output(ctx, e.Command(ctx, name, args...), stdin)
+}
+
+// fetchGrace is how long a tool of Fetch has to stop after SIGTERM before it is killed.
+var fetchGrace = 5 * time.Second
+
+// Fetch is Output for a tool that only downloads, which can be killed without harm: one that ignores the SIGTERM is.
+func (e Env) Fetch(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := e.Command(ctx, name, args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = fetchGrace
+	return output(ctx, cmd, nil)
+}
+
+func output(ctx context.Context, cmd Cmd, stdin []byte) ([]byte, error) {
+	name := cmd.Name
 	kill := cmd.Cancel
 	cmd.Cancel = func() error {
 		if errors.Is(ctx.Err(), context.Canceled) {

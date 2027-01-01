@@ -79,7 +79,7 @@ func Build(ctx context.Context, env tool.Env, github release.GitHub, c topology.
 		}
 	}
 	tree := filepath.Join(work, "tree")
-	if err := platform.Compose(ctx, env, github, cluster, tree); err != nil {
+	if err := platform.Compose(ctx, env, github, platform.Unreached{}, cluster, tree); err != nil {
 		return nil, err
 	}
 	vars, err := substitutions(root, cluster)

@@ -250,9 +250,10 @@ func readsTrees(item entry) bool {
 // did not arrive.
 func (r *runner) layOutTrees(ctx context.Context) []string {
 	var missing []string
+	unreached := platform.Unreached{}
 	for _, cluster := range fluxClusters(r.env.Root()) {
 		dir := filepath.Join(r.trees, cluster)
-		err := platform.Compose(ctx, r.env, r.github, cluster, dir)
+		err := platform.Compose(ctx, r.env, r.github, unreached, cluster, dir)
 		if err == nil {
 			continue
 		}
