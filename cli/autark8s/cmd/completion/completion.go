@@ -82,6 +82,12 @@ var AddSignals = signals(false)
 // RemoveSignals completes a command's cluster, then the signals its file lists.
 var RemoveSignals = signals(true)
 
+// RetentionScope is the kind of what has periods: all clusters, the hosts or a cluster.
+var RetentionScope Kind = func(root string) ([]string, error) {
+	clusters, err := model.Open(root).Clusters()
+	return slices.Compact(slices.Sorted(slices.Values(append(clusters, topology.AllClusters, topology.HostsTenant)))), err
+}
+
 // AddToSwitch completes a command's vSwitch, then the clusters that are on none.
 var AddToSwitch = switchClusters(Switch, func(root, _ string) ([]string, error) { return freeClusters(root) })
 
@@ -260,6 +266,60 @@ func signals(listed bool) cobra.CompletionFunc {
 			}), nil
 		})
 	}
+}
+
+// SetRetention completes a scope, then the signals it keeps, each up to its period, none twice.
+func SetRetention(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	switch {
+	case afterDash(cmd):
+		return nil, cobra.ShellCompDirectiveDefault
+	case len(args) == 0:
+		return offer(cmd, RetentionScope)
+	}
+	signals := topology.SignalNames()
+	if args[0] == topology.HostsTenant {
+		signals = topology.HostSignals()
+	}
+	var offers []cobra.Completion
+	for _, signal := range signals {
+		if !slices.ContainsFunc(args[1:], func(arg string) bool { return strings.HasPrefix(arg, signal+"=") }) {
+			offers = append(offers, signal+"=")
+		}
+	}
+	return offers, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+}
+
+// UnsetRetention completes a scope, then the signals it states a period for, none twice.
+func UnsetRetention(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	switch {
+	case afterDash(cmd):
+		return nil, cobra.ShellCompDirectiveDefault
+	case len(args) == 0:
+		return offer(cmd, RetentionScope)
+	}
+	return offer(cmd, func(root string) ([]string, error) {
+		stated, err := statedRetention(root, args[0])
+		return slices.DeleteFunc(slices.Sorted(maps.Keys(stated)), func(signal string) bool { return slices.Contains(args[1:], signal) }), err
+	})
+}
+
+// statedRetention is the periods the scope states, when the file that holds them is plain.
+func statedRetention(root, scope string) (topology.Retention, error) {
+	if scope != topology.AllClusters && scope != topology.HostsTenant {
+		c, err := readCluster(root, scope)
+		if err != nil {
+			return nil, err
+		}
+		return c.Retention()
+	}
+	if err := plain(filepath.Join(root, project.File)); err != nil {
+		return nil, err
+	}
+	clusters, hosts, err := project.ReadRetention(root)
+	if scope == topology.HostsTenant {
+		return hosts, err
+	}
+	return clusters, err
 }
 
 // blocks completes a vSwitch and a cluster on it, then, as has says, the cluster's blocks, none twice.

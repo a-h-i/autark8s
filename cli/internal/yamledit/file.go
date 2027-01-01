@@ -309,6 +309,15 @@ func (n *Node) Set(value any, keys ...string) {
 	}
 }
 
+// SetText is Set for a text, and keeps the comments of a value it replaces.
+func (n *Node) SetText(text string, keys ...string) {
+	old := n.Get(keys...).raw
+	n.Set(text, keys...)
+	if at := n.Get(keys...).raw; old != nil && at != nil {
+		at.HeadComment, at.LineComment, at.FootComment = old.HeadComment, old.LineComment, old.FootComment
+	}
+}
+
 // replace puts v where this value stands, and leaves the handle on v.
 func (n *Node) replace(v *yaml.Node) {
 	holders := []*yaml.Node{n.parent}

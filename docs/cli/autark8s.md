@@ -268,7 +268,7 @@ Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one con
 
 Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.
 
-In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it. No cluster is named `hosts`, the user all hosts send with.
+In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it. No cluster is named `hosts`, the user all hosts send with, or `clusters`, which is every cluster in `autark8s observability retention`.
 
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 
@@ -3039,9 +3039,154 @@ Say where the project's telemetry and its alerts go
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s observability retention](#autark8s-observability-retention)	 - Change how long telemetry is kept
 * [autark8s observability set](#autark8s-observability-set)	 - Send the project's telemetry to a cluster of it, or to an address
 * [autark8s observability slack](#autark8s-observability-slack)	 - Change which tenants' alerts go to Slack
 * [autark8s observability unset](#autark8s-observability-unset)	 - Stop sending the project's telemetry
+
+## autark8s observability retention
+
+Change how long telemetry is kept
+
+**Options**
+
+```text
+  -h, --help   help for retention
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry and its alerts go
+* [autark8s observability retention list](#autark8s-observability-retention-list)	 - Show how long each tenant's signals are kept, and who says so
+* [autark8s observability retention set](#autark8s-observability-retention-set)	 - State how long signals are kept
+* [autark8s observability retention unset](#autark8s-observability-retention-unset)	 - Take out how long signals are kept
+
+## autark8s observability retention list
+
+Show how long each tenant's signals are kept, and who says so
+
+**Synopsis**
+
+Shows how long each signal of every cluster and of the hosts is kept, or of one of them, and who states it: the `cluster` in its topology file, the `project` in `autark8s.yaml`, or else the `platform`. The line `clusters` has the periods of every tenant without its own, such as a writer from another project.
+
+It shows what the project's files state. A patch of your own of Mimir, Loki or Tempo that sets a period wins over that, and is not shown. `autark8s check` names the files of an LGTM that do not follow yet. The command reads no cluster, and changes nothing.
+
+```text
+autark8s observability retention list [scope] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability retention list
+  autark8s observability retention list ci
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability retention](#autark8s-observability-retention)	 - Change how long telemetry is kept
+
+## autark8s observability retention set
+
+State how long signals are kept
+
+**Synopsis**
+
+States how long LGTM keeps the signals: in `observability.retention` of `autark8s.yaml` for `clusters` and `hosts`, and in `telemetry.retention` of its topology file for one cluster, whose comments and layout may change. The scope is `clusters` for every cluster of the project, `hosts` for its hosts, or the name of one cluster, whose own periods win over those of `clusters`. The signals are `metrics`, `logs`, `audit` and `traces`; the hosts have no traces.
+
+A period is a Prometheus duration of `24h` or more, such as `48h`, `30d`, `4w` or `1y`. The scope's other periods stay. A period the scope states already is named and left. When one can't be set, none is.
+
+It also writes the files that follow for every cluster of the project that runs LGTM, and nothing else `autark8s cluster sync` would bring. Where none runs it, the command says that the periods have no effect yet.
+
+A period that becomes shorter is named first: once the change has reached the cluster, what is older is deleted for good. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s observability retention set <scope> <signal>=<period>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability retention set clusters metrics=60d traces=4w
+  autark8s observability retention set hosts logs=2y
+  autark8s observability retention set ci logs=14d --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for set
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability retention](#autark8s-observability-retention)	 - Change how long telemetry is kept
+
+## autark8s observability retention unset
+
+Take out how long signals are kept
+
+**Synopsis**
+
+Takes the periods the scope states for the signals out, so that the next one holds: for one cluster that of `clusters`, and otherwise the platform's. The scope is `clusters` for every cluster of the project, `hosts` for its hosts, or the name of one cluster, whose own periods win over those of `clusters`. The signals are `metrics`, `logs`, `audit` and `traces`; the hosts have no traces.
+
+A signal the scope states no period for is named and left.
+
+It also writes the files that follow for every cluster of the project that runs LGTM, and nothing else `autark8s cluster sync` would bring. Where none runs it, the command says that the periods have no effect yet.
+
+A period that becomes shorter is named first: once the change has reached the cluster, what is older is deleted for good. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s observability retention unset <scope> <signal>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability retention unset ci logs
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for unset
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability retention](#autark8s-observability-retention)	 - Change how long telemetry is kept
 
 ## autark8s observability set
 

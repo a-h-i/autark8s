@@ -54,7 +54,7 @@ Each app gets a folder of starter files under `kubernetes/<cluster>/apps/`. They
 
 In `topology/clusters/<cluster>.yaml`, set `user_namespaces: true` on the `runners` pool, and run `autark8s cluster sync <cluster>`. Without it no runner and no BuildKit starts ([User namespaces](#user-namespaces)).
 
-**Its telemetry** is kept as long as any other cluster's. Runners write many logs that nobody reads after a few weeks, so you may state [shorter periods](../project/topology.md#telemetryretention-how-long-a-clusters-signals-are-kept) for this cluster, such as `retention: { metrics: 14d, logs: 14d }`.
+**Its telemetry** is kept as long as any other cluster's. Runners write many logs that nobody reads after a few weeks, so you may state [shorter periods](../project/topology.md#telemetryretention-how-long-a-clusters-signals-are-kept) for this cluster, with `autark8s observability retention set <cluster> metrics=14d logs=14d`.
 
 ### Runner sets
 

@@ -292,6 +292,18 @@ How long telemetry is kept is a fact of the project, per tenant and per signal: 
 - **Rule: a period is a Prometheus duration of `24h` or more,** which `autark8s check` and every command that derives files hold. Loki does not start with a shorter rule for the audit stream. None means forever: zero does in Mimir and Loki, but in Tempo it deletes every finished block.
 - **Choice: a period that becomes shorter gets a line, not a refusal.** The command names the tenant, the signal and both periods, and says that older data goes for good once the change reaches the cluster. To cut data is a valid thing to want, and a refusal would stop every script that syncs. Loki, too, applies a shorter period to what it already has.
 
+### Stated by command
+
+`autark8s observability retention set|unset <scope>` changes the setting and every LGTM's derived folder in one run, and `list` shows each tenant's periods and who states them.
+
+- **Choice: one command with a scope, not a second one under `cluster`.** `clusters` and `hosts` are `observability.retention` in `autark8s.yaml`, and any other scope is a cluster's own `telemetry.retention`. So `cluster add` refuses the name `clusters`. For a cluster that has it already, the word still means all clusters: its own periods are an edit by hand, and `list` does not show them.
+- **Choice: it writes the setting and the derived folders, and nothing else a sync would bring,** such as a password. A project can be far behind a sync, and a change of a period should not carry that along.
+- **What a sync would refuse beside a person's patch is refused before the setting is written.** The project would otherwise hold a period that stops every later sync.
+- **Choice: a cluster's period equal to the one it has anyway is still written.** It holds when the project's changes.
+- **Where no cluster runs LGTM the setting is written alone,** and the command says it has no effect.
+- **`unset` leaves no empty section behind.** A signal that states no period, or the one given already, is named and left.
+- **`list` shows what the project states.** It looks at neither a person's own patch, which wins, nor the derived folders, which `autark8s check` compares. Its row `clusters` is every tenant without a period of its own, such as a writer from another project.
+
 ### From the project to the stores
 
 ```mermaid

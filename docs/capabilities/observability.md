@@ -54,7 +54,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 - **The audit log has a queue of its own,** the API server's on a control plane and SELinux's on a host, so it goes on while other logs wait. It still stops in two cases, and what is rotated away meanwhile is lost:
   - while the ingest is down, as all logs do;
   - while the tenant is over its limit, if the audit log is itself a new stream to Loki: that of a new control plane or host, or one that sent nothing for about half an hour.
-- **How long each signal is kept** is stated in the project, for the clusters, for the hosts and for one cluster: [`observability.retention`](../project/settings.md#observabilityretention).
+- **How long each signal is kept** is stated in the project, for the clusters, for the hosts and for one cluster: [`observability.retention`](../project/settings.md#observabilityretention). `autark8s observability retention set` changes it, and `autark8s observability retention list` shows it for every tenant.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
   ```yaml
@@ -187,7 +187,7 @@ autark8s cluster sync <cluster>
   ```
 
 - **`autark8s check` fails** on a cluster that sends to the project's own ingest and has no password.
-- **No cluster is named `hosts`:** it is the user of all hosts.
+- **No new cluster is named `hosts` or `clusters`:** the one is the user of all hosts, the other every cluster in `autark8s observability retention`.
 - **What it sends** is what its topology file lists in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends). `autark8s cluster add` writes `metrics`, `logs` and `audit`; add `traces` for a cluster whose apps send them, with `autark8s cluster signal add <cluster> traces`. `autark8s cluster signal remove` takes a signal out, and `autark8s cluster signal list` shows what each cluster sends, or why it sends nothing.
 - **Without its last signal** a cluster runs no Alloy, its alert rules are no longer synced, and it is no tenant any more. On the ingest's own cluster that goes for the hosts' alert rules too.
 - **An addition of the cluster's own,** such as a `metrics-drop.alloy`, goes in its `controllers/kustomization.yaml` and applies over what sync writes. Take it out before you take the cluster's Alloy away, and a `traces-drop.alloy` before you remove `traces`: the commands stop and name it. They see a traces filter in a file of the cluster's own; `autark8s check` finds the rest, such as one in a patch.

@@ -15,8 +15,12 @@ import (
 	"github.com/prometheus/common/model"
 )
 
-// HostsTenant is the tenant of the hosts together.
-const HostsTenant = "hosts"
+const (
+	// HostsTenant is the tenant of the hosts together.
+	HostsTenant = "hosts"
+	// AllClusters stands for every cluster of the project where a period is stated, and is no tenant.
+	AllClusters = "clusters"
+)
 
 // Retention is how long signals are kept, by signal, each period as a person wrote it.
 type Retention map[string]string
@@ -25,6 +29,11 @@ const (
 	shortestPeriod = 24 * time.Hour
 	periodRule     = "a period is a Prometheus duration of 24h or more, such as 30d, 48h or 1y"
 )
+
+// HostSignals are the signals of the hosts, which send no traces.
+func HostSignals() []string {
+	return slices.DeleteFunc(SignalNames(), func(s string) bool { return s == "traces" })
+}
 
 // Period reads a period, and refuses one that no store can keep.
 func Period(text string) (time.Duration, error) {
@@ -88,11 +97,10 @@ func ProjectRetention(observability any) (clusters, hosts Retention, err error) 
 	}
 	for _, name := range slices.Sorted(maps.Keys(whom)) {
 		switch name {
-		case "clusters":
+		case AllClusters:
 			clusters, err = parseRetention(key+".clusters", whom[name], signals)
 		case HostsTenant:
-			withoutTraces := slices.DeleteFunc(slices.Clone(signals), func(s string) bool { return s == "traces" })
-			hosts, err = parseRetention(key+".hosts", whom[name], withoutTraces)
+			hosts, err = parseRetention(key+".hosts", whom[name], HostSignals())
 		default:
 			err = fmt.Errorf("%s.%s: unknown setting; state clusters or hosts, or a cluster's own periods as telemetry.retention in its topology file", key, name)
 		}
