@@ -1,8 +1,8 @@
 # Design
 
-Status: draft
+Status: approved 2027-01-01
 
-What is marked **proposed** waits for a yes in [questions.md](questions.md). The rest is [decided](decisions.md).
+Why it is so, and what was rejected, is in [decisions.md](decisions.md).
 
 ## Goals
 
@@ -24,14 +24,14 @@ A command asks the facade. It never names a check or calls the runner.
 ## The runner
 
 - **Limit:** as many checks and builds at once as the machine has threads, and at least 4. Only three checks download by themselves, so one place is always free for the others.
-- **A semaphore, not `errgroup`** (proposed): a check takes its place after its input is ready, so waiting for a download costs no place. It is the buffered channel the builds use today, shared by both, so there is no new dependency.
-- **Inputs are prepared once, and only when a chosen check reads them** (proposed). There are two: a cluster's tree, which needs the platform's release, and what kustomize builds of it. Eight checks read them. The others start at once.
-- **Three results** (proposed): `PASS`, `FAIL` and `NOT RUN`, the last with its reason. `NOT RUN` makes the command fail, as `FAIL` does.
+- **A semaphore, not `errgroup`**: a check takes its place after its input is ready, so waiting for a download costs no place. It is the buffered channel the builds use today, shared by both, so there is no new dependency.
+- **Inputs are prepared once, and only when a chosen check reads them**. There are two: a cluster's tree, which needs the platform's release, and what kustomize builds of it. Eight checks read them. The others start at once.
+- **Three results**: `PASS`, `FAIL` and `NOT RUN`, the last with its reason. `NOT RUN` makes the command fail, as `FAIL` does.
   - **A check still looks at what is there,** such as the other clusters. When it passes and one of its inputs was missing, the runner makes that `NOT RUN`. A `FAIL` stays a `FAIL`.
   - **A fault in the project is a `FAIL` of `kustomize`,** as today: a folder that does not build, a release with a bad signature. What could not be fetched is no fault, so `kustomize` is then `NOT RUN` too.
   - **In doubt it is a `FAIL`.**
-- **What is printed** (proposed): a line for each check as it ends, then the findings in name order, then the summary. After Ctrl-C the lines already printed stay, and the findings of the checks that ended follow.
-- **When nothing was printed for 10 s,** the collector names the checks still running, on stderr (proposed). It covers every wait and retry, also those inside a tool, which we can't see.
+- **What is printed**: a line for each check as it ends, then the findings in name order, then the summary. After Ctrl-C the lines already printed stay, and the findings of the checks that ended follow.
+- **When nothing was printed for 10 s,** the collector names the checks still running, on stderr. It covers every wait and retry, also those inside a tool, which we can't see.
 
 ```text
 PASS topology-schema
@@ -46,9 +46,9 @@ autark8s: 1 of 25 checks failed: host-capacity; 1 not run: kustomize
 
 ## The downloads
 
-Four of the six already retry, so we add a retry only to the two that do not. The numbers are **proposed**; what each rests on is in [findings.md](findings.md#downloads).
+Four of the six already retry, so we add a retry only to the two that do not. What each number rests on is in [findings.md](findings.md#downloads).
 
-| Download                             | Retry belongs to                                    | Time limit today            | Proposed                                    |
+| Download                             | Retry belongs to                                    | Time limit today            | New time limit                              |
 | ------------------------------------ | --------------------------------------------------- | --------------------------- | ------------------------------------------- |
 | A release tag's commit, GitHub's API | **Us:** there is none today                         | None                        | 10 s an attempt, 3 attempts, 45 s in all    |
 | The release's signature              | `cosign`: 3 attempts a request                      | 3 min, its default          | `--timeout 1m`                              |
@@ -77,10 +77,11 @@ Each is one pull request. 1 stands alone, and 3 builds on 2.
      | A host's core is exclusive and shared                          | this cluster has a VM there                     | that host                                          |
      | A VM's disk is in a pool its host does not have                | it is this cluster's VM                         | that host                                          |
      | A cluster has VMs on two hosts and is on no vSwitch            | it is this cluster                              | one of those hosts                                 |
-     | Two hosts have one `libvirt_uri` (proposed)                    | this cluster lists one of them                  | one of them                                        |
-     | Two clusters have exclusive VMs on one host (proposed)         | this cluster is one of them                     | that host                                          |
+     | Two hosts have one `libvirt_uri`                               | this cluster lists one of them                  | one of them                                        |
+     | Two clusters have exclusive VMs on one host                    | this cluster is one of them                     | that host                                          |
 
    - **Pages corrected:** [topology.md](../../../docs/project/topology.md) ("Rules the module checks" and "Rules the checks enforce"), [hosts.md](../../hosts.md) (the row on cores) and [add-a-host-to-a-cluster.md](../../../docs/runbooks/add-a-host-to-a-cluster.md). OpenTofu keeps its own rules as the last guard.
+   - **Release note:** it says what a project may have to change before its next sync: where two clusters have exclusive VMs on one host, set those of one cluster to `cpu_pool: shared`; where two hosts have one `libvirt_uri`, give each its own.
    - **Shown by:** [its scenarios](iterations/1-topology-rules-scenarios.md).
    - **Watch:**
      - It starts from #2254, which changes the same function.

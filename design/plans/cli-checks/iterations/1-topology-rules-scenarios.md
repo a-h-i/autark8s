@@ -1,21 +1,21 @@
 # Iteration 1: topology rules, scenarios
 
-Status: draft
+Status: approved 2027-01-01
 
 ```text
 Scenario: check names a topology fault that only OpenTofu found before
   Given a project with one of these faults:
- | a cluster has more exclusive vCPUs on a host than it has exclusive cores |
- | a host lists a core as both exclusive and shared |
- | a VM's system disk or data disk is in a pool its host does not have |
- | a cluster has VMs on two hosts and is on no vSwitch |
- | two hosts have the same libvirt_uri |
- | two clusters have exclusive VMs on one host |
+    | a cluster has more exclusive vCPUs on a host than it has exclusive cores |
+    | a host lists a core as both exclusive and shared |
+    | a VM's system disk or data disk is in a pool its host does not have |
+    | a cluster has VMs on two hosts and is on no vSwitch |
+    | two hosts have the same libvirt_uri |
+    | two clusters have exclusive VMs on one host |
   When the operator runs `autark8s check`
   Then it fails, and names the file, the fault and what is involved
 ```
 
-**Gives an adopter:** the fault while they edit, and not at the plan. The last two are found nowhere today, and wait for questions [1 and 2](../questions.md).
+**Gives an adopter:** the fault while they edit, and not at the plan. The last two are found nowhere today.
 
 ```text
 Scenario: cluster sync stops before it changes anything
