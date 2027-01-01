@@ -182,6 +182,117 @@ func TestASetWithOneProxiedRecordIsListedAsProxied(t *testing.T) {
 	wantSet(t, c.listed(t, "www.example.com", "A"), set("www", "A", 300, "192.0.2.1", "192.0.2.2"))
 }
 
+func TestAChangeThatEndsTheProxyingOfWhatStaysIsRefused(t *testing.T) {
+	proxied := fakeRecord{Name: "www.example.com", Type: "A", Content: "192.0.2.1", Proxied: true}
+	for name, tc := range map[string]struct {
+		stays  fakeRecord
+		change *adiv1.Change
+	}{
+		"in one set": {
+			fakeRecord{Name: "www.example.com", Type: "A", Content: "192.0.2.2"},
+			update(set("www", "A", 300, "192.0.2.1", "192.0.2.2"), set("www", "A", 300, "192.0.2.2")),
+		},
+		"across A and AAAA": {fakeRecord{Name: "www.example.com", Type: "AAAA", Content: "2001:db8::1"}, remove(set("www", "A", 300, "192.0.2.1"))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCloud(testZone)
+			c.put(proxied)
+			c.put(tc.stays)
+			wantError(t, c.apply(t, tc.change), sdk.Conflict, false, "proxy them or delete them at Cloudflare first")
+			if len(c.batches) > 0 {
+				t.Errorf("sent %+v", c.batches)
+			}
+		})
+	}
+}
+
+func TestAnAAAAThatJoinsAProxiedAIsProxied(t *testing.T) {
+	c := newCloud(testZone)
+	c.put(fakeRecord{Name: "www.example.com", Type: "A", Content: "192.0.2.1", Proxied: true})
+	c.put(fakeRecord{Name: "www.example.com", Type: "TXT", Content: `"x"`, TTL: 60})
+	for _, change := range []*adiv1.Change{create(set("www", "AAAA", 300, "2001:db8::1")), remove(set("www", "A", 300, "192.0.2.1"))} {
+		if err := c.apply(t, change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := c.get("www.example.com", "AAAA"); len(left) != 1 || !left[0].Proxied {
+		t.Errorf("the zone holds %+v", left)
+	}
+	wantSet(t, c.listed(t, "www.example.com", "TXT"), set("www", "TXT", 60, "x"))
+}
+
+func TestReplacingAMixedSetKeepsItsProxiedRecord(t *testing.T) {
+	c := newCloud(testZone)
+	c.put(fakeRecord{Name: "www.example.com", Type: "A", Content: "192.0.2.1"})
+	c.put(fakeRecord{Name: "www.example.com", Type: "A", Content: "192.0.2.2", Proxied: true})
+	if err := c.apply(t, update(set("www", "A", 300, "192.0.2.1", "192.0.2.2"), set("www", "A", 300, "192.0.2.3"))); err != nil {
+		t.Fatal(err)
+	}
+	if left := c.get("www.example.com", "A"); len(left) != 1 || !left[0].Proxied || left[0].Content != "192.0.2.3" {
+		t.Errorf("the zone holds %+v", left)
+	}
+}
+
+func TestAnIncompleteListChangesNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path   string
+		answer func(*cloud) *http.Response
+		code   sdk.Code
+	}{
+		"no records":         {"/dns_records", func(*cloud) *http.Response { return accept(nil, 1) }, sdk.Internal},
+		"fewer than counted": {"/dns_records", func(*cloud) *http.Response { return accept([]any{}, 1) }, sdk.Unavailable},
+		"no count": {"/dns_records", func(*cloud) *http.Response {
+			return answer(http.StatusOK, map[string]any{"success": true, "result": []any{}})
+		}, sdk.Internal},
+		"another zone": {"/zones", func(c *cloud) *http.Response { return accept([]zone{{ID: c.zones[0].id, Name: testZone}}, 2) }, sdk.Unavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCloud(testZone)
+			c.put(fakeRecord{Name: "www.example.com", Type: "A", Content: "192.0.2.1"})
+			c.refuse = func(r *http.Request) *http.Response {
+				if strings.HasSuffix(r.URL.Path, tc.path) {
+					return tc.answer(c)
+				}
+				return nil
+			}
+			wantError(t, c.apply(t, create(set("www", "A", 300, "192.0.2.2"))), tc.code, tc.code == sdk.Unavailable, "")
+			if len(c.batches) > 0 {
+				t.Errorf("sent %+v", c.batches)
+			}
+		})
+	}
+}
+
+func TestATextThatIsNotWholeStringsMatchesNoChange(t *testing.T) {
+	for _, content := range []string{`"safe"other`, `"safe`, `safe"`, `"safe\`, `"safe\999"`, `"safe\1"`} {
+		c := newCloud(testZone)
+		c.put(fakeRecord{Name: "a.example.com", Type: "TXT", Content: content})
+		wantSet(t, c.listed(t, "a.example.com", "TXT"), set("a", "TXT", 300))
+		wantError(t, c.apply(t, remove(set("a", "TXT", 300, "safe"))), sdk.Conflict, false, "can't express")
+	}
+}
+
+func TestAnUnreadableAnswerToABatchIsTriedAgain(t *testing.T) {
+	for _, body := range []string{`{"success":`, `{}`, `<html>`} {
+		c := newCloud(testZone)
+		c.refuse = func(r *http.Request) *http.Response {
+			if r.Method == http.MethodPost {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}
+			}
+			return nil
+		}
+		wantError(t, c.apply(t, create(set("a", "A", 300, "192.0.2.1"))), sdk.Unavailable, true, "")
+	}
+}
+
+func TestARateLimitKeepsItsDelayWithoutItsBody(t *testing.T) {
+	c := newCloud(testZone)
+	c.refuse = func(*http.Request) *http.Response {
+		return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"240"}}, Body: io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))}
+	}
+	wantError(t, c.apply(t, create(set("a", "A", 300, "192.0.2.1"))), sdk.Unavailable, true, "240 seconds")
+}
+
 func TestTheAutomaticTTLIsListedAsItsSeconds(t *testing.T) {
 	c := newCloud(testZone)
 	c.put(fakeRecord{Name: "a.example.com", Type: "TXT", Content: `"x"`, TTL: auto})

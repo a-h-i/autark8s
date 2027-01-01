@@ -100,7 +100,8 @@ func openProvider(t *testing.T, d sdk.Driver, token string) *provider {
 // isTests says whether a live run makes a record such as this one.
 func isTests(r record, zone string) bool {
 	if r.Name == zone {
-		return r.Type == "TXT" && unquote(r.Content) == "adi-conformance"
+		text, _ := unquote(r.Content)
+		return r.Type == "TXT" && text == "adi-conformance"
 	}
 	label := strings.TrimSuffix(r.Name, "."+zone)
 	ours := slices.ContainsFunc(strings.Split(label, "."), func(part string) bool { return strings.HasPrefix(part, "adi-") })

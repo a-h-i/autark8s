@@ -111,15 +111,16 @@ It writes and deletes records in the zone it is given: use a zone nothing else d
 ### Cloudflare
 
 - **It finds a zone by its name,** which takes `Zone Read`, and refuses two with the same one, in two accounts.
-- **Each operation reads the whole zone.** A change of records takes three calls of Cloudflare's API, and a list two.
+- **Each operation finds the zone and reads the whole of it.** It fails when Cloudflare lists fewer records than it counts.
 - **A batch is one call,** made as a whole or not at all. Cloudflare's name servers get its records one by one.
 - **Cloudflare has no conditional write.** The driver reads the zone and then writes, so a change by someone else between the two can be overwritten. When Cloudflare refuses the batch because of it, the driver fails with a conflict that may be tried again.
-- **It changes a record rather than replacing it,** so the record keeps its proxy status, comment, tags and settings. Cloudflare treats a set as proxied when one of its records is, so a record that joins such a set is proxied too. Any other new record is not.
+- **It changes a record rather than replacing it,** so the record keeps its proxy status, comment, tags and settings. Cloudflare treats the A and AAAA records of a name as proxied when one of them is, so a record that joins them is proxied too. Any other new record is not.
+- **A change that takes the last proxied record of a name** and leaves DNS-only ones is refused with a conflict: they would become public. Proxy or delete those at Cloudflare first.
 - **A proxied record is listed with its own values,** not Cloudflare's addresses, and a flattened CNAME as the CNAME it is.
 - **The TTL Auto is listed as 300,** which is what it means. A proxied set takes no other.
-- **A record that Cloudflare locks,** such as Email Routing's, is listed with no values, and no change touches it.
+- **A record that Cloudflare marks as locked,** such as Email Routing's, is listed with no values, and no change touches it. So is a TXT record whose content is not whole quoted strings. Without the mark, Cloudflare itself refuses the change.
 - **It writes the types the schema names,** and lists the others.
-- **A full zone fails with internal,** and the message gives the cause. Cloudflare's rate limit blocks a user for 5 minutes, so the driver doesn't wait: it fails with unavailable and says when to try again.
+- **A full zone fails with internal,** and the message gives the cause. Cloudflare's rate limit blocks a user for 5 minutes, so the driver doesn't wait: it fails with unavailable, and says when to try again if Cloudflare does.
 
 ### Google Cloud DNS
 

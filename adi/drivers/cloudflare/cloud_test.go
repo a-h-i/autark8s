@@ -109,8 +109,8 @@ func refuseWith(status, code int, message string) *http.Response {
 	return answer(status, map[string]any{"success": false, "errors": []map[string]any{{"code": code, "message": message}}, "messages": []any{}, "result": nil})
 }
 
-func accept(result any, pages int) *http.Response {
-	return answer(http.StatusOK, map[string]any{"success": true, "errors": []any{}, "messages": []any{}, "result": result, "result_info": map[string]any{"total_pages": pages}})
+func accept(result any, total int) *http.Response {
+	return answer(http.StatusOK, map[string]any{"success": true, "errors": []any{}, "messages": []any{}, "result": result, "result_info": map[string]any{"total_count": total}})
 }
 
 func (c *cloud) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -137,7 +137,7 @@ func (c *cloud) RoundTrip(request *http.Request) (*http.Response, error) {
 				found = append(found, zone{ID: z.id, Name: z.name})
 			}
 		}
-		return accept(found, 1), nil
+		return accept(found, len(found)), nil
 	}
 	for _, z := range c.zones {
 		switch request.Method + " " + path {
@@ -160,9 +160,9 @@ func (c *cloud) list(z *fakeZone, page, size string) *http.Response {
 	most = min(most, c.page)
 	pages := slices.Collect(slices.Chunk(z.records, most))
 	if number > len(pages) {
-		return accept([]any{}, len(pages))
+		return accept([]any{}, len(z.records))
 	}
-	return accept(pages[number-1], len(pages))
+	return accept(pages[number-1], len(z.records))
 }
 
 func (c *cloud) batch(z *fakeZone, text []byte) *http.Response {
@@ -258,8 +258,12 @@ func check(z *fakeZone, all []*fakeRecord, r *fakeRecord) *http.Response {
 	case "SRV":
 		r.Content = "0\t0\tsee.data"
 	case "TXT":
+		text, whole := unquote(r.Content)
+		if !whole {
+			return refuseWith(http.StatusBadRequest, 9000, "TXT content is invalid.")
+		}
 		var parts []string
-		for part := range slices.Chunk([]byte(unquote(r.Content)), 255) {
+		for part := range slices.Chunk([]byte(text), 255) {
 			parts = append(parts, quote(string(part)))
 		}
 		r.Content = strings.Join(parts, " ")

@@ -85,16 +85,18 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 type key struct{ name, kind string }
 
 // holding is the set under one name and type, and its records as Cloudflare has them. Cloudflare treats the whole set as
-// proxied when one record is.
+// proxied when one record is, and A and AAAA at one name as one set.
 type holding struct {
 	set     *adiv1.RecordSet
 	records []record
 	// values are the records' own, in their order.
 	values          []string
 	proxied, locked bool
+	// unreadable says that a value is not one the schema has.
+	unreadable bool
 }
 
-// held reads a zone. A set with a locked record, or with a text that is not UTF-8, has no values.
+// held reads a zone. A set with a locked record, or with a text that is not UTF-8 or not whole strings, has no values.
 func (p *provider) held(ctx context.Context, z zone) (map[key]*holding, error) {
 	records, err := p.api.list(ctx, z)
 	if err != nil {
@@ -108,19 +110,29 @@ func (p *provider) held(ctx context.Context, z zone) (map[key]*holding, error) {
 			h = &holding{set: &adiv1.RecordSet{Name: k.name, Type: k.kind, Ttl: ttlOf(r)}}
 			held[k] = h
 		}
-		h.records, h.values = append(h.records, r), append(h.values, valueOf(r))
+		value, readable := valueOf(r)
+		h.records, h.values = append(h.records, r), append(h.values, value)
+		h.unreadable = h.unreadable || !readable || !utf8.ValidString(value)
 		h.set.Ttl = min(h.set.Ttl, ttlOf(r))
 		h.proxied, h.locked = h.proxied || r.Proxied, h.locked || r.Meta.ReadOnly
 	}
-	for _, h := range held {
+	for k, h := range held {
+		h.proxied = h.proxied || besideProxied(held, k)
 		if h.proxied {
 			h.set.Ttl = autoTTL
 		}
-		if !h.locked && !slices.ContainsFunc(h.values, func(value string) bool { return !utf8.ValidString(value) }) {
+		if !h.locked && !h.unreadable {
 			h.set.Values = h.values
 		}
 	}
 	return held, nil
+}
+
+// besideProxied says whether a set is the A or the AAAA set of a name whose other one is proxied.
+func besideProxied(held map[key]*holding, k key) bool {
+	other, isAddress := map[string]string{"A": "AAAA", "AAAA": "A"}[k.kind]
+	beside := held[key{k.name, other}]
+	return isAddress && beside != nil && beside.proxied
 }
 
 func ttlOf(r record) uint32 {
@@ -139,9 +151,10 @@ func (p *provider) plan(ctx context.Context, z zone, changes []*adiv1.Change) (b
 	var planned batch
 	for _, change := range changes {
 		target := sdk.Target(change)
-		current := held[key{target.GetName(), target.GetType()}]
+		k := key{target.GetName(), target.GetType()}
+		current := held[k]
 		if current == nil {
-			current = &holding{}
+			current = &holding{proxied: besideProxied(held, k)}
 		}
 		step, err := sdk.Decide(current.set, change)
 		switch {
@@ -159,7 +172,36 @@ func (p *provider) plan(ctx context.Context, z zone, changes []*adiv1.Change) (b
 			}
 		}
 	}
-	return planned, nil
+	return planned, planned.keepsProxying(held)
+}
+
+// keepsProxying fails when a batch takes the last proxied record of a name and leaves others, which would become public.
+func (b batch) keepsProxying(held map[key]*holding) error {
+	deleted := map[string]bool{}
+	for _, d := range b.Deletes {
+		deleted[d.ID] = true
+	}
+	proxied := map[string]bool{}
+	for _, p := range b.Posts {
+		proxied[p.Name] = proxied[p.Name] || p.Proxied
+	}
+	public := map[string]bool{}
+	for k, h := range held {
+		if !h.proxied {
+			continue
+		}
+		for _, r := range h.records {
+			if !deleted[r.ID] {
+				proxied[k.name], public[k.name] = proxied[k.name] || r.Proxied, public[k.name] || !r.Proxied
+			}
+		}
+	}
+	for name := range public {
+		if public[name] && !proxied[name] {
+			return sdk.Errorf(sdk.Conflict, "the change takes the last proxied record of %s, and would make public the DNS-only ones that stay: proxy them or delete them at Cloudflare first", name)
+		}
+	}
+	return nil
 }
 
 // put makes a set what is wanted. It changes the records there are before it makes or deletes any, as a record keeps its
@@ -184,6 +226,16 @@ func (b *batch) put(current *holding, want *adiv1.RecordSet) error {
 			b.Patches = append(b.Patches, patch{ID: r.ID, TTL: want.GetTtl()})
 		}
 	}
+	// A proxied record is changed before a DNS-only one, so that it is not the one deleted.
+	slices.SortStableFunc(spare, func(a, b record) int {
+		switch {
+		case a.Proxied == b.Proxied:
+			return 0
+		case a.Proxied:
+			return -1
+		}
+		return 1
+	})
 	for i, value := range missing {
 		written, err := contentOf(want.GetType(), value)
 		if err != nil {
@@ -211,30 +263,31 @@ func (b *batch) put(current *holding, want *adiv1.RecordSet) error {
 }
 
 // valueOf gives a record's value in the schema's form, or as Cloudflare writes it when the driver can't read it.
-func valueOf(r record) string {
+// A text that is not whole strings is not readable.
+func valueOf(r record) (value string, readable bool) {
 	switch r.Type {
 	case "A", "AAAA":
 		if address, err := netip.ParseAddr(r.Content); err == nil {
-			return address.String()
+			return address.String(), true
 		}
 	case "CNAME", "NS", "PTR":
-		return host(r.Content)
+		return host(r.Content), true
 	case "MX":
-		return fmt.Sprintf("%d %s", r.Priority, host(r.Content))
+		return fmt.Sprintf("%d %s", r.Priority, host(r.Content)), true
 	case "SRV":
 		var parts srvData
 		if err := json.Unmarshal(r.Data, &parts); err == nil {
-			return fmt.Sprintf("%d %d %d %s", parts.Priority, parts.Weight, parts.Port, host(parts.Target))
+			return fmt.Sprintf("%d %d %d %s", parts.Priority, parts.Weight, parts.Port, host(parts.Target)), true
 		}
 	case "CAA":
 		var parts caaData
 		if err := json.Unmarshal(r.Data, &parts); err == nil {
-			return fmt.Sprintf(`%d %s "%s"`, parts.Flags, strings.ToLower(parts.Tag), parts.Value)
+			return fmt.Sprintf(`%d %s "%s"`, parts.Flags, strings.ToLower(parts.Tag), parts.Value), true
 		}
 	case "TXT":
 		return unquote(r.Content)
 	}
-	return r.Content
+	return r.Content, true
 }
 
 // contentOf writes a value in the schema's form, which the SDK has checked, as Cloudflare takes it.
@@ -267,32 +320,39 @@ func host(name string) string {
 	return strings.ToLower(strings.TrimSuffix(name, "."))
 }
 
-// unquote joins the quoted strings of a TXT record's content. A content with no quotes is the text itself.
-func unquote(raw string) string {
-	if !strings.HasPrefix(raw, `"`) {
-		return raw
+// unquote joins the quoted strings of a TXT record's content. A content with no quotes is the text itself. It fails on
+// anything else between or after the strings, and on a string or an escape that does not end.
+func unquote(raw string) (text string, whole bool) {
+	if !strings.Contains(raw, `"`) {
+		return raw, true
 	}
-	var text strings.Builder
+	var joined strings.Builder
 	quoted := false
 	for i := 0; i < len(raw); i++ {
-		switch char := raw[i]; {
+		char := raw[i]
+		switch {
 		case char == '"':
 			quoted = !quoted
-		case char == '\\' && i+1 < len(raw):
+		case !quoted && char != ' ' && char != '\t':
+			return "", false
+		case !quoted:
+		case char != '\\':
+			joined.WriteByte(char)
+		case i+1 < len(raw) && (raw[i+1] < '0' || raw[i+1] > '9'):
 			i++
-			if i+3 <= len(raw) {
-				if code, err := strconv.ParseUint(raw[i:i+3], 10, 8); err == nil {
-					text.WriteByte(byte(code))
-					i += 2
-					continue
-				}
+			joined.WriteByte(raw[i])
+		case i+3 < len(raw):
+			code, err := strconv.ParseUint(raw[i+1:i+4], 10, 8)
+			if err != nil {
+				return "", false
 			}
-			text.WriteByte(raw[i])
-		case quoted:
-			text.WriteByte(char)
+			joined.WriteByte(byte(code))
+			i += 3
+		default:
+			return "", false
 		}
 	}
-	return text.String()
+	return joined.String(), !quoted
 }
 
 // quote writes a text as one quoted string, in which \DDD is a byte in decimal. Cloudflare splits one that is too long.

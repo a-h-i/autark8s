@@ -237,11 +237,22 @@ spec:
   listeners: [{ name: http, port: 80, protocol: HTTP }]
 YAML
 kubectl -n web patch gateway web --subresource=status --type=merge -p '{"status": {"addresses": [{"type": "IPAddress", "value": "192.0.2.10"}]}}'
+# This cluster wants two names that a person and another cluster wrote, and is not to touch either.
+owner_of_other='"heritage=external-dns,external-dns/owner=other-main,external-dns/resource=httproute/web/other"'
+others_untouched() {
+  local host
+  for host in by-hand other; do
+    [[ $(records "$host.adi-main.test" A) == 192.0.2.99 ]] || fail "$host.adi-main.test, which external-dns doesn't own, is at $(records "$host.adi-main.test" A)"
+  done
+  [[ $(records by-hand.adi-main.test TXT) == "\"not external-dns's\"" ]] || fail "the person's text is $(records by-hand.adi-main.test TXT)"
+  [[ $(records _a-owner.other.adi-main.test TXT) == "$owner_of_other" ]] || fail "the other cluster's ownership record is $(records _a-owner.other.adi-main.test TXT)"
+  echo "ok: what a person and another cluster wrote in the zone is untouched, $1"
+}
+route by-hand by-hand.adi-main.test
+route other other.adi-main.test
 route apex adi-main.test
 route host www.adi-main.test
 route wildcard '*.apps.adi-main.test'
-route by-hand by-hand.adi-main.test
-route other other.adi-main.test
 for host in adi-main.test www.adi-main.test any.apps.adi-main.test; do
   eventually 90 "$host resolves" has_record "$host" A 192.0.2.10
 done
@@ -252,19 +263,15 @@ $got
 not at
 $want"
 echo "ok: the ownership records have the names the manifests set"
+others_untouched "while external-dns wants the names"
 kubectl -n web patch gateway web --subresource=status --type=merge -p '{"status": {"addresses": [{"type": "IPAddress", "value": "192.0.2.20"}]}}'
 eventually 90 "an update of the wildcard" has_record any.apps.adi-main.test A 192.0.2.20
 eventually 90 "an update of the apex" has_record adi-main.test A 192.0.2.20
+others_untouched "after an update"
 kubectl -n web delete httproute wildcard host by-hand other
 eventually 90 "the deleted wildcard is gone" no_record any.apps.adi-main.test A
 eventually 90 "the deleted wildcard's ownership record is gone" no_record _a-owner._wildcard.apps.adi-main.test TXT
-has_record by-hand.adi-main.test TXT "not external-dns" || fail "a record external-dns doesn't own is gone"
-# This cluster wanted both names, then no longer did.
-for host in by-hand.adi-main.test other.adi-main.test; do
-  has_record "$host" A 192.0.2.99 || fail "external-dns changed $host, which is a person's or another cluster's"
-done
-has_record _a-owner.other.adi-main.test TXT owner=other-main || fail "external-dns changed another cluster's ownership record"
-echo "ok: what a person and another cluster wrote in the zone stays"
+others_untouched "once external-dns no longer wants the names"
 
 step "A record the server refuses stops no other"
 route refused refused.adi-main.test
