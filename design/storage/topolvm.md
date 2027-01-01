@@ -52,7 +52,8 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
   - On its own Node, TopoLVM writes a finalizer and the annotations with the free space. The policy also refuses it the Node's spec, which holds the taints, and its owner references, which can get it deleted.
   - Labels stay open, so a TopoLVM that writes one keeps working. The cost: the service account can set any label on its own Node.
   - TopoLVM's controller keeps its write on every Node and LogicalVolume: it makes and removes the volumes of all nodes, and cleans up after a deleted one.
-  - The policies name the service account, so a changed `releaseName` or namespace changes them too.
+  - The policies name the service account, so a changed `releaseName` or namespace must update `matchConditions` in the policies too, or they stop matching.
+  - **Limits:** a node can still copy another volume's ID into its own `LogicalVolume` status, which can block growing or deleting that volume without granting data access. Reading `authentication.kubernetes.io/node-name` relies on pod-bound tokens (`ServiceAccountTokenPodNodeInfo`: default on in Kubernetes 1.30+, always on in 1.32+).
 - **TopoLVM's own storage classes are off.** Every class comes from `autark8s cluster sync`.
 - **A cluster runs TopoLVM exactly while a node has a data disk.** `autark8s cluster sync` lists it in the cluster's generated kustomization, `kubernetes/<cluster>/controllers/generated/`, and takes it out with the last disk.
   - Removing the last data disk from the topology says TopoLVM goes, so the command names the removal and makes it. When it can read the cluster, it lists the TopoLVM volumes still there, with a warning.
