@@ -67,6 +67,31 @@ def one_drive_and_a_used_one(tmp_path, monkeypatch):
     return server
 
 
+@pytest.mark.parametrize("settled, serial", [(0, "serial VMNEW0001"), (1, "serial unknown")])
+def test_a_drive_that_was_just_plugged_in_is_shown_once_udev_is_done_or_as_it_is_after_the_limit(
+    server, settled, serial
+):
+    whole, run, limits = dict(server.fake.udev["vdc"]), server.run, []
+    for key in ("ID_SERIAL_SHORT", "ID_SERIAL", "ID_MODEL"):
+        server.fake.udev["vdc"].pop(key, None)
+    server.fake._udevadm()
+
+    def udev_works(argv, **more):
+        if argv[:2] != ["udevadm", "settle"]:
+            return run(argv, **more)
+        limits.extend(argv[2:])
+        if settled == 0:
+            server.fake.udev["vdc"] = whole
+            server.fake._udevadm()
+        return settled, "", ""
+
+    server.run = udev_works
+    plan = server.plan()
+    assert limits == ["--timeout=30"]
+    assert plan["refusals"] == []
+    assert serial in plan["lines"][1]
+
+
 def test_scenario_1_it_shows_both_drives_what_is_erased_and_each_step(server):
     plan = server.plan()
     lines = plan["lines"]
