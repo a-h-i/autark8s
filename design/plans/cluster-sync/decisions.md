@@ -43,8 +43,9 @@
 
 ### Warnings come from the strategy, not from the command
 
-- **Decided (the maintainer, 2027-01-01):** warnings, information and errors are about the action, so a strategy returns them with its steps, and one view shows every plan.
+- **Decided (the maintainer, 2027-01-01):** warnings, information and errors are about the action, so a strategy returns each as a step that only says it, and one view shows every plan.
 - **Why:** each command that writes a cluster's files prints its own choice of them today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
+- **Rejected:** warnings as a second kind of value beside the steps. Every consumer would then handle two.
 
 ### The Git keys of Flux are part of a sync of a running cluster
 
