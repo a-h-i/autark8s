@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -35,6 +34,8 @@ import (
 type entry struct {
 	origin string
 	native func(context.Context, tool.Env) error
+	// adopter is a script of a folder in Options: what it reads is not known, so it waits for all there is.
+	adopter bool
 }
 
 // Options say which checks run. Folders add the checks of each folder to the embedded ones; Only runs only the named
@@ -112,39 +113,45 @@ func Start(ctx context.Context, env tool.Env, github release.GitHub, opts Option
 	}
 	r.env = env
 
-	reads := map[string]reading{}
-	var all reading
+	waits := map[string]bool{}
 	for _, name := range names {
 		item := files[name]
+		waits[name] = item.adopter || readsTrees(item)
 		if strings.HasPrefix(item.origin, "home/") {
 			item.origin = filepath.Join(work, item.origin)
 			files[name] = item
 		}
-		reads[name] = readingOf(item, checkHome)
-		all = max(all, reads[name])
 	}
-	var in inputs
+	var missing []string
 	prepared := make(chan struct{})
 	results := make(chan Result, len(names))
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer close(prepared)
-		in = r.prepare(ctx, all)
+		if slices.Contains(slices.Collect(maps.Values(waits)), true) {
+			missing = slices.Concat(r.layOutTrees(ctx), r.layOutBuilds(ctx))
+		}
 	})
 	for _, name := range names {
 		wg.Go(func() {
-			var missing []string
-			if reads[name] > nothing {
+			if waits[name] {
 				<-prepared
-				missing = in.missing(reads[name])
 			}
-			result := r.runOne(ctx, name, files[name], reads[name])
+			result := r.runOne(ctx, name, files[name], waits[name])
 			if ctx.Err() != nil {
 				return
 			}
-			if result.Verdict == Pass && len(missing) > 0 {
-				result = Result{Name: name, Verdict: NotRun, Missing: missing}
+			if files[name].adopter {
+				result.Missing = slices.Concat(missing, result.Missing)
 			}
+			if result.Verdict == Pass && len(result.Missing) > 0 {
+				result.Verdict = NotRun
+			}
+			if result.Verdict != NotRun {
+				result.Missing = nil
+			}
+			slices.Sort(result.Missing)
+			result.Missing = slices.Compact(result.Missing)
 			results <- result
 		})
 	}
@@ -197,7 +204,7 @@ func checks(folders []string) (map[string]entry, error) {
 			return nil, err
 		}
 		for _, name := range found {
-			if err := add(strings.TrimSuffix(name, ".sh"), entry{origin: filepath.Join(dir, name)}); err != nil {
+			if err := add(strings.TrimSuffix(name, ".sh"), entry{origin: filepath.Join(dir, name), adopter: true}); err != nil {
 				return nil, err
 			}
 		}
@@ -232,60 +239,14 @@ func layOutHome(dir string) error {
 	return os.WriteFile(filepath.Join(dir, "lib", "capacity.sh"), []byte(capacity.Script), 0o644)
 }
 
-// reading is how much of the clusters' trees a check reads: each level includes the one before.
-type reading int
-
-const (
-	nothing reading = iota
-	trees
-	builds
-)
-
-var sourcesFile = regexp.MustCompile(`(?m)(^|[;&{])\s*(source|\.)\s`)
-
-// readingOf finds what a script reads by the names in it. An adopter's script that sources a file may read all: the names can be in that file.
-func readingOf(item entry, checkHome string) reading {
-	if item.native != nil {
-		return nothing
-	}
-	script, err := os.ReadFile(item.origin)
-	has := func(name string) bool { return bytes.Contains(script, []byte(name)) }
-	embedded := strings.HasPrefix(item.origin, checkHome)
-	switch {
-	case err != nil:
-		return nothing // running it says why
-	case has("cluster_build") || has("CHECK_BUILDS") || !embedded && sourcesFile.Match(script):
-		return builds
-	case has("cluster_tree") || has("CHECK_TREES"):
-		return trees
-	}
-	return nothing
-}
-
-// inputs say what could not be prepared, each with its cluster or folder and the reason.
-type inputs struct{ trees, builds []string }
-
-func (in inputs) missing(reads reading) []string {
-	if reads == builds {
-		return slices.Concat(in.trees, in.builds)
-	}
-	return in.trees
-}
-
-// prepare lays out and builds as much as reads says, once for every check.
-func (r *runner) prepare(ctx context.Context, reads reading) inputs {
-	var in inputs
-	if reads >= trees {
-		in.trees = r.layOutTrees(ctx)
-	}
-	if reads >= builds {
-		in.builds = r.layOutBuilds(ctx)
-	}
-	return in
+// readsTrees says whether one of our checks calls a function of lib/lib.sh that reads the clusters' trees.
+func readsTrees(item entry) bool {
+	script, _ := home.FS.ReadFile(strings.TrimPrefix(item.origin, "home/")) // the native check has no script
+	return bytes.Contains(script, []byte("cluster_tree")) || bytes.Contains(script, []byte("cluster_build"))
 }
 
 // layOutTrees lays out, in trees/<cluster>, the tree Flux builds each cluster on Flux from, and returns why each missing
-// one is. A missing tree gets trees/<cluster>.err, which says why, and trees/<cluster>.unfetched when only its release
+// one is. A missing tree gets trees/<cluster>.err, which says the same, and trees/<cluster>.unfetched when only its release
 // did not arrive.
 func (r *runner) layOutTrees(ctx context.Context) []string {
 	var missing []string
@@ -295,12 +256,13 @@ func (r *runner) layOutTrees(ctx context.Context) []string {
 		if err == nil {
 			continue
 		}
-		err = errors.Join(err, os.RemoveAll(dir), os.WriteFile(dir+".err", []byte(err.Error()), 0o600))
+		err = errors.Join(err, os.RemoveAll(dir))
 		why := fmt.Sprintf("%s: its tree cannot be laid out: %v", cluster, err)
 		if _, silent := errors.AsType[release.Unreachable](err); silent {
 			why = fmt.Sprintf("the platform's release for %s could not be fetched: %v. Check the network, or try again later.", cluster, err)
 			_ = os.WriteFile(dir+".unfetched", nil, 0o600) // without it the kustomize check fails, which is safe
 		}
+		_ = os.WriteFile(dir+".err", []byte(why), 0o600) // without it cluster_tree gives no reason
 		missing = append(missing, why)
 	}
 	return missing
@@ -384,8 +346,8 @@ func runGroup(cmd tool.Cmd) error {
 	return err
 }
 
-// runOne runs one check, once it has a place.
-func (r *runner) runOne(ctx context.Context, name string, item entry, reads reading) Result {
+// runOne runs one check, once it has a place. Missing is then what the functions of lib/lib.sh could not give it.
+func (r *runner) runOne(ctx context.Context, name string, item entry, trees bool) Result {
 	r.places <- struct{}{}
 	defer func() { <-r.places }()
 	if item.native != nil {
@@ -394,13 +356,10 @@ func (r *runner) runOne(ctx context.Context, name string, item entry, reads read
 		}
 		return Result{Name: name, Verdict: Pass}
 	}
-	unprepared := filepath.Join(r.env.Get("TMPDIR"), name+".unprepared")
-	env := r.env.With("CHECK_UNPREPARED", unprepared)
-	if reads >= trees {
-		env = env.With("CHECK_TREES", r.trees)
-	}
-	if reads >= builds {
-		env = env.With("CHECK_BUILDS", r.builds)
+	record := filepath.Join(r.env.Get("TMPDIR"), name+".missed")
+	env := r.env.With("CHECK_MISSED", record)
+	if trees {
+		env = env.With("CHECK_TREES", r.trees).With("CHECK_BUILDS", r.builds)
 	}
 	script := `source "$CHECK_HOME/lib/lib.sh" && source "$1" && "check_${2//-/_}"`
 	cmd := env.Bash(ctx, script, item.origin, name)
@@ -411,11 +370,14 @@ func (r *runner) runOne(ctx context.Context, name string, item entry, reads read
 	if err != nil && !errors.As(err, &exited) {
 		fmt.Fprintf(&out, "the check could not be run to its end: %v\n", err)
 	}
-	// A caller can drop a helper's error, so the helper leaves a file too.
-	misuse, statErr := os.ReadFile(unprepared)
-	out.Write(misuse)
-	if err != nil || statErr == nil {
-		return Result{Name: name, Verdict: Fail, Output: strings.TrimRight(out.String(), "\n")}
+	result := Result{Name: name, Verdict: Pass}
+	if err != nil {
+		result.Verdict, result.Output = Fail, strings.TrimRight(out.String(), "\n")
 	}
-	return Result{Name: name, Verdict: Pass}
+	if said, err := os.ReadFile(record); err == nil {
+		for why := range strings.SplitSeq(strings.TrimSuffix(string(said), "\x00"), "\x00") {
+			result.Missing = append(result.Missing, cmp.Or(why, "something it reads could not be prepared"))
+		}
+	}
+	return result
 }

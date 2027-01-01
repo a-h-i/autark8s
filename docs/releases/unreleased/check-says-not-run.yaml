@@ -3,7 +3,8 @@ kind: cli
 body: |-
   Before, several checks said `PASS` when the platform's release could not be fetched or a folder did not build, because there was nothing to look at. They now say `NOT RUN` with the reason, and the command fails.
 
-  Only the checks that read the platform's release wait for it, so `autark8s check --only topology-schema` works without a network, and the other checks finish during an outage. Each check's line is printed as it ends, so the lines are no longer in name order; what the failed checks found still is. After 10 seconds without a line, the checks still running are named on stderr, and Ctrl-C prints what was found so far.
+  Of the built-in checks, only those that read the platform's release wait for it, so `autark8s check --only topology-schema` works without a network, and the other checks finish during an outage. Each check's line is printed as it ends, so the lines are no longer in name order; what the failed checks found still is. After 10 seconds without a line, the checks still running are named on stderr, and Ctrl-C prints what was found so far.
+  A check of your own, given with `--checks`, waits for the release as before. `autark8s check` can't see what it reads, so when the release is missing or a folder does not build, a check of yours that finds no fault is `NOT RUN` too, also when it reads neither.
 custom:
   Title: |-
     `autark8s check` says `NOT RUN` for a check that could not look, and no longer `PASS`.

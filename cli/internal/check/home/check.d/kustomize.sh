@@ -14,8 +14,8 @@
 check_kustomize() {
   local c d dir tree built out bad=0
   for c in $(flux_clusters); do
-    cluster_unfetched "$c" && continue
     if ! tree=$(cluster_tree "$c"); then
+      cluster_unfetched "$c" && continue
       echo "$tree"
       bad=1
       continue

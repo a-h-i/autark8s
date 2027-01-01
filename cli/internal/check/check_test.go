@@ -89,10 +89,10 @@ func (p testProject) program(t *testing.T, name, script string) {
 	tooltest.WriteProgram(t, filepath.Join(p.bin, name), "#!/bin/sh\n"+script)
 }
 
-// start starts the checks of an adopter's folder, each given as its name and the body of its function.
-func (p testProject) start(t *testing.T, ctx context.Context, scripts map[string]string) *Run {
+// start starts the checks of an adopter's folder, each given as its name and the body of its function, and the shipped ones named.
+func (p testProject) start(t *testing.T, ctx context.Context, scripts map[string]string, shipped ...string) *Run {
 	t.Helper()
-	opts := Options{Folders: []string{t.TempDir()}}
+	opts := Options{Folders: []string{t.TempDir()}, Only: shipped}
 	for name, body := range scripts {
 		if err := os.WriteFile(filepath.Join(opts.Folders[0], name+".sh"), []byte("check_"+name+"() {\n"+body+"\n}\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -112,17 +112,16 @@ func TestOnlyTheChecksThatReadTheTreesWaitForARelease(t *testing.T) {
 	release := filepath.Join(p.state, "release")
 	p.program(t, "cosign", "while [ ! -e "+release+" ]; do sleep 0.01; done\necho 'Error: Get \"https://registry.test/v2/\": dial tcp: connect: connection refused' >&2\nexit 1\n")
 	helper := filepath.Join(p.state, "helper.sh")
-	if err := os.WriteFile(helper, []byte("tree_of() { cluster_tree \"$1\"; }\n"), 0o644); err != nil {
+	if err := os.WriteFile(helper, []byte("trees() { local d; for d in \"$CHECK_TREES\"/*/; do [[ ! -d $d ]] || echo \"$d\"; done; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	run := p.start(t, t.Context(), map[string]string{
-		"plain":   "return 0",
 		"fault":   "cluster_tree ci >/dev/null || echo 'a fault elsewhere'; return 1",
 		"reads":   "cluster_tree ci >/dev/null || return 0",
-		"sources": "source " + helper + "\ntree_of ci >/dev/null || return 0",
-	})
-	if first := <-run.Results; first.Name != "plain" || first.Verdict != Pass {
-		t.Fatalf("while the release is awaited, the first result is %+v, want plain to pass", first)
+		"sources": "if source " + helper + "; then trees; fi",
+	}, "topology-schema")
+	if first := <-run.Results; first.Name != "topology-schema" || first.Verdict != Pass {
+		t.Fatalf("while the release is awaited, the first result is %+v, want topology-schema to pass", first)
 	}
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -138,6 +137,29 @@ func TestOnlyTheChecksThatReadTheTreesWaitForARelease(t *testing.T) {
 	}
 }
 
+func TestACheckThatDropsTheErrorOfABuildItRepeatsIsNotRun(t *testing.T) {
+	p := newProject(t)
+	// The first build warns, so cluster_build repeats it, and that one fails.
+	p.program(t, "kustomize", "[ -e "+p.state+"/warned ] && { echo 'Error: no space left' >&2; exit 1; }\n: >"+p.state+"/warned\necho '# Warning: old field' >&2\n")
+	results := drain(p.start(t, t.Context(), map[string]string{"ours": `built=$(cluster_build "$(cluster_tree ci)/kubernetes/ci" 2>/dev/null) || return 0`}))
+	want := []Result{{Name: "ours", Verdict: NotRun, Missing: []string{"kubernetes/ci does not build: Error: no space left"}}}
+	if !reflect.DeepEqual(results, want) {
+		t.Errorf("results %+v, want %+v", results, want)
+	}
+}
+
+func TestAnAdoptersCheckPassesWhenNothingIsMissing(t *testing.T) {
+	p := newProject(t)
+	p.program(t, "kustomize", "[ -e \"$2/kustomization.yaml\" ] && echo built\n")
+	results := drain(p.start(t, t.Context(), map[string]string{
+		"builds": `[[ $(cluster_build "$(cluster_tree ci)/kubernetes/ci") == built ]]`,
+		"absent": `cluster_tree not-on-flux && return 1; cluster_build "$(cluster_tree ci)/kubernetes/ci/apps" && return 1; return 0`,
+	}))
+	if want := []Result{{Name: "absent", Verdict: Pass}, {Name: "builds", Verdict: Pass}}; !reflect.DeepEqual(results, want) {
+		t.Errorf("results %+v, want %+v", results, want)
+	}
+}
+
 func TestARunWithoutAReaderFetchesAndBuildsNothing(t *testing.T) {
 	p := newProject(t)
 	t.Setenv(platform.FolderVar, "")
@@ -145,27 +167,11 @@ func TestARunWithoutAReaderFetchesAndBuildsNothing(t *testing.T) {
 	for _, name := range []string{"cosign", "flux", "kustomize"} {
 		p.program(t, name, "echo "+name+" >>"+used+"\n")
 	}
-	if results := drain(p.start(t, t.Context(), map[string]string{"plain": "return 0"})); len(results) != 1 || results[0].Verdict != Pass {
-		t.Errorf("results %+v, want plain to pass", results)
+	if results := drain(p.start(t, t.Context(), nil, "topology-schema")); len(results) != 1 || results[0].Verdict != Pass {
+		t.Errorf("results %+v, want topology-schema to pass", results)
 	}
 	if said, err := os.ReadFile(used); err == nil {
 		t.Errorf("the run used %s", said)
-	}
-}
-
-func TestAFolderThatDoesNotBuildHoldsUpOnlyTheChecksThatReadBuilds(t *testing.T) {
-	p := newProject(t)
-	p.program(t, "kustomize", "echo 'Error: no such resource' >&2\nexit 1\n")
-	results := drain(p.start(t, t.Context(), map[string]string{
-		"builds": `cluster_build "$(cluster_tree ci)/kubernetes/ci" >/dev/null 2>&1 || return 0`,
-		"trees":  `[[ -d $(cluster_tree ci)/kubernetes/autark8s/cluster ]]`,
-	}))
-	want := []Result{
-		{Name: "builds", Verdict: NotRun, Missing: []string{"kubernetes/ci does not build: Error: no such resource"}},
-		{Name: "trees", Verdict: Pass},
-	}
-	if !reflect.DeepEqual(results, want) {
-		t.Errorf("results %+v, want %+v", results, want)
 	}
 }
 
@@ -175,18 +181,6 @@ func TestAFolderThatBuildsWithAWarningIsBuiltAgainByTheCheck(t *testing.T) {
 	results := drain(p.start(t, t.Context(), map[string]string{"ours": `cluster_build "$(cluster_tree ci)/kubernetes/ci"; return 1`}))
 	if len(results) != 1 || !strings.Contains(results[0].Output, "old field") || !strings.Contains(results[0].Output, "built") {
 		t.Errorf("results %+v, want the build and its warning", results)
-	}
-}
-
-func TestACheckNotSeenAsAReaderFailsWhenItReadsTheTrees(t *testing.T) {
-	for _, helper := range []string{"tree", "build", "builds"} {
-		t.Run(helper, func(t *testing.T) {
-			p := newProject(t)
-			results := drain(p.start(t, t.Context(), map[string]string{"ours": `prefix=cluster; "${prefix}_` + helper + `" ci >/dev/null 2>&1 | cat; return 0`}))
-			if len(results) != 1 || results[0].Verdict != Fail || !strings.Contains(results[0].Output, "was not prepared") {
-				t.Errorf("results %+v, want a failure that says that nothing was prepared", results)
-			}
-		})
 	}
 }
 
@@ -278,8 +272,12 @@ func TestAnInterruptStopsTheBuildsTheChecksShare(t *testing.T) {
 	run := p.start(t, ctx, map[string]string{"ours": `cluster_build "$(cluster_tree ci)/kubernetes/ci"`})
 	waitFor(t, pidFile)
 	cancel()
+	interrupted := time.Now()
 	if results := drain(run); len(results) > 0 {
 		t.Errorf("an interrupted check has the results %+v", results)
+	}
+	if took := time.Since(interrupted); took > 10*time.Second {
+		t.Errorf("the interrupted builds took %s to end", took)
 	}
 	raw, err := os.ReadFile(pidFile)
 	if err != nil {

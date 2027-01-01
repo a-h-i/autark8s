@@ -148,18 +148,32 @@ func (s source) ref() string {
 // unsigned are cosign's exit codes for an artifact without a signature, without a matching one, and with one that has no certificate.
 var unsigned = []int{10, 12, 13}
 
-// noAnswer matches what cosign and flux say when a server can't be reached, has a fault of its own or gets too many requests.
-var noAnswer = regexp.MustCompile(`dial (tcp|udp)|no such host|i/o timeout|TLS handshake timeout|context deadline exceeded|connection reset by peer|unexpected EOF|status code (429|5\d\d)|: (TOOMANYREQUESTS|UNAVAILABLE):`)
+var (
+	// finalError is the line with which cosign or flux ends: the first, since what a registry said can hold more lines.
+	finalError = regexp.MustCompile(`(?m)^(?:(?:cosign|flux): )?((?:Error: |✗ ).*)$`)
+	// request is the first request a line names, and what came of it: what a registry said can only come later.
+	request = regexp.MustCompile(`(?:(?:Get|Head|Post) "[^"]*"|(?:GET|HEAD|POST) \S+): (.*)`)
+	// noAnswer is a server that can't be reached, has a fault of its own or gets too many requests.
+	noAnswer = regexp.MustCompile(`^(?:dial |read |write |EOF|unexpected EOF|context deadline exceeded|net/http: (?:TLS handshake timeout|request canceled)|unexpected status code (?:429|5\d\d) |(?:TOOMANYREQUESTS|UNAVAILABLE)(?:: |$))`)
+)
 
-// outage is the line of a tool's error that says that a server did not answer, as release.Unreachable; nil for any other error.
-func outage(err error) error {
-	for _, line := range slices.Backward(strings.Split(err.Error(), "\n")) {
-		// A warning is about what the tool went on without.
-		if !strings.HasPrefix(line, "WARNING") && noAnswer.MatchString(line) {
-			return release.Unreachable{Err: errors.New(line)}
-		}
+// plainFallback is what comes of the https request that precedes every http one to a registry without TLS.
+const plainFallback = "http: server gave HTTP response to HTTPS client; "
+
+// outage is the final error of the tool, cosign or flux, as release.Unreachable when it says that a server did not answer; nil otherwise.
+func outage(tool string, err error) error {
+	final := finalError.FindStringSubmatch(err.Error())
+	if final == nil {
+		return nil
 	}
-	return nil
+	asked := request.FindStringSubmatch(final[1])
+	if asked != nil && strings.HasPrefix(asked[1], plainFallback) {
+		asked = request.FindStringSubmatch(strings.TrimPrefix(asked[1], plainFallback))
+	}
+	if asked == nil || !noAnswer.MatchString(asked[1]) {
+		return nil
+	}
+	return release.Unreachable{Err: errors.New(tool + ": " + final[1])}
 }
 
 // verify checks the release with cosign against the identities of the verify block; without a block it checks nothing. A
@@ -203,7 +217,7 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 		if ok && slices.Contains(unsigned, exited.ExitCode()) {
 			continue
 		}
-		if silent := outage(refused); silent != nil {
+		if silent := outage("cosign", refused); silent != nil {
 			return fmt.Errorf("%s could not be verified: %w", s.ref(), silent)
 		}
 		problem = "could not be verified"
@@ -227,7 +241,7 @@ func (s source) pull(ctx context.Context, env tool.Env, cache string) error {
 		args = append(args, "--insecure-registry")
 	}
 	if _, err := env.Output(ctx, nil, "flux", args...); err != nil {
-		if silent := outage(err); silent != nil {
+		if silent := outage("flux", err); silent != nil {
 			err = silent
 		}
 		return fmt.Errorf("%s could not be fetched: %w", address, err)

@@ -30,11 +30,11 @@ func checkCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Run the static checks on the project's files",
-		Long: "Runs every check on the project's files, in parallel, and prints `PASS`, `FAIL` or `NOT RUN` for each as it ends, then what each failed check found, in name order, and a summary line. It changes nothing, and needs no age key and no cluster. " +
+		Long: "Runs every check on the project's files, in parallel, and prints `PASS`, `FAIL` or `NOT RUN` for each as it ends, then, in name order, what each failed check found. When a check did not pass, the last line names those that failed and those not run. It changes nothing, and needs no age key and no cluster. " +
 			"`NOT RUN` is a check that found no fault but could not read all it should, with the reason; the command then fails too. " +
 			"When nothing was printed for 10 seconds, it names the checks that still run.\n\n" +
-			"Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`. Only the checks that read those files wait for them.\n\n" +
-			"`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder. One that reads the clusters' trees names `cluster_tree` or `cluster_build` in its own file.",
+			"Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`. Of the built-in checks, only those that read these files wait for them.\n\n" +
+			"`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder. Those wait for the clusters' files too, and one that finds no fault while some are missing is `NOT RUN`, whether it reads them or not.",
 		Example: "  autark8s check\n  autark8s check --only topology-schema --only host-capacity",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

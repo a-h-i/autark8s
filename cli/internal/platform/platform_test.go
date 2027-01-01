@@ -157,30 +157,52 @@ func TestDirRefusesAReleaseItCannotVerify(t *testing.T) {
 	f.refused(t, "kubernetes/p/p.autark8s.yaml pins no release by digest")
 }
 
-func TestOutageKnowsWhatTheToolsSayOfASilentServer(t *testing.T) {
-	const absent = "x@sha256:aaaa"
-	for said, silent := range map[string]bool{
-		// cosign 3.1.7
-		`Error: Get "https://127.0.0.1:18999/v2/": dial tcp 127.0.0.1:18999: connect: connection refused`:                                                                                          true,
-		`Error: GET http://127.0.0.1:18503/v2/: unexpected status code 503 Service Unavailable`:                                                                                                    true,
-		`Error: GET http://127.0.0.1:18429/v2/: unexpected status code 429 Too Many Requests`:                                                                                                      true,
-		`Error: GET http://127.0.0.1:18601/v2/: TOOMANYREQUESTS: slow down`:                                                                                                                        true,
-		`Error: GET http://127.0.0.1:18602/v2/: UNAVAILABLE: service unavailable`:                                                                                                                  true,
-		`Error: tuf: failed to download 13.root.json: Get "https://tuf-repo-cdn.sigstore.dev/13.root.json": dial tcp: lookup tuf-repo-cdn.sigstore.dev: dial udp: connect: network is unreachable`: true,
-		`Error: GET http://127.0.0.1:18403/v2/: unexpected status code 403 Forbidden`:                                                                                                              false,
-		`Error: GET http://127.0.0.1:18401/v2/x/manifests/sha256-aaaa.sig: unexpected status code 401 Unauthorized`:                                                                                false,
-		`Error: no signatures found`: false,
-		`Error: no matching attestations: failed to verify certificate identity: no matching CertificateIdentity found`:                                  false,
-		"WARNING: Could not fetch trusted_root.json from the TUF repository: dial tcp: connect: network is unreachable\nError: no matching attestations": false,
-		// flux 2.10.2
-		"► pulling artifact from " + absent + "\n✗ Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io on 127.0.0.53:53: dial udp 127.0.0.53:53: connect: network is unreachable": true,
-		"► pulling artifact from " + absent + "\n✗ GET http://127.0.0.1:18503/v2/: unexpected status code 503 Service Unavailable":                                                  true,
-		"► pulling artifact from " + absent + "\n✗ GET http://127.0.0.1:18404/v2/: unexpected status code 404 Not Found":                                                            false,
-		"► pulling artifact from " + absent + "\n✗ GET https://ghcr.io/v2/x/manifests/sha256:aaaa: MANIFEST_UNKNOWN: manifest unknown":                                              false,
+func TestDirTellsAnOutageFromAFaultByTheToolsFinalError(t *testing.T) {
+	const refused = `Get "https://registry.test/v2/": dial tcp 127.0.0.1:18999: connect: connection refused`
+	// cosign 3.1.7 prints its error twice.
+	cosign := func(text string) string { return "Error: " + text + "\nerror during command execution: " + text }
+	flux := func(text string) string {
+		return "► pulling artifact from registry.test/x@sha256:aaaa\n✗ " + text
+	}
+	const fallback = `Get "https://registry.test/v2/": http: server gave HTTP response to HTTPS client; `
+	for name, c := range map[string]struct {
+		cosign, flux string
+		silent       bool
+	}{
+		"cosign: refused":          {cosign: cosign(refused), silent: true},
+		"cosign: 503":              {cosign: cosign("GET http://registry.test/v2/: unexpected status code 503 Service Unavailable"), silent: true},
+		"cosign: 429":              {cosign: cosign("GET http://registry.test/v2/: unexpected status code 429 Too Many Requests"), silent: true},
+		"cosign: too many":         {cosign: cosign("GET http://registry.test/v2/: TOOMANYREQUESTS: slow down"), silent: true},
+		"cosign: unavailable":      {cosign: cosign("GET http://registry.test/v2/: UNAVAILABLE: service unavailable"), silent: true},
+		"cosign: no network":       {cosign: "WARNING: Could not fetch trusted_root.json\n" + cosign(`setting up clients and keys: getting rekor public keys: tuf: failed to download 13.root.json: Get "https://tuf-repo-cdn.sigstore.dev/13.root.json": dial tcp: lookup tuf-repo-cdn.sigstore.dev: connect: network is unreachable`), silent: true},
+		"cosign: 403":              {cosign: cosign("GET http://registry.test/v2/: unexpected status code 403 Forbidden")},
+		"cosign: 401":              {cosign: cosign("GET http://registry.test/v2/x/manifests/sha256-aaaa.sig: unexpected status code 401 Unauthorized")},
+		"cosign: another identity": {cosign: cosign("no matching attestations: failed to verify certificate identity: no matching CertificateIdentity found")},
+		"cosign: a warning of an outage before another error": {cosign: `WARNING: Could not fetch trusted_root.json from the TUF repository: Get "https://tuf-repo-cdn.sigstore.dev/17.root.json": dial tcp: connect: network is unreachable` + "\n" + cosign("no matching attestations")},
+		"cosign: the registry's own words":                    {cosign: cosign("GET http://registry.test/v2/: DENIED: " + refused)},
+		"cosign: the registry's own lines":                    {cosign: cosign("GET http://registry.test/v2/: unexpected status code 403 Forbidden: no\nError: " + refused)},
+		"flux: no network":                                    {flux: flux(`Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io on 127.0.0.53:53: connect: network is unreachable`), silent: true},
+		"flux: 503":                                           {flux: flux(fallback + "GET http://registry.test/v2/: unexpected status code 503 Service Unavailable"), silent: true},
+		"flux: 404":                                           {flux: flux(fallback + "GET http://registry.test/v2/: unexpected status code 404 Not Found")},
+		"flux: no such manifest":                              {flux: flux("GET https://ghcr.io/v2/x/manifests/sha256:aaaa: MANIFEST_UNKNOWN: manifest unknown")},
 	} {
-		if got := outage(errors.New(said)); (got != nil) != silent {
-			t.Errorf("an outage is %v, want %v: %s", got != nil, silent, said)
-		}
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, mirror, "v1.2.3", []string{"^good$"}, nil)
+			bin := t.TempDir()
+			for tool, said := range map[string]string{"cosign": c.cosign, "flux": c.flux} {
+				file := filepath.Join(bin, tool+".said")
+				write(t, file, said+"\n", 0o644)
+				tooltest.WriteProgram(t, filepath.Join(bin, tool), fmt.Sprintf("#!/bin/sh\ncat %s >&2\nexit %d\n", file, min(len(said), 1)))
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			_, err := f.dir(t)
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if _, silent := errors.AsType[release.Unreachable](err); silent != c.silent {
+				t.Errorf("an outage is %v, want %v: %v", silent, c.silent, err)
+			}
+		})
 	}
 }
 

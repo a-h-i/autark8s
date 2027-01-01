@@ -4,9 +4,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The functions every check may call. `autark8s check` sources this file before a check, in the root of the tree it
-# checks, with REPO_ROOT that root, and CHECK_HOME the folder this file is in, under lib/. A check whose file names
-# cluster_tree or cluster_build also gets CHECK_TREES, the folder of the clusters' trees it laid out, and one that names
-# cluster_build gets CHECK_BUILDS, the folder of what it built of them.
+# checks, with REPO_ROOT that root, and CHECK_HOME the folder this file is in, under lib/. A check that reads the
+# clusters' trees also gets CHECK_TREES, the folder of the trees it laid out, and CHECK_BUILDS, the folder of what it
+# built of them.
 
 # die <msg>: print the message to stderr and exit 1.
 die() {
@@ -14,12 +14,18 @@ die() {
   exit 1
 }
 
-# _prepared <variable> <function>: fail the check, also when its caller drops the error, unless `autark8s check` set the
-# variable: it prepares what the function reads only for a check whose file names it.
+# _missed <why>: tell `autark8s check` what this check could not read: a check that then passes is NOT RUN, also when it
+# dropped the error.
+_missed() {
+  printf '%s\0' "$1" >>"${CHECK_MISSED:-/dev/null}"
+}
+
+# _prepared <function>: fail unless `autark8s check` prepared what the function reads, as it does for a check of ours
+# whose file names cluster_tree or cluster_build, and for every check of an adopter.
 _prepared() {
-  [[ -z ${!1:-} ]] || return 0
-  echo "$2 was called, but the check's own file does not name it, so what it reads was not prepared: name $2 in that file" \
-    | tee -a "${CHECK_UNPREPARED:-/dev/null}" >&2
+  [[ -z ${CHECK_TREES:-} ]] || return 0
+  _missed "$1 was called, but the check's own file does not name it, so nothing was prepared"
+  echo "$1: nothing was prepared for it" >&2
   exit 1
 }
 
@@ -63,19 +69,23 @@ check_files() {
 # laid out once for this run. When it could not be laid out, prints why and returns 1. A check that then passes is
 # reported as NOT RUN.
 cluster_tree() {
-  _prepared CHECK_TREES cluster_tree
+  local why
+  _prepared cluster_tree
   if [[ -d $CHECK_TREES/$1 ]]; then
     printf '%s\n' "$CHECK_TREES/$1"
-  else
-    echo "$1: its tree cannot be laid out: $(cat "$CHECK_TREES/$1.err" 2>/dev/null)"
-    return 1
+    return
   fi
+  why=$(cat "$CHECK_TREES/$1.err" 2>/dev/null) || why="$1: its tree cannot be laid out"
+  # A cluster that is not on Flux has no tree to miss.
+  [[ ! -f $REPO_ROOT/kubernetes/$1/$1.autark8s.yaml ]] || _missed "$why"
+  printf '%s\n' "$why"
+  return 1
 }
 
 # cluster_unfetched <cluster>: whether the cluster's tree is missing only because its release could not be fetched,
 # which is no fault of the project.
 cluster_unfetched() {
-  _prepared CHECK_TREES cluster_tree
+  _prepared cluster_tree
   [[ -e $CHECK_TREES/$1.unfetched ]]
 }
 
@@ -84,7 +94,7 @@ cluster_unfetched() {
 # its controllers, configs, apps and etcd-backup.
 cluster_builds() {
   local c tree layer d
-  _prepared CHECK_TREES cluster_tree
+  _prepared cluster_tree
   for c in $(flux_clusters); do
     tree=$(cluster_tree "$c") || continue
     for layer in "" /controllers /configs /apps /etcd-backup; do
@@ -98,13 +108,19 @@ cluster_builds() {
 # cluster_build <folder>: what kustomize builds of a folder in a cluster's tree. `autark8s check` has built the folders
 # cluster_builds lists, but for one that fails or warns: that one is built here, and says so again.
 cluster_build() {
-  _prepared CHECK_BUILDS cluster_build
-  local built=$CHECK_BUILDS/${1#"$CHECK_TREES"/}.yaml
-  if [[ -f $built ]]; then
-    cat -- "$built"
-  else
-    kustomize build "$1"
+  _prepared cluster_build
+  local folder=${1#"$CHECK_TREES"/} said status=0
+  if [[ -f $CHECK_BUILDS/$folder.yaml ]]; then
+    cat -- "$CHECK_BUILDS/$folder.yaml"
+    return
   fi
+  { said=$(kustomize build "$1" 2>&1 >&3) || status=$?; } 3>&1
+  [[ -z $said ]] || printf '%s\n' "$said" >&2
+  # A folder without a kustomization is not one to build.
+  if ((status)) && compgen -G "$1/[Kk]ustomization*" >/dev/null; then
+    _missed "${folder#*/} does not build: ${said//"$CHECK_TREES/"/}"
+  fi
+  return "$status"
 }
 
 # cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the
