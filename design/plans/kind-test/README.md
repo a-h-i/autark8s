@@ -8,7 +8,7 @@ Status: approved 2026-12-31. Progress is in [#2216](https://github.com/a-h-i/aut
 
 ## How it works
 
-- **One test task for each component,** with its own kind cluster of one node, its own list of sources and its own stored result.
+- **One test task for each component,** with its own kind cluster of one node (and a worker where the component needs two), its own list of sources and its own stored result.
 - **What every run shares is written once:** the cluster, Cilium with the platform's values and `configs/security`, Flux's source and helm controllers, applying a folder, waiting for a release, the report of a failure, and the cleanup.
 - **Pods reserve next to nothing,** by a MutatingAdmissionPolicy the shared part adds to each cluster. Limits and every component's settings stay as shipped.
 - **A component's own part says** which folders it needs and what its job is.

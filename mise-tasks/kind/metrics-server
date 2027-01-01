@@ -1,0 +1,104 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="metrics-server in a kind cluster: kubectl top answers, and only over the certificate the API server trusts"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/flux-policy.yaml",
+#MISE   "tests/kind/requests-policy.yaml",
+#MISE   "kubernetes/configs/security/**",
+#MISE   "kubernetes/controllers/cilium/**",
+#MISE   "kubernetes/controllers/gateway-api-crds/**",
+#MISE   "kubernetes/controllers/prometheus-operator-crds/**",
+#MISE   "kubernetes/controllers/cert-manager/**",
+#MISE   "kubernetes/controllers/metrics-server/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/kind/metrics-server"]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+# shellcheck source=tests/kind/lib.sh
+source tests/kind/lib.sh
+# The two replicas need a node each, and metrics-server takes only a kubelet's certificate that the cluster's CA signed.
+# shellcheck disable=SC2034
+worker=true kubelet_settings='\nserverTLSBootstrap: true'
+start metrics-server metrics-server cert-manager
+mapfile -t nodes < <(kubectl get nodes -o name)
+
+kubelets_have_certificates() {
+  local requests
+  requests=$(kubectl get certificatesigningrequests -o json \
+    | jq -r '.items[] | select(.spec.signerName == "kubernetes.io/kubelet-serving") | .metadata.name + " " + .spec.username') || return 1
+  awk '{ print $1 }' <<<"$requests" | xargs kubectl certificate approve || return 1
+  (($(awk '{ print $2 }' <<<"$requests" | sort -u | wc -l) == ${#nodes[@]}))
+}
+eventually 120 "each kubelet gets a certificate of the cluster's CA" kubelets_have_certificates
+
+apply 180 kubernetes/controllers/gateway-api-crds kubernetes/controllers/prometheus-operator-crds kubernetes/controllers/cert-manager \
+  kubernetes/controllers/metrics-server
+released cert-manager cert-manager
+released metrics-server metrics-server
+
+pod=$(kubectl -n cert-manager get pod --selector app.kubernetes.io/component=controller -o jsonpath='{.items[0].metadata.name}')
+top_answers() {
+  local node
+  for node in "${nodes[@]}"; do kubectl top node "${node#node/}" || return 1; done
+  kubectl -n cert-manager top pod "$pod"
+}
+eventually 120 "kubectl top answers for each node and a pod" top_answers
+
+issued() { kubectl -n metrics-server get secret metrics-server -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256; }
+replicas() { kubectl -n metrics-server get pods -o jsonpath='{range .items[*]}{.metadata.name}{" restarts "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'; }
+a_new_one_is_issued() {
+  local now
+  now=$(issued) && [[ $now != "$first" ]]
+}
+# Each replica answers on its node's address.
+each_replica_serves_the_new_one() {
+  local address addresses serves expected
+  expected=$(issued) || return 1
+  addresses=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}') || return 1
+  for address in $addresses; do
+    serves=$(openssl s_client -connect "$address:4443" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256) || return 1
+    echo "$address serves $serves, cert-manager issued $expected"
+    [[ $serves == "$expected" ]] || return 1
+  done
+}
+step "cert-manager is told to renew the certificate"
+first=$(issued)
+started=$(replicas)
+kubectl -n metrics-server patch certificate metrics-server --subresource=status --type=json --patch \
+  '[{"op":"add","path":"/status/conditions/-","value":{"type":"Issuing","status":"True","reason":"KindTest","message":"renew","lastTransitionTime":"'"$(date -u +%FT%TZ)"'"}}]'
+eventually 60 "cert-manager issues a new one" a_new_one_is_issued
+# The kubelet writes a changed Secret into a pod within about a minute, or at once when the pod changes.
+kubectl -n metrics-server annotate pods --all kind-test=renewed >/dev/null
+eventually 240 "each replica serves the new certificate" each_replica_serves_the_new_one
+step "no replica was restarted for it"
+diff <(echo "$started") <(replicas) >"$work/last" || exit 1
+eventually 60 "kubectl top answers over it" top_answers
+
+step "metrics-server serves a certificate of its names that the API server was not given"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=metrics-server \
+  -addext subjectAltName=DNS:metrics-server.metrics-server.svc -keyout "$work/other.key" -out "$work/other.crt" 2>/dev/null
+kubectl -n metrics-server create secret tls other --cert "$work/other.crt" --key "$work/other.key"
+# The last of a flag given twice counts.
+kubectl -n metrics-server get deployment metrics-server -o json \
+  | jq '.spec.template.spec |= (.volumes += [{name: "other", secret: {secretName: "other"}}]
+      | .containers[0].volumeMounts += [{name: "other", mountPath: "/other"}]
+      | .containers[0].args += ["--tls-cert-file=/other/tls.crt", "--tls-private-key-file=/other/tls.key"])' \
+  | kubectl replace -f -
+eventually 180 "both replicas run with it" kubectl -n metrics-server rollout status deployment/metrics-server --timeout=2s
+refused() {
+  kubectl get apiservice v1beta1.metrics.k8s.io -o jsonpath='{.status.conditions[?(@.type=="Available")].message}' >"$work/available" || return 1
+  cat "$work/available"
+  grep -F 'certificate signed by unknown authority' "$work/available" && ! kubectl top node
+}
+eventually 90 "the API server refuses it as signed by an unknown authority" refused
+
+mkdir -p .cache/kind
+echo passed >.cache/kind/metrics-server

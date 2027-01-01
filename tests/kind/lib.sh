@@ -13,7 +13,8 @@ node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e
 receiver_image=docker.io/library/python:3.13.18-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
 sample=fixture-projects/forgejo/kubernetes/observability/apps/lgtm
 
-# start <component> <namespace>...: the cluster, of one node. The namespaces are the ones a failure reports the logs of.
+# start <component> <namespace>...: the cluster, of one node, or with a worker beside it where `worker=true` is set.
+# `kubelet_settings` adds lines to every kubelet's settings. The namespaces are the ones a failure reports the logs of.
 start() {
   component=$1
   shift
@@ -34,9 +35,10 @@ start() {
   {
     printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\n'
     printf 'networking: { disableDefaultCNI: true, kubeProxyMode: none, podSubnet: 10.200.0.0/16 }\n'
-    # One node holds every pod of a component: its images are pulled side by side.
-    printf 'kubeadmConfigPatches:\n  - "kind: KubeletConfiguration\\nserializeImagePulls: false"\n'
+    # One node holds nearly every pod: its images are pulled side by side.
+    printf 'kubeadmConfigPatches:\n  - "kind: KubeletConfiguration\\nserializeImagePulls: false%s"\n' "${kubelet_settings:-}"
     printf 'nodes:\n  - role: control-plane\n'
+    if ${worker:-false}; then printf '  - role: worker\n'; fi
   } >"$work/kind.yaml"
   kind create cluster --quiet --name "$name" --image "$node_image" --config "$work/kind.yaml"
 
