@@ -1,0 +1,122 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Tempo in a kind cluster: each tenant's traces and the metrics made from them"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/flux-policy.yaml",
+#MISE   "tests/kind/requests-policy.yaml",
+#MISE   "tests/kind/receiver.py",
+#MISE   "dev-platform/internal/engine/s3.go",
+#MISE   "kubernetes/configs/security/**",
+#MISE   "kubernetes/controllers/cilium/**",
+#MISE   "kubernetes/controllers/gateway-api-crds/**",
+#MISE   "kubernetes/controllers/prometheus-operator-crds/**",
+#MISE   "kubernetes/controllers/cert-manager/**",
+#MISE   "kubernetes/controllers/trust-roots/**",
+#MISE   "kubernetes/apps/lgtm/**",
+#MISE   "fixture-projects/forgejo/kubernetes/settings/**",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/cluster-vars.yaml",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/apps/lgtm/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/kind/tempo"]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+# shellcheck source=tests/kind/lib.sh
+source tests/kind/lib.sh
+start tempo lgtm trust-manager cert-manager
+project_root
+object_store S3_BUCKET_TEMPO
+outside_names "$s3_host=$s3_address"
+copy_project
+# The tenant production gets a period of its own for traces, which no tenant of the sample project has.
+yq --inplace '.spec.defaultValues.tenants.production.traces = "720h"' \
+  "$work/project/kubernetes/observability/apps/lgtm/generated/retention-patch.yaml"
+build_store tempo
+mimir_stand_ins gateway:80
+install_store tempo
+
+forward lgtm statefulset/tempo 4318
+otlp=$forwarded
+forward lgtm statefulset/tempo 3200
+tempo=$forwarded
+
+# Without its own period in Tempo, production would show nothing below.
+production_has_its_period() { as production "$tempo/status/overrides/production" | grep -F 'block_retention: 720h'; }
+eventually 120 "Tempo has production's own period" production_has_its_period
+
+tenants=(ci production)
+declare -A trace
+for tenant in "${tenants[@]}"; do trace[$tenant]=$(openssl rand -hex 16); done
+# send_trace <tenant>: one span of the service kind-test-<tenant>, over OTLP.
+send_trace() {
+  local now
+  now=$(date +%s)
+  as "$1" -H 'Content-Type: application/json' "$otlp/v1/traces" --data-binary \
+    '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"kind-test-'"$1"'"}}]},"scopeSpans":[{"spans":[{"traceId":"'"${trace[$1]}"'","spanId":"00000000000000a1","name":"work","kind":2,"startTimeUnixNano":"'"$now"'000000000","endTimeUnixNano":"'"$now"'500000000"}]}]}]}'
+}
+# look_up <tenant> <tenant whose trace>: the HTTP status, with the answer in $work/trace.
+look_up() {
+  curl --silent --show-error --max-time 20 -H "X-Scope-OrgID: $1" -o "$work/trace" -w '%{http_code}' "$tempo/api/traces/${trace[$2]}"
+}
+# reads_back <tenant>: the tenant's own trace, which holds the tenant's service.
+reads_back() {
+  local status
+  status=$(look_up "$1" "$1") || return 1
+  [[ $status == 200 ]] && jq -e --arg service "kind-test-$1" \
+    '[.batches[].resource.attributes[] | select(.key == "service.name") | .value.stringValue] == [$service]' "$work/trace" && return 0
+  echo "status $status"
+  cat "$work/trace"
+  return 1
+}
+does_not_find() {
+  local status
+  status=$(look_up "$1" "$2") || return 1
+  [[ $status == 404 ]] && return 0
+  echo "status $status"
+  cat "$work/trace"
+  return 1
+}
+
+eventually 120 "the tenant ci sends a trace" send_trace ci
+eventually 60 "the tenant ci reads the same trace back" reads_back ci
+eventually 60 "the tenant production does not find it" does_not_find production ci
+eventually 60 "the tenant production sends a trace" send_trace production
+eventually 60 "the tenant production reads the same trace back" reads_back production
+
+bucket_has_ci() { in_bucket '?list-type=2' | grep -o '<Key>ci/[^<]*'; }
+eventually 120 "the bucket $bucket has the traces of ci" bucket_has_ci
+
+# What reached the stand-in of the metrics made from the traces, one "<metric> <service's tenant> <address> <tenant>" a line.
+deliveries() {
+  kubectl -n lgtm logs mimir-gateway >"$work/mimir-gateway" || return 1
+  jq -r '. as $post | (.body | [scan("kind-test-(ci|production)") | .[0]] | unique[]) as $service
+    | (.body | scan("traces_spanmetrics_calls_total|traces_service_graph_request_total"))
+    | "\(.) \($service) \($post.host)\($post.path) \($post.tenant)"' "$work/mimir-gateway" | sort -u
+}
+reached() { deliveries | grep -xF "$1"; }
+each_as_its_own_tenant() {
+  local arrived strays
+  arrived=$(deliveries) || return 1
+  strays=$(awk '$2 != $4' <<<"$arrived")
+  [[ -n $arrived && -z $strays ]] && return 0
+  printf 'what arrived as another tenant:\n%s\n' "$strays"
+  return 1
+}
+for tenant in "${tenants[@]}"; do
+  for metric in traces_spanmetrics_calls_total traces_service_graph_request_total; do
+    eventually 180 "Mimir gets $metric of $tenant's service as $tenant" \
+      reached "$metric $tenant mimir-gateway.lgtm.svc.cluster.local/api/v1/push $tenant"
+  done
+done
+step "nothing arrived as another tenant"
+each_as_its_own_tenant >"$work/last" || exit 1
+
+mkdir -p .cache/kind
+echo passed >.cache/kind/tempo

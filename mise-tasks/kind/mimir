@@ -44,6 +44,7 @@ receiver_address=$(address_of receiver)
 # The names the sample project's policies allow resolve to the two containers.
 outside_names "$s3_host=$s3_address" "deadman.example.com=$receiver_address" "hooks.slack.com=$receiver_address"
 
+copy_project
 build_store mimir
 tenants=()
 for config in "$sample"/generated/alertmanager/*.yaml; do

@@ -6,7 +6,7 @@
 # What every kind test shares, sourced by the tasks in mise-tasks/kind/: a cluster made for the run with the platform's
 # Cilium, its network policies and Flux's controllers, waiting with a limit, the report of a failure, and the cleanup.
 # A task calls `start`, installs its component with `apply` and `released`, and does its job with `eventually`.
-# A store of the LGTM stack calls `project_root`, `object_store`, `outside_names`, `build_store` and `install_store` between them.
+# A store of the LGTM stack calls `project_root`, `object_store`, `outside_names`, `copy_project`, `build_store` and `install_store` between them.
 
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 # shellcheck disable=SC2034
@@ -215,17 +215,61 @@ ${entry%%=*}:53 {
   eventually 120 "CoreDNS is back" kubectl -n kube-system rollout status deployment/coredns --timeout=2s
 }
 
-# build_store <store>: the sample project's manifests of one store of the LGTM stack, and its namespace with what the store reads.
-build_store() {
-  local project=$work/project/kubernetes disabled vars=()
-  step "the sample project's manifests are built"
-  # The sample project's kubernetes/ folder, with the platform's in place, as `autark8s cluster sync` leaves it.
+# stand_in <component> <service port>: takes what a store sends to that component of Mimir, under the name, labels and port
+# name that the network policies select by.
+stand_in() {
+  cat <<YAML
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mimir-$1
+  namespace: lgtm
+  labels: { app.kubernetes.io/name: mimir, app.kubernetes.io/instance: mimir, app.kubernetes.io/component: $1 }
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: receiver
+      image: $receiver_image
+      command: [python, -u, /receiver/receiver.py, "8080"]
+      ports: [{ name: http-metrics, containerPort: 8080 }]
+      volumeMounts: [{ name: receiver, mountPath: /receiver }]
+  volumes: [{ name: receiver, configMap: { name: receiver } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mimir-$1, namespace: lgtm }
+spec:
+  selector: { app.kubernetes.io/name: mimir, app.kubernetes.io/instance: mimir, app.kubernetes.io/component: $1 }
+  ports: [{ port: $2, targetPort: http-metrics }]
+YAML
+}
+
+# mimir_stand_ins <component>:<service port>...: a stand-in for each of those components of Mimir.
+mimir_stand_ins() {
+  local each
+  step "a stand-in for Mimir runs"
+  kubectl -n lgtm create configmap receiver --from-file=tests/kind/receiver.py >/dev/null
+  for each in "$@"; do stand_in "${each%:*}" "${each#*:}"; done >"$work/stand-in.yaml"
+  apply_file "$work/stand-in.yaml" >/dev/null
+}
+
+# copy_project: the sample project's kubernetes/ folder, with the platform's in place, as `autark8s cluster sync` leaves it.
+copy_project() {
+  project=$work/project/kubernetes
+  step "the sample project is copied"
   mkdir -p "$project/observability/apps" "$project/autark8s/apps" "$project/autark8s/controllers"
   cp -R fixture-projects/forgejo/kubernetes/settings "$project/settings"
   cp fixture-projects/forgejo/kubernetes/observability/cluster-vars.yaml "$project/cluster-vars.yaml"
   cp -R "$sample" "$project/observability/apps/lgtm"
   cp -R kubernetes/apps/lgtm "$project/autark8s/apps/lgtm"
   cp -R kubernetes/controllers/trust-roots "$project/autark8s/controllers/trust-roots"
+}
+
+# build_store <store>: the copied project's manifests of one store of the LGTM stack, and its namespace with what the store reads.
+build_store() {
+  local disabled vars=()
+  step "the sample project's manifests are built"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - observability/apps/lgtm\ncomponents:\n  - autark8s/controllers/trust-roots/callers\n' \
     >"$project/kustomization.yaml"
   build "$project" >"$work/all.yaml"
@@ -265,7 +309,7 @@ install_store() {
 as() {
   local tenant=$1
   shift
-  curl --fail --silent --show-error --max-time 20 -H "X-Scope-OrgID: $tenant" "$@"
+  curl --fail-with-body --silent --show-error --max-time 20 -H "X-Scope-OrgID: $tenant" "$@"
 }
 
 # What a reader needs to see why: the step, the pods, and the last lines of their logs, errors apart.
