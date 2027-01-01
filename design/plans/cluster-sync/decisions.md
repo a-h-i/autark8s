@@ -41,6 +41,16 @@
 - **Proposed (the line lead, 2026-12-31):** deletes come after the machines. Today all DNS comes before them.
 - **Rejected:** one DNS step, and one for each zone.
 
+### Warnings come from the strategy, not from the command
+
+- **Decided (the maintainer, 2027-01-01):** warnings, information and errors are about the action, so a strategy returns them with its steps, and one view shows every plan.
+- **Why:** each command that writes a cluster's files prints its own choice of them today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
+
+### The Git keys of Flux are part of a sync of a running cluster
+
+- **Decided (the maintainer, 2027-01-01):** a sync brings a changed deploy key or changed Git host keys to the cluster.
+- **Rejected:** only `cluster bootstrap --only flux`, as today. After `repo set` a sync would show nothing to do while Flux uses the old keys.
+
 ### The hosts are part of the plan
 
 - **Decided (the maintainer, 2026-12-31):** the API's record is worth nothing without the hosts' HAProxy, so a sync has to take the hosts into account.

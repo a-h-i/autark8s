@@ -45,6 +45,8 @@ flowchart TB
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order of the chain wherever the edges allow it.
 - **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the time limit the same way.
+- **A strategy also returns its notes,** the warnings and information on what it plans, as values. A note belongs to a step, or to no step: a missing credential is why there is none. Commands print no warning of their own about a change, so each command that uses a strategy says the same.
+- **Every command shows a plan through one view,** with its notes, and with `--verbose` and `--trace`.
 - **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
 - **Both commands run on plans of steps already** ([how they are built](../../cluster-plans.md)): the facts, the needs and their order, held steps, the guards and the middleware are there, each in the form `cluster sync` needs today. `cluster upgrade` takes the facts and the guards as it needs them. Its words stay.
@@ -268,7 +270,8 @@ A cluster whose machines were just made has an API server and nothing else. What
 | Core policies | Cilium                                                          |
 | Flux          | Core policies, and Push: from here on Flux applies what git has |
 
-- **The strategy plans the phases that are missing.** A phase whose objects Flux manages already is left alone, as today, so a sync of a running cluster has none of them.
+- **The strategy plans the phases that are missing.** A phase whose objects Flux manages already is left alone, as today.
+- **The Secret `flux-system` is compared on a running cluster too,** since Flux does not manage it: it holds the deploy key and the Git host's keys. Where one differs from the project, the sync has a step that applies it, and the list names which key changes, never its value. So `repo set` and `repo host-keys` need no bootstrap after them.
 - **On a new cluster there is no API to ask before the question.** The plan then has all three phases, and each step's `Observe` looks again once the API answers.
 - **A cluster that exists and does not answer gets no bootstrap.** It is not a new one.
 - **A push that fails holds the Flux step alone.**
@@ -358,9 +361,9 @@ An annotation on a node records intent: who is changing it, and towards which ve
 0. **A sketch that is thrown away:** done. What it showed is in this page.
 1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
 2. **The new dry run:** built: [the list](../../cluster-plans.md#the-list) and [the trace](../../cluster-plans.md#the-trace).
-3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan.
+3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. Before it, in a pull request of its own that changes no behaviour, the strategies return their notes.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
-7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, proven live. `cluster bootstrap` moves to the same steps.
+7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps.
 8. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.
