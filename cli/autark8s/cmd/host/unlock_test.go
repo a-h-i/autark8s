@@ -39,6 +39,7 @@ func unlockProject(t *testing.T) (root, sshLog string) {
 	waits := unlockWaits
 	t.Cleanup(func() { unlockWaits = waits })
 	unlockWaits.Settle, unlockWaits.Quiet, unlockWaits.AskWait = 0, 10*time.Millisecond, 0
+	unlockWaits.BackWait, unlockWaits.TryWait = time.Second, time.Second
 	return root, filepath.Join(bin, "ssh.log")
 }
 

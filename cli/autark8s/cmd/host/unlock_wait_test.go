@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
@@ -31,7 +30,6 @@ back*) exit 0 ;;
 *) exit 255 ;;
 esac
 `)
-	unlockWaits.BackWait, unlockWaits.TryWait = time.Second, time.Second
 	return root, sshLog
 }
 
