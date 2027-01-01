@@ -20,11 +20,15 @@ Iterations 7 to 9, the sign-in with tokens, are [not built](../../not-doing.md):
 ### 6. Slack by command
 
 - **Outcome:** nobody types a key name into the Slack secret.
-- **Holds:** `autark8s observability slack add|remove|list <tenant>`, shaped like `cluster signal`. `add` writes the tenant's key with an empty value, making the file and its entry in the kustomization if there is none, and says to fill it with `sops edit`.
+- **Holds:** `autark8s observability slack add|remove <tenant>...` and `slack list [tenant]`, shaped like `cluster signal`. What each does is in [the scenarios](iterations/6-slack-by-command-scenarios.md).
+  - `add` writes each tenant's key with an empty value, making the file and its entry in the kustomization if there is none, and says to fill it with `sops edit`.
+  - `remove` takes the keys out and brings the derived configs in line in the same run. The last one deletes the file and its entry.
+  - `list` shows every tenant, or the one named.
 - **Shown by:** a tenant gets Slack with `slack add`, a filled value and a sync.
 - **Watch:**
-  - `list` needs no age key and neither does the first `add`; every later `add` or `remove` needs an admin's.
-  - `add` is refused until the ingest's cluster runs LGTM, and for a tenant with a file of its own, which it names.
+  - `list`, the first `add` and the `remove` that deletes the file need no age key. Every other `add` or `remove` needs an admin's.
+  - `add` is refused until the ingest's cluster runs LGTM, and where that cluster takes in the stack without an `apps/lgtm/` of its own, as no tenant config is derived there.
+  - `add` and `remove` are refused for a tenant with a file of its own, which they name.
 - **Release:** v0.3.
 
 ### 12. Retention by command

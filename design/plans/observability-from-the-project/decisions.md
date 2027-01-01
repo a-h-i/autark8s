@@ -25,6 +25,18 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Why:** a webhook is a secret from outside that no command can make, and not every tenant wants one.
 - **Rejected:** a setting in `autark8s.yaml` for Slack: a second place to keep in step with the secret.
 
+### An empty Slack key keeps the check red
+
+- **Decided (maintainer, 2027-01-01):** between `slack add` and `sops edit`, `autark8s check` fails on the empty value, as on any in a secret.
+- **Why:** the tenant's alerts go nowhere until it is filled in, and a red check is what reminds someone. A tenant that wants no webhook has no key.
+- **Rejected:** an exception for the Slack file, with only the sync naming the tenant: a forgotten webhook would reach the cluster with everything green.
+
+### The Slack commands leave a tenant with its own config alone
+
+- **Decided (maintainer, 2027-01-01):** `slack add` and `slack remove` both refuse a tenant with an Alertmanager config of its own, and name the file. Its key is made and taken out by hand.
+- **Why:** the config is the person's, and it alone decides whether the key is read.
+- **Rejected:** reading whether the config uses the key, as the command would have to understand a file a person wrote; adding the key all the same, which may do nothing.
+
 ## How writers sign in
 
 ### Writers keep their passwords
