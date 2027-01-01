@@ -149,13 +149,20 @@ func (d *Driver) CheckServes(stated project.DNS, user model.ProviderUser) error 
 	return nil
 }
 
-// inOrder are all the zones, each once: the domain's after the zones above it, which may hold its delegation, and before the rest.
+// inOrder are all the zones, each once at a provider: the domain's after the zones above it, which may hold its delegation,
+// and before the rest. The cluster's own zone that is an app zone too is its own, with its records.
 func (w Wanted) inOrder() []Zone {
+	var zones []Zone
+	for _, z := range w.Zones {
+		if !slices.ContainsFunc(zones, func(have Zone) bool { return have.Name == z.Name && have.Provider == z.Provider }) {
+			zones = append(zones, z)
+		}
+	}
 	if w.Domain == nil {
-		return w.Zones
+		return zones
 	}
 	var above, rest []Zone
-	for _, z := range w.Zones {
+	for _, z := range zones {
 		switch {
 		case strings.HasSuffix(w.Domain.Name, "."+z.Name):
 			above = append(above, z)
