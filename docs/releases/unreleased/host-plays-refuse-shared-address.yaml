@@ -1,0 +1,11 @@
+component: Changed
+kind: host
+body: |-
+  `autark8s host install`, `configure`, `update`, `reboot`, `wipe`, `replace-drive`, `unlock`, `pull` and `prove mirror` stop when a host they act on has the `address` of another host, so that a mistyped address can't send them to the wrong server. They stop before they connect, and `unlock` before it decrypts the passphrase. `configure` also stops when an API peer of such a host shares its `address`, since it writes that address to the host.
+
+  The commands that run a playbook also stop when two VMs of a cluster on a named host have one `ip_last_octet`. A repeat that a command does not use gives one warning line. With an inventory of your own in `ANSIBLE_INVENTORY` the commands that run a playbook check neither.
+custom:
+  Title: |-
+    The host commands refuse an address that two hosts have.
+  Action: |-
+    Run `autark8s check --only topology-schema` and correct what it lists.

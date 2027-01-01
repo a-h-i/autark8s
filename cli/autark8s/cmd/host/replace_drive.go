@@ -58,12 +58,16 @@ func replaceDriveCommand() *cobra.Command {
 				return err
 			}
 			p := model.Open(env.Root())
-			host, err := readDrives(p, args[0])
+			file, err := p.Host(args[0])
+			if err != nil {
+				return err
+			}
+			host, err := file.Read("address", "storage")
 			if err != nil {
 				return err
 			}
 			// A fault is refused before the host is asked anything.
-			held, err := ansible.Hold(env, p, args)
+			held, err := ansible.Hold(env, p, args, false)
 			if err != nil {
 				return err
 			}

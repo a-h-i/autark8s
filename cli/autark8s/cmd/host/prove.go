@@ -12,7 +12,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func proveCommand() *cobra.Command {
@@ -48,7 +47,11 @@ func proveMirrorCommand() *cobra.Command {
 				return err
 			}
 			p := model.Open(env.Root())
-			host, err := readDrives(p, args[0])
+			file, err := p.Host(args[0])
+			if err != nil {
+				return err
+			}
+			host, err := file.ReadToReach("address", "storage")
 			if err != nil {
 				return err
 			}
@@ -58,13 +61,4 @@ func proveMirrorCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&degraded, "degraded", "", "the system drive, by its id in the host file, that was taken out")
 	return cmd
-}
-
-// readDrives is what the commands on a host's mirror use of its file.
-func readDrives(p *model.Project, name string) (topology.Host, error) {
-	host, err := p.Host(name)
-	if err != nil {
-		return topology.Host{}, err
-	}
-	return host.Read("address", "storage")
 }

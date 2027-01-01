@@ -19,7 +19,7 @@ func TestTheInventoryRefusesAWrongNameAlone(t *testing.T) {
 		root := t.TempDir()
 		write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
 		write(t, filepath.Join(root, "topology/hosts/atlas.yaml"), line+"regoin: fsn1\n", 0600)
-		if _, err := inventory(model.Open(root), []string{"atlas"}); err == nil || err.Error() != want {
+		if _, err := inventory(model.Open(root), []string{"atlas"}, false); err == nil || err.Error() != want {
 			t.Errorf("%q: got %v, want %s", line, err, want)
 		}
 	}
