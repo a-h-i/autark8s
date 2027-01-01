@@ -92,7 +92,21 @@ module_error=$'\nError: Failed to download module\n\n  on main.tf line 1:\n   1:
 @test "a download that keeps moving is left to finish" {
   download_silence=10
   stub kubeconform <<<$'while [[ $1 != -cache ]]; do shift; done\nfor i in 1 2 3 4 5 6 7 8; do sleep 1.5; printf x >>"$2/part"; done; cat >"$STATE/read"'
+  # TEMPORARY: what the watcher sees in CI.
+  ls() {
+    command ls "$@" > >(tee -a "$STATE/seen") 2>&1
+    printf -- '-- %s %s\n' "$EPOCHREALTIME" "$SECONDS" >>"$STATE/seen"
+  }
   kubeconform_manifests <<<$'apiVersion: v1\nkind: Namespace\nmetadata: { name: x }'
+  echo "missed: $(missed)"
+  type -a ls sleep
+  command ls --version | head -n 1
+  command sleep --version | head -n 1
+  echo "$EPOCHREALTIME"
+  command sleep 1.5
+  echo "$EPOCHREALTIME"
+  cat seen
+  command ls -laR .cache
   [ "$(missed)" = "" ]
   [ "$(cat .cache/kubeconform/part)" = xxxxxxxx ]
   grep -q 'kind: Namespace' read
