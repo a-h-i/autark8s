@@ -18,7 +18,7 @@ Run every command from the project's root, in one shell.
 
 ## 1. Before
 
-- No snapshot of the cluster exists anywhere: a private copy, or one taken before a reboot, an upgrade or a move.
+- No snapshot of the cluster exists anywhere: a private copy, one in [the bucket in `etcd.backups`](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot), or one taken before a reboot, an upgrade or a move.
 - Every host in the `hosts` of `topology/clusters/<cluster>.yaml` answers, and none holds a VM or a volume of a control plane of `<cluster>`. Run both commands on each host and read each output in full.
 - **If a command fails, a host does not answer, or you see one,** change nothing: a control plane's disk that still exists may hold the cluster's state, and this page would throw it away.
 

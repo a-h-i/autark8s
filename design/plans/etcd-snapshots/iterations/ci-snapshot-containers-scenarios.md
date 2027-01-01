@@ -13,7 +13,7 @@ The maintainer asked for this on 2026-12-31. A script test, `mise-tasks/tests/ma
 ## When it lands
 
 - **1 and 2 can start,** in a pull request of its own. `talos-backup` runs beside the cluster there, so this does not wait for the schedule.
-- **3 and 4 with iteration 2,** which brings `restore`.
+- **3 and 4 can start too:** `restore` is built.
 - **The version of `talos-backup`** comes from `kubernetes/etcd-backup/cronjob.yaml`.
 
 It runs in CI, and the pre-push hook leaves it out, as it does `upgrade-containers`.

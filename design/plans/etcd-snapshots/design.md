@@ -4,53 +4,27 @@ Status: approved 2026-12-31
 
 What is wanted and why is in [outline.md](outline.md), and what was decided in [decisions.md](decisions.md).
 
-**Iterations 1 and 3 are built, and 2 can start.** The facade ([its plan](../cli-project-rules/yaml-writes.md), [#1834](https://github.com/a-h-i/autark8s/issues/1834)) that they rest on is merged.
+**Iterations 1 to 3 are built, and 4 can start.**
 
 ## Goals
 
 - A cluster with a bucket gets snapshots on a schedule, and someone is told when they stop.
 - A snapshot opens and restores the same way however it was taken.
 - A damaged snapshot, or another cluster's, is refused before etcd sees it.
-- After a restore, what kept running (kubelets, Cilium, controllers) follows the cluster again without a restart by hand.
 - A person takes one with one command, before risky work.
 
 ## Architecture
 
 - **The facade owns the settings.** `etcd.backups` is a part of `Cluster`, read and checked through `cli/internal/model`. There is no reader and no YAML code of our own.
-- **`take`, `decrypt` and `verify` are built:** [how a snapshot is checked](../../control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped). The package `cli/internal/etcdsnapshot` owns the file, and `restore` is a thin command over it too. It knows nothing of Talos. There is no code of ours that writes etcd's format, but for the SHA-256 at the end.
-- **`restore`** is below.
+- **`take`, `decrypt`, `verify` and `restore` are built:** [how a snapshot is checked](../../control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped), and [how a restore ends](../../control-plane-recovery.md#a-restore-says-how-it-ended).
 - **The schedule** is built: [scheduled etcd snapshots](../../etcd-snapshots.md).
-
-## What `restore` does
-
-`autark8s cluster snapshot restore <cluster> <file>` starts etcd from a snapshot on a control plane whose etcd waits. The runbooks bring the control plane to that point: `restore` wipes nothing and makes no VM.
-
-1. **Verifies the file,** as `verify` does.
-2. **Finds the node:** the one control plane that waits, or the first by name if all do. `--node` names another.
-3. **Checks every control plane.** The node has to wait for a bootstrap, with its machine stage `running`. Any other has to wait too, or be named with `--gone`, which the runbooks allow only after their checks on the hosts. An etcd that runs without a leader, or keeps crashing, counts as one with data, and so does a control plane that does not answer: `restore` refuses.
-4. **Shows** the cluster, the node, the snapshot and what is lost, and asks. Then it does step 3 again.
-5. **Raises the revision** in a temporary copy, to the node's time in milliseconds, marks it compacted, and puts a new SHA-256 at its end. The copy is on disk, in a folder only its owner can read, and is removed on a signal too. The file given is never changed.
-6. **Recovers** with `talosctl bootstrap --recover-from`, without `--recover-skip-hash-check`, and submits it once.
-7. **Reads the outcome from etcd,** not from the exit code: `talosctl` exits 0 for a file that etcd refuses. It ends in one of four ways, each with its own message:
-   - **not submitted:** nothing changed;
-   - **etcd runs;**
-   - **etcd refused the file:** the error, and that the node waits again;
-   - **unknown,** when the connection is lost: don't recover or wipe again, and which commands only look.
-
-**Why the time, and not a fixed step:** each restore has to end above every revision the cluster ever reached, also when an older snapshot is restored after a newer one. The time does that with nothing to remember, as long as the cluster writes fewer than 1,000 revisions a second on average. It is the node's time, which Talos has synchronized before it takes a bootstrap, not that of the operator's machine. If it is not above the snapshot's revision, `restore` refuses.
-
-**Talos 1.15 or newer.** On 1.14 `restore` refuses, and the pages keep their steps by hand: that version has no `etcdmembershipstatus`, and a refused file leaves data that has to be wiped.
 
 ## The iterations
 
-Each is one pull request. Iteration 2 updates its own runbooks and release notes.
+Each is one pull request.
 
 1. **Take, decrypt and verify a local file:** built (#2091).
-2. **Restore a local file.**
-   - **Shown by:** on the dev platform, a cluster that wrote thousands of revisions after its snapshot is restored twice from the same file. After each, with nothing restarted, a new pod starts on the worker, and Flux and cert-manager work again.
-   - **Also shown:** Talos refuses a file, and the good one restored after it is not reported with the old error; and the live tests `survivor`, `lost --three` and `lost --three --one-left broken` pass on the new command.
-   - **Replaces** the recovery command in the three pages that restore, and, once the maintainer approves it on what this iteration's runs show, their restarts of the kubelet and Cilium. The check that a new pod starts stays.
-   - **Watch:** a revision this high has not run on a cluster yet: the live runs stayed at 2,000,000,000, which still fits in 32 bits ([findings](findings.md#raising-the-revision)). Several control planes have not run either: the others join the raised one. `EtcdHealth` can't tell an etcd without a leader from none, so step 3 needs its own reading; the live tests' `e2e_etcd_waits` has it.
+2. **Restore a local file:** built (#2163).
 3. **The schedule and its alert** are [built](../../etcd-snapshots.md).
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
@@ -62,10 +36,4 @@ Each is one pull request. Iteration 2 updates its own runbooks and release notes
 Beside them:
 
 - **In CI,** [a restore on Talos in containers](iterations/ci-snapshot-containers-scenarios.md) keeps `talos-backup` and our commands together. It lands in parts.
-- **On the dev platform,** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They run once all three are merged, and stay as a live test.
-
-## Calls made without the maintainer
-
-1. **A control plane that does not answer stops a restore** unless it is named as gone: it may still run etcd, and a second cluster can't be undone.
-2. **No restore on Talos 1.14** through the command.
-3. **`restore` takes the encrypted file too,** as `verify` does, so it doesn't need `decrypt` first.
+- **On the dev platform,** [the scenarios across iterations 1 to 3](iterations/across-1-to-3-scenarios.md): a snapshot of `talos-backup` goes through `verify`, `decrypt` and `restore`. They can run now, and stay as a live test.

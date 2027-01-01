@@ -6,28 +6,11 @@
 
 - **Decided (maintainer, 2026-12-31):** v0.3 is tagged with automated backups in it, and once the new day-2 commands ran live on a dev build and on a candidate ([v0.3 checklist](https://github.com/a-h-i/autark8s/issues/1707)).
 
-### The restore command comes right after `take` and `decrypt`
-
-- **Decided (maintainer, 2026-12-31):** `cluster snapshot restore` is iteration 2, not a candidate for the walk of the runbooks.
-- **Why:** a plain restore leaves the kubelets and Cilium on state that is gone, `talosctl` starts an empty etcd without a file and hides that etcd refused one ([findings](findings.md#talosctl-bootstrap---recover-from)). A command prevents all three.
-
 ### A walk of the runbooks closes the work
 
 - **Decided (maintainer, 2026-12-30):** the last iteration walks the runbooks, checks that they are consistent, and reworks or adds commands where that makes them more convenient for an adopter.
 
 ## The commands
-
-### The revision is raised by `restore`, to the current time
-
-- **Decided (maintainer, 2026-12-31):** the restore raises it, not `take` or `decrypt`. It goes to the node's time in milliseconds.
-- **Why:** a raised file is good for one restore ([findings](findings.md#raising-the-revision)), and a snapshot that is kept stays as etcd wrote it.
-- **Rejected:** a fixed step, which fails at the second restore; and a counter, which would have to survive the loss that the restore is for.
-- **Goes away** if Talos raises the revision itself ([asked for](https://github.com/siderolabs/talos/issues/15440)).
-
-### The pages keep both restarts until the command exists
-
-- **Decided (maintainer, 2026-12-31):** the restarts of the kubelet and Cilium leave the pages with the command, and only once the maintainer approves it.
-- **Why:** several control planes have not been run.
 
 ### The tests cover how we call the tools
 
