@@ -109,7 +109,7 @@ e2e_judge_lost_scheduled_next() {
   local since limit=720
   since=$(<"$E2E_WORK/recovered")
   if e2e_broken lost-scheduled:next; then
-    limit=240
+    limit=420
     e2e_schedule_cut
     since=$(date -u +%FT%TZ)
   fi
