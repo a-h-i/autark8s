@@ -9,7 +9,7 @@ How a running cluster moves to a newer Kubernetes version, and why. The steps ar
 - **Nothing else upgrades:** `talos_cluster` ignores changes of `kubernetes_version`, and `talos_machine` ignores the component images' tags.
   - **Why not the provider's upgrade,** which an OpenTofu apply runs: it has no dry run, and it would be a way to upgrade with none of the checks. Reopen if `ignore_changes` is found to break a control plane's recovery.
 - **The file states the version.** Both take it from `kubernetes_version` and pass it as `--to`, whose default is a newer minor. There is no flag: it would let the file and the cluster disagree.
-- **They refuse only what `talosctl` refuses:** a lower patch and the next minor go through `cluster upgrade`. The version is the operator's choice, and the dry run shows it before anything changes. Sync never goes back a version.
+- **They refuse only what `talosctl` refuses:** a lower patch and the next minor go through `cluster upgrade`. The version is the operator's choice, and the dry run shows it before anything changes. Sync never runs an upgrade to an older version.
 - **A sync follows `cluster upgrade`.** The upgrade changes the nodes' machine configs, and the sync writes the version into each node's config ISO, which a node installed from its ISO starts on. It restarts nothing.
 
 ## The policy it follows
@@ -50,7 +50,9 @@ flowchart TD
   sync2 --> read2["Reads the version each node's machine config names, unless the plan creates the cluster"]
   read2 -- "no node answers" --> unchecked["Says it could not check, and applies the plan"]
   read2 --> due{"Does only the upgrade keep the cluster from the file's version?"}
-  due -- no --> policy{"Does the policy allow the plan?"}
+  due -- no --> back{"A node newer than the file, and no node made or changed?"}
+  back -- yes --> refuse
+  back -- no --> policy{"Does the policy allow the plan?"}
   policy -- yes --> plain["Applies it, names the nodes it moves and those it leaves"]
   policy -- no --> refuse["Refuses the whole plan, exit 1"]
   due -- yes --> can{"No node lost, and etcd on quorum?"}
@@ -119,6 +121,7 @@ A sync judges its whole plan, after it shows it and before it asks. It never spl
 | changes a machine config or makes a node (added or made again), while a running node is on an older minor (and none is newer) | upgrades first, then applies the plan                                                   |
 | makes a node or changes a machine config, and the policy allows it                                                            | applies the plan                                                                        |
 | either of the first two, with a node lost or etcd without quorum                                                              | refuses a plan the policy does not allow; applies any other as it is                    |
+| makes and changes no node, while a running node is newer than the file                                                        | refuses                                                                                 |
 | the file is behind a node, or two minors or more ahead                                                                        | never upgrades; refuses a plan the policy does not allow, and any plan two minors ahead |
 | creates the cluster                                                                                                           | reads no node                                                                           |
 
@@ -139,10 +142,11 @@ A sync judges its whole plan, after it shows it and before it asks. It never spl
 - **A node is on the file's minor** when every component its machine config names is: the API server, controller manager, scheduler and kubelet, or a worker's kubelet.
 - **A made node's kubelet is held against the API servers alone.** Where sync does not upgrade first, it is refused while an API server is on an older minor than the file (`refuseNewerKubelet`). It is also refused while one is more than three minors newer (`refuseOlderKubelet`). Once every API server is on the file's minor, a node is made again with no word, the kubelets still behind.
 - **A made control plane is also held against the running kubelets and API servers:** it is refused while a running kubelet is on a newer minor than the file, or while another API server is more than one minor newer (`refuseAPIServerSkew`).
-- **Within a minor nothing is refused,** as the policy has no rule there. Where a control plane is among the nodes a config change moves, the line says that they move together: the API may not answer for a few seconds. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds.
+- **Within a minor the policy refuses nothing,** as it has no rule there. Where a control plane is among the nodes a config change moves, the line says that they move together: the API may not answer for a few seconds. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds.
+- **A plan that makes and changes no node is refused while a node is newer than the file,** a patch included, in a dry run too. Applied, it would leave the nodes as they are and write the older version into the config ISOs, and the next sync would find nothing to change. **Rejected:** refusing every plan while a node is newer, which would stand in the way of a recovery; a line with no refusal, which `--apply` goes past; and refusing only while every answering node is newer, which reopens the silent case on a cluster with two versions, to serve a change that can wait.
 - **Nodes a plan leaves behind the file are named,** with `cluster upgrade` as the way on, where it can reach the file's version.
 - **The way on a refusal names** is never a run of the upgrade that `talosctl` refuses:
-  - where a node is a minor ahead of the file, it says to set `kubernetes_version` to the newest the nodes run, since no upgrade goes back a minor;
+  - where a node is a minor ahead of the file, it says to set `kubernetes_version` to the newest the nodes run, since no upgrade goes back a minor. A plan that makes and changes no node, a patch behind, is told the same, and with no node lost that `cluster upgrade` goes back to the file's version;
   - where the file is two minors or more ahead of the oldest API server, controller manager or scheduler, it says to set a version of the next minor, upgrade, and go on from there;
   - where no upgrade can run, for a lost node or for want of quorum, it names two syncs: a made node goes on the oldest API server's version first, and a config change waits for the node.
 - **Rejected:** rules by case, such as refusing every added node while the versions differ. They are stricter than the policy within a minor, blind to it across one, and stand in the way of a recovery.
