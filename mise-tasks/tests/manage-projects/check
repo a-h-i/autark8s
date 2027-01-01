@@ -1061,10 +1061,10 @@ check_without_cosign() {
 }
 
 @test "a function that reads the trees fails and records it when nothing was prepared" {
-  for call in 'cluster_tree ci' 'cluster_build x' 'cluster_builds'; do
-    run env CHECK_MISSED="$BATS_TEST_TMPDIR/missed" bash -c "source '$repo/cli/internal/check/home/lib/lib.sh'; $call"
-    [ "$status" -eq 1 ]
-    grep -q 'so nothing was prepared' "$BATS_TEST_TMPDIR/missed"
+  project
+  for call in 'cluster_tree ci' 'cluster_build kubernetes/ci'; do
+    (cd "$fx" && ! env REPO_ROOT="$fx" CHECK_MISSED="$BATS_TEST_TMPDIR/missed" bash -c "source '$repo/cli/internal/check/home/lib/lib.sh'; $call")
+    grep -q 'nothing was prepared' "$BATS_TEST_TMPDIR/missed"
     rm "$BATS_TEST_TMPDIR/missed"
   done
 }

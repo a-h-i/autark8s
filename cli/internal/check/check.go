@@ -356,8 +356,12 @@ func (r *runner) runOne(ctx context.Context, name string, item entry, trees bool
 		}
 		return Result{Name: name, Verdict: Pass}
 	}
-	record := filepath.Join(r.env.Get("TMPDIR"), name+".missed")
-	env := r.env.With("CHECK_MISSED", record)
+	tmp, err := os.MkdirTemp(r.env.Get("TMPDIR"), "")
+	record := filepath.Join(tmp, ".missed")
+	if err := errors.Join(err, os.WriteFile(record, nil, 0o600)); err != nil {
+		return Result{Name: name, Verdict: Fail, Output: err.Error()}
+	}
+	env := r.env.With("TMPDIR", tmp).With("CHECK_MISSED", record)
 	if trees {
 		env = env.With("CHECK_TREES", r.trees).With("CHECK_BUILDS", r.builds)
 	}
@@ -365,7 +369,7 @@ func (r *runner) runOne(ctx context.Context, name string, item entry, trees bool
 	cmd := env.Bash(ctx, script, item.origin, name)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := runGroup(cmd)
+	err = runGroup(cmd)
 	var exited *exec.ExitError
 	if err != nil && !errors.As(err, &exited) {
 		fmt.Fprintf(&out, "the check could not be run to its end: %v\n", err)
@@ -374,10 +378,10 @@ func (r *runner) runOne(ctx context.Context, name string, item entry, trees bool
 	if err != nil {
 		result.Verdict, result.Output = Fail, strings.TrimRight(out.String(), "\n")
 	}
-	if said, err := os.ReadFile(record); err == nil {
-		for why := range strings.SplitSeq(strings.TrimSuffix(string(said), "\x00"), "\x00") {
-			result.Missing = append(result.Missing, cmp.Or(why, "something it reads could not be prepared"))
-		}
+	said, err := os.ReadFile(record)
+	result.Missing = strings.FieldsFunc(strings.ReplaceAll(string(said), r.trees+"/", ""), func(c rune) bool { return c == 0 })
+	if err != nil {
+		result.Missing = []string{"what it could not read is not known: its record is gone"}
 	}
 	return result
 }

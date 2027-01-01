@@ -148,6 +148,41 @@ func TestACheckThatDropsTheErrorOfABuildItRepeatsIsNotRun(t *testing.T) {
 	}
 }
 
+func TestACheckThatDropsTheErrorOfAFailedReadIsNotRun(t *testing.T) {
+	p := newProject(t)
+	results := drain(p.start(t, t.Context(), map[string]string{"ours": `local dir
+		dir=$(cluster_tree ci)/kubernetes/ci
+		rm "$CHECK_BUILDS/ci/kubernetes/ci.yaml" && ln -s /proc/self/mem "$CHECK_BUILDS/ci/kubernetes/ci.yaml"
+		cluster_build "$dir" >/dev/null 2>&1 || return 0`}))
+	if len(results) != 1 || results[0].Verdict != NotRun || len(results[0].Missing) != 1 || !strings.HasPrefix(results[0].Missing[0], "kubernetes/ci does not build: cat: ") {
+		t.Errorf("results %+v, want it not run because the build could not be read", results)
+	}
+}
+
+func TestTheTemporaryFolderIsNotReadAsAPattern(t *testing.T) {
+	p := newProject(t)
+	tmp := filepath.Join(t.TempDir(), "tmp[x]")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	// The first build warns, so cluster_build repeats it, and that one fails.
+	p.program(t, "kustomize", "[ -e "+p.state+"/warned ] && { echo 'Error: no space left' >&2; exit 1; }\n: >"+p.state+"/warned\necho '# Warning: old field' >&2\n")
+	results := drain(p.start(t, t.Context(), map[string]string{"ours": `built=$(cluster_build "$(cluster_tree ci)/kubernetes/ci" 2>/dev/null) || return 0`}))
+	if want := []Result{{Name: "ours", Verdict: NotRun, Missing: []string{"kubernetes/ci does not build: Error: no space left"}}}; !reflect.DeepEqual(results, want) {
+		t.Errorf("results %+v, want %+v", results, want)
+	}
+}
+
+func TestACheckThatStopsReadingABuildPasses(t *testing.T) {
+	p := newProject(t)
+	p.program(t, "kustomize", "yes built | head -n 100000\n")
+	results := drain(p.start(t, t.Context(), map[string]string{"ours": `cluster_build "$(cluster_tree ci)/kubernetes/ci" | grep -q built`}))
+	if want := []Result{{Name: "ours", Verdict: Pass}}; !reflect.DeepEqual(results, want) {
+		t.Errorf("results %+v, want %+v", results, want)
+	}
+}
+
 func TestAnAdoptersCheckPassesWhenNothingIsMissing(t *testing.T) {
 	p := newProject(t)
 	p.program(t, "kustomize", "[ -e \"$2/kustomization.yaml\" ] && echo built\n")

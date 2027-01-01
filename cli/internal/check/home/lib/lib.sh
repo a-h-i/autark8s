@@ -14,19 +14,15 @@ die() {
   exit 1
 }
 
-# _missed <why>: tell `autark8s check` what this check could not read: a check that then passes is NOT RUN, also when it
-# dropped the error.
-_missed() {
-  printf '%s\0' "$1" >>"${CHECK_MISSED:-/dev/null}"
-}
-
-# _prepared <function>: fail unless `autark8s check` prepared what the function reads, as it does for a check of ours
-# whose file names cluster_tree or cluster_build, and for every check of an adopter.
-_prepared() {
-  [[ -z ${CHECK_TREES:-} ]] || return 0
-  _missed "$1 was called, but the check's own file does not name it, so nothing was prepared"
-  echo "$1: nothing was prepared for it" >&2
-  exit 1
+# _recorded <prefix> <function> <argument>: run the function, and when it fails, whatever the reason, record it with what
+# it said on stderr: a check that then passes is NOT RUN, also when it dropped the error. A record that can't be written
+# is removed, which says the same. Status 141 is a caller that stopped reading, such as grep -q.
+_recorded() {
+  local said status=0
+  { said=$("$2" "$3" 2>&1 >&3) || status=$?; } 3>&1
+  [[ -z $said ]] || printf '%s\n' "$said" >&2
+  ((status == 0 || status == 141)) || printf '%s\0' "$1${said:-exit $status}" >>"$CHECK_MISSED" || rm -f -- "$CHECK_MISSED"
+  return "$status"
 }
 
 # flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
@@ -69,23 +65,24 @@ check_files() {
 # laid out once for this run. When it could not be laid out, prints why and returns 1. A check that then passes is
 # reported as NOT RUN.
 cluster_tree() {
-  local why
-  _prepared cluster_tree
-  if [[ -d $CHECK_TREES/$1 ]]; then
-    printf '%s\n' "$CHECK_TREES/$1"
-    return
+  if [[ ! -f $REPO_ROOT/kubernetes/$1/$1.autark8s.yaml ]]; then
+    echo "$1: it has no tree: it is not on Flux"
+    return 1
   fi
-  why=$(cat "$CHECK_TREES/$1.err" 2>/dev/null) || why="$1: its tree cannot be laid out"
-  # A cluster that is not on Flux has no tree to miss.
-  [[ ! -f $REPO_ROOT/kubernetes/$1/$1.autark8s.yaml ]] || _missed "$why"
-  printf '%s\n' "$why"
-  return 1
+  _recorded '' _tree "$1" 2>&1
+}
+
+_tree() {
+  local tree=${CHECK_TREES:?nothing was prepared, because the file of the check does not name cluster_tree}/$1
+  [[ -d $tree ]] || {
+    cat -- "$tree.err" >&2; return 1
+  }
+  printf '%s\n' "$tree"
 }
 
 # cluster_unfetched <cluster>: whether the cluster's tree is missing only because its release could not be fetched,
 # which is no fault of the project.
 cluster_unfetched() {
-  _prepared cluster_tree
   [[ -e $CHECK_TREES/$1.unfetched ]]
 }
 
@@ -94,7 +91,6 @@ cluster_unfetched() {
 # its controllers, configs, apps and etcd-backup.
 cluster_builds() {
   local c tree layer d
-  _prepared cluster_tree
   for c in $(flux_clusters); do
     tree=$(cluster_tree "$c") || continue
     for layer in "" /controllers /configs /apps /etcd-backup; do
@@ -108,19 +104,19 @@ cluster_builds() {
 # cluster_build <folder>: what kustomize builds of a folder in a cluster's tree. `autark8s check` has built the folders
 # cluster_builds lists, but for one that fails or warns: that one is built here, and says so again.
 cluster_build() {
-  _prepared cluster_build
-  local folder=${1#"$CHECK_TREES"/} said status=0
-  if [[ -f $CHECK_BUILDS/$folder.yaml ]]; then
-    cat -- "$CHECK_BUILDS/$folder.yaml"
-    return
+  [[ -f $1/kustomization.yaml || -f $1/kustomization.yml || -f $1/Kustomization ]] || {
+    kustomize build "$1"; return
+  }
+  _recorded "${1#"$CHECK_TREES"/*/} does not build: " _build "$1"
+}
+
+_build() {
+  local built=${CHECK_BUILDS:?nothing was prepared, because the file of the check does not name cluster_build}/${1#"$CHECK_TREES"/}.yaml
+  if [[ -f $built ]]; then
+    cat -- "$built"
+  else
+    kustomize build "$1"
   fi
-  { said=$(kustomize build "$1" 2>&1 >&3) || status=$?; } 3>&1
-  [[ -z $said ]] || printf '%s\n' "$said" >&2
-  # A folder without a kustomization is not one to build.
-  if ((status)) && compgen -G "$1/[Kk]ustomization*" >/dev/null; then
-    _missed "${folder#*/} does not build: ${said//"$CHECK_TREES/"/}"
-  fi
-  return "$status"
 }
 
 # cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the
