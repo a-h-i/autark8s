@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  This is about a DNS record that `autark8s cluster sync` made, that someone then turned into an alias or the like at the provider, such as an Azure alias record set or a Route 53 alias, and that the cluster no longer wants. Each sync of that cluster failed with `has no values`. Sync now deletes only its own TXT marker beside the record and leaves the record, and the list it shows before you answer says so. Delete the record at the provider if nothing uses it.
+custom:
+  Title: |-
+    `autark8s cluster sync` no longer fails at a leftover DNS record that became an alias.

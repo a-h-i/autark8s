@@ -39,6 +39,7 @@ Rule, enforced by `diff` in `cli/internal/dns/plan.go`. For each wanted record, 
 | A CNAME on the name                                  | Stops the run.                                               |
 
 - **Apply order, zone by zone:** the zone, its records, its delegation in the parent, its grant; then the deletes (`Plan.Apply`). A name resolves only once it is delegated, so the delegation comes after the records.
+- **A marked record that the cluster no longer wants** is deleted with its marker. Where the provider lists it without values, it is an alias or the like, which no driver can delete: then only the marker goes (`addDeletes`).
 - **A delegation** is an NS set in the parent that holds the new zone's name servers.
 - **A plan that deletes a DNS resource is refused** on every cluster: any `azurerm_dns_*`, `aws_route53_*` or `google_dns_*` resource, and an Azure role assignment scoped to a DNS zone (`cli/internal/tofu/dns.go`, `refuseDNSDeletion` in `sync.go`).
 
