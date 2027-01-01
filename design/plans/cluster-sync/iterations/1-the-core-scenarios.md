@@ -1,10 +1,20 @@
 # 1 · The core: scenarios
 
-Status: draft
+Status: approved 2027-01-01, by the line lead under the mandate in [#2249](https://github.com/a-h-i/autark8s/issues/2249)
 
 `cluster upgrade` and `cluster sync` move onto the new core, and the operator sees no difference. "The same" means the same words on the same stream (standard output or error), the same questions, the same order of changes and the same exit code, for the same project and cluster.
 
 **No test today** marks a gap. Its test is written first and passes on the old code, in a commit before the move.
+
+## What the design has and this iteration leaves out
+
+Each of these would change what the operator sees, so it comes later:
+
+- **The order of the reads stays today's:** the DNS, then TopoLVM's volumes, then OpenTofu.
+- **No second read of the cluster just before a step,** and none after Ctrl-C.
+- **A refusal on versions keeps today's precedence and wording,** also where two rules refuse at once.
+- **"No skipped minor" is a guard of sync's chain only.** In `cluster upgrade`, `talosctl`'s dry run refuses it in its own words.
+- **Saving files in a sync compares nothing with what was read.** It still refuses two paths that are one file, and a file to create that is already there, before the DNS changes. Other commands save as they do today.
 
 ## First pull request: `cluster upgrade`
 
@@ -27,7 +37,7 @@ Status: draft
 5. **DNS that can't be changed stops what follows.** Given a plan with DNS, files and VMs, when the provider refuses a record after my yes, then no file is written and OpenTofu applies nothing. Sync fails with the provider's reason. _No test today,_ nor one that DNS comes before the files.
 6. **The VMs get a fresh certificate.** Given an upgrade that outlasts the certificate OpenTofu planned with, when sync goes on to the VMs, then OpenTofu applies the saved plan with a new one. _No test today._
 7. **Ctrl-C just after an upgrade is still a stop.** Given a sync with only an upgrade to do, when I press Ctrl-C while it looks at the nodes after it, then it says that the cluster is upgraded, and exits as interrupted. `cluster upgrade` exits 0 there. _No test today._
-8. **An edit during the sync no longer stops it.** Given a sync that waits for my answer, when I save a change to the topology and then say yes, then it makes the changes it showed and not my edit. Its help says not to edit the project during a sync. _New: today it refuses._
+8. **An edit during the sync no longer stops it.** Given a sync that waits for my answer, when I save a change to the topology and then say yes, then it makes the changes it showed and not my edit, also where it writes the file that I edited. Its help says not to edit the project during a sync. _New: today it refuses._
 
 **Held by today's tests,** which pass unchanged:
 
