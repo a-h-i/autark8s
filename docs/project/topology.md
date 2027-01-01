@@ -193,7 +193,7 @@ A pool holds what its nodes share. Each node also gets three labels: `autark8s.o
 | `labels`          | Optional. Kubernetes labels for every node in the pool.                                                                                                                         |
 | `taints`          | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`.                                                                  |
 | `max_pods`        | Optional. Overrides the cluster's `max_pods` for this pool.                                                                                                                     |
-| `user_namespaces` | Optional, `true` or `false`, for a worker pool. `true` prepares its nodes for pods that run in a user namespace, as the CI runners do (below).                                  |
+| `user_namespaces` | Optional, `true` or `false` (`true` is for worker pools only). `true` prepares its nodes for pods that run in a user namespace, as the CI runners do (below).                   |
 | `nodes.<name>`    | One entry per VM, described below. The topology-schema check and generated inventory reject repeated VM names across pools in one cluster. Different clusters can reuse a name. |
 
 **How many control planes:** run three, each on its own host, for a cluster whose API must survive the loss of a host. A move, or a lost member, then never costs etcd its quorum: a lost member is replaced, with no restore. With one, losing it stops the cluster's API, and its state is only as good as the last snapshot ([a control plane has failed](../troubleshooting/control-plane-failed.md)). Two is worse than one: losing either stops etcd.
