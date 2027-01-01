@@ -86,13 +86,13 @@ spec:
     - name: updates
       rules:
         - alert: HostSecurityUpdatesWaiting
-          # For 7 days: there were some 7 days ago, and no look since found none. A host that was off meanwhile keeps its age.
+          # For 7 days: the last look 7 to 14 days ago found some, and none since found none. A gap of up to a week keeps the age.
           expr: |
             autark8s_host_security_updates_waiting > 0
             and on (host)
             min_over_time(autark8s_host_security_updates_waiting[7d]) > 0
             and on (host)
-            last_over_time(autark8s_host_security_updates_waiting[1d] offset 7d) > 0
+            last_over_time(autark8s_host_security_updates_waiting[7d] offset 7d) > 0
           labels:
             severity: warning
           annotations:

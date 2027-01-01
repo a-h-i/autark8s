@@ -12,8 +12,6 @@
 
 A reboot stops every VM on the host until it is back and unlocked. `autark8s host update` looks again when it ends, and the next look after a reboot is within about an hour, so an alert clears by itself.
 
-A reboot is also due for a process that only the reboot can restart in practice: the platform has no command that restarts one service.
-
 ## What the host found
 
 Run as root on the host:

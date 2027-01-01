@@ -24,13 +24,14 @@ HELP = {
     REBOOT: "Whether a process runs replaced code, or the kernel, firmware or microcode changed since the boot.",
     SUCCESS: "When the last look that succeeded ended, 0 when none has.",
 }
-# --assumeyes: a query on a fresh cache asks to import a repository's key.
+# A repository's own skip_if_unavailable beats an option without `*.`.
+# Grafana's repository wants its key accepted on a fresh cache, and holds only Alloy, which moves with a release.
 UPDATES = [
     "dnf",
     "--quiet",
-    "--assumeyes",
     "--refresh",
-    "--setopt=skip_if_unavailable=False",
+    "--setopt=*.skip_if_unavailable=False",
+    "--disablerepo=grafana",
     "updateinfo",
     "list",
     "--security",
@@ -49,7 +50,11 @@ FAILURES = (OSError, ValueError, subprocess.SubprocessError, LookFailed)
 
 
 def run(argv):
-    return subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+    # The answers are read as English words, and a question has nobody to answer it.
+    environment = {**os.environ, "LC_ALL": "C", "LANGUAGE": "C"}
+    return subprocess.run(
+        argv, capture_output=True, text=True, timeout=TIMEOUT, check=False, env=environment, stdin=subprocess.DEVNULL
+    )
 
 
 def failure(done):

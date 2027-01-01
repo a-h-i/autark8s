@@ -108,6 +108,10 @@ class Host:
 
     def dnf(self, argv, **options):
         assert options["timeout"] > 0
+        assert options["env"]["LC_ALL"] == options["env"]["LANGUAGE"] == "C"
+        assert options["stdin"] == subprocess.DEVNULL
+        if argv[0] == "rpm":
+            assert argv == ["rpm", "-qa", "--qf", "%{NEVRA}\\n"]
         self.asked.append(argv)
         given = self.rpm if argv[0] == "rpm" else self.updates if "updateinfo" in argv else self.core
         if isinstance(given, Exception):
@@ -163,9 +167,8 @@ def test_a_package_that_two_notices_name_counts_once(host):
 def test_it_asks_the_repositories_anew_and_needs_none_for_the_reboot(host):
     host.look()
     updates, core = [argv for argv in host.asked if argv[0] == "dnf"]
-    assert {"--refresh", "--assumeyes", "--setopt=skip_if_unavailable=False", "--security", "--available"} <= set(
-        updates
-    )
+    assert {"--refresh", "--setopt=*.skip_if_unavailable=False", "--disablerepo=grafana", "--security"} <= set(updates)
+    assert "--available" in updates and "--assumeyes" not in updates and "-y" not in updates
     assert "--disablerepo=*" in core and "-r" in core
 
 

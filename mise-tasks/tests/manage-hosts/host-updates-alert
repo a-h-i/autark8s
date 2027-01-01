@@ -78,6 +78,15 @@ success=autark8s_host_updates_check_success_timestamp_seconds
   series $updates "$(hours 72 3)$(off 12)$(hours 108 3)" | judge HostSecurityUpdatesWaiting 170 "$(waiting 3)"
 }
 
+@test "a silence that lies 7 days back keeps the age of the updates" {
+  series $updates "$(hours 240 3)$(off 36)$(hours 200 3)" | judge HostSecurityUpdatesWaiting 432 "$(waiting 3)"
+}
+
+@test "a look that found none 7 to 14 days ago starts the wait at that look" {
+  series $updates "$(hours 216 2)$(hours 2 0)$(hours 240 2)" | judge HostSecurityUpdatesWaiting 300 quiet 383 quiet 390 "$(waiting 2)"
+  series $updates "$(hours 216 2)$(hours 2 0)$(off 192)$(hours 24 2)" | judge HostSecurityUpdatesWaiting 411 quiet
+}
+
 @test "an update of the host clears the wait at the next look" {
   series $updates "$(hours 200 3)$(hours 2 0)" | judge HostSecurityUpdatesWaiting 199 "$(waiting 3)" 201 quiet
 }
