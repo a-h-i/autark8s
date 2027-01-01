@@ -3,16 +3,15 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Prints one block per host from capacity.sh's rows, run from the project's root after capacity.sh. CAPACITY_COLOR=1
-# shows a line over 100% in orange.
+# Prints one block per host from capacity.sh's rows, run from the project's root after capacity.sh. Each
+# line has one character before its text: ! for a line over 100%, a space for any other.
 rows=$(host_capacity topology) || exit 1
 [[ -n $rows ]] || {
   echo "no host files in topology/hosts/" >&2
   exit 1
 }
-color=${CAPACITY_COLOR:-0}
 
-awk -F'\t' -v color="$color" '
+awk -F'\t' '
   BEGIN { split("▏ ▎ ▍ ▌ ▋ ▊ ▉", part, " "); width = 20 }
   # size(<MiB>): in GiB to one decimal from 1 GiB up, else in MiB.
   function size(mib,    gib) {
@@ -31,9 +30,8 @@ awk -F'\t' -v color="$color" '
     return s
   }
   function share(taken, of) { return of > 0 ? taken / of : 0 }
-  function line(label, capacity, allocated, left, f,    on, off) {
-    if (color && f > 1) { on = "\033[38;5;208m"; off = "\033[0m" }
-    printf "%s  %-13s  %10s  %-34s  %15s  %s  %4d%%%s\n", on, label, capacity, allocated, left, bar(f), f * 100 + 0.5, off
+  function line(label, capacity, allocated, left, f) {
+    printf "%s  %-13s  %10s  %-34s  %15s  %s  %4d%%\n", (f > 1 ? "!" : " "), label, capacity, allocated, left, bar(f), f * 100 + 0.5
   }
   $1 == "memory" { hosts[++n] = $2; mem[$2] = $3 FS $4 FS $5 FS $6 }
   $1 == "cpu" { cpu[$2] = $3 FS $4 FS $5 FS $6 }
@@ -41,8 +39,8 @@ awk -F'\t' -v color="$color" '
   END {
     for (j = 1; j <= n; j++) {
       h = hosts[j]
-      if (j > 1) print ""
-      print h
+      if (j > 1) print " "
+      print " " h
       split(mem[h], m, FS)
       line("memory", size(m[1]), size(m[2]) " allocated, " size(m[3]) " reserved", size(m[4]) " free", share(m[2] + m[3], m[1]))
       if (h in cpu) {
@@ -56,7 +54,7 @@ awk -F'\t' -v color="$color" '
       k = split(substr(pools[h], 2), names, FS)
       for (i = 1; i <= k; i++) {
         split(pool[h FS names[i]], d, FS)
-        if (d[1] == "-") printf "  %-13s  %10s  %s\n", "disk " names[i], "unknown", size(d[2] * 1024) " allocated"
+        if (d[1] == "-") printf "   %-13s  %10s  %s\n", "disk " names[i], "unknown", size(d[2] * 1024) " allocated"
         else line("disk " names[i], size(d[1] * 1024), size(d[2] * 1024) " allocated", size(d[3] * 1024) " free", share(d[2], d[1]))
       }
     }

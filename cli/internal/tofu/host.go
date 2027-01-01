@@ -29,7 +29,7 @@ func hostModule(host string) string { return "module.host[" + strconv.Quote(host
 
 // OnHost reads what the state holds on the host, with tofu state pull, which needs no provider. No error repeats the state.
 func (r Root) OnHost(ctx context.Context, host string) (HostState, error) {
-	raw, err := r.env.Output(ctx, nil, "tofu", r.args("state", "pull")...)
+	raw, err := r.env.Output(ctx, nil, "tofu", r.args("state", "pull", "-no-color")...)
 	if err != nil {
 		return HostState{}, fmt.Errorf("reading the state: %w", err)
 	}

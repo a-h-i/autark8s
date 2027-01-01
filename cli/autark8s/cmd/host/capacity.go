@@ -15,6 +15,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/capacity"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 )
 
 func capacityCommand() *cobra.Command {
@@ -33,7 +34,7 @@ func capacityCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out, ok := cmd.OutOrStdout().(*os.File)
+			out, ok := terminal.Raw(cmd.OutOrStdout()).(*os.File)
 			color := ok && term.IsTerminal(int(out.Fd())) && os.Getenv("NO_COLOR") == ""
 			var said bytes.Buffer
 			if err := capacity.Report(cmd.Context(), env, cmd.OutOrStdout(), &said, color); err != nil {

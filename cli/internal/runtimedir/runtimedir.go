@@ -23,6 +23,7 @@ import (
 	"syscall"
 
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -36,7 +37,7 @@ var (
 	goos    = runtime.GOOS
 	volumes = "/Volumes"
 	// notices takes the line that says the CLI made the RAM disk.
-	notices io.Writer = os.Stderr
+	notices io.Writer = terminal.Stderr
 )
 
 // Cluster creates the folder of the project's cluster under autark8s/ in the runtime folder, and returns it.
