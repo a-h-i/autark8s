@@ -4,10 +4,10 @@ body: |-
   The cluster that is the project's ingest wrote its own metrics, logs, traces and rules to a tenant called `observability`, whatever the cluster was called. Its Grafana and its Alertmanager config use the cluster's name, so with any other name Grafana did not show that cluster and its alerts, `Watchdog` among them, were not delivered. The tenant is now the cluster's own name. A cluster called `observability` keeps its tenant, and its data stays where it is. For a cluster of another name, what it wrote before stays in the tenant `observability`: nothing moves it.
 
   Mimir's own retention entry for the tenant `observability` is gone. It was 30 days, the platform's default for every tenant. With a shorter default of your own, `autark8s update` stops and has you state the 30 days for that tenant in your patch.
+
+  If your ingest cluster has another name, what it wrote and its rules stay in the tenant `observability`. The rules go on firing there until you delete them: with the header `X-Scope-OrgID: observability`, `GET` lists them by rule namespace at `/prometheus/config/v1/rules` on the Service `lgtm/mimir-gateway` and at `/loki/api/v1/rules` on the Service `lgtm/loki`, and `DELETE` on the same path with `/<rule namespace>` after it, its slashes written as `%2F`, deletes one. Limits and retention you set for the tenant `observability` are not carried over to the new one.
 custom:
   Title: |-
     An ingest cluster that is not called `observability` shows its own data in Grafana and delivers its own alerts.
   Action: |-
-    nothing, if your ingest cluster is called `observability`, even if you patched Mimir's default `compactor_blocks_retention_period`: `autark8s update` then states the 30 days of that cluster as `telemetry.retention.metrics` in its topology file.
-
-    If your ingest cluster has another name, what it wrote and its rules stay in the tenant `observability`. The rules go on firing there until you delete them: with the header `X-Scope-OrgID: observability`, `GET` lists them by rule namespace at `/prometheus/config/v1/rules` on the Service `lgtm/mimir-gateway` and at `/loki/api/v1/rules` on the Service `lgtm/loki`, and `DELETE` on the same path with `/<rule namespace>` after it, its slashes written as `%2F`, deletes one. Limits and retention you set for the tenant `observability` are not carried over to the new one.
+    nothing, if your ingest cluster is called `observability`, even if you patched Mimir's default `compactor_blocks_retention_period`: `autark8s update` then states the 30 days of that cluster as `telemetry.retention.metrics` in its topology file. With another name, delete the old rules as described above.
