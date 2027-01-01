@@ -192,7 +192,7 @@ vlan4000 vlan br-vlan4000 1400'
   play
   fails
   [[ "$output" == *"After activation: br-vlan4000 is missing"* ]]
-  [[ "$output" == *"rolled back to the checkpoint"* ]]
+  [[ "$output" == *"NetworkManager was asked to go back to the checkpoint"*"nmcli connection show --active"* ]]
   [ "$(line 'CheckpointRollback o /org/freedesktop/NetworkManager/Checkpoint/1$')" -gt "$(line 'connection up')" ]
   [ "$(calls 'CheckpointDestroy')" = 0 ]
   [ -z "$(devices)" ]
@@ -438,21 +438,20 @@ saved_uuid() { inside /usr/bin/nmcli -g connection.uuid connection show uplink; 
   play
   fails
   [[ "$output" == *"After the switch: the uplink up0 is not the default route's interface (None)"* ]]
-  [[ "$output" == *"rolled back to the checkpoint"* ]]
+  [[ "$output" == *"NetworkManager was asked to go back to the checkpoint"*"nmcli connection show --active"* ]]
   [ "$(calls 'CheckpointDestroy')" = 0 ]
   [ "$(uplink_profile)" = 'Wired Connection' ]
   [ "$(addresses up0)" = 198.51.100.70/32 ]
   [ -z "$(files)" ]
 }
 
-@test "a rollback that fails is not reported as gone back" {
+@test "a rollback that fails: the run says what was asked, and to check the network" {
   new_card ""
   inside touch /gone-rollback
   play
   fails
   [[ "$output" == *"After the switch: the uplink up0 is not the default route's interface (None)"* ]]
-  [[ "$output" == *"the rollback is not confirmed"* ]]
-  [[ "$output" != *"NetworkManager rolled back"* ]]
+  [[ "$output" == *"NetworkManager was asked to go back to the checkpoint"*"nmcli connection show --active"* ]]
   [ "$(uplink_profile)" = uplink ]
 }
 
