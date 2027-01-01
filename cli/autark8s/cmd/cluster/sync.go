@@ -21,6 +21,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/clustersync"
@@ -381,11 +382,6 @@ func (s *sync) run() error {
 	if err != nil {
 		return err
 	}
-	if plan.Len() == 0 {
-		fmt.Fprint(out, warnings)
-		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, found.nothing)
-		return nil
-	}
 	question, unchanged := "make these changes to "+s.cluster+"?", found.nothing
 	if facts.Upgrades() {
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, s.topology.KubernetesVersion)
@@ -394,7 +390,10 @@ func (s *sync) run() error {
 		}
 		unchanged = fmt.Sprintf("%s: %s still runs Kubernetes %s", unchanged, s.cluster, facts.From())
 	}
-	return s.make(plan, warnings, question, unchanged)
+	return planrun.Run{
+		Plan: plan, Subject: s.cluster, Nothing: fmt.Sprintf("%s matches its topology: %s", s.cluster, found.nothing),
+		Warnings: warnings, Question: question, Unchanged: unchanged, Closing: s.closing, Trace: s.trace,
+	}.Do(s.cmd)
 }
 
 // nameNotices says what the files leave to the operator.
@@ -458,48 +457,16 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 	return found, remove, err
 }
 
-// make previews the plan, lists it with the warnings below it, asks, runs it, and says what it leaves to do.
-func (s sync) make(plan syncplan.Plan, warnings, question, unchanged string) error {
-	ctx, out := s.cmd.Context(), s.cmd.OutOrStdout()
-	if err := plan.Preview(ctx); err != nil {
-		return err
-	}
-	s.trace.Planned(plan)
-	changes := "1 change"
-	if n := plan.Len(); n > 1 {
-		changes = fmt.Sprintf("%d changes", n)
-	}
-	fmt.Fprintf(out, "\n%s: %s\n\n%s\n\n", s.cluster, changes, strings.Join(plan.List(), "\n"))
-	if plan.Len() > 1 {
-		fmt.Fprint(out, "If a step fails, those after it are not started.\n\n")
-	}
-	fmt.Fprint(out, warnings)
-	session := interact.New(s.cmd)
-	given, answer := session.ApplyGiven(), "no"
-	yes, err := session.Confirm(question, unchanged)
-	switch {
-	case err != nil:
-		answer = "no answer"
-	case given:
-		answer = "yes, by --apply"
-	case yes:
-		answer = "yes"
-	case !session.CanConfirm():
-		answer = "not asked, without a terminal or --apply"
-	}
-	s.trace.Answered(question, answer)
-	if err != nil || !yes {
-		return err
-	}
-	ended := plan.Execute(ctx, s.trace.Step)
+// closing says what the steps that ended leave to do.
+func (s sync) closing(ended syncplan.Results) []syncplan.Message {
+	var left []syncplan.Message
 	if ended.Done(clustersync.FilesStep) {
-		fmt.Fprintln(out, "commit and push these files: Flux applies them")
+		left = append(left, syncplan.Message{Text: "commit and push these files: Flux applies them"})
 	}
-	err = ended.Err()
-	if err != nil && ended.Done(clustersync.KubernetesStep) {
-		fmt.Fprintf(s.cmd.ErrOrStderr(), "%s runs Kubernetes %s, but this plan was not applied in full: run `autark8s cluster sync %s` again, which shows a new one\n", s.cluster, s.topology.KubernetesVersion, s.cluster)
+	if ended.Err() != nil && ended.Done(clustersync.KubernetesStep) {
+		left = append(left, syncplan.Message{Stderr: true, Text: fmt.Sprintf("%s runs Kubernetes %s, but this plan was not applied in full: run `autark8s cluster sync %s` again, which shows a new one", s.cluster, s.topology.KubernetesVersion, s.cluster)})
 	}
-	return err
+	return left
 }
 
 // nameFiles names the files that would change.
