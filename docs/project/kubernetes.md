@@ -60,7 +60,7 @@ autark8s cluster sync <cluster> --files-only
 
 ## How the platform and your files meet
 
-`<cluster>.autark8s.yaml` holds three [Flux](../concepts/flux-and-the-three-layers.md) objects, and is managed by the CLI: don't edit it by hand. Both `autark8s check` and `autark8s cluster bootstrap` parse the whole file, so invalid YAML or a duplicate key anywhere in it stops them and names the line. `autark8s update` moves the release of its `OCIRepository` and nothing else in it.
+`<cluster>.autark8s.yaml` holds three [Flux](../concepts/flux-and-the-three-layers.md) objects, and is managed by the CLI: don't edit it by hand. Both `autark8s check` and `autark8s cluster bootstrap` parse the whole file, so invalid YAML or a duplicate key anywhere in it stops them and names the line (unless `AUTARK8S_PLATFORM` is set, in which case only `cluster bootstrap`'s `flux` phase parses the file directly). `autark8s update` moves the release of its `OCIRepository` and nothing else in it.
 
 1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. Flux's source-controller then needs to reach `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s cluster add` warns.
 2. An `ArtifactGenerator` lays the platform under `kubernetes/autark8s/`, beside your repository's `kubernetes/` folder, as one tree.
