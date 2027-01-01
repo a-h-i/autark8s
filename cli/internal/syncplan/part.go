@@ -107,13 +107,18 @@ func (g *graph) addSteps(steps []Step, here place, at string) error {
 			return fmt.Errorf("the plan has two steps %s", n.name)
 		}
 		own[s.ID] = n
-		here.end.after = append(here.end.after, n)
+		if !s.tells() {
+			here.end.after = append(here.end.after, n)
+		}
 		*g = append(*g, n)
 	}
 	for _, s := range steps {
 		for _, id := range s.Needs {
 			if own[id] == nil {
 				return fmt.Errorf("%s: step %q waits for %q, which is no step of it", at, s.ID, id)
+			}
+			if s.tells() || own[id].step.tells() {
+				return fmt.Errorf("%s: step %q waits for %q, and one of them has nothing to run", at, s.ID, id)
 			}
 			own[s.ID].after = append(own[s.ID].after, own[id])
 		}

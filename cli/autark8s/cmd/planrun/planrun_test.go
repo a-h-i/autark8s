@@ -80,3 +80,52 @@ func TestAPlanWithoutAStepAsksNothing(t *testing.T) {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }
+
+// noTraceWanted fails the test when a run is recorded.
+type noTraceWanted struct{ t *testing.T }
+
+func (n noTraceWanted) Planned(syncplan.Plan)   { n.t.Error("a plan is recorded") }
+func (n noTraceWanted) Answered(string, string) { n.t.Error("a question is recorded") }
+func (n noTraceWanted) Step(syncplan.Result)    { n.t.Error("a step is recorded") }
+
+func TestAPlanThatOnlySaysSomethingShowsItAndAsksNothing(t *testing.T) {
+	t.Parallel()
+	cmd, out, errOut := command(t)
+	err := Run{
+		Plan: plan(t, syncplan.Step{Messages: []syncplan.Message{
+			{Text: "ci sends traces already"}, {Text: "no node answers", Stderr: true}, {Text: "these stay:", Lines: []string{"  logs"}},
+		}}),
+		Subject: "ci", Question: "make these changes to ci?", Trace: noTraceWanted{t},
+	}.Do(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ci sends traces already\nthese stay:\n  logs\n"; out.String() != want {
+		t.Errorf("standard output %q, want %q", out, want)
+	}
+	if want := "no node answers\n"; errOut.String() != want {
+		t.Errorf("standard error %q, want %q", errOut, want)
+	}
+}
+
+func TestTheMessagesOfAChangeStandBetweenTheListAndTheQuestion(t *testing.T) {
+	t.Parallel()
+	cmd, out, _ := command(t)
+	if err := cmd.Flags().Set("apply", "false"); err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("n\n")))
+	cmd.SetErr(out)
+	ran := false
+	err := Run{
+		Plan: plan(t, syncplan.Step{Title: "Files", Messages: []syncplan.Message{{Text: "older data is deleted"}},
+			Run: func(context.Context) error { ran = true; return nil }}),
+		Subject: "ci", Question: "make these changes to ci?", Unchanged: "nothing changed",
+	}.Do(cmd)
+	if err != nil || ran {
+		t.Errorf("got %v, ran %t", err, ran)
+	}
+	if want := "\nci: 1 change\n\n 1. Files\n\nolder data is deleted\nmake these changes to ci? [y/N] "; !strings.HasPrefix(out.String(), want) {
+		t.Errorf("standard output:\n%s\nwant it to start with:\n%s", out, want)
+	}
+}

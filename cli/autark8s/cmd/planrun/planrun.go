@@ -20,9 +20,9 @@ type Run struct {
 	Plan syncplan.Plan
 	// Subject is what the plan changes, such as a cluster: it heads the list.
 	Subject string
-	// Nothing is said of a plan without a change.
+	// Nothing is said of a plan without a change, after its messages; it may be empty.
 	Nothing string
-	// Warnings stand between the list and the question, each line with its newline.
+	// Warnings stand below the list, before the messages, each line with its newline.
 	Warnings string
 	// Question is the whole question, and Unchanged says what a no leaves.
 	Question, Unchanged string
@@ -45,8 +45,8 @@ func (noTrace) Planned(syncplan.Plan)   {}
 func (noTrace) Answered(string, string) {}
 func (noTrace) Step(syncplan.Result)    {}
 
-// Do previews the plan, lists it, asks, and runs it after a yes. Its error is that of the preview, the question or the first step that
-// has one. A plan without a step asks nothing.
+// Do previews the plan, lists it with its messages below, asks, and runs it after a yes. Its error is that of the preview, the question
+// or the first step that has one. A plan without a change shows its messages and asks nothing.
 func (r Run) Do(cmd *cobra.Command) error {
 	out, trace := cmd.OutOrStdout(), r.Trace
 	if trace == nil {
@@ -54,7 +54,10 @@ func (r Run) Do(cmd *cobra.Command) error {
 	}
 	if r.Plan.Len() == 0 {
 		fmt.Fprint(out, r.Warnings)
-		fmt.Fprintln(out, r.Nothing)
+		show(cmd, r.Plan.Messages())
+		if r.Nothing != "" {
+			fmt.Fprintln(out, r.Nothing)
+		}
 		return nil
 	}
 	if err := r.Plan.Preview(cmd.Context()); err != nil {
@@ -84,6 +87,7 @@ func (r Run) list(cmd *cobra.Command) {
 		fmt.Fprint(out, "If a step fails, those after it are not started.\n\n")
 	}
 	fmt.Fprint(out, r.Warnings)
+	show(cmd, r.Plan.Messages())
 }
 
 func (r Run) ask(cmd *cobra.Command, trace Trace) (bool, error) {
@@ -104,12 +108,19 @@ func (r Run) ask(cmd *cobra.Command, trace Trace) (bool, error) {
 	return yes, err
 }
 
+// Tell shows each message it gets at once, for a strategy whose messages come out of the run.
+func Tell(cmd *cobra.Command) func(syncplan.Message) {
+	return func(m syncplan.Message) { show(cmd, []syncplan.Message{m}) }
+}
+
 func show(cmd *cobra.Command, messages []syncplan.Message) {
 	for _, m := range messages {
 		to := cmd.OutOrStdout()
 		if m.Stderr {
 			to = cmd.ErrOrStderr()
 		}
-		fmt.Fprintln(to, m.Text)
+		for _, line := range m.Shown() {
+			fmt.Fprintln(to, line)
+		}
 	}
 }
