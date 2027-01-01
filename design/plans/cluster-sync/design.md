@@ -44,7 +44,7 @@ flowchart TB
 - **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order of the chain wherever the edges allow it.
-- **Middleware** is the chain of decorators around each step, and each has one job: the trace, reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the trace and the time limit the same way.
+- **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the time limit the same way.
 - **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
 - **Both commands run on plans of steps already** ([how they are built](../../cluster-plans.md)): the facts, the needs and their order, held steps, the guards and the middleware are there, each in the form `cluster sync` needs today. `cluster upgrade` takes the facts and the guards as it needs them. Its words stay.
@@ -139,17 +139,11 @@ A run keeps its [facts](../../cluster-plans.md#the-facts) in order already. What
 - **A guard can compare two:** a node that was `Ready` when the operator said yes, and is not now.
 - **The report** says what was there before and after, from what was read.
 - **A new snapshot shares what did not change** with the one before it, and holds only what was read again.
-- **Only [`--trace`](#the-trace) writes it to a file,** and sync never reads one back. It holds no secret, since `--verbose` and `--trace` can print it.
+- **Only [`--trace`](../../cluster-plans.md#the-trace) writes it to a file,** and sync never reads one back. It holds no secret, since `--verbose` and `--trace` can print it.
 
 ## The trace
 
-`--trace <file>` records a run, to find out later what happened and why:
-
-- **What it has,** in order and with times: every snapshot, the plan, each step's state, what each guard answered, each branch taken, and every command with its arguments, its exit code and how long it took.
-- **Every tool is started in one place** (`tool.Env.Command`), so no command can be missed.
-- **Never the environment, what a command gets on stdin, or the output of a command that decrypts.** Credentials go to tools those ways. A test runs a sync with known secrets and looks for them in the file.
-- **Only the operator can read the file.** It names hosts, addresses and domains, and sync says so when it writes one.
-- **It is written as the run goes,** so a sync that is killed leaves what it had.
+[Built](../../cluster-plans.md#the-trace). It grows with the plan: a later read of the live state adds its snapshot, and the trace then also has what each guard answered and each branch taken.
 
 ## The phase of a machine
 
@@ -364,7 +358,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 0. **A sketch that is thrown away:** done. What it showed is in this page.
 1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
-2. **The new dry run:** the numbered list and `--verbose` are built ([how](../../cluster-plans.md#the-list)). `--trace` is to come.
+2. **The new dry run:** built: [the list](../../cluster-plans.md#the-list) and [the trace](../../cluster-plans.md#the-trace).
 3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.

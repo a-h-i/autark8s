@@ -89,8 +89,10 @@ func idsOf(steps []Step) []string {
 type State string
 
 const (
-	Done   State = "done"
-	Failed State = "failed"
+	// Running is a step that was started and has not ended; no result has it.
+	Running State = "running"
+	Done    State = "done"
+	Failed  State = "failed"
 	// Held is a step whose command was not started.
 	Held State = "held"
 )
@@ -131,17 +133,23 @@ func (p Plan) Preview(ctx context.Context) error {
 }
 
 // Execute runs the steps one at a time. It holds each that needs one that is not done, and starts none once ctx is cancelled.
-func (p Plan) Execute(ctx context.Context) Results {
+// told, when not nil, gets each step as it starts, Running, and as it ends.
+func (p Plan) Execute(ctx context.Context, told func(Result)) Results {
+	if told == nil {
+		told = func(Result) {}
+	}
 	var results Results
 	// undone are the steps of the plan that did not end well.
 	undone := map[string]bool{}
 	for _, s := range p.steps {
 		result := Result{ID: s.ID, State: Held}
 		if !slices.ContainsFunc(s.Needs, func(id string) bool { return undone[id] }) {
+			told(Result{ID: s.ID, State: Running})
 			result = s.execute(ctx)
 		}
 		undone[s.ID] = result.State != Done
 		results = append(results, result)
+		told(result)
 	}
 	return results
 }

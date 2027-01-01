@@ -92,7 +92,7 @@ func runUpgrade(cmd *cobra.Command, c topology.Cluster, plan syncplan.Plan) erro
 	if err != nil || !yes {
 		return err
 	}
-	if err := plan.Execute(ctx).Err(); err != nil {
+	if err := plan.Execute(ctx, nil).Err(); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)

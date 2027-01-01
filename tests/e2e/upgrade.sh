@@ -160,21 +160,35 @@ e2e_judge_upgrade_preview() {
   e2e_upgrade_patched no || e2e_fail preview "the patch must not be applied"
 }
 
+# e2e_upgrade_traced <step> <trace> <pattern>...: only its owner can read the trace, and the patterns match lines of it in this order.
+e2e_upgrade_traced() {
+  local step=$1 trace=$2 pattern from=1 at
+  shift 2
+  [[ -n $(find "$trace" -perm 600) ]] || e2e_fail "$step" "only its owner may read the trace"
+  for pattern in "$@"; do
+    at=$(tail -n "+$from" "$trace" | grep -nEm 1 -- "$pattern" | cut -d: -f1) || true
+    [[ -n $at ]] || e2e_fail "$step" "the trace has no line, after line $((from - 1)), with: $pattern"
+    from=$((from + at))
+  done
+}
+
 e2e_judge_upgrade_cutoff() {
-  local log=$E2E_WORK/cutoff.log first
-  e2e_upgrade_interrupt cutoff "$log" sync
+  local log=$E2E_WORK/cutoff.log trace=$E2E_WORK/cutoff.trace first
+  e2e_upgrade_interrupt cutoff "$log" sync --trace "$trace"
   first=$(e2e_node_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail cutoff "it must list what is done on each node"
   grep -qF "none of the plan's changes are made. Run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`: it carries on from there once " "$log" \
     || e2e_fail cutoff "it must say that the plan's changes are not made, and name the upgrade command"
   [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail cutoff "the interrupt must come before the kubelets"
   e2e_upgrade_patched no || e2e_fail cutoff "the patch must not be applied"
+  e2e_upgrade_traced cutoff "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
+    ' ended: (signal|exit status [1-9])' ' step kubernetes: failed: ' ' step vms: held' ' sync ended: '
 }
 
 e2e_judge_upgrade_carried() {
-  local out
+  local out trace=$E2E_WORK/carried.trace
   if ! e2e_broken upgrade:carried; then
-    out=$(e2e_adopter autark8s cluster sync small --apply 2>&1) || {
+    out=$(e2e_adopter autark8s cluster sync small --apply --trace "$trace" 2>&1) || {
       echo "$out"
       e2e_fail carried "the next sync failed"
     }
@@ -184,6 +198,8 @@ e2e_judge_upgrade_carried() {
   fi
   e2e_upgrade_run_at carried "$E2E_FROM"
   e2e_upgrade_patched yes || e2e_fail carried "the patch must be on every node"
+  e2e_upgrade_traced carried "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
+    ' worked out after the upgrade, not read again:$' "runs kubelet $E2E_FROM" ' step kubernetes: done$' ': tofu .* apply ' ' step vms: done$' ' sync ended well$'
 }
 
 # A bump alone within a minor, without --apply: the sync lists the upgrade it would run, and with --verbose shows each component's change.
@@ -285,9 +301,10 @@ e2e_judge_upgrade_dryrun() {
 # e2e_upgrade_interrupt <step> <log> <sync|upgrade>: stops the CLI that runs the upgrade, and the talosctl it started.
 e2e_upgrade_interrupt() {
   local step=$1 log=$2 command=$3 pid child status=0 first
+  shift 3
   first=$(e2e_node_address small-cp-1)
   # The script itself, not e2e_adopter: it execs, so $! is the command that the signal is for.
-  "$E2E_ADOPTER" autark8s cluster "$command" small --apply >"$log" 2>&1 &
+  "$E2E_ADOPTER" autark8s cluster "$command" small --apply "$@" >"$log" 2>&1 &
   pid=$!
   e2e_wait 900 grep -qF "< \"$first\": successfully updated" "$log" || {
     cat "$log"

@@ -223,7 +223,7 @@ func (s *summary) domain(c Change, at placed, does effect, v vms) bool {
 		}
 	case changes:
 		if c.Starts {
-			s.loud = append(s.loud, fmt.Sprintf("START %s, which is shut off", on))
+			s.loud = append(s.loud, fmt.Sprintf("START %s, which is not running", on))
 		} else {
 			s.loud = append(s.loud, fmt.Sprintf("RESTART %s, to change its VM", on))
 		}

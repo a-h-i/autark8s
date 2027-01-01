@@ -60,7 +60,7 @@ func Find(ctx context.Context, env tool.Env, provider, driver string) (*Driver, 
 	if path == name {
 		return nil, fmt.Errorf("dns.providers.%s: %s is not installed: pin it in mise.toml and run `mise install`", provider, name)
 	}
-	d := &Driver{Provider: provider, Name: driver, Path: path, client: adiv1.NewDriverClient(client.Exec(path))}
+	d := &Driver{Provider: provider, Name: driver, Path: path, client: adiv1.NewDriverClient(client.ExecBy(env.Run, path))}
 	version, err := d.client.Version(ctx, &adiv1.VersionRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("%s version: %w", name, err)

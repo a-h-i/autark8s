@@ -194,7 +194,8 @@ func makeRAMDisk(ctx context.Context, env tool.Env) (string, error) {
 	}
 	dev := device.FindString(string(out))
 	if dev == "" {
-		return "", fmt.Errorf("make a RAM disk for decrypted files: diskutil named no disk: %s", strings.TrimSpace(string(out)))
+		err := errors.New("make a RAM disk for decrypted files: diskutil named no disk")
+		return "", &tool.Quoted{Text: err.Error() + ": " + strings.TrimSpace(string(out)), Err: err}
 	}
 	if err := mount(ctx, env, dev); err != nil {
 		env.Output(context.WithoutCancel(ctx), nil, "diskutil", "eject", dev)

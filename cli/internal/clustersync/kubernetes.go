@@ -140,7 +140,7 @@ func (k Kubernetes) stopped(what string, p upgrade.Progress, err error, more str
 	var long upgrade.TooLong
 	switch {
 	case errors.As(err, &long):
-		err = fmt.Errorf("%s of %s was stopped: %s", what, k.cluster.Name, k.slow(long))
+		err = fmt.Errorf("%s of %s was stopped: %w", what, k.cluster.Name, k.slow(long))
 		if more != "" {
 			err = fmt.Errorf("%w; %s", err, more)
 		}
@@ -155,20 +155,26 @@ func (k Kubernetes) stopped(what string, p upgrade.Progress, err error, more str
 }
 
 // slow says which step took too long, and what talosctl waited for.
-func (k Kubernetes) slow(long upgrade.TooLong) string {
+func (k Kubernetes) slow(long upgrade.TooLong) error {
 	step, limit := long.Step, upgrade.Lasting(upgrade.Limit)
 	switch step.Kind {
 	case upgrade.Pull:
-		return fmt.Sprintf("pulling %s on %s took more than %s", step.Image, k.node(step.Node), limit)
+		return &tool.Quoted{
+			Text: fmt.Sprintf("pulling %s on %s took more than %s", step.Image, k.node(step.Node), limit),
+			Err:  fmt.Errorf("pulling an image on %s took more than %s", k.node(step.Node), limit),
+		}
 	case upgrade.Manifests:
-		return fmt.Sprintf("updating the manifests took more than %s", limit)
+		return fmt.Errorf("updating the manifests took more than %s", limit)
 	case upgrade.Component:
 		if step.Waiting == "" {
-			return fmt.Sprintf("%s on %s took more than %s: talosctl had started its update", step.Component, k.node(step.Node), limit)
+			return fmt.Errorf("%s on %s took more than %s: talosctl had started its update", step.Component, k.node(step.Node), limit)
 		}
-		return fmt.Sprintf("%s on %s took more than %s: the last talosctl said of it was %q", step.Component, k.node(step.Node), limit, step.Waiting)
+		return &tool.Quoted{
+			Text: fmt.Sprintf("%s on %s took more than %s: the last talosctl said of it was %q", step.Component, k.node(step.Node), limit, step.Waiting),
+			Err:  fmt.Errorf("%s on %s took more than %s", step.Component, k.node(step.Node), limit),
+		}
 	}
-	return fmt.Sprintf("the start took more than %s: talosctl showed no step", limit)
+	return fmt.Errorf("the start took more than %s: talosctl showed no step", limit)
 }
 
 // node names the node at address as the cluster's file does, with the address talosctl prints.
