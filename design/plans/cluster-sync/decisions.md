@@ -43,7 +43,7 @@
 
 ### Warnings come from the strategy, not from the command
 
-- **Decided (the maintainer, 2027-01-01):** warnings, information and errors are about the action, so a strategy returns each as a step that only says it, and one view shows every plan.
+- **Decided (the maintainer, 2027-01-01):** warnings, information and errors are about the action, so they belong to the steps, and one view shows every plan. A step that changes something can carry them, and a step can have nothing else.
 - **Why:** each command that writes a cluster's files prints its own choice of them today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
 - **Rejected:** warnings as a second kind of value beside the steps. Every consumer would then handle two.
 

@@ -45,8 +45,9 @@ flowchart TB
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order of the chain wherever the edges allow it.
 - **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the time limit the same way.
-- **A warning is a step too,** one that only says something. A strategy returns it among its steps, also where it plans no change: a missing credential is why there is none. Commands print no warning of their own about a change, so each command that uses a strategy says the same.
-- **Only `syncplan` tells such a step from the others.** It gets no number and does not count as a change, nothing waits for it, and it can't fail or be held. A plan of nothing else has nothing to change, and asks nothing.
+- **Every step can carry messages,** each a warning or information. Some are known when the plan is made, such as the volumes that go with TopoLVM, and are shown before the question. Others come out of the run, such as a node that is not `Ready` after an upgrade, and are shown with the step's end.
+- **A step may have messages and nothing to run.** A strategy returns one where it plans no change: a missing credential is why there is none. It gets no number and does not count as a change, nothing waits for it, and it can't fail or be held. A plan of nothing else has nothing to change, and asks nothing.
+- **Commands print no message of their own about a change,** so each command that uses a strategy says the same. An error is the step's own, or a guard's refusal, and the same view shows it.
 - **Every command shows a plan through one view,** with `--verbose` and `--trace`.
 - **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
@@ -283,14 +284,14 @@ A cluster whose machines were just made has an API server and nothing else. What
 
 The DNS strategy makes a sub-plan for each action, and gives each its own order:
 
-| Action                                                       | Waits for                                                        |
-| ------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Make a zone                                                  | nothing                                                          |
-| Write a record and its marker                                | its zone                                                         |
-| Delegate a zone from its parent                              | its records, and the parent's zone: a name resolves from then on |
-| Grant the cluster's writer a zone                            | the zone                                                         |
-| Change the addresses in the API's record                     | its zone, and Hosts before                                       |
-| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                           |
+| Action                                                       | Waits for                                                                       |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Make a zone                                                  | its parent zone, when that is made too                                          |
+| Write a record and its marker                                | its zone                                                                        |
+| Delegate a zone from its parent                              | its records, and its parent's zone and delegation: a name resolves from then on |
+| Grant the cluster's writer a zone                            | the zone                                                                        |
+| Write the API's record, or change its addresses              | its zone, and Hosts before                                                      |
+| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                                          |
 
 - **An app zone that fails holds only what is below it.** Today it stops the machines too.
 - **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
@@ -362,7 +363,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 0. **A sketch that is thrown away:** done. What it showed is in this page.
 1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
 2. **The new dry run:** built: [the list](../../cluster-plans.md#the-list) and [the trace](../../cluster-plans.md#the-trace).
-3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. Before it, in a pull request of its own that changes no behaviour, the strategies return their warnings as steps.
+3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. Before it, in a pull request of its own that changes no behaviour, the steps carry their warnings and information.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
