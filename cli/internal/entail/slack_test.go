@@ -109,6 +109,16 @@ func TestAWebhookInEitherBlockIsTakenOut(t *testing.T) {
 	}
 }
 
+func TestTakingOutANameThatIsNoTenantMakesItNoConfig(t *testing.T) {
+	root, env := slackProject(t)
+	seal(t, env, slackOfOps, "kind: Secret\nstringData: { app: hook, old: hook }\n")
+	apply(t, env, forSync(t, env, "ops"))
+	changesSlack(t, env, ForSlackRemove, []string{"old"}, "old")
+	if _, err := os.Stat(filepath.Join(root, lgtmOfOps+"generated/alertmanager/old.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("old has a config: %v", err)
+	}
+}
+
 func TestATenantWithItsOwnConfigIsLeftToItsPerson(t *testing.T) {
 	root, env := slackProject(t)
 	own := lgtmOfOps + "alertmanager/app.yaml"
