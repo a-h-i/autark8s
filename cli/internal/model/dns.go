@@ -106,6 +106,64 @@ func (s *Settings) AddZone(name string, zone project.DNSZone) (ZoneChange, error
 	return change, err
 }
 
+// RemoveZone takes the zone out of dns.zones, and gives what stated it, and whether it was there. It refuses a zone that a cluster, a child zone or dns.infra.parent uses.
+func (s *Settings) RemoveZone(name string) (project.DNSZone, bool, error) {
+	if err := s.known(); err != nil {
+		return project.DNSZone{}, false, err
+	}
+	dns, err := s.DNS()
+	if err != nil {
+		return project.DNSZone{}, false, err
+	}
+	zone, stated := dns.Zones[name]
+	if !stated {
+		return zone, false, nil
+	}
+	uses, err := s.project.zoneUses(dns, name)
+	if err != nil {
+		return zone, false, err
+	}
+	if len(uses) > 0 {
+		return zone, false, fmt.Errorf("%s: dns.zones.%s is used:\n  %s", project.File, name, strings.Join(uses, "\n  "))
+	}
+	s.root.Get("dns", "zones", name).Remove()
+	s.changed = append(s.changed, "dns")
+	_, err = s.DNS()
+	return zone, true, err
+}
+
+// zoneUses names what uses the zone, each with the command that frees it.
+func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
+	clusters, err := p.Clusters()
+	if err != nil {
+		return nil, err
+	}
+	var uses []string
+	for _, name := range clusters {
+		c, err := p.Cluster(name)
+		if err != nil {
+			return nil, err
+		}
+		stated, err := c.Read("dns")
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(stated.DNS.AppZones, zone) {
+			shown := topology.Printable(name)
+			uses = append(uses, fmt.Sprintf("%s names it in dns.app_zones: `autark8s cluster dns remove %s %s`", shown, shown, zone))
+		}
+	}
+	for _, child := range slices.Sorted(maps.Keys(dns.Zones)) {
+		if dns.Zones[child].Parent == zone {
+			uses = append(uses, fmt.Sprintf("%s has it as its parent: `autark8s dns zone remove %s`", child, child))
+		}
+	}
+	if dns.Infra.Parent == zone {
+		uses = append(uses, "dns.infra.parent names it: `autark8s dns infra set --parent <zone>` names another")
+	}
+	return uses, nil
+}
+
 // addParent states the parent at the provider, unless dns.zones has it, and says whether it did.
 func (s *Settings) addParent(dns project.DNS, parent, provider string) bool {
 	if _, ok := dns.Zones[parent]; ok {

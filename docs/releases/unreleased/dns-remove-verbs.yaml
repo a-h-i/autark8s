@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s cluster dns remove <cluster> <zone>` takes an app zone from a cluster, `autark8s cluster dns writer remove <cluster> <provider>` takes its writer out, and `autark8s dns zone remove <zone>` takes a zone out of the project. Each shows every change before it asks, and names what stays at the provider, where nothing is deleted ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#take-a-zone-or-a-writer-out)).
+custom:
+  Title: |-
+    Commands remove a DNS zone from a cluster and the project, and a cluster's writer.

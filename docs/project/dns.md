@@ -129,6 +129,22 @@ It adds the zone to the cluster's `dns.app_zones`, and to `dns.zones` when the p
 
 It writes nothing when the provider is not under `dns.providers`, when the zone is stated with another provider or parent, and when `cluster sync` would refuse the cluster's DNS. Run `autark8s cluster sync <cluster>` next.
 
+## Take a zone or a writer out
+
+| You want to                        | Do                                                    |
+| ---------------------------------- | ----------------------------------------------------- |
+| Stop a cluster writing an app zone | `autark8s cluster dns remove ci apps.example.com`     |
+| Take a cluster's writer out        | `autark8s cluster dns writer remove ci main`          |
+| Take a zone out of the project     | `autark8s dns zone remove apps.example.com`           |
+| Run one with no question asked     | Add `--apply`. Without it, a script gets the preview. |
+
+Each shows what it would change and asks. After a cluster's change, commit and push the files.
+
+- **No command deletes anything at a provider.** Zones, delegations, records, credentials and grants stay there, and the command names them. Remove and revoke them at the provider.
+- **`cluster dns remove`** takes the zone out of `dns.app_zones`. With the cluster's last zone at a provider, its `dns.writers` entry and its external-dns go too. The writer file stays until `cluster dns writer remove`.
+- **`cluster dns writer remove`** removes the writer file, its line in `controllers/kustomization.yaml` and the `dns.writers` entry. While the cluster still writes zones there, their external-dns and certificates stop: the command names the zones before it asks. To have them again, run [`cluster dns writer add`](#the-clusters-writer). That is also how to drop a writer's identity: remove the writer, then add it without `--writer`.
+- **`dns zone remove`** refuses a zone that a cluster names, that another zone has as its parent or that `dns.infra.parent` names, and says which command frees it.
+
 ## The drivers and their credentials
 
 Add a provider with its driver:
