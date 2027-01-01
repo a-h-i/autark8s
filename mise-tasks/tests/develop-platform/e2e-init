@@ -2,6 +2,7 @@
 #MISE description="Tests for the end-to-end test's init stage"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/last-release",
 #MISE   "tests/e2e/**",
 #MISE   "tests/scripts/e2e_run.bash",
 #MISE   "!@gitignore",
@@ -72,9 +73,11 @@ load ../../../tests/scripts/e2e_run
   published='adi/bridge/v0.1.0'
   run e2e_newest_release ''
   [ "$status" -ne 0 ]
+  [[ $output == *"GitHub names no published release vX.Y.Z"* ]]
   published=v0.2.0 down=1
   run e2e_newest_release ''
   [ "$status" -ne 0 ]
+  [[ $output == *"could not ask GitHub"* ]]
 }
 
 @test "init takes Alloy as running only with ready pods on both nodes, the stated ingest and the credential" {
