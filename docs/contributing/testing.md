@@ -62,7 +62,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 A component's kind test runs it from our own manifests in a throwaway cluster, with a sample project's config, and has it do its job once. It catches what no check that reads files can, such as a new version that refuses our config while every pod is healthy.
 
 - **One task for each component,** in [mise-tasks/kind/](../../mise-tasks/kind/): `mise run kind:mimir`. It needs docker, takes minutes, and removes its cluster and containers when it ends.
-- **What each cluster has:** Cilium with the platform's values, the platform's network policies, and Flux's source and helm controllers ([tests/kind/lib.sh](../../tests/kind/lib.sh)).
+- **What each cluster has:** Cilium with the platform's values, the platform's network policies, and Flux's source and helm controllers ([tests/kind/lib.sh](../../tests/kind/lib.sh)). It has one node, or a worker too where the test asks for it.
 - **A pass is stored,** so a change runs only the components whose sources it touches.
 - **In CI** one job of `check` runs them all, on pull requests, on `main` and at night ([scripts/kind-tests](../../scripts/kind-tests)). The pre-push hook and `mise run test` leave them out.
 - **By hand, run one on the test rig, or leave it to CI:** its kubelet sets `vm.overcommit_memory`, `kernel.panic` and `kernel.panic_on_oops` on the machine it runs on, until the next boot.

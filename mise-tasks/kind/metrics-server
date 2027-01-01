@@ -52,23 +52,27 @@ top_answers() {
 }
 eventually 120 "kubectl top answers for each node and a pod" top_answers
 
-trusted() { kubectl get apiservice v1beta1.metrics.k8s.io -o jsonpath='{.spec.caBundle}' | base64 -d | openssl x509 -noout -fingerprint -sha256; }
+issued() { kubectl -n metrics-server get secret metrics-server -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256; }
+replicas() { kubectl -n metrics-server get pods -o jsonpath='{range .items[*]}{.metadata.name}{" restarts "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'; }
 # Each replica answers on its node's address.
-each_replica_serves_the_trusted_one() {
+each_replica_serves_the_new_one() {
   local address serves expected
-  expected=$(trusted) && [[ $expected != "$before" ]] || return 1
+  expected=$(issued) && [[ $expected != "$first" ]] || return 1
   for address in $(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'); do
     serves=$(openssl s_client -connect "$address:4443" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256) || return 1
-    echo "$address serves $serves, the API server trusts $expected"
+    echo "$address serves $serves, cert-manager issued $expected"
     [[ $serves == "$expected" ]] || return 1
   done
 }
 step "cert-manager is told to renew the certificate"
-before=$(trusted)
+first=$(issued)
+started=$(replicas)
 kubectl -n metrics-server patch certificate metrics-server --subresource=status --type=json --patch \
   '[{"op":"add","path":"/status/conditions/-","value":{"type":"Issuing","status":"True","reason":"KindTest","message":"renew","lastTransitionTime":"'"$(date -u +%FT%TZ)"'"}}]'
-eventually 240 "each replica serves the new certificate, with no restart" each_replica_serves_the_trusted_one
-eventually 60 "kubectl top answers again" top_answers
+eventually 240 "each replica serves the new certificate" each_replica_serves_the_new_one
+step "no replica was restarted for it"
+diff <(echo "$started") <(replicas) >"$work/last" || exit 1
+eventually 60 "kubectl top answers over it" top_answers
 
 step "metrics-server serves a certificate of its names that the API server was not given"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=metrics-server \

@@ -1,0 +1,7 @@
+component: Changed
+kind: cluster
+body: |-
+  cert-manager issues metrics-server's certificate and renews it, and metrics-server waits for cert-manager on a cluster's first start. Until now the API server took any certificate, so whoever could answer at a metrics-server pod's address could forge the numbers behind `kubectl top` and every HorizontalPodAutoscaler.
+custom:
+  Title: |-
+    The API server checks metrics-server's certificate.
