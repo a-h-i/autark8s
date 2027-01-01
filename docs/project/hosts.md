@@ -115,7 +115,9 @@ autark8s host wipe <host>... --apply      # erases it at once
 - Each drive is overwritten with zeros from start to end in parallel, which takes hours on a large hard disk.
 - The run prints each drive's progress on state change and every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
 - Several hosts are wiped in one run, each by itself: one that is refused or fails leaves the others to finish.
-- A drive that can't be erased doesn't stop the others, and neither does a drive of the host file that is missing, such as a dead one. The command then names it and fails, and the server stays on, in the installer.
+- A drive that can't be erased doesn't stop the others. The command then names it and fails, and the server stays on, in the installer.
+- It fails the same way when the installer doesn't show a drive that the server showed just before. Another run starts from the installer and can't see that drive either: start a rescue system that shows it and wipe from there, or have your provider erase or destroy it.
+- A drive that only the host file names, such as a dead one, is a warning, in the preview and at the end. If it is still in the server, it may hold data.
 - The command knows only that the server no longer answers. Check at the provider that it is off.
 - If the command is interrupted after the jump, the wipe goes on, and the server stays on when it ends.
 
