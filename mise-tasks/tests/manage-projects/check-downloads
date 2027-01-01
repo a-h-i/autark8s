@@ -17,6 +17,7 @@
 # tofu that print what the real ones do (kubeconform 0.8.0 and OpenTofu 1.13.13). Each stub logs its runs in `ran`.
 
 setup() {
+  bats_require_minimum_version 1.5.0
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
   cd "$BATS_TEST_TMPDIR" || return
   source "$repo/cli/internal/check/home/lib/lib.sh"
@@ -85,7 +86,7 @@ module_error=$'\nError: Failed to download module\n\n  on main.tf line 1:\n   1:
   stub kubeconform <<<$'trap "" TERM\necho $$ >"$STATE/pid"\nwhile :; do sleep 0.2; done'
   validate
   [ "$(missed)" = "schemas could not be fetched from raw.githubusercontent.com: nothing arrived for 2 seconds. Check the network, or try again later." ]
-  ! kill -0 "$(<pid)" 2>/dev/null
+  run ! kill -0 "$(<pid)"
 }
 
 @test "a download that keeps moving is left to finish" {
