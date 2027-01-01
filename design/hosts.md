@@ -202,3 +202,13 @@ rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with d
 - **It ends powered off:** nobody can log in afterwards to look.
 
 The host-key lookup checks only `~/.ssh/known_hosts` under `<ip>` (or `[<ip>]:<port>` when the port is not 22), ignoring `/etc/ssh/ssh_known_hosts`, `UserKnownHostsFile` and aliases in `~/.ssh/config`, and `@cert-authority` lines.
+
+## 9. When a volume group is removed
+
+A volume group that leaves the host file is removed with the disks still in it, also those of VMs that are shut off. What they held must not show in a later VM's disk.
+
+- **Overwrite, then remove.** Turned down: refusing while the group still holds a VM's disk. The group exists until its data can't be read, so a run that is cut off finds it again and starts over.
+- **What is written is every extent LVM has given to a volume, on the physical volume itself,** read once the group is inactive. Zeros written through the volumes would miss a snapshot's copies and the blocks a thin pool has freed.
+- **Not the whole device:** the time then follows the disks that go, not the drive. 300 GiB takes about 35 minutes on a hard disk, and a drive of 6 TB about 11 hours. The cost is that free extents keep what a volume deleted earlier left there.
+- **Encrypted groups lose their LUKS keyslots instead,** also before the group is removed. A group in a LUKS volume that stays is overwritten, since its keys stay.
+- **Not shared with the overwrite of a VM's disk** ([talos-vm](../tofu/modules/talos-vm/README.md#a-volume-is-overwritten-before-it-is-deleted)). That one goes through libvirt, for one volume of a group that stays and whose pool runs. Here the pool is gone and the group is inactive.

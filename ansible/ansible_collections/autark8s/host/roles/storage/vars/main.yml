@@ -56,3 +56,6 @@ storage_commands:
   domains: [virsh, list, --all, --name]
 # How cryptsetup exits when it read the LUKS volume and the key isn't one of its keys.
 storage_luks_wrong_key: 2
+# Seconds after which an overwrite of a volume group's volumes is given up on, and between two looks at it.
+storage_overwrite_limit: 604800
+storage_overwrite_poll: 30

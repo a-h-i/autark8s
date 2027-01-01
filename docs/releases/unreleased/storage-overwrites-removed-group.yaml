@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  When a volume group leaves the host file, `host configure` removes it. In an unencrypted group, what the disks of shut-off VMs held stayed on the drive, and a later VM's disk could show it: a control plane's CA keys and etcd, a node's machine config, the apps' data. The run now writes zeros over every volume still in the group before it removes the group, and the dry run names them and how long that takes on a hard disk. An encrypted group is still erased by destroying its keys, now before the group is removed.
+custom:
+  Title: |-
+    `autark8s host configure` overwrites the VM disks left in an unencrypted volume group before it removes the group.

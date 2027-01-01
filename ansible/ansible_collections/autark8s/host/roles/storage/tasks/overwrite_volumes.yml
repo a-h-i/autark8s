@@ -1,0 +1,30 @@
+---
+# Writes zeros over every extent that a logical volume has on the physical volume storage_ref names. By extent and not
+# through the volumes: a snapshot's copies and a thin pool's freed blocks are in no volume that can be written.
+- name: "Check that nothing on it is active before overwriting it: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: claim.yml
+
+- name: "Read which extents have a logical volume: {{ storage_device }}"
+  ansible.builtin.command: >-
+    pvs --noheadings --segments --units b --nosuffix --separator ,
+    -o pe_start,vg_extent_size,pvseg_start,pvseg_size,lv_name {{ storage_device }}
+  register: storage_segments
+  changed_when: false
+
+# blkdiscard opens the device for itself alone, so LVM can't activate a volume on it meanwhile.
+- name: "Overwrite the logical volumes with zeros, which can take hours: {{ storage_action.vg }}"
+  ansible.builtin.command:
+    argv: "{{ ['sh', '-euc', storage_overwrite, 'sh', storage_device] + storage_ranges | flatten }}"
+  async: "{{ storage_overwrite_limit }}"
+  poll: "{{ storage_overwrite_poll }}"
+  changed_when: true
+  when: storage_ranges | length > 0
+  vars:
+    storage_ranges: "{{ storage_segments.stdout | autark8s.host.storage_allocated }}"
+    storage_overwrite: |
+      device=$1
+      shift
+      while [ $# -gt 0 ]; do
+        blkdiscard --zeroout --offset "$1" --length "$2" "$device"
+        shift 2
+      done

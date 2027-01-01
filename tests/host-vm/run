@@ -29,7 +29,9 @@
 #             grows both groups, the encrypted one closed and without its keyfile and the other deactivated, and removes a third,
 #             which LVM's devices file doesn't list, with its mirror; that run is killed part way, and the next one finishes it. Each run has to take exactly the steps
 #             named for it, a second run of it has to change nothing, and what stays has to keep its layers and its content, also after a reboot.
-#             What it deleted or wiped has to read as zeros at both ends.
+#             What it deleted or wiped has to read as zeros at both ends. Then the unencrypted group goes while it holds the disk of a VM
+#             that is shut off, a snapshot and a thin pool: the power is cut while they are overwritten, which has to leave the group
+#             there, and after the next run nothing of them can be read on the drive.
 #   clone     sets a mirror up, replaces it by two volume groups, `data` encrypted and `plain` not, and copies the drive of the group --only names
 #             onto a spare drive, whose partitions the links in /dev/disk/by-partuuid then lead to. A run that changes nothing
 #             has to pass and name both, and one that resizes or removes the group has to refuse, name both and leave
@@ -347,6 +349,48 @@ ends_blanked() {
   ((left == 0)) || vm_die "$left of ${#ends[@]} ends weren't blanked"
 }
 
+# marks_on <drive's by-id path>: how many lines of each of leave_marks' three texts the drive has past its first 32 MiB.
+marks_on() {
+  vm_ssh "set -euo pipefail
+    dd if=$1 bs=4M skip=8 iflag=direct status=none | { grep -aoE 'DISK-OF-A-VM|KEPT-BY-A-SNAPSHOT|FREED-IN-A-THIN-POOL' || true; } | sort | uniq -c | xargs"
+}
+
+# leave_marks <group>: a shut-off VM's disk, a snapshot that alone has what the disk held before, and a thin pool that has what
+# a deleted volume held, each full of a text of its own.
+leave_marks() {
+  vm_ssh "set -euo pipefail
+    fill() { { yes \$1 || true; } | dd of=\$2 bs=1M count=\$3 iflag=fullblock oflag=direct status=none; }
+    lvcreate --yes --quiet --quiet -L 128m -n gone-system $1
+    fill DISK-OF-A-VM /dev/$1/gone-system 128
+    fill KEPT-BY-A-SNAPSHOT /dev/$1/gone-system 8
+    lvcreate --yes --quiet --quiet -s -L 32m -n before $1/gone-system
+    fill DISK-OF-A-VM /dev/$1/gone-system 8
+    lvcreate --yes --quiet --quiet --type thin-pool --discards nopassdown -L 64m -n pool $1
+    lvcreate --yes --quiet --quiet -V 32m --thinpool pool -n thin $1
+    fill FREED-IN-A-THIN-POOL /dev/$1/thin 32
+    lvremove --yes --quiet $1/thin
+    virsh define /dev/stdin <<<'<domain type=\"kvm\"><name>gone</name><memory unit=\"MiB\">64</memory><os><type arch=\"x86_64\">hvm</type></os>
+      <devices><disk type=\"block\" device=\"disk\"><source dev=\"/dev/$1/gone-system\"/><target dev=\"vda\" bus=\"virtio\"/></disk></devices></domain>'
+    [[ \$(virsh domstate gone) == 'shut off' ]]" >&2 || vm_die "can't fill the group $1"
+}
+
+# cut_while_overwriting <drive's by-id path> <log>: starts the run, and cuts the power once zeros are being written to that drive, slowly.
+cut_while_overwriting() {
+  local run
+  # Killing QEMU loses what a drive was never told to flush.
+  vm_ssh "systemctl set-property --runtime user.slice 'IOWriteBandwidthMax=$1 4M' && for d in \$(lsblk -dnro NAME); do sync /dev/\$d; done" \
+    || vm_die "can't slow the writes to $1"
+  tree_play "$HOST_VM_STATE/tree-head" host "$2" --apply &
+  run=$!
+  until vm_ssh pgrep -x blkdiscard >/dev/null 2>&1; do
+    kill -0 "$run" 2>/dev/null || vm_die "the run ended before it overwrote anything ($2)"
+    sleep 1
+  done
+  kill -KILL "$(<"$HOST_VM_STATE/qemu.pid")"
+  ! wait "$run" || vm_die "the run went through without its host ($2)"
+  vm_start "$HOST_VM_STATE/tree-head"
+}
+
 # copy_drive <by-id path of a drive>: its bytes on the spare drive, whose partitions the by-partuuid links then lead to.
 copy_drive() {
   vm_ssh "set -euo pipefail
@@ -504,6 +548,27 @@ elif [[ $scenario == in-use ]]; then
 
   vm_reboot "$HOST_VM_STATE/tree-head"
   check_groups 2 2
+
+  two=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[1]}")
+  leave_marks plain
+  marks=$(marks_on "$two")
+  say "on the drive of plain before its removal: $marks"
+  [[ $marks == *DISK-OF-A-VM*FREED-IN-A-THIN-POOL*KEPT-BY-A-SNAPSHOT* ]] || vm_die "what the removal has to overwrite isn't all on the drive"
+  in_host_files 'del(.storage.volume_groups.plain)'
+  tree_play "$HOST_VM_STATE/tree-head" host "$HOST_VM_STATE/overwrite-dry.log" || vm_die "the dry run failed ($HOST_VM_STATE/overwrite-dry.log)"
+  grep -o 'remove_vg plain (first overwrites its volumes before, gone-system, kept, pool with zeros: [^)]*)' "$HOST_VM_STATE/overwrite-dry.log" >&2 \
+    || vm_die "the dry run doesn't say which volumes it overwrites ($HOST_VM_STATE/overwrite-dry.log)"
+  say "the power is cut while the volumes of plain are overwritten"
+  cut_while_overwriting "$two" "$HOST_VM_STATE/cut.log"
+  marks=$(marks_on "$two")
+  say "on the drive of plain after the cut: $marks"
+  [[ -n $marks ]] || vm_die "the overwrite had ended before the power was cut"
+  vm_ssh "vgs plain" >&2 || vm_die "the cut run removed the group while its disks can still be read"
+  in_use_change "the unencrypted group removed, after the cut" "$HOST_VM_STATE/overwrite.log" retire_pool remove_vg wipe_drive
+  marks=$(marks_on "$two")
+  say "on the drive of plain after its removal: ${marks:-nothing}"
+  [[ -z $marks ]] || vm_die "what the removed group's volumes held can still be read"
+  check_layers data 2
   passed=true
   say "passed: changed the drives of a host in use, and what stayed kept its data"
   exit 0

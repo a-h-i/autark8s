@@ -64,6 +64,7 @@ CRYPTTAB_END = "# END storage role"
 MIB = 1 << 20
 GIB = 1 << 30
 LAYOUT_SLACK = 64 * MIB
+HARD_DISK_SPEED = 150 * 10**6
 ALIGN = 2048
 SAME_SIZE_SECTORS = 2048
 PARTUUID_NS = uuidlib.UUID("1b671a64-40d5-491e-99b0-da01ff1f3341")
@@ -1883,6 +1884,7 @@ class Planner:
                 destroyed |= {n} | set(o.descendants(n))
                 gone |= set(o.descendants(n))
                 headers.add(n)
+        self._unreadable()
         self._crypttab([a for a in self.actions if a["action"] == "erase_luks"])
         for e in o.arrays:
             on = [m for m in e["devices"] if m in o.devs and self._on_hw(m)]
@@ -1950,6 +1952,31 @@ class Planner:
         for dev in self.sys_devs:
             if dev in destroyed:
                 self.errors.append(f"a removal would reach the system drive {dev}; nothing was planned")
+
+    def _unreadable(self):
+        """Adds to each volume group's removal what makes its volumes unreadable first: the LUKS volumes under it that
+        the run erases, whose keys go, and the other physical volumes, whose allocated extents are overwritten."""
+        o = self.o
+        erased = {a["target"]: a for a in self.actions if a["action"] == "erase_luks"}
+        for a in [a for a in self.actions if a["action"] == "remove_vg"]:
+            a.update(luks=[], overwrite=[], overwrites="")
+            size = 0
+            for dev, at in zip(a["devs"], a["pvs"]):
+                luks = [erased[n] for n in o.parents[dev] if n in erased] if o.devs[dev]["type"] == "crypt" else []
+                if luks:
+                    a["luks"] += [{k: x[k] for k in ("target", "at", "uuid")} for x in luks]
+                    continue
+                a["overwrite"].append(at)
+                extents = sum(_int(x["pvseg_size"]) for x in o.segments if x["pv_name"] == dev and x.get("lv_name"))
+                size += extents * _int(o.vgs[a["vg_uuid"]]["vg_extent_size"])
+            if size:
+                names = [lv["lv_name"] for lv in o.lvs if lv["vg_uuid"] == a["vg_uuid"] and lv["lv_name"][0] != "["]
+                minutes = size / HARD_DISK_SPEED / 60
+                time = f"{minutes / 60:.0f} hours" if minutes > 120 else f"{max(minutes, 1):.0f} minutes"
+                a["overwrites"] = (
+                    f"first overwrites its volumes {', '.join(sorted(names))} with zeros: {gib(size)}, "
+                    f"about {time} on a hard disk that writes 150 MB/s"
+                )
 
     def _never_destroyed(self, gone, headers):
         """Refuses a removal that reaches a kept or protected device, or a device other than an LV that a VM names."""
@@ -2761,6 +2788,7 @@ def storage_describe(action):
     """Returns one line saying what an action does, for the shown plan."""
     a = action
     extra = {
+        "remove_vg": lambda: a.get("overwrites"),
         "wipe_drive": lambda: f"holds {', '.join(a.get('holds') or []) or 'nothing'}",
         "create_partition": lambda: (
             f"partition {a['number']} on {a['drive']}, sectors {a['start']}-{a['end']}{', new GPT' if a.get('new_table') else ''}"
@@ -2776,7 +2804,8 @@ def storage_describe(action):
             f"on {ref_name(a['at'])}{'; replaces ' + ', '.join(a['replaces']) if a.get('replaces') else ''}"
         ),
     }.get(a["action"])
-    return f"{a['action']} {a['target']}{f' ({extra()})' if extra else ''}"
+    more = extra() if extra else ""
+    return f"{a['action']} {a['target']}{f' ({more})' if more else ''}"
 
 
 ERASING = ("retire_pool", "remove_vg", "erase_luks", "stop_array", "delete_partition", "wipe_drive")
@@ -2785,6 +2814,21 @@ ERASING = ("retire_pool", "remove_vg", "erase_luks", "stop_array", "delete_parti
 def storage_erases(actions):
     """Returns the line of each action that loses data: removing a pool, a volume group, LUKS, a partition or a drive's contents, or replacing them."""
     return [storage_describe(a) for a in actions or [] if a["action"] in ERASING or a.get("replaces")]
+
+
+def storage_allocated(text):
+    """Returns the [offset, length] in bytes of each range of a physical volume that a logical volume has, hidden ones included.
+
+    text is what `pvs --segments` prints of pe_start, vg_extent_size, pvseg_start, pvseg_size and lv_name, separated by commas."""
+    rows = [line.strip().split(",") for line in text.splitlines() if line.strip()]
+    if not rows or any(len(r) != 5 or not all(re.fullmatch(r"[0-9]+", n) for n in r[:4]) for r in rows):
+        raise ValueError(f"pvs doesn't say which extents are in use, but: {text.strip() or 'nothing'}")
+    ranges = []
+    for *numbers, volume in rows:
+        pe_start, extent, first, count = map(int, numbers)
+        if volume:
+            ranges.append([pe_start + first * extent, count * extent])
+    return ranges
 
 
 def storage_dump_safe(observed):
@@ -3039,6 +3083,7 @@ class FilterModule:
             "storage_resolve": storage_resolve,
             "storage_resolve_commands": storage_resolve_commands,
             "storage_vm_probes": storage_vm_probes,
+            "storage_allocated": storage_allocated,
             "storage_dump_safe": storage_dump_safe,
             "storage_reprobe": storage_reprobe,
         }
