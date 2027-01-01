@@ -142,9 +142,10 @@ refuses() {
   [ "$output" = "publish-oci: oras gave no digest for registry.example.com/org/autark8s/tofu" ]
 }
 
-@test "tag refuses a tag that is not a version, no reference, and one without a digest beside one that has it" {
-  local good=registry.example.com/org/autark8s/tofu@sha256:bbbb
+@test "tag refuses a tag that is not a version, no reference, and one without a digest, alone or beside one that has it" {
+  local bad=registry.example.com/org/autark8s/kubernetes:latest good=registry.example.com/org/autark8s/tofu@sha256:bbbb
   refuses "latest is not vX.Y.Z or vX.Y.Z-rc.N" tag latest "$good"
   refuses "scripts/publish-oci tag <tag>" tag v0.1.0
-  refuses "registry.example.com/org/autark8s/kubernetes:latest is not <reference>@<digest>" tag v0.1.0 "$good" registry.example.com/org/autark8s/kubernetes:latest
+  refuses "$bad is not <reference>@<digest>" tag v0.1.0 "$bad"
+  refuses "$bad is not <reference>@<digest>" tag v0.1.0 "$good" "$bad"
 }
