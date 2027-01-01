@@ -36,7 +36,7 @@ object_store S3_BUCKET_TEMPO
 outside_names "$s3_host=$s3_address"
 copy_project
 # The tenant production gets a period of its own for traces, which no tenant of the sample project has.
-yq --inplace '.spec.defaultValues.tenants.production.traces = "720h"' \
+yq --inplace '.spec.defaultValues.tenants.production.traces = "30d"' \
   "$work/project/kubernetes/observability/apps/lgtm/generated/retention-patch.yaml"
 build_store tempo
 mimir_stand_ins gateway:80
@@ -48,7 +48,11 @@ forward lgtm statefulset/tempo 3200
 tempo=$forwarded
 
 # Without its own period in Tempo, production would show nothing below.
-production_has_its_period() { as production "$tempo/status/overrides/production" | grep -F 'block_retention: 720h'; }
+production_has_its_period() {
+  as production "$tempo/status/overrides/production" >"$work/overrides" && grep -F 'block_retention: 30d' "$work/overrides" && return 0
+  cat "$work/overrides"
+  return 1
+}
 eventually 120 "Tempo has production's own period" production_has_its_period
 
 tenants=(ci production)
