@@ -762,7 +762,7 @@ e2e_install_host() {
   e2e_host_command install install --apply -- \
     -e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
   e2e_host_command unlock unlock
-  e2e_wait 300 e2e_installed_answers || e2e_fail install "the installed system does not answer on SSH after the unlock"
+  e2e_installed_answers || e2e_fail install "the installed system does not answer on SSH after the unlock"
   e2e_judge_install
   printf '%s ssh-ed25519 %s\n' "$E2E_HOST_ADDRESS" "$(e2e_recorded_key)" >"$E2E_WORK/$1.known_hosts"
   e2e_host_command configure configure --apply

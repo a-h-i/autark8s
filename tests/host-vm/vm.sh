@@ -12,7 +12,8 @@
 #   vm_prepare <qcow2...>      the VM's drives: those system drives and two blank data drives
 #   vm_launch [qemu args...]   starts QEMU in the background, its SSH on VM_PORT and its 6443 on VM_API_PORT
 #   vm_boot_image <image dir> [qemu args...]  a copy-on-write copy of a built image, launched
-#   vm_unlock <tree>           opens the encrypted root over SSH with that tree's `autark8s host unlock`
+#   vm_unlock <tree>           opens the encrypted root over SSH with that tree's `autark8s host unlock`, after which one SSH
+#                              connection to the installed system must succeed
 #   vm_wait_ssh <seconds>      waits for the installed system's SSH server
 #   vm_reboot <tree>           reboots the installed system with that tree's `autark8s host reboot`, which opens its root again,
 #                              and waits until its boot has ended well
@@ -185,6 +186,7 @@ vm_unlock() {
   done
   SOPS_AGE_KEY_FILE=$HOST_VM_STATE/age.key tree_exec "$tree" unlock "$HOST_VM_NAME" -- "${options[@]}" >&2 \
     || vm_fail "autark8s host unlock did not open the VM's root"
+  vm_ssh test ! -e /etc/initrd-release || vm_fail "autark8s host unlock ended before the VM's system answered SSH"
 }
 
 vm_repo_files() {

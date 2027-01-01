@@ -120,7 +120,7 @@ The install ends when the new system's initramfs asks for the passphrase over SS
 autark8s host unlock <host>
 ```
 
-It prints `<ip>: passphrase accepted`; port 22 then refuses connections for about a minute until the system's own SSH starts. At a console, when the unlock can't reach the host, `autark8s host passphrase <host>` prints the passphrase to type. See [encrypted-root.md](../concepts/encrypted-root.md) for how unlocks work after every reboot.
+It prints `<ip>: passphrase accepted`, then waits until the system's own SSH answers, about a minute later, and prints `<ip>: the system answers over SSH`. When it fails instead, see [a host doesn't come back](../troubleshooting/host-boot-and-unlock.md#causes-seen). At a console, when the unlock can't reach the host, `autark8s host passphrase <host>` prints the passphrase to type. See [encrypted-root.md](../concepts/encrypted-root.md) for how unlocks work after every reboot.
 
 ## 4. The comparison
 

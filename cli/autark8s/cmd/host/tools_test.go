@@ -27,7 +27,7 @@ func TestUnlockDecryptsWithTheSopsTheProjectPins(t *testing.T) {
 	tools, typed := t.TempDir(), filepath.Join(t.TempDir(), "typed")
 	tooltest.WriteProgram(t, filepath.Join(tools, "sops"), "#!/bin/sh\necho 'the pinned one'\n")
 	ssh := t.TempDir()
-	tooltest.WriteProgram(t, filepath.Join(ssh, "ssh"), "#!/usr/bin/env bash\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; printf '%s' \"$line\" >"+typed+"; echo\n")
+	tooltest.WriteProgram(t, filepath.Join(ssh, "ssh"), "#!/usr/bin/env bash\n[[ \"$*\" == *'test ! -e /etc/initrd-release'* ]] && exit 0\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; printf '%s' \"$line\" >"+typed+"; echo\n")
 	t.Setenv("PATH", ssh+string(os.PathListSeparator)+os.Getenv("PATH"))
 	pinned(t, root, `echo '{"PATH":"`+tools+`:'"$PATH"'"}'`)
 	if out, err := runHost(t, "--project", root, "host", "unlock", "host-a"); err != nil {
