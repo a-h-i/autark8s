@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -129,6 +130,27 @@ func TestOverwriteWritesAPlanAsItWasMadeOverWhatChangedSince(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a file to remove that went", func(t *testing.T) {
+		root, p := setUp(t)
+		if _, err := p.Overwrite(t.Context(), tool.Env{}); err != nil {
+			t.Fatal(err)
+		}
+		withRoots(t, root)
+		p, err := forCluster(root, "t", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone := Change{Path: created, Action: Remove}
+		if !slices.Contains(p.Changes, gone) {
+			t.Fatalf("the plan does not remove %s: %v", created, p.Changes)
+		}
+		if err := os.Remove(filepath.Join(root, created)); err != nil {
+			t.Fatal(err)
+		}
+		if made, err := p.Overwrite(t.Context(), tool.Env{}); err != nil || !slices.Equal(made, p.Changes) {
+			t.Errorf("made %v, %v, want %v", made, err, p.Changes)
+		}
+	})
 	t.Run("a file to create that is there", func(t *testing.T) {
 		root, p := setUp(t)
 		write(t, root, created, "mine\n")

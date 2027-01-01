@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -557,6 +558,24 @@ func TestOverwriteRefusesASecretToCreateThatIsThere(t *testing.T) {
 	}
 	if decrypted(t, env, credentialOf("db"))["password"] != "theirs" || exists(filepath.Join(root, ingestList)) {
 		t.Error("the run wrote something")
+	}
+}
+
+func TestOverwriteRefusesTwoSecretsThatAreOneFile(t *testing.T) {
+	root, env := ingestProject(t)
+	seal(t, env, credentialOf("app"), credentialText("", ""))
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, credentialOf("db"))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, credentialOf("app")), filepath.Join(root, credentialOf("db"))); err != nil {
+		t.Fatal(err)
+	}
+	p := forWriters(t, env)
+	before := tree(t, root)
+	_, err := p.Overwrite(t.Context(), env)
+	refuses(t, err, credentialOf("app"), credentialOf("db"), "are the same file")
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("a refused plan wrote a file")
 	}
 }
 
