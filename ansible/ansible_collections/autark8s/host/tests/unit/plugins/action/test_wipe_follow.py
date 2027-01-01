@@ -163,6 +163,14 @@ def test_disks_without_a_name_are_told_apart_by_size_and_each_counts_once(server
     assert [problem.split(" ")[0] for problem in verdict["problems"]] == ["/dev/sdz"]
 
 
+def test_a_disk_of_another_size_does_not_stand_in_for_one_without_a_name(server):
+    path = server.disk("sda", size=20 * MIB)
+    assert server.followed([], [old("/dev/sda")]) == {
+        "erased": [str(path)],
+        "problems": ["/dev/sda was not erased: the server showed it before the wipe, and the installer doesn't"],
+    }
+
+
 def test_another_disk_of_the_same_size_does_not_stand_in_for_one_without_a_name(server):
     server.disk("sda", "ata-OTHER")
     assert server.followed([], [old("/dev/sda")]) == {
