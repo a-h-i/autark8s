@@ -7,6 +7,7 @@ out| dns: would delegate ci.infra.example.com from infra.example.com at main, to
 err| waiting for OpenTofu's plan of ci
 out| changed tofu/clusters/ci/.terraform.lock.hcl: commit it
 out| THE PLAN
+out| Warning: Check block assertion failed
 err| a warning of tofu
 err| could not read the Kubernetes version of small-cp-3 (10.32.1.13): not checked.
 err| waiting for talosctl's dry run, which pulls the images of Kubernetes v1.37.4 to every node of ci

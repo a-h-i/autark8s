@@ -2,6 +2,11 @@ out| dns: no external-dns for main: run `autark8s cluster dns writer add ci main
 out| alloy: ci runs no Alloy: it states no signals. Add what it sends with `autark8s cluster signal add ci metrics logs audit`, or state none in topology/clusters/ci.yaml, as `telemetry: {signals: []}`
 err| waiting for OpenTofu's plan of ci
 out| changed tofu/clusters/ci/.terraform.lock.hcl: commit it
+err| OpenTofu warns: Check block assertion failed
+err|   with terraform_data.a
+err|   on main.tf line 7
+err|   the check says so
+err|   in two lines
 err| a warning of tofu
 err| could not read the Kubernetes version of small-cp-3 (10.32.1.13): not checked.
 err| waiting for talosctl's dry run, which pulls the images of Kubernetes v1.37.4 to every node of ci

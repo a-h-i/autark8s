@@ -73,10 +73,10 @@ If a step fails, those after it are not started.
 - **`after` names only the nearest steps,** and not those that they wait for.
 - **Files are counted.** `--verbose` names them, and so does a sync that ends before it has a plan, with `--files-only` as the way on.
 - **DNS:** what becomes of a zone is one line. Each record that is written or changed, and each that is deleted, has its own.
-- **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `BOOTSTRAP` a new etcd and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
+- **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `BOOTSTRAP` a new etcd, `CUT OFF` a host whose VMs lose their way out until they restart, and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
 - **A change without words is named by its address in OpenTofu,** a resource of the project's own included, so none is hidden. What only keeps an order between the VMs, and an output that is saved, is named where there is nothing else.
 - **What can cost data follows the list, just above the question:** a period of telemetry that becomes shorter, TopoLVM or the trusted roots going away, each volume that is deleted or replaced, and a control plane whose etcd member is lost.
-- **A tool's own output is held back and shown where the tool fails,** and so is a dry run that shows no step the command knows. OpenTofu's warnings are always shown.
+- **A tool's own output is held back and shown where the tool fails,** and so is a dry run that shows no step the command knows. OpenTofu's warnings are always shown, read from the log it writes as JSON: it prints them in the middle of the plan.
 - **`--verbose` shows all of it first,** then the same list. `--check` and `--files-only` take no `--verbose`.
 - **Before a slow read,** a line on standard error says what sync waits for.
 

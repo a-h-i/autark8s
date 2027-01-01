@@ -55,7 +55,7 @@ Queued means accepted. Check status until all wanted servers show `ready` and th
 
 Order the subnet in Robot, then use the same sync preview and apply. Review membership too. The file keeps surviving subnets in order and appends new ones. Move or release assigned address blocks (`autark8s vswitch address remove`) before dropping their covering subnet. A block outside all refreshed subnets stops the whole operation.
 
-IPv4 routing tables start at 210. With A, B, C and D in order, removing unused B moves C from 212 to 211 and D from 213 to 212. IPv6 entries do not count. Review each CIDR warning. Reapply the node configuration for every affected cluster with `autark8s cluster sync <cluster>`, review its plan before confirming and [check connectivity](../troubleshooting/cross-vswitch-connectivity.md). Verify public replies with `autark8s cluster prove public-reply <cluster> <hostname>`.
+IPv4 routing tables start at 210. With A, B, C and D in order, removing unused B moves C from 212 to 211 and D from 213 to 212. IPv6 entries do not count. Review each CIDR warning. Reapply the node configuration for every affected cluster with `autark8s cluster sync <cluster>`, review its list before confirming and [check connectivity](../troubleshooting/cross-vswitch-connectivity.md). Verify public replies with `autark8s cluster prove public-reply <cluster> <hostname>`.
 
 ## Cancel and recreate a vSwitch
 

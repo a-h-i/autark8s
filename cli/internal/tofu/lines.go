@@ -50,6 +50,7 @@ func (c Change) effect() effect {
 var (
 	vmResource    = regexp.MustCompile(`^module\.host\["([^"]+)"\]\.module\.vm\["([^"]+)"\]\.([a-z_]+\.[a-z_]+)(?:\[.+\])?$`)
 	hostResource  = regexp.MustCompile(`^module\.host\["([^"]+)"\]\.([a-z_]+\.[a-z_]+)$`)
+	imageResource = regexp.MustCompile(`^module\.cluster\.(talos_image_factory_schematic\.this)$`)
 	talosResource = regexp.MustCompile(`(?:^|\.)module\.talos_cluster\.([a-z_]+\.[a-z_]+)(?:\["([^"]+)"\])?$`)
 )
 
@@ -64,6 +65,9 @@ func (c Change) place() placed {
 	if m := hostResource.FindStringSubmatch(c.Address); m != nil {
 		return placed{m[2], m[1], ""}
 	}
+	if m := imageResource.FindStringSubmatch(c.Address); m != nil {
+		return placed{m[1], "", ""}
+	}
 	if m := talosResource.FindStringSubmatch(c.Address); m != nil {
 		return placed{m[1], "", m[2]}
 	}
@@ -71,10 +75,17 @@ func (c Change) place() placed {
 }
 
 // vms is what a plan does to the cluster's VMs, by node, each with its hosts.
-type vms struct{ made, gone, diskMade map[string][]string }
+type vms struct {
+	made, gone, diskMade, diskReplaced map[string][]string
+	// known are the nodes that OpenTofu's state has already.
+	known map[string]bool
+}
+
+// again is whether a VM that is made is of a node the cluster has, which leaves no other host.
+func (v vms) again(at placed) bool { return v.known[at.node] && len(v.gone[at.node]) == 0 }
 
 func (p Plan) vms() vms {
-	v := vms{map[string][]string{}, map[string][]string{}, map[string][]string{}}
+	v := vms{map[string][]string{}, map[string][]string{}, map[string][]string{}, map[string][]string{}, map[string]bool{}}
 	for _, c := range p.Changes {
 		at := c.place()
 		switch {
@@ -84,6 +95,10 @@ func (p Plan) vms() vms {
 			v.gone[at.node] = append(v.gone[at.node], at.host)
 		case strings.HasPrefix(at.resource, "libvirt_volume.system") && c.effect() == makes:
 			v.diskMade[at.node] = append(v.diskMade[at.node], at.host)
+		case strings.HasPrefix(at.resource, "libvirt_volume.system") && c.effect() == replaces:
+			v.diskReplaced[at.node] = append(v.diskReplaced[at.node], at.host)
+		case at.resource == "talos_machine.this" && c.effect() != makes:
+			v.known[at.node] = true
 		}
 	}
 	return v
@@ -164,6 +179,11 @@ func (s *summary) platform(c Change, v vms) bool {
 			s.isos = append(s.isos, at.node)
 			return true
 		}
+	case "talos_image_factory_schematic.this":
+		if does == makes || does == changes || does == replaces {
+			s.made = append(s.made, "register the Talos image at the Image Factory")
+			return true
+		}
 	case "terraform_data.vms":
 		if does == makes || does == changes {
 			s.unsaid = append(s.unsaid, printable.Text(c.Address))
@@ -184,9 +204,14 @@ func (s *summary) domain(at placed, does effect, v vms) bool {
 	on := at.node + " on " + at.host
 	switch does {
 	case makes:
-		if slices.Contains(v.diskMade[at.node], at.host) {
+		switch {
+		case slices.Contains(v.diskMade[at.node], at.host) && v.again(at):
+			s.made = append(s.made, "make "+on+" again, with an empty system disk")
+		case slices.Contains(v.diskMade[at.node], at.host):
 			s.made = append(s.made, "make "+on)
-		} else {
+		case slices.Contains(v.diskReplaced[at.node], at.host):
+			s.made = append(s.made, fmt.Sprintf("make the VM of %s again", on))
+		default:
 			s.made = append(s.made, fmt.Sprintf("make the VM of %s again, with the system disk it has", on))
 		}
 	case changes:
@@ -205,7 +230,9 @@ func (s *summary) volume(c Change, at placed, does effect, v vms) bool {
 	d := describe(c.Address, c.Name, c.Index)
 	switch {
 	case does == makes:
-		if !slices.Contains(v.made[at.node], at.host) {
+		vm, system := slices.Contains(v.made[at.node], at.host), slices.Contains(v.diskMade[at.node], at.host)
+		data := at.resource == "libvirt_volume.data"
+		if !vm || data && (!system || v.again(at)) {
 			s.made = append(s.made, "make "+d.Name)
 		}
 	case does == changes:
@@ -234,7 +261,7 @@ func (s *summary) network(at placed, does effect) bool {
 	case changes:
 		s.changed = append(s.changed, "change "+name)
 	case replaces:
-		s.changed = append(s.changed, "make "+name+" again")
+		s.loud = append(s.loud, fmt.Sprintf("CUT OFF the VMs on %s until they restart: %s is made again", at.host, name))
 	case deletes:
 		s.changed = append(s.changed, "delete "+name)
 	default:

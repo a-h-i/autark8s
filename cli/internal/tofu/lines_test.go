@@ -79,8 +79,23 @@ func TestLinesSayWhatAPlanDoes(t *testing.T) {
 			[]string{"make w-2 on h4", "make the cluster's network on h4", "make h4's Talos ISO"},
 		},
 		"a node whose VM and disks are gone": {
-			[]Change{vmsOrder, vmChange("h1", "w-1", "libvirt_domain.this", create), vmChange("h1", "w-1", "libvirt_volume.config_iso", create), vmChange("h1", "w-1", "libvirt_volume.system[0]", create), vmChange("h1", "w-1", "terraform_data.config_iso", replace)},
-			[]string{"make w-1 on h1"},
+			append(madeNode("h1", "w-1")[2:], talosMachine("w-1", noOp)),
+			[]string{"make w-1 on h1 again, with an empty system disk", "make w-1's data disk `fast` on h1"},
+		},
+		"a VM and a data disk gone, the system disk left": {
+			[]Change{vmChange("h1", "w-1", "libvirt_domain.this", create), vmChange("h1", "w-1", `libvirt_volume.data["fast"]`, create)},
+			[]string{"make the VM of w-1 on h1 again, with the system disk it has", "make w-1's data disk `fast` on h1"},
+		},
+		"a VM gone, its system disk replaced": {
+			[]Change{vmChange("h1", "w-1", "libvirt_domain.this", create), vmChange("h1", "w-1", "libvirt_volume.system[0]", replace)},
+			[]string{"make the VM of w-1 on h1 again", "DELETE w-1's system disk on h1, and make an empty one"},
+		},
+		"a network replaced under its VMs": {
+			[]Change{addressed(`module.host["h1"].libvirt_network.out`, replace), talosMachine("w-1", update)},
+			[]string{"change the config of w-1", "CUT OFF the VMs on h1 until they restart: the cluster's network on h1 is made again"},
+		},
+		"another Talos image registered": {
+			[]Change{addressed("module.cluster.talos_image_factory_schematic.this", replace)}, []string{"register the Talos image at the Image Factory"},
 		},
 		"a VM gone, its disk left": {
 			[]Change{vmChange("h1", "w-1", "libvirt_domain.this", create)}, []string{"make the VM of w-1 on h1 again, with the system disk it has"},

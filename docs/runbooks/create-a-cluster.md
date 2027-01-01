@@ -49,7 +49,7 @@ autark8s cluster sync <cluster>
 
 - It sets up the S3 backend, with no lock, lists what it will do, and asks first. `--verbose` adds OpenTofu's whole plan.
 - **With `dns.infra.provider`,** the list has the cluster's DNS, which it makes first: the infra zone, the API's A record with one address per host that runs a control plane, the app zones and the delegations ([DNS](../project/dns.md)). Without it, it prints the API's record for you to make, and makes the app zones the cluster names.
-- Under `Machines` it only makes: each node on its host, the cluster's network and the Talos ISO there, and `BOOTSTRAP the cluster, with a new etcd`.
+- Under `Machines` it only makes: each node on its host, the cluster's network and the Talos ISO there, `register the Talos image at the Image Factory`, and `BOOTSTRAP the cluster, with a new etcd`.
 - **Answer no** if a line there starts with `change`, `RESTART` or `DELETE`.
 
 Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane once the record exists.

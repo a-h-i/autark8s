@@ -77,6 +77,10 @@ func TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream(t *testing.T) {
 			p, _ := everythingProject(t)
 			p.plans(t, append(patchedAll(), volumeMade(wk1, "delete", "create"))...)
 			p.answer(t, "stderr", "a warning of tofu\n")
+			p.answer(t, "warning", "Warning: Check block assertion failed\n")
+			p.answer(t, "log.json", `{"type":"version"}
+{"type":"diagnostic","diagnostic":{"severity":"warning","summary":"Check block assertion failed","detail":"the check says so\nin two lines","address":"terraform_data.a","range":{"filename":"main.tf","start":{"line":7}}}}
+`)
 			p.answer(t, "lock", "")
 			p.silence(cp3)
 			p.cluster().unhealthyEtcd(t, "10.32.1.12")

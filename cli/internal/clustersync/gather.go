@@ -5,7 +5,6 @@
 package clustersync
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
-	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -44,14 +42,14 @@ func GatherDNS(ctx context.Context, env tool.Env, cluster string, d dns.Cluster)
 	return plan, nil
 }
 
-// GatherVMs saves OpenTofu's plan for the cluster to file and reads its changes; it refuses one that deletes DNS. Without verbose the
-// plan is shown only where OpenTofu fails.
+// GatherVMs saves OpenTofu's plan for the cluster to file and reads its changes; it refuses one that deletes DNS. Without verbose
+// only OpenTofu's warnings are shown, and the plan where it fails.
 func GatherVMs(ctx context.Context, root tofu.Root, cluster, file string, verbose bool, out, errOut io.Writer) (bool, tofu.Plan, error) {
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
 		return false, tofu.Plan{}, err
 	}
-	plan := planQuietly
+	plan := tofu.Root.PlanQuietly
 	if verbose {
 		plan = tofu.Root.Plan
 	}
@@ -67,17 +65,6 @@ func GatherVMs(ctx context.Context, root tofu.Root, cluster, file string, verbos
 		return false, tofu.Plan{}, err
 	}
 	return true, saved, nil
-}
-
-// planQuietly is the root's Plan that shows the plan only where OpenTofu fails, and its standard error in any case.
-func planQuietly(root tofu.Root, ctx context.Context, file string, out, errOut io.Writer) (bool, error) {
-	var shown, said bytes.Buffer
-	changes, err := root.Plan(ctx, file, &shown, &said)
-	if err != nil {
-		_, _ = terminal.Raw(out).Write(shown.Bytes())
-	}
-	_, _ = terminal.Raw(errOut).Write(said.Bytes())
-	return changes, err
 }
 
 // GatherVersions is the facts with what the nodes run, each asked once and all at once; dir takes what it needs to reach them.
