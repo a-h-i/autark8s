@@ -3,5 +3,7 @@
 # none when trust_roots_pem is empty. trust_roots_pem comes from the inventory; a group var of that name replaces it.
 # Where the trust store takes anchors.
 trust_roots_anchors_dir: /etc/pki/ca-trust/source/anchors
-# The bundle `update-ca-trust extract` writes from the anchors; older than them means the store is stale.
+# The bundle `update-ca-trust extract` writes from the anchors.
 trust_roots_bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+# The SHA-256 checksum of the roots file the store was last rebuilt with, or `none` when there was no file.
+trust_roots_record: /var/lib/autark8s-trust-roots

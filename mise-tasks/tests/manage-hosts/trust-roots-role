@@ -21,7 +21,8 @@
 
 # Tests for the trust_roots role, run by Ansible on this machine against a temporary anchors folder and bundle, with
 # an update-ca-trust on PATH that records each call in $BATS_TEST_TMPDIR/rebuilds and writes the bundle, or records
-# it in $BATS_TEST_TMPDIR/fail and fails when that file exists.
+# it in $BATS_TEST_TMPDIR/fail and fails when that file exists. While $BATS_TEST_TMPDIR/stepped-back exists, it dates
+# the bundle two seconds ago, as a clock stepped back would.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -29,6 +30,7 @@ setup() {
   cd "$BATS_TEST_TMPDIR" || return
   anchors=$BATS_TEST_TMPDIR/anchors
   bundle=$BATS_TEST_TMPDIR/bundle.pem
+  record=$BATS_TEST_TMPDIR/record
   file=$anchors/autark8s-trust-roots.pem
   mkdir -p "$anchors" "$BATS_TEST_TMPDIR/bin"
   touch "$bundle"
@@ -41,6 +43,7 @@ setup() {
 [ ! -e $BATS_TEST_TMPDIR/fail ] || { echo "\$*" >$BATS_TEST_TMPDIR/fail; exit 1; }
 echo "\$*" >>$BATS_TEST_TMPDIR/rebuilds
 touch $bundle
+[ ! -e $BATS_TEST_TMPDIR/stepped-back ] || touch -d '2 seconds ago' $bundle
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/update-ca-trust"
   export PATH=$BATS_TEST_TMPDIR/bin:$PATH
@@ -58,7 +61,7 @@ PLAY
 play() {
   local text=$1
   shift
-  T=$text A=$anchors B=$bundle yq -n -o json '{"trust_roots_pem": strenv(T), "trust_roots_anchors_dir": strenv(A), "trust_roots_bundle": strenv(B)}' \
+  T=$text A=$anchors B=$bundle R=$record yq -n -o json '{"trust_roots_pem": strenv(T), "trust_roots_anchors_dir": strenv(A), "trust_roots_bundle": strenv(B), "trust_roots_record": strenv(R)}' \
     >"$BATS_TEST_TMPDIR/vars.json"
   run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e "@$BATS_TEST_TMPDIR/vars.json" "$@"
 }
@@ -68,6 +71,38 @@ changed() { sed -n 's/.*localhost *: ok=[0-9]* *changed=\([0-9]*\).*/\1/p' <<<"$
 
 # rebuilds: how many times the store was rebuilt.
 rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMPDIR/rebuilds"; else echo 0; fi; }
+
+# good_play <trust_roots_pem>: play, which must succeed.
+good_play() {
+  play "$1"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# failed_rebuild <trust_roots_pem>: a run that stops at its rebuild.
+failed_rebuild() {
+  touch "$BATS_TEST_TMPDIR/fail"
+  play "$1"
+  [ "$status" -ne 0 ] && [ "$(cat "$BATS_TEST_TMPDIR/fail")" = extract ] || {
+    echo "$output"; return 1
+  }
+  rm "$BATS_TEST_TMPDIR/fail"
+}
+
+# rebuilds_once_more <trust_roots_pem>: the next run rebuilds the store once, and the one after it changes nothing.
+rebuilds_once_more() {
+  local before
+  before=$(rebuilds)
+  good_play "$1" || return
+  [ "$(rebuilds)" -eq $((before + 1)) ] || {
+    echo "$output"; return 1
+  }
+  good_play "$1" || return
+  [ "$(changed)" = 0 ] && [ "$(rebuilds)" -eq $((before + 1)) ] || {
+    echo "$output"; return 1
+  }
+}
 
 @test "the trust_roots role refuses a host without trust_roots_pem, before any change" {
   run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e "trust_roots_anchors_dir=$anchors"
@@ -90,20 +125,36 @@ rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMP
   [ "$(rebuilds)" -eq 1 ]
 }
 
-@test "a run after one whose rebuild failed rebuilds the store" {
-  touch "$BATS_TEST_TMPDIR/fail"
-  play "$pem"
-  [ "$status" -ne 0 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/fail")" = extract ]
-  rm "$BATS_TEST_TMPDIR/fail"
-  play "$pem"
-  [ "$status" -eq 0 ] || {
-    echo "$output"
-    false
-  }
-  [ "$(rebuilds)" -eq 1 ]
-  play "$pem"
-  [ "$(changed)" = 0 ]
+@test "a run after one whose rebuild failed rebuilds the store, whatever the bundle's date, for a root written and for one removed" {
+  failed_rebuild "$pem"
+  rebuilds_once_more "$pem"
+  failed_rebuild ""
+  rebuilds_once_more ""
+  touch -d '1 hour' "$bundle"
+  failed_rebuild "$pem"
+  rebuilds_once_more "$pem"
+  touch -d '1 hour' "$bundle"
+  failed_rebuild ""
+  rebuilds_once_more ""
+}
+
+@test "a roots file changed or deleted by hand is put back and the store rebuilt, also by the run after a failed one" {
+  good_play "$pem"
+  echo other >"$file"
+  rebuilds_once_more "$pem"
+  rm "$file"
+  failed_rebuild "$pem"
+  rebuilds_once_more "$pem"
+  diff "$file" "$repo/fixture-projects/forgejo/trust/fixture-root.pem"
+}
+
+@test "a host set up before the role kept a record rebuilds the store once, with a root and without" {
+  good_play "$pem"
+  rm "$record"
+  rebuilds_once_more "$pem"
+  good_play ""
+  rm "$record"
+  rebuilds_once_more ""
 }
 
 @test "a dry run with roots changes nothing and does not fail" {
@@ -113,6 +164,7 @@ rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMP
     false
   }
   [ ! -e "$file" ]
+  [ ! -e "$record" ]
   [ "$(rebuilds)" -eq 0 ]
 }
 
@@ -128,31 +180,13 @@ rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMP
   [ "$(rebuilds)" -eq 2 ]
 }
 
-@test "a host with no root set reports no change and rebuilds nothing" {
-  play ""
-  [ "$status" -eq 0 ] || {
-    echo "$output"
-    false
-  }
-  [ "$(changed)" = 0 ]
-  [ "$(rebuilds)" -eq 0 ]
-}
-
-@test "a store with no bundle yet is rebuilt" {
+@test "a store with no bundle is rebuilt" {
+  good_play ""
   rm "$bundle"
-  play ""
-  [ "$status" -eq 0 ]
-  [ "$(rebuilds)" -eq 1 ]
+  rebuilds_once_more ""
 }
 
-@test "a run that changes the roots rebuilds a store dated after them, as after a clock stepped back" {
-  python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() + 3600,) * 2)' "$bundle"
-  play "$pem"
-  [ "$status" -eq 0 ] || {
-    echo "$output"
-    false
-  }
-  [ "$(rebuilds)" -eq 1 ]
-  play "$pem"
-  [ "$(changed)" = 0 ]
+@test "a clock stepped back between writing the roots and the rebuild does not rebuild again" {
+  touch "$BATS_TEST_TMPDIR/stepped-back"
+  rebuilds_once_more "$pem"
 }

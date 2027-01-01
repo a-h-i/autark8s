@@ -6,36 +6,54 @@
       trust_roots_pem isn't set: the inventory provides it for every host, empty when autark8s.yaml names no root.
     quiet: true
 
-- name: Write the project's trusted roots among the trust store's anchors
-  ansible.builtin.copy:
-    content: "{{ trust_roots_pem }}"
-    dest: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
-    mode: "0644"
-  register: trust_roots_written
-  when: trust_roots_pem | length > 0
-
-- name: Remove the trusted roots file when the project names no root
-  ansible.builtin.file:
-    path: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
-    state: absent
-  register: trust_roots_removed
-  when: trust_roots_pem | length == 0
-
-- name: Read when the anchors and the trust store last changed
+- name: Read the trusted roots file, the trust store and the record of its last rebuild
   ansible.builtin.stat:
     path: "{{ item }}"
+    checksum_algorithm: sha256
   loop:
-    - "{{ trust_roots_anchors_dir }}"
     - "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
     - "{{ trust_roots_bundle }}"
-  register: trust_roots_times
+    - "{{ trust_roots_record }}"
+  register: trust_roots_files
 
-# The files' times let a run after one that failed still rebuild; this run's change covers a clock stepped back.
-# The folder's time moves when a file in it is added, replaced or removed.
-- name: Rebuild the trust store when this run changed the roots or the store is older than its anchors
-  ansible.builtin.command: update-ca-trust extract
-  changed_when: true
+- name: Bring the trust store to the project's trusted roots
   vars:
-    anchors: "{{ trust_roots_times.results[:2] | selectattr('stat.exists') | map(attribute='stat.mtime') | max }}"
-    bundle: "{{ trust_roots_times.results[2].stat }}"
-  when: trust_roots_written is changed or trust_roots_removed is changed or not bundle.exists or bundle.mtime < anchors
+    file: "{{ trust_roots_files.results[0].stat }}"
+    bundle: "{{ trust_roots_files.results[1].stat }}"
+    record: "{{ trust_roots_files.results[2].stat }}"
+    wanted: "{{ (trust_roots_pem | hash('sha256')) if trust_roots_pem | length > 0 else 'none' }}"
+    found: "{{ file.checksum | default('unreadable') if file.exists else 'none' }}"
+    recorded: "{{ record.checksum | default('') == (wanted ~ '\n') | hash('sha256') }}"
+    stale: "{{ found != wanted or not recorded or not bundle.exists }}"
+  block:
+    # Before the file changes, so that a run that stops anywhere before the new record leaves none.
+    - name: Remove the record of the last rebuild when the trust store needs a new one
+      ansible.builtin.file:
+        path: "{{ trust_roots_record }}"
+        state: absent
+      when: stale
+
+    - name: Write the project's trusted roots among the trust store's anchors
+      ansible.builtin.copy:
+        content: "{{ trust_roots_pem }}"
+        dest: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
+        mode: "0644"
+      when: trust_roots_pem | length > 0
+
+    - name: Remove the trusted roots file when the project names no root
+      ansible.builtin.file:
+        path: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
+        state: absent
+      when: trust_roots_pem | length == 0
+
+    - name: Rebuild the trust store when its roots differ from the project's or no record matches them
+      ansible.builtin.command: update-ca-trust extract
+      changed_when: true
+      when: stale
+
+    - name: Record the roots the trust store was rebuilt with
+      ansible.builtin.copy:
+        content: "{{ wanted }}\n"
+        dest: "{{ trust_roots_record }}"
+        mode: "0644"
+      when: stale
