@@ -75,9 +75,9 @@ exclude:
 
 The site holds one set of docs for each minor line, built from the line's newest patch. A patch that moves or removes a page breaks its URL, and alerts and the CLI link to those URLs. So when you move, rename or remove a page, put each URL it had in the `was:` of the page that now holds its content. Between minor lines nothing is needed.
 
-The check compares the tree with the highest tag `vX.Y.Z` of the next release's line, which is the line of the highest `docs/releases/vX.Y.Z.md`. A candidate's tag does not count. It compares nothing, and says why, when:
+The next release's line is the line of the highest `docs/releases/vX.Y.Z.md`. The check compares the tree with the highest release of that line that has both its `docs/releases/vX.Y.Z.md` in the tree and its tag. So a checkout is not held to a release newer than itself, and a patch made by cherry-picks counts once its notes are on `main`. A candidate's tag does not count. The check compares nothing, and says why, when:
 
-- the line has no tag yet, or the clone lacks its tags (`git fetch --tags`);
+- no release of the line has its tag yet, or the clone lacks its tags (`git fetch --tags`);
 - a `Breaking` note in `docs/releases/unreleased/` makes the next release a new minor.
 
 ## The check

@@ -33,9 +33,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 # - Entries resolve in file order: a glob adds the matches not listed before it,
 #   and a file listed twice fails. No two pages share a route.
 # - No `was:` is a live route, and none is on two pages.
-# - Every URL, route or `was:`, of the highest tag vX.Y.Z of the line of the highest docs/releases/vX.Y.Z.md is still
-#   one of the two. Nothing is compared with no such tag, or with a Breaking note in docs/releases/unreleased/, and the
-#   output says which.
+# - The base is the highest release docs/releases/vX.Y.Z.md names, in the line of the highest one, whose tag exists.
+#   Every URL of the base, route or `was:`, is still one of the two. Nothing is compared with no base, or with a
+#   Breaking note in docs/releases/unreleased/, and the output says which.
 # - A glob never takes an excluded file.
 # - The top-level `index` is a listed page or section index.
 # - Every runbook_url under kubernetes/, in a component's starter and in the reference project is
@@ -160,7 +160,7 @@ _web_docs_resolve() {
 # _web_docs_compare FILES: fails for a URL that the last release of the tree's line had and the resolved tree lacks.
 # Prints what it compared, or why it compared nothing.
 _web_docs_compare() {
-  local files=$1 line note tags base old url file i bad=0 skipped="web-docs: no URL compared with a release:"
+  local files=$1 line note tags noted base old url file i bad=0 skipped="web-docs: no URL compared with a release:"
   line=$(sed -nE 's|^docs/releases/(v[0-9]+\.[0-9]+)\.[0-9]+\.md$|\1|p' <<<"$files" | sort -V | tail -n 1)
   if [[ -z $line ]]; then
     echo "$skipped there is no docs/releases/vX.Y.Z.md"
@@ -176,9 +176,10 @@ _web_docs_compare() {
     echo "web-docs: git could not list the tags"
     return 1
   fi
-  base=$(grep -E "^${line//./\\.}\.[0-9]+\$" <<<"$tags" | sort -V | tail -n 1) || true
+  noted=$(sed -nE "s|^docs/releases/(${line//./\\.}\.[0-9]+)\.md\$|\1|p" <<<"$files")
+  base=$(grep -xF -- "$tags" <<<"$noted" | sort -V | tail -n 1) || true
   if [[ -z $base ]]; then
-    echo "$skipped there is no tag $line.Z, so $line is not released. If it is, this clone lacks its tags: git fetch --tags"
+    echo "$skipped no release of $line in docs/releases/ has its tag. If one is released, this clone lacks its tags: git fetch --tags"
     return 0
   fi
 

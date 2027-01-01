@@ -2955,8 +2955,8 @@ web_docs_run() {
 }
 
 @test "web-docs fails for each URL of the line's newest release that is gone, and says what to add" {
-  web_docs_released v0.2.10 v0.2.9
-  touch "$fx/docs/runbooks/three.md"
+  web_docs_released v0.2.9 v0.2.9
+  touch "$fx/docs/releases/v0.2.10.md" "$fx/docs/runbooks/three.md"
   web_docs_commit v0.2.10
   # Neither a candidate nor another line's release is compared.
   touch "$fx/docs/runbooks/four.md"
@@ -2980,12 +2980,22 @@ web-docs/nav.yaml: URL runbooks/two of v0.2.10 is gone: add was: [runbooks/two] 
   [ "$output" = "web-docs: all 8 URLs of v0.2.0 are kept" ]
 }
 
+@test "web-docs compares with the newest release the tree has notes of, not with a newer tag" {
+  web_docs_released v0.2.0 v0.2.0
+  touch "$fx/docs/releases/v0.2.1.md" "$fx/docs/runbooks/three.md"
+  web_docs_commit v0.2.1
+  git -C "$fx" checkout -q v0.2.0
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 8 URLs of v0.2.0 are kept" ]
+}
+
 @test "web-docs compares nothing before the line has a release, candidates included, and says so" {
   web_docs_released v0.3.0 v0.2.0 v0.3.0-rc.1
   rm "$fx/docs/runbooks/one.md"
   web_docs_run
   [ "$status" -eq 0 ]
-  [ "$output" = "web-docs: no URL compared with a release: there is no tag v0.3.Z, so v0.3 is not released. If it is, this clone lacks its tags: git fetch --tags" ]
+  [ "$output" = "web-docs: no URL compared with a release: no release of v0.3 in docs/releases/ has its tag. If one is released, this clone lacks its tags: git fetch --tags" ]
 }
 
 @test "web-docs compares nothing with a Breaking note, and says so" {
