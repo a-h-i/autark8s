@@ -30,7 +30,7 @@ Something has to answer at that address. Add the Gateway, the cluster's one fron
 autark8s cluster component add demo infra:envoy-gateway
 ```
 
-Last, connect the server itself. This takes about three minutes, and asks before it changes anything:
+Last, connect the server itself. This takes about six minutes, and asks halfway. It warns that it keeps the old network, because your machines are still on it:
 
 ```sh
 autark8s host configure host-1
@@ -74,7 +74,7 @@ certificates:
         # leave the other lines as they are
 ```
 
-Now have autark8s write what follows from all this, and move the machines to the new network. It shows its plan and asks. The cluster is away for about a minute while they restart:
+Now have autark8s write what follows from all this, and move the machines to the new network. It shows its plan and asks. The plan counts two things to destroy: the tasks that write the machines' settings, which then run again. The machines keep their disks, and the cluster is away for a few minutes while they restart:
 
 ```sh
 autark8s cluster sync demo
@@ -202,7 +202,7 @@ The cluster first installs the Gateway and what writes the records, so the list 
 
 ## 4. Open it by its name
 
-Print the address, and open it in your browser:
+Print the address, and open it in your browser. If the browser can't find it yet, wait a minute and try again:
 
 ```sh
 echo "https://$(kubectl -n wiki get certificate wiki-tls -o jsonpath='{.spec.dnsNames[0]}')"
