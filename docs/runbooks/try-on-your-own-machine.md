@@ -102,7 +102,7 @@ Four steps differ. Run their commands in your project's folder.
       cluster: { primary: 198.51.100.17, secondary: 198.51.100.17 }
   ```
 
-- **In step 3.1,** run this in place of its command. It also adds the deploy key to your repository, which the output of `cluster add` asks you to do:
+- **In step 3, item 1 (`autark8s cluster add`),** run this in place of its command. It also adds the deploy key to your repository, which the output of `cluster add` asks you to do:
 
   ```sh
   domain="try.u$(id -u).autark8s.internal"
@@ -114,7 +114,7 @@ Four steps differ. Run their commands in your project's folder.
 
   Expected: it ends with a table of keys that lists `flux-demo` with `read`.
 
-- **In place of step 3.2,** this writes the bucket's access key, encrypted:
+- **In place of step 3, item 2 (`sops edit`),** this writes the bucket's access key, encrypted:
 
   ```sh
   (
@@ -128,7 +128,7 @@ Four steps differ. Run their commands in your project's folder.
 
   Expected: it prints nothing.
 
-- **In place of adding the DNS record at your provider,** run this:
+- **In place of step 3, item 4 (adding the DNS record at your provider),** run this:
 
   ```sh
   autark8s-dev record add k8s.demo 198.51.100.21 -n try

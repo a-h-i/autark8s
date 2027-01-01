@@ -61,7 +61,9 @@ Pages on `main` describe current behaviour only, because the website keeps one s
 
 - **A file name** is lowercase words joined by `-`, and says what the page is about: `dns-and-certificates.md`, `add-a-host-to-a-cluster.md`.
 - **A page's label** follows [web-docs/README.md](../../web-docs/README.md#keys). A CLI page sets `label:` in `nav.yaml` only when its heading isn't the name the sidebar should show.
-- **A page that moves** after the website has published it keeps its old URL with `was:` in `nav.yaml`, so links to it still work.
+- **A page that moves or goes away** keeps its old URL with `was:` in `nav.yaml`, unless the next release is a new minor. For a removed page, add its old URL to `was:` on the page that replaces it.
+- **`mise run check:web-docs` enforces this** against the newest published patch of the minor line that the highest `docs/releases/vX.Y.Z.md` belongs to (release candidates do not count, since the website does not publish them): every URL that patch published — live pages and existing `was:` entries alike — must still be a live page or a `was:`.
+- **Across minor versions, `was:` is not required:** older minor lines remain published, and `autark8s.org` redirects missing `/docs/latest/<path>` URLs to the newest older version that has that page. `check:web-docs` skips the URL check when the next release is a new minor, detected from a `Breaking` note in `docs/releases/unreleased/` or an untagged `vX.Y.0` release-notes file. After a minor is released and until the first `Breaking` note lands on `main`, a page moved on `main` still needs `was:`, because until then the next release could still be a patch.
 
 ## 5. Code blocks
 
