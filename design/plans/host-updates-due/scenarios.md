@@ -40,7 +40,7 @@ Scenario: The check changes nothing
 
 ## Agreed
 
-- The reboot check asks `dnf needs-restarting` twice: without `-r` for processes on old files, any one of which means a reboot, and with `-r` for the kernel, firmware and microcode. The platform has no command that restarts one service.
+- The reboot check looks for processes that still map deleted files under `/usr`, any one of which means a reboot, and asks `dnf needs-restarting -r` for the kernel, firmware and microcode. `needs-restarting` without `-r` isn't used: it skips a library whose file name carries the version. The platform has no command that restarts one service.
 - The check runs daily at a random time, after the host starts, and after `host update`.
 - The alerts are warnings in the tenant `hosts`, beside those of the drives.
 - `host configure` brings the check, so an existing host gets it with its next one.
