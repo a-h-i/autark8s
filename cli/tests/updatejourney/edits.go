@@ -237,8 +237,6 @@ var (
 	// derived is what the header of a file that a command writes says.
 	derived = regexp.MustCompile(`(?i)do(n't| not) edit`)
 	alert   = regexp.MustCompile(`^( *)- alert: (\w+)\n$`)
-	// lasting is an alert's `for`.
-	lasting = regexp.MustCompile(`^( +for: )\d+[mh]\n$`)
 	// entries starts a kustomization's list of resources.
 	entries   = regexp.MustCompile(`^resources:\n$`)
 	commented = regexp.MustCompile(`^ *# \S`)
@@ -354,16 +352,76 @@ func besideAChange(files []shared) []spot {
 	})
 }
 
+// inAlert says whether line i is part of an alert, below the line that names it.
+func inAlert(lines []string, i int) bool {
+	for at := i - 1; at >= 0; at-- {
+		if alert.MatchString(lines[at]) {
+			return i < itemEnd(lines, at)
+		}
+	}
+	return false
+}
+
 // link is a web address in an alert.
 var link = regexp.MustCompile(`https://[^\s"]+`)
 
-// ownAlert is an alert of the adopter's: a copy of the one at the spot, renamed, with a link of their own.
-func ownAlert(at spot, name string) edit {
+// ownAlert is the file of an alert of the adopter's: the one at the spot, renamed, with a link of their own.
+func ownAlert(at spot, file, name string) edit {
 	lines := at.file.versions[0]
 	i := slices.Index(lines, at.line)
-	item := slices.Clone(lines[i:itemEnd(lines, i)])
-	item[0] = alert.ReplaceAllString(item[0], "${1}- alert: "+name+"\n")
-	return edit{File: at.file.path, Anchor: at.line, Place: afterItem, Text: link.ReplaceAllString(strings.Join(item, ""), "https://example.com/"+name)}
+	text := "apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: " + strings.ToLower(name) +
+		"\n  namespace: monitoring\nspec:\n  groups:\n    - name: own\n      rules:\n        - alert: " + name + "\n"
+	for _, line := range lines[i+1 : itemEnd(lines, i)] {
+		text += "        " + strings.TrimPrefix(line, strings.Repeat(" ", indent(at.line)))
+	}
+	return edit{File: file, Text: link.ReplaceAllString(text, "https://example.com/"+name)}
+}
+
+// listedIn is the nearest kustomization.yaml, in the file's folder or above it, that has the key in every version.
+func listedIn(files []shared, file, key string) (string, bool) {
+	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
+		path := filepath.Join(dir, "kustomization.yaml")
+		if slices.ContainsFunc(files, func(s shared) bool { return s.path == path && s.common[key] }) {
+			return path, true
+		}
+		if dir == "." {
+			return "", false
+		}
+	}
+}
+
+// ruleFile is what a patch of an alert needs of the file the alert is in.
+type ruleFile struct {
+	Metadata struct{ Name string }
+	Spec     struct {
+		Groups []struct {
+			Rules []struct{ Alert, For string }
+		}
+	}
+}
+
+// sameRule returns the object and the path of the alert at the spot, when it has both in every version, and a `for`.
+func sameRule(at spot) (object, path string, ok bool) {
+	name := alert.FindStringSubmatch(at.line)[2]
+	for i, lines := range at.file.versions {
+		var file ruleFile
+		if yaml.Unmarshal([]byte(strings.Join(lines, "")), &file) != nil {
+			return "", "", false
+		}
+		here := ""
+		for g, group := range file.Spec.Groups {
+			for r, rule := range group.Rules {
+				if rule.Alert == name && rule.For != "" {
+					here = fmt.Sprintf("/spec/groups/%d/rules/%d", g, r)
+				}
+			}
+		}
+		if here == "" || i > 0 && (here != path || file.Metadata.Name != object) {
+			return "", "", false
+		}
+		object, path = file.Metadata.Name, here
+	}
+	return object, path, true
 }
 
 // pick chooses the adopter's edits from the catalogue. The same seed and projects give the same edits.
@@ -407,9 +465,8 @@ func pick(seed uint64, projects []string) ([]edit, error) {
 
 	for _, at := range besideAChange(files) {
 		used[at.file.path+"\n"+at.line] = true
-		e := ownAlert(at, "Own"+word())
-		e.Kind = "an alert beside one a release adds"
-		out = append(out, e)
+		out = append(out, edit{Kind: "a comment beside an alert a release adds", File: at.file.path, Anchor: at.line, Place: afterItem,
+			Text: strings.Repeat(" ", indent(at.line)) + "# Ours: " + word() + ".\n"})
 	}
 	var failed error
 	try := func(err error) {
@@ -417,19 +474,39 @@ func pick(seed uint64, projects []string) ([]edit, error) {
 			failed = err
 		}
 	}
-	try(some("an alert of their own", 1+r.IntN(2), spots(files, func(s shared, i int) bool { return alert.MatchString(s.versions[0][i]) }),
-		func(at spot) edit { return ownAlert(at, "Own"+word()) }))
-	try(some("another length of time for an alert", 1+r.IntN(2), spots(files, func(s shared, i int) bool { return s.settled(i) && lasting.MatchString(s.versions[0][i]) }),
-		func(at spot) edit {
-			return edit{File: at.file.path, Anchor: at.line, Place: instead, Text: lasting.ReplaceAllString(at.line, fmt.Sprintf("${1}%dm\n", 61+r.IntN(500)))}
-		}))
+	try(some("another length of time for an alert, in a patch", 1+r.IntN(2), spots(files, func(s shared, i int) bool {
+		if !alert.MatchString(s.versions[0][i]) {
+			return false
+		}
+		_, listed := listedIn(files, s.path, "patches:\n")
+		_, _, same := sameRule(spot{s, s.versions[0][i]})
+		return listed && same
+	}), func(at spot) edit {
+		list, _ := listedIn(files, at.file.path, "patches:\n")
+		object, path, _ := sameRule(at)
+		file := "own-" + word() + "-patch.yaml"
+		out = append(out, edit{Kind: "the list of a patch of an alert", File: list, Anchor: "patches:\n", Place: afterAnchor,
+			Text: "  - path: " + file + "\n    target:\n      kind: PrometheusRule\n      name: " + object + "\n      namespace: monitoring\n"})
+		return edit{File: filepath.Join(filepath.Dir(list), file), Text: fmt.Sprintf("- op: test\n  path: %s/alert\n  value: %s\n- op: replace\n  path: %s/for\n  value: %dm\n",
+			path, alert.FindStringSubmatch(at.line)[2], path, 61+r.IntN(500))}
+	}))
+	try(some("an alert of their own", 1+r.IntN(2), spots(files, func(s shared, i int) bool {
+		_, ok := listedIn(files, s.path, "resources:\n")
+		return ok && alert.MatchString(s.versions[0][i])
+	}), func(at spot) edit {
+		list, _ := listedIn(files, at.file.path, "resources:\n")
+		name := "Own" + word()
+		file := strings.ToLower(name) + ".yaml"
+		out = append(out, edit{Kind: "the list of an alert of their own", File: list, Anchor: "resources:\n", Place: afterAnchor, Text: "  - " + file + "\n"})
+		return ownAlert(at, filepath.Join(filepath.Dir(list), file), name)
+	}))
 	try(some("a comment of their own", 3+r.IntN(4), spots(files, func(s shared, i int) bool {
-		return suffix(s, ".yaml", ".yml", ".toml", ".tf") && s.settled(i) && !inBlock(s.versions[0], i)
+		return suffix(s, ".yaml", ".yml", ".toml", ".tf") && s.settled(i) && !inBlock(s.versions[0], i) && !inAlert(s.versions[0], i)
 	}), func(at spot) edit {
 		return edit{File: at.file.path, Anchor: at.line, Place: beforeAnchor, Text: strings.Repeat(" ", indent(at.line)) + "# Ours: " + word() + ".\n"}
 	}))
 	try(some("a starter's comment in their own words", 1+r.IntN(2), spots(files, func(s shared, i int) bool {
-		return suffix(s, ".yaml", ".yml", ".toml", ".tf") && s.settled(i) && commented.MatchString(s.versions[0][i]) && !inBlock(s.versions[0], i)
+		return suffix(s, ".yaml", ".yml", ".toml", ".tf") && s.settled(i) && commented.MatchString(s.versions[0][i]) && !inBlock(s.versions[0], i) && !inAlert(s.versions[0], i)
 	}), func(at spot) edit {
 		return edit{File: at.file.path, Anchor: at.line, Place: instead, Text: strings.Repeat(" ", indent(at.line)) + "# Reworded: " + word() + ".\n"}
 	}))

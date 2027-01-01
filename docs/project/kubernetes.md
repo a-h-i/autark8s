@@ -93,7 +93,7 @@ It adds the part's lines to the cluster's layers, keeping what is there. `autark
 - The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
 - **Storage** isn't a part you add: a cluster whose nodes have data disks runs TopoLVM, and `autark8s cluster sync` lists it and writes its storage classes. When the last data disk goes, so does TopoLVM. The command names that, and lists the TopoLVM volumes the cluster still holds when it can read them: make sure no valuable data is left on them before Flux applies the change from `main`.
 - **Alloy** isn't one either: it follows the project's ingest and the cluster's signals ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)).
-- **LGTM** comes with the project's ingest: the cluster that `autark8s observability set --cluster` names gets it, with a folder of starter files under `apps/lgtm/` ([Observability](../capabilities/observability.md#1-name-the-cluster-that-holds-the-stack)).
+- **LGTM** comes with the project's ingest: the cluster that `autark8s observability set --cluster` names gets it, with a folder of starter files under `apps/lgtm/` ([Observability](../capabilities/observability.md#1-name-the-cluster-that-holds-the-stack)). It also gets alerts under `configs/platform-monitoring/lgtm/`: [change one of those with a patch](#an-alert).
 
 Your own app goes into `apps/` the same way as a platform app's folder: [Adding an app](../runbooks/add-an-app.md).
 
@@ -104,6 +104,55 @@ A cluster changes a part of the platform with a patch in its own layer, never in
 - **Helm values of a chart:** a patch of the part's `HelmRelease`, listed under `patches` in the layer's `kustomization.yaml`. Cilium's are in `controllers/cilium/values.yaml`.
 - **A resource of its own:** a file in the layer's folder, listed under `resources`.
 - **A secret:** a `*.sops.yaml` file in the layer's folder, listed under `resources`. It is encrypted to the admins and this cluster's key.
+- **An alert:** a patch for one of ours, a file of its own for one of yours, as below.
+
+### An alert
+
+Leave the alerts that came with autark8s as they are, also those in your own folder, such as `configs/platform-monitoring/lgtm/hosts/alloy.yaml`. `autark8s update` changes them there when a release does. When you have edited one of them and the same file also holds a copy of it, the update can put the release's change into the copy, without a conflict.
+
+**To change one of ours, patch it.** This one has `AlloyLogsStopped` of the hosts wait an hour before it fires. The hosts' alerts are on the cluster that runs LGTM:
+
+1. Write the patch, `kubernetes/<cluster>/configs/platform-monitoring/alloy-logs-stopped-hosts-patch.yaml`:
+
+   ```yaml
+   # These hosts are quiet at night.
+   - op: test
+     path: /spec/groups/0/rules/0/alert
+     value: AlloyLogsStopped
+   - op: replace
+     path: /spec/groups/0/rules/0/for
+     value: 1h
+   ```
+
+   The numbers are the group's place in the file and the alert's place in the group, counted from 0. Here it is the first alert of the first group.
+
+2. List it under `patches` in the `kustomization.yaml` beside it. If the file has `patches:` already, add only the entry: a second `patches:` would replace the first, without an error.
+
+   ```yaml
+   patches:
+     - path: alloy-logs-stopped-hosts-patch.yaml
+       target:
+         kind: PrometheusRule
+         name: hosts-alloy
+         namespace: monitoring
+   ```
+
+   `name` is the `metadata.name` of the alert's file. A name that matches nothing is no error either, and the patch then does nothing.
+
+3. Run `mise run check`.
+
+**Keep `op: test` first.** The patch finds the alert by its place only, and a release can move it. With the test, the build then fails, and `mise run check` shows it before you merge:
+
+```text
+testing value /spec/groups/0/rules/0/alert failed: test failed
+```
+
+When the place is gone altogether, the error is `test operation does not apply` instead. Count the alert's new place and correct the numbers. Without the test, the patch would change whichever alert is there now.
+
+**An alert of your own goes into a file of your own,** a `PrometheusRule` listed under `resources` of the `kustomization.yaml` beside it:
+
+- **About the hosts:** in `configs/platform-monitoring/lgtm/hosts/`, whose `kustomization.yaml` sets the namespace and sends it to the tenant `hosts`.
+- **Any other:** in `configs/platform-monitoring/`, with `namespace: monitoring` in its `metadata`.
 
 ## Giving a team one namespace
 

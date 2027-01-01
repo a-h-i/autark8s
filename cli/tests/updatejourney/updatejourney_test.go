@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
@@ -184,7 +186,7 @@ func TestAConflictTakesTheReleasesSideAndTheAdoptersChanges(t *testing.T) {
 func starter(t *testing.T, added string) string {
 	t.Helper()
 	root := t.TempDir()
-	rules := "groups:\n  - name: g\n    rules:\n"
+	rules := "kind: PrometheusRule\nmetadata:\n  name: ours\nspec:\n  groups:\n  - name: g\n    rules:\n"
 	for _, name := range []string{"One", "Two", "Three", "Four"} {
 		rules += "      - alert: " + name + "\n        expr: up == 0\n        # Why " + name + ".\n        for: " + map[string]string{"One": "1m", "Two": "2m", "Three": "3m", "Four": "4m"}[name] + "\n"
 		if name == "Two" && added != "" {
@@ -192,11 +194,12 @@ func starter(t *testing.T, added string) string {
 		}
 	}
 	writeAll(t, root, map[string]string{
-		"rules.yaml": rules, "derived.yaml": "# Generated. Don't edit.\nresources:\n  - x\n", "AGENTS.md": "# A\n\n## B\n\ntext\n",
+		"rules.yaml":         rules,
+		"kustomization.yaml": "# The rules.\nresources:\n  - rules.yaml\npatches:\n  - path: theirs.yaml\n", "derived.yaml": "# Generated. Don't edit.\nresources:\n  - x\n", "AGENTS.md": "# A\n\n## B\n\ntext\n",
 		"app/kustomization.yaml": "# The app.\nkind: Kustomization\nresources:\n  - a.yaml\n", "own.toml": "# Tasks.\n# Two lines.\n[tasks.a]\nrun = \"a\"\n",
 	})
 	// Files that the versions do not ship alike.
-	for _, name := range []string{"kubernetes/app/a.yaml", "kubernetes/app/b.yaml", "settings.yaml", "notes.txt", "other.txt"} {
+	for _, name := range []string{"kubernetes/app/a.yaml", "kubernetes/app/b.yaml", "kubernetes/app/c.yaml", "settings.yaml", "notes.txt", "other.txt"} {
 		writeAll(t, root, map[string]string{name: "name: \"a\"\nversion: v" + added + "\n"})
 	}
 	return root
@@ -248,6 +251,83 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 	}
 	if first[0].kept(projects[0]) {
 		t.Error("a lost edit counts as kept")
+	}
+}
+
+func TestAnAlertOfOursIsPatchedAndOneOfTheAdoptersHasItsOwnFile(t *testing.T) {
+	t.Parallel()
+	projects := []string{starter(t, ""), starter(t, "New"), starter(t, "New")}
+	shipped, err := os.ReadFile(filepath.Join(projects[2], "rules.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for seed := range uint64(20) {
+		edits, err := pick(seed, projects)
+		if err != nil {
+			t.Fatal(err)
+		}
+		own, patches := 0, 0
+		for _, e := range edits {
+			if e.File == "rules.yaml" && !e.Variation {
+				project := starter(t, "New")
+				if err := e.apply(project); err != nil {
+					t.Fatal(err)
+				}
+				edited, err := os.ReadFile(filepath.Join(project, "rules.yaml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, ours := range strings.SplitAfter(string(shipped), "      - alert: ")[1:] {
+					if ours = strings.TrimSuffix(ours, "      - alert: "); !strings.Contains(string(edited), ours) {
+						t.Errorf("seed %d edits an alert of ours in place: %s\n%s", seed, e, edited)
+					}
+				}
+				if strings.Count(string(edited), "- alert: ") != strings.Count(string(shipped), "- alert: ") {
+					t.Errorf("seed %d adds an alert to our file: %s", seed, e)
+				}
+			}
+			if e.Place != newFile || filepath.Ext(e.File) != ".yaml" || e.Kind == "a manifest of their own" {
+				continue
+			}
+			if !slices.ContainsFunc(edits, func(l edit) bool {
+				return l.File == "kustomization.yaml" && strings.Contains(l.Text, "- "+e.File+"\n") || strings.Contains(l.Text, "- path: "+e.File+"\n")
+			}) {
+				t.Errorf("seed %d: no kustomization lists %s", seed, e.File)
+			}
+			var rule struct {
+				Spec struct {
+					Groups []struct {
+						Rules []struct{ Alert string }
+					}
+				}
+			}
+			if strings.Contains(e.Text, "kind: PrometheusRule\n") {
+				own++
+				if err := yaml.Unmarshal([]byte(e.Text), &rule); err != nil || !strings.HasPrefix(rule.Spec.Groups[0].Rules[0].Alert, "Own") {
+					t.Errorf("seed %d: the adopter's alert (%v):\n%s", seed, err, e.Text)
+				}
+				continue
+			}
+			patches++
+			var patch []struct{ Op, Path, Value string }
+			if err := errors.Join(yaml.Unmarshal([]byte(e.Text), &patch), yaml.Unmarshal(shipped, &rule)); err != nil {
+				t.Fatal(err)
+			}
+			var group, index int
+			if _, err := fmt.Sscanf(patch[0].Path, "/spec/groups/%d/rules/%d/alert", &group, &index); err != nil {
+				t.Fatal(err)
+			}
+			list := edits[slices.IndexFunc(edits, func(l edit) bool { return strings.Contains(l.Text, "- path: "+e.File+"\n") })].Text
+			if !strings.Contains(list, "      name: ours\n") || len(patch) != 2 || patch[1].Op != "replace" || patch[1].Path != fmt.Sprintf("/spec/groups/%d/rules/%d/for", group, index) {
+				t.Errorf("seed %d: the patch\n%s\nlisted as\n%s", seed, e.Text, list)
+			}
+			if got := rule.Spec.Groups[group].Rules[index].Alert; patch[0].Op != "test" || patch[0].Value != got || got != "One" && got != "Two" {
+				t.Errorf("seed %d patches %s, and the newest version has %s there", seed, patch[0].Value, got)
+			}
+		}
+		if own == 0 || patches == 0 {
+			t.Errorf("seed %d: %d alerts of the adopter's own and %d patches", seed, own, patches)
+		}
 	}
 }
 
