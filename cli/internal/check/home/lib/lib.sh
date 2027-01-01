@@ -21,8 +21,69 @@ _recorded() {
   local said status=0
   { said=$("$2" "$3" 2>&1 >&3) || status=$?; } 3>&1
   [[ -z $said ]] || printf '%s\n' "$said" >&2
-  ((status == 0 || status == 141)) || printf '%s\0' "$1${said:-exit $status}" >>"$CHECK_MISSED" || rm -f -- "$CHECK_MISSED"
+  ((status == 0 || status == 141)) || _missed "$1${said:-exit $status}"
   return "$status"
+}
+
+_missed() {
+  printf '%s\0' "$1" >>"$CHECK_MISSED" || rm -f -- "$CHECK_MISSED"
+}
+
+# _not_fetched <what, and why>: record a download that did not arrive: a check that then passes is NOT RUN. Fails where
+# nothing keeps a record, outside `autark8s check`.
+_not_fetched() {
+  [[ -n ${CHECK_MISSED-} ]] || {
+    printf '%s\n' "$1" >&2; return 1
+  }
+  _missed "$1. Check the network, or try again later."
+  : >"$CHECK_MISSED.gave-up"
+}
+
+# _gave_up: whether a download of this check did not arrive: it then starts no other one.
+_gave_up() {
+  [[ -n ${CHECK_MISSED-} && -e $CHECK_MISSED.gave-up ]]
+}
+
+# For how many seconds a download may bring nothing before it is stopped.
+download_silence=60
+
+# _silence: what is said of a download that was stopped.
+_silence() { printf 'nothing arrived for %s seconds\n' "$download_silence"; }
+
+# _watched <folder> <command>...: run the command, which downloads into the folder. Once nothing arrived there for
+# $download_silence seconds, stop it and return 124.
+_watched() {
+  local folder=$1 silent tool watcher status=0
+  shift
+  silent=$(mktemp) || return 1
+  # A command in the background reads /dev/null, unless it gets its input from another descriptor.
+  { "$@" <&3 3<&- & } 3<&0
+  tool=$!
+  _stop_when_silent "$folder" "$tool" "$silent" </dev/null >/dev/null 2>&1 &
+  watcher=$!
+  wait "$tool" 2>/dev/null || status=$?
+  kill "$watcher" 2>/dev/null
+  wait "$watcher" 2>/dev/null
+  ((status == 0)) || [[ ! -s $silent ]] || status=124
+  rm -f -- "$silent"
+  return "$status"
+}
+
+# _stop_when_silent <folder> <pid> <file>: wait until nothing arrives in the folder, write to the file and stop the process.
+_stop_when_silent() {
+  local seen='' now since=$SECONDS
+  while sleep 1; do
+    now=$(ls -lR -- "$1" 2>&1)
+    if [[ $now != "$seen" ]]; then
+      seen=$now since=$SECONDS
+    elif ((SECONDS - since >= download_silence)); then
+      break
+    fi
+  done
+  echo silent >"$3"
+  kill -TERM "$2"
+  sleep 5
+  kill -KILL "$2"
 }
 
 # flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
@@ -150,7 +211,8 @@ cluster_substitute() {
 # kind against the CRDs catalog, each in its own run: kubeconform caches only the
 # schemas it finds, so trying both sources for every kind would go online on every
 # run. No CustomResourceDefinition is checked (the API server validates those). A kind
-# without a schema fails.
+# without a schema fails. A schema that does not arrive is no fault of a manifest: the check is then NOT RUN, unless it
+# found a fault, and its later manifests are not validated.
 kubeconform_manifests() {
   local cache=${KUBECONFORM_CACHE:-${REPO_ROOT:?kubeconform_manifests: set KUBECONFORM_CACHE or run it from a check}/.cache/kubeconform}
   local builtin='^(v1|(apps|batch|policy|autoscaling|(admissionregistration|apiextensions|apiregistration|authentication|authorization|certificates|coordination|discovery|events|networking|node|scheduling|storage|rbac.authorization|flowcontrol.apiserver)\.k8s\.io)/.+)$'
@@ -158,6 +220,7 @@ kubeconform_manifests() {
   local crds="https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
   local manifests kubernetes others schemas schema own bad=0
   manifests=$(cat)
+  ! _gave_up || return 0
   kubernetes=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)))' <<<"$manifests") || return 1
   others=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)) | not)' <<<"$manifests") || return 1
   # kubeconform writes a schema in place, where another run could read half of it: it gets a folder of its own to write to.
@@ -165,14 +228,34 @@ kubeconform_manifests() {
   schemas=("$cache"/*)
   [[ ! -e ${schemas[0]} ]] || ln -s -- "${schemas[@]}" "$own/" || bad=1
   if [[ -n $kubernetes ]]; then
-    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$own" -schema-location "$k8s" - <<<"$kubernetes" || bad=1
+    _kubeconform "$own" "$k8s" <<<"$kubernetes" || bad=1
   fi
-  if [[ -n $others ]]; then
-    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$own" -schema-location "$crds" - <<<"$others" || bad=1
+  if [[ -n $others ]] && ! _gave_up; then
+    _kubeconform "$own" "$crds" <<<"$others" || bad=1
   fi
   for schema in "$own"/*; do
     [[ ! -f $schema || -L $schema ]] || mv -f -- "$schema" "$cache/" || bad=1
   done
   rm -rf -- "$own"
   return "$bad"
+}
+
+# _kubeconform <folder for schemas> <where they are>: validate stdin; print what kubeconform says, and fail, for a fault in a manifest.
+_kubeconform() {
+  local out line status=0 missing='' fault=''
+  out=$(_watched "$1" kubeconform -strict -summary -skip CustomResourceDefinition -cache "$1" -schema-location "$2" - 2>&1) || status=$?
+  ((status != 124)) || missing=$(_silence)
+  while IFS= read -r line; do
+    if [[ $line =~ failed\ downloading\ schema\ at\ ([^ ]+):\ .*(giving\ up\ after\ .*) ]]; then
+      missing=${missing:-"${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"}
+    elif [[ -n $line && $line != Summary:* ]]; then
+      fault=1
+    fi
+  done <<<"$out"
+  if [[ -n $missing ]]; then
+    _not_fetched "schemas could not be fetched from raw.githubusercontent.com: $missing" || return 1
+    [[ -n $fault ]] || return 0
+  fi
+  printf '%s\n' "$out"
+  return "$((status != 0))"
 }
