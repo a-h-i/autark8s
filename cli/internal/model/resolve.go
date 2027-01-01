@@ -5,6 +5,7 @@
 package model
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -53,7 +54,14 @@ func (r *Resolved) Files() *Files { return r.files }
 // Resolve follows what the cluster refers to. It refuses what the schemas refuse in the cluster's own file, the files of its hosts and
 // that of its vSwitch, a fault in what it gives of them, and one in the settings; a listed host without a file; a VM on a host that is not listed; and an ID that
 // another cluster has. Of every other cluster it judges the name, the ID and the telemetry, and of every other vSwitch the clusters.
-func (c *Cluster) Resolve() (*Resolved, error) {
+// It refuses a fault of the cluster's VMs, and warns of the others.
+func (c *Cluster) Resolve() (*Resolved, error) { return c.resolve(c.name) }
+
+// ResolveToEdit is Resolve for a command that only edits the project: it warns of every fault of the VMs.
+func (c *Cluster) ResolveToEdit() (*Resolved, error) { return c.resolve("") }
+
+// resolve refuses the faults of the VMs that stop the cluster refused.
+func (c *Cluster) resolve(refused string) (*Resolved, error) {
 	settings, err := c.project.Settings()
 	if err != nil {
 		return nil, err
@@ -75,7 +83,8 @@ func (c *Cluster) Resolve() (*Resolved, error) {
 	if err := topology.CheckPlaced(c.rel, r.Cluster); err != nil {
 		return nil, err
 	}
-	if r.Clusters, err = c.withOthers(r.Cluster); err != nil {
+	var sound []topology.Cluster
+	if r.Clusters, sound, err = c.withOthers(r.Cluster); err != nil {
 		return nil, err
 	}
 	if err := topology.CheckOwnID(c.rel, r.Cluster, r.Clusters); err != nil {
@@ -86,8 +95,47 @@ func (c *Cluster) Resolve() (*Resolved, error) {
 			return nil, err
 		}
 	}
-	r.Blocks, err = c.addressBlocks()
-	return r, err
+	if r.Blocks, err = c.addressBlocks(); err != nil {
+		return nil, err
+	}
+	return r, c.checkVMs(r, sound, refused)
+}
+
+// checkVMs runs the rules on the VMs over the cluster and every other file that has no fault of its own.
+func (c *Cluster) checkVMs(r *Resolved, others []topology.Cluster, refused string) error {
+	names, err := c.project.Hosts()
+	if err != nil {
+		return err
+	}
+	var hosts []topology.Host
+	for _, name := range names {
+		if host, listed := r.Hosts[name]; listed {
+			hosts = append(hosts, host)
+			continue
+		}
+		rel := filepath.ToSlash(topology.HostFile("", name))
+		raw, err := c.files.Text(topology.HostFile(c.project.root, name))
+		if err == nil {
+			_, err = topology.Validate(rel, raw)
+		}
+		var host topology.Host
+		if err == nil {
+			host, err = topology.HostParts(rel, raw, vmHostFields...)
+		}
+		if err != nil {
+			c.project.unused(rel, err)
+			continue
+		}
+		hosts = append(hosts, host)
+	}
+	switches, err := topology.VSwitchClusters(c.files.Text, c.project.root)
+	if err != nil {
+		return err
+	}
+	clusters := append([]topology.Cluster{r.Cluster}, others...)
+	slices.SortFunc(clusters, func(a, b topology.Cluster) int { return strings.Compare(a.Name, b.Name) })
+	faults := topology.CheckVMs(hosts, clusters, switches, true)
+	return errors.Join(c.project.refusedVMs(faults, func(f *topology.VMFault) bool { return slices.Contains(f.Clusters, refused) })...)
 }
 
 // forClusters is what the settings state for the project's clusters, with the content of the files they name taken from read.
@@ -115,42 +163,44 @@ func (s *Settings) forClusters(read topology.Reader) (used UsedSettings, err err
 	return used, err
 }
 
-// withOthers is the cluster, as it is given, among all clusters of the project.
-func (c *Cluster) withOthers(own topology.Cluster) ([]topology.Cluster, error) {
-	all, err := c.others()
+// withOthers is the cluster, as it is given, among all clusters of the project, and the sound others, as others gives them.
+func (c *Cluster) withOthers(own topology.Cluster) (all, sound []topology.Cluster, err error) {
+	all, sound, err = c.others()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	all = append(all, own)
 	slices.SortFunc(all, func(a, b topology.Cluster) int { return strings.Compare(a.Name, b.Name) })
-	return all, nil
+	return all, sound, nil
 }
 
-// others are the project's other clusters, with the ID and the telemetry of each.
-func (c *Cluster) others() ([]topology.Cluster, error) {
+// others are the project's other clusters, with the ID and the telemetry of each, and those of them whose file has no fault, whole.
+func (c *Cluster) others() (others, sound []topology.Cluster, err error) {
 	names, err := c.project.Clusters()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var others []topology.Cluster
 	for _, name := range names {
 		if name == c.name {
 			continue
 		}
 		raw, err := topology.ReadClusterText(c.files.Text, c.project.root, name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		rel := filepath.ToSlash(topology.ClusterFile("", name))
 		other, err := topology.ClusterParts(rel, raw, "id", "telemetry")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		_, fault := topology.WholeCluster(rel, raw)
+		whole, fault := topology.WholeCluster(rel, raw)
 		c.project.unused(rel, fault)
 		others = append(others, other)
+		if fault == nil {
+			sound = append(sound, whole)
+		}
 	}
-	return others, nil
+	return others, sound, nil
 }
 
 // host is the host of that name, once its file is judged against its schema.
@@ -163,7 +213,7 @@ func (c *Cluster) host(name string) (topology.Host, error) {
 	if _, err := topology.Validate(h.rel, h.now); err != nil {
 		return topology.Host{}, err
 	}
-	return h.Read("region", "address", "cpus", "storage", "hardware")
+	return h.Read("region", "address", "libvirt_uri", "cpus", "storage", "hardware")
 }
 
 // addressBlocks are the cluster's in the vSwitch it is on, whose whole file is judged.

@@ -2,15 +2,6 @@
 
 Run on 2026-12-31 on `main` at e21386ee, with kubeconform 0.8.0, flux 2.10.2, cosign 3.1.7 and OpenTofu 1.13.13, unless it says otherwise. The projects were throwaway copies of `fixture-projects/forgejo`, and the servers ran on localhost.
 
-## Topology
-
-- **OpenTofu refuses four faults that `check` passes:** too many exclusive vCPUs, exclusive and shared cores that overlap, an unknown storage pool, and VMs on two hosts without a vSwitch. All 25 checks passed on each, and so did `cluster sync --check`. Run at 88e25b9c.
-- **Two hosts with one `libvirt_uri` pass `topology-schema` and `host-capacity`.** The topology module then gives both hosts the same server.
-- **Who shares a `libvirt_uri` today:** only tests, which use `qemu:///system` for several hosts. Searched: `docs`, `design`, `examples`, `fixture-projects`, `cli`, `tests`, `mise-tasks`, `scripts`, `ansible`, `dev-platform` and `tofu/modules`.
-- **Two clusters with exclusive VMs on one host get the same cores.** `ci-cp-1` and `observability-worker-3`, two vCPUs each on `xeon-e3-1275v6`, were both pinned to 0 and 4. `topology-schema`, `host-capacity` and the module's plan passed. The module counts within one cluster (`exclusive_offset` in `tofu/modules/topology/main.tf`).
-- **Three more pass the checks and fail the plan.** A cluster on a vSwitch without a `vlan`, and a host port with 38 MACs (the second run by the plan's reviewer). The limit of nine hosts is in the module only, which was read and not run.
-- **Issue 932:** its plan, [#2034](https://github.com/a-h-i/autark8s/pull/2034), was closed unmerged on 2026-12-31. The facade already takes a cluster without VMs (`WholeCluster` in `cli/internal/topology/cluster.go`). The new rules are about VMs or host files, so such a cluster breaks none of them.
-
 ## The runner
 
 - **There is no limit today:** 60 checks of 2 s each ended in 2.0 s on 24 threads.

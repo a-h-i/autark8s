@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -123,9 +124,12 @@ type Node struct {
 	Host         string
 	ControlPlane bool
 	IPLastOctet  int
-	Tainted      bool       // a taint keeps off, or evicts, a pod that does not tolerate it
-	StoragePool  string     // the system disk's
-	DataDisks    []DataDisk // sorted by key
+	Tainted      bool // a taint keeps off, or evicts, a pod that does not tolerate it
+	VCPUs        int  // 0 when the file gives no number
+	// ExclusiveCPUs says the VM's cpu_pool is exclusive.
+	ExclusiveCPUs bool
+	StoragePool   string     // the system disk's
+	DataDisks     []DataDisk // sorted by key
 }
 
 // DataDisk is a node's data disk: its key, and the host's volume group it is in, or images.
@@ -205,6 +209,8 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 				Host        string `yaml:"host"`
 				StoragePool string `yaml:"storage_pool"`
 				IPLastOctet int    `yaml:"ip_last_octet"`
+				VCPU        any    `yaml:"vcpu"`
+				CPUPool     string `yaml:"cpu_pool"`
 				DataDisks   map[string]struct {
 					StoragePool string `yaml:"storage_pool"`
 				} `yaml:"data_disks"`
@@ -228,7 +234,8 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 			tainted = tainted || taint.Effect != "PreferNoSchedule"
 		}
 		for name, node := range p.Nodes {
-			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet, Tainted: tainted, StoragePool: node.StoragePool}
+			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet, Tainted: tainted, StoragePool: node.StoragePool, ExclusiveCPUs: node.CPUPool == "exclusive"}
+			n.VCPUs, _ = WholeNumber(node.VCPU)
 			for key, disk := range node.DataDisks {
 				n.DataDisks = append(n.DataDisks, DataDisk{Key: key, Pool: cmp.Or(disk.StoragePool, node.StoragePool)})
 			}
@@ -240,6 +247,17 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 	sort.Slice(c.Nodes, func(i, j int) bool { return c.Nodes[i].Name < c.Nodes[j].Name })
 	sort.Strings(c.Pools)
 	return c, nil
+}
+
+// WholeNumber reads a decoded YAML number that is whole, such as 99 or 99.0.
+func WholeNumber(value any) (int, bool) {
+	switch n := value.(type) {
+	case int:
+		return n, true
+	case float64:
+		return int(n), n == math.Trunc(n)
+	}
+	return 0, false
 }
 
 // Clusters returns the names of the clusters the topology of the project at root has a file for, sorted.

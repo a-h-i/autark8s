@@ -210,7 +210,7 @@ func TestThePlanNamesWhatMovesWhatIsDroppedAndEveryDiskThatIsLost(t *testing.T) 
 		plan.Clusters[i].held = nil
 	}
 	want := []Change{
-		{Cluster: "ci", Moves: []Move{{moved, []string{"vms", "data"}}}, Drops: []VM{{"ci", "cp-1"}}, Forgotten: 7, NoControlPlane: true, EditsFile: true,
+		{Cluster: "ci", Moves: []Move{{moved, []string{"vms", "data"}, false}}, Drops: []VM{{"ci", "cp-1"}}, Forgotten: 7, NoControlPlane: true, EditsFile: true,
 			Disks: []string{"cp-1's system disk on atlas", "worker-1's system disk on atlas", "worker-1's data disk `ssd` on atlas", "old's data disk `hdd` on atlas"}},
 		{Cluster: "obs", Drops: []VM{{"obs", "worker-1"}}, EditsFile: true, Disks: []string{"worker-1's system disk on atlas"},
 			Unheld: "the OpenTofu state holds nothing on atlas: an earlier run took it out, or it was never built"},

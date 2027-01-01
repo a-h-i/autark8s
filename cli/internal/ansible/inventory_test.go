@@ -21,11 +21,11 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-const hostFields = "region: west\naddress: 192.0.2.1\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1}\n"
+const hostFields = "region: west\naddress: 192.0.2.1\nlibvirt_uri: qemu+ssh://root@192.0.2.1/system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1}\n"
 
 // hostAt is hostFields with an address of its own, by the last number.
 func hostAt(last int) string {
-	return strings.Replace(hostFields, "192.0.2.1", fmt.Sprintf("192.0.2.%d", last), 1)
+	return strings.ReplaceAll(hostFields, "192.0.2.1", fmt.Sprintf("192.0.2.%d", last))
 }
 
 func TestInventoryOrderAndScalarTypes(t *testing.T) {
@@ -86,10 +86,11 @@ func TestInventoryIsUnsafeAsAWhole(t *testing.T) {
 		host := "name: " + name + "\nprovider_id: server\n" + strings.Replace(hostAt(i+1), "hardware: {memory_mib: 1}", hardware, 1) + storage
 		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), host, 0600)
 	}
-	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: images, system_disk_gib: 10"
 	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a, b]\nnode_pools:\n"
 	cluster += "  cp: {role: controlplane, nodes: {one: {host: a, ip_last_octet: 10, " + node + "}, two: {host: b, ip_last_octet: 11, " + node + "}}}\n"
 	write(t, filepath.Join(root, "topology/clusters/blue.yaml"), cluster, 0600)
+	write(t, filepath.Join(root, "topology/vswitches/v.yaml"), "name: v\nvlan: 4000\nclusters:\n  blue: {addresses: []}\n", 0600)
 	raw, err := inventory(model.Open(root), []string{"a"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +176,7 @@ func TestClusterMembershipAndDuplicateNodes(t *testing.T) {
 		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\n"+strings.Replace(hostAt(i+1), "memory_mib: 1", "memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}", 1), 0600)
 	}
 	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [ab, a-c]\nnode_pools:\n"
-	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: images, system_disk_gib: 10"
 	cluster += "  first: {role: controlplane, nodes: {n: {host: ab, ip_last_octet: 10, " + node + "}}}\n"
 	cluster += "  second: {role: worker, nodes: {n: {host: a-c, ip_last_octet: 11, " + node + "}}}\n"
 	file := filepath.Join(root, "topology/clusters/blue.yaml")
@@ -246,7 +247,7 @@ func TestAVSwitchWithoutAVLANStopsTheInventoryOfTheClusterOnIt(t *testing.T) {
 	write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
 	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+strings.Replace(hostFields, "memory_mib: 1", "memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}", 1), 0600)
 	write(t, filepath.Join(root, "topology/clusters/blue.yaml"), "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a]\nnode_pools:\n"+
-		"  cp: {role: controlplane, nodes: {n: {host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10}}}\n", 0600)
+		"  cp: {role: controlplane, nodes: {n: {host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: images, system_disk_gib: 10}}}\n", 0600)
 	write(t, filepath.Join(root, "topology/vswitches/sw.yaml"), "name: sw\nclusters: {blue: {addresses: []}}\n", 0600)
 	raw, err := inventory(model.Open(root), []string{"a"}, false)
 	if want := "topology/clusters/blue.yaml: vswitches/sw.yaml has no vlan"; err == nil || err.Error() != want || raw != nil {

@@ -22,7 +22,7 @@ func changeOf(root, vswitch string, bound bool, change model.ClusterChange) mode
 func wantReport(t *testing.T, root string, change model.ClusterChange, want string) {
 	t.Helper()
 	var out bytes.Buffer
-	reportChange(&out, root, change)
+	reportChange(&out, root, change, nil)
 	if out.String() != want {
 		t.Errorf("%+v:\n%s\nwant:\n%s", change, out.String(), want)
 	}

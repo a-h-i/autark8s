@@ -32,7 +32,7 @@ func resolvable(t *testing.T) string {
 	for file, text := range map[string]string{
 		settingsFile: "observability: { ingest: { cluster: prod } }\ndns: { infra: { zone: infra.example.com } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n",
 		ciFile:       topologytest.Cluster(t, "name: ci\nid: 1\ntelemetry: { signals: [metrics, logs, audit] }\nnode_pools: { cps: { role: controlplane, nodes: { ci-1: { host: a } } } }\n"),
-		prodFile:     topologytest.Cluster(t, "name: prod\nid: 2\ntelemetry: { signals: [logs] }\nnode_pools: { cps: { role: controlplane, nodes: { prod-1: { host: b } } } }\n"),
+		prodFile:     topologytest.Cluster(t, "name: prod\nid: 2\ntelemetry: { signals: [logs] }\nnode_pools: { cps: { role: controlplane, nodes: { prod-1: { host: b, storage_pool: images } } } }\n"),
 		hostAFile:    topologytest.Host(t, "name: a\naddress: 192.0.2.7\nstorage: { volume_groups: { vms: { on: disk } } }\n"),
 		ciSwitch:     "name: ingress\nvlan: 4000\nsubnets:\n  - { ip: \"198.51.100.0\", mask: 29, gateway: \"198.51.100.1\" }\nclusters:\n  ci: { addresses: [{ ip: \"198.51.100.3\", prefix: 32 }] }\n",
 		otherSwitch:  "name: storage\nvlan: 4001\nclusters:\n  prod: { addresses: [] }\n",

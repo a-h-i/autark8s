@@ -16,7 +16,7 @@ Run every command from the repo root. `<cluster>` is the cluster and `<host>` th
 
 At Hetzner, see the [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) for declaration and import.
 
-A cluster on more than one host must be in a vSwitch file: the topology module refuses it otherwise, so this comes before step 3.
+A cluster with VMs on more than one host must be in a vSwitch file: `autark8s check`, `cluster sync` and the host commands refuse it otherwise, so this comes before step 3.
 
 - **The cluster is already on a vSwitch:** nothing to do here. Step 5 connects the new host to it.
 - **The cluster is on no vSwitch:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), steps 1 and 2, in step 3's commit. Its step 4 moves the running VMs onto the vSwitch, in step 7 here.

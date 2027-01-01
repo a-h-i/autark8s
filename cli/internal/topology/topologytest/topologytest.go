@@ -93,7 +93,8 @@ func Host(t *testing.T, text string) string {
 		}
 	}
 	return whole(t, file, [][2]string{
-		{"region", "test"}, {"address", "203.0.113.1"}, {"libvirt_uri", "qemu:///system"}, {"reserve_mib", "0"},
+		// A libvirt server of its own, by the host's name.
+		{"region", "test"}, {"address", "203.0.113.1"}, {"libvirt_uri", "qemu+ssh://root@" + stated.Name + "/system"}, {"reserve_mib", "0"},
 		{"cpus", "{ exclusive: [], shared: [0, 1] }"}, {"hardware", "{ memory_mib: 65536 }"},
 	})
 }

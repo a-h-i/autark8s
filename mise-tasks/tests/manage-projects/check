@@ -106,12 +106,15 @@ own_platform() {
 }
 
 # cluster_folder <cluster>: kubernetes/<cluster>/ as the reference's ci is, with its topology, cluster-vars and lb-pools
-# rendered, an ID of its own, no data disk, no signals to send, and no controllers of its own, configs or apps.
+# rendered, an ID of its own, no data disk, no signals to send, and no controllers of its own, configs or apps. One that is not ci
+# has its VMs on one host and shares its cores, as ci holds both.
 cluster_folder() {
   local c=$1 ref=$repo/fixture-projects/forgejo/kubernetes/ci id=2
   mkdir -p "$fx/kubernetes/$c"
   [ "$c" = ci ] || id=$((10 + $(find "$fx/topology/clusters" -name '*.yaml' | wc -l)))
-  yq ".name = \"$c\" | .id = $id | .api_hostname = \"k8s.$c.infra.example.com\" | .telemetry.signals = [] | del(.node_pools[].nodes[].data_disks) | del(.certificates)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
+  local apart=
+  [ "$c" = ci ] || apart='| .node_pools[].nodes[].host = "xeon-e3-1275v6" | .node_pools[].nodes[].cpu_pool = "shared"'
+  yq ".name = \"$c\" $apart | .id = $id | .api_hostname = \"k8s.$c.infra.example.com\" | .telemetry.signals = [] | del(.node_pools[].nodes[].data_disks) | del(.certificates)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   cp "$ref/kustomization.yaml" "$fx/kubernetes/$c/"
   cp "$ref/ci.autark8s.yaml" "$fx/kubernetes/$c/$c.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/$c/kustomization.yaml"
@@ -654,11 +657,11 @@ topology_reset() {
 
 @test "topology-schema passes for a vSwitch with no clusters, and fails for a VLAN outside 4000 to 4091" {
   topology
-  yq -i '.clusters = {} | .vlan = 4000' "$fx/topology/vswitches/ingress.yaml"
+  yq '.name = "spare" | .clusters = {} | .vlan = 4001' "$fx/topology/vswitches/ingress.yaml" >"$fx/topology/vswitches/spare.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
 
-  yq -i '.vlan = 4092' "$fx/topology/vswitches/ingress.yaml"
+  yq -i '.vlan = 4092' "$fx/topology/vswitches/spare.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"/vlan"* ]]
@@ -1120,7 +1123,7 @@ network_tree() {
 name: h$h
 address: 192.0.2.$h
 region: west
-libvirt_uri: qemu:///system
+libvirt_uri: qemu+ssh://root@h$h/system
 reserve_mib: 4096
 preallocate_memory: true
 cpus: { exclusive: [], shared: [0, 1, 2, 3] }
@@ -2185,7 +2188,7 @@ planted() {
 
 @test "cluster-files skips a topology cluster that is not on Flux" {
   project
-  yq '.name = "off" | .id = 9' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  yq '.name = "off" | .id = 9 | .node_pools[].nodes[].host = "xeon-e3-1275v6" | .node_pools[].nodes[].cpu_pool = "shared"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only cluster-files
   [ "$status" -eq 0 ]
 }
@@ -2256,7 +2259,7 @@ YAML
 
 @test "lb-pools skips a topology cluster that is not on Flux" {
   project
-  yq '.name = "off" | .id = 9' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  yq '.name = "off" | .id = 9 | .node_pools[].nodes[].host = "xeon-e3-1275v6" | .node_pools[].nodes[].cpu_pool = "shared"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 0 ]
 }
