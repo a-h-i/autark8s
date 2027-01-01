@@ -24,5 +24,5 @@ What is only proposed is in [questions.md](questions.md).
 ### A download has a time limit, retries a little and ends in a clear error
 
 - **Decided (the maintainer, 2026-12-31):** and the help and the docs say what needs the network.
-- **Rejected:** a retry of ours around `cosign`, `flux`, `kubeconform` or `tofu`. Each has its own already, so three of ours would make nine attempts.
+- **Rejected:** a retry of ours around `cosign`, `flux`, `kubeconform` or `tofu`. Each has its own already, so three of ours would make nine attempts. OpenTofu's modules are the exception: it makes one attempt.
 - **Rejected:** a time limit on the whole provider download. It would cut off a slow line that still moves.
