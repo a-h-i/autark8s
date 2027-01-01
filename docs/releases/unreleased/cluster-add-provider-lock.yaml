@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  A new cluster's OpenTofu root has its `.terraform.lock.hcl`, with the providers' checksums for every platform they are built for, so `mise run check` passes without a `tofu init` first. `cluster add` downloads no provider for it.
+custom:
+  Title: |-
+    `autark8s cluster add` writes the OpenTofu providers' lock file.

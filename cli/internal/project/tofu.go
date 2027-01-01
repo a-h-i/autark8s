@@ -18,6 +18,11 @@ import (
 //go:embed tofu/*.tmpl
 var tofuStarter embed.FS
 
+// providerLock locks the providers versions.tf.tmpl pins, for every platform they are built for.
+//
+//go:embed tofu/.terraform.lock.hcl
+var providerLock []byte
+
 var tofuTemplates = template.Must(template.ParseFS(tofuStarter, "tofu/*.tmpl"))
 
 // TofuRoot is what a cluster's OpenTofu root is written from.
@@ -76,7 +81,7 @@ func relativeModules(root, cluster, modules string) (string, error) {
 	return rel, nil
 }
 
-// rootFiles are the cluster's OpenTofu root: the state's backend, a libvirt provider per host and the autark8s modules.
+// rootFiles are the cluster's OpenTofu root: the state's backend, a libvirt provider per host, the autark8s modules and the providers' lock.
 func (t TofuRoot) rootFiles(root string) ([]FileText, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
@@ -96,7 +101,7 @@ func (t TofuRoot) rootFiles(root string) ([]FileText, error) {
 		}
 		files = append(files, FileText{filepath.Join(dir, f[0]), out.Bytes()})
 	}
-	return files, nil
+	return append(files, FileText{filepath.Join(dir, ".terraform.lock.hcl"), providerLock}), nil
 }
 
 // backendCredentials names the keys of a root's backend.sops.yaml, by state backend.

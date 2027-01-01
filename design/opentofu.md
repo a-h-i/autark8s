@@ -27,6 +27,7 @@ OpenTofu is the open-source fork of Terraform, run by the Linux Foundation. The 
 - **A root here doesn't run on Terraform:** it uses what only OpenTofu has.
 - **Vendor docs say "Terraform".** They apply unchanged to what the two tools share.
 - **Providers come from OpenTofu's registry,** `registry.opentofu.org`: `siderolabs/talos`, `dmacvicar/libvirt` and `carlpett/sops`.
+- **A new root's lock file is a copy the CLI brings,** `cli/internal/project/tofu/.terraform.lock.hcl`, so `cluster add` downloads no provider. Renovate renews it in the pull request that moves `versions.tf.tmpl` beside it and the modules. The test of `cluster add` (`mise-tasks/tests/manage-clusters/cluster-add`) fails when they name different versions.
 - **No hosted service** comes with the project. None is needed: encrypted state can sit in any bucket.
 
 [research/opentofu-providers.md](research/opentofu-providers.md) has the providers' facts.

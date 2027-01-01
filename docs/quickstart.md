@@ -109,10 +109,9 @@ storage:
 
 4. At your DNS provider, add an `A` record for `k8s.demo.example.com` with the server's IPv4 address. Make it a plain record, not a proxied one.
 
-5. Pin what OpenTofu uses to create the virtual machines, check everything, and push it. Every check should say `PASS`:
+5. Check everything, and push it. Every check should say `PASS`:
 
    ```sh
-   tofu -chdir=tofu/clusters/demo init -backend=false
    mise run check
    git add -A && git commit -m "Describe the server and the cluster" && git push -u origin main
    ```

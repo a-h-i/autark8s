@@ -32,8 +32,8 @@ func TestAClustersTofuRootWritesTheRootOfACluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 4 {
-		t.Fatalf("wrote %d files, want 4: %v", len(paths), paths)
+	if len(paths) != 5 {
+		t.Fatalf("wrote %d files, want 5: %v", len(paths), paths)
 	}
 	read := func(name string) string {
 		raw, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", "a", name))
