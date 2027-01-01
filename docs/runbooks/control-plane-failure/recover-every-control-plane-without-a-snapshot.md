@@ -146,6 +146,12 @@ autark8s cluster sync <cluster>
 
 The cluster is recovered. What it lost, listed under "You lose", is yours to deal with.
 
+**If you saved etcd's file** in [recreating a cluster](recreate-a-cluster.md#2-save-etcds-file), [take a new snapshot](../../procedures/take-an-etcd-snapshot.md) first. Only then, when you want nothing more from the file, delete it and every copy you made: everything in it but its Secrets can be read.
+
+```sh
+rm "$(autark8s cluster runtime-folder <cluster>)/db"
+```
+
 ## Where to go next
 
 - [What can't be recovered](../../../design/secrets.md#6-what-cant-be-recovered): the passphrases and keys with no second copy.
