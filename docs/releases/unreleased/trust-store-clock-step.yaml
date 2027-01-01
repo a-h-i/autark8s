@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  A host's clock can be set back by a second or more soon after a boot. If that happened while `autark8s host configure` wrote the roots of `trust.roots`, the next run rebuilt the trust store and restarted Alloy although nothing had changed. Logs that Alloy held while the ingest was down could be lost in that restart.
+custom:
+  Title: |-
+    A second `autark8s host configure` no longer rebuilds the trust store and restarts Alloy when nothing changed.

@@ -278,11 +278,15 @@ flowchart TB
   n2["Write the project's trusted roots among the trust store's anchors"]:::step
   n3["Remove the trusted roots file when the project names no root"]:::step
   n4["Read when the anchors and the trust store last changed"]:::step
-  n5["Rebuild the trust store when this run changed the roots or the store is older than its anchors"]:::step
+  subgraph p5 ["Rebuild the trust store when this run changed the roots or the store is older than its anchors"]
+    n6["Rebuild the trust store"]:::step
+    n7["Give the anchors the time of the store built from them"]:::step
+  end
   n1 --> n2
   n2 --> n3
   n3 --> n4
-  n4 --> n5
+  n4 --> n6
+  n6 --> n7
 ```
 
 ## base

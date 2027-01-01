@@ -21,7 +21,8 @@
 
 # Tests for the trust_roots role, run by Ansible on this machine against a temporary anchors folder and bundle, with
 # an update-ca-trust on PATH that records each call in $BATS_TEST_TMPDIR/rebuilds and writes the bundle, or records
-# it in $BATS_TEST_TMPDIR/fail and fails when that file exists.
+# it in $BATS_TEST_TMPDIR/fail and fails when that file exists. While $BATS_TEST_TMPDIR/stepped-back exists, it dates
+# the bundle two seconds ago, as a clock stepped back would.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -41,6 +42,7 @@ setup() {
 [ ! -e $BATS_TEST_TMPDIR/fail ] || { echo "\$*" >$BATS_TEST_TMPDIR/fail; exit 1; }
 echo "\$*" >>$BATS_TEST_TMPDIR/rebuilds
 touch $bundle
+[ ! -e $BATS_TEST_TMPDIR/stepped-back ] || touch -d '2 seconds ago' $bundle
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/update-ca-trust"
   export PATH=$BATS_TEST_TMPDIR/bin:$PATH
@@ -155,4 +157,26 @@ rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMP
   [ "$(rebuilds)" -eq 1 ]
   play "$pem"
   [ "$(changed)" = 0 ]
+}
+
+@test "a clock stepped back between writing the roots and the rebuild does not rebuild again, and a later change does" {
+  touch "$BATS_TEST_TMPDIR/stepped-back"
+  play "$pem"
+  [ "$status" -eq 0 ]
+  [ "$(rebuilds)" -eq 1 ]
+  play "$pem"
+  [ "$status" -eq 0 ]
+  [ "$(changed)" = 0 ] || {
+    echo "$output"
+    false
+  }
+  [ "$(rebuilds)" -eq 1 ]
+  rm "$BATS_TEST_TMPDIR/stepped-back"
+  touch "$BATS_TEST_TMPDIR/fail"
+  play ""
+  [ "$status" -ne 0 ]
+  rm "$BATS_TEST_TMPDIR/fail"
+  play ""
+  [ "$status" -eq 0 ]
+  [ "$(rebuilds)" -eq 2 ]
 }
