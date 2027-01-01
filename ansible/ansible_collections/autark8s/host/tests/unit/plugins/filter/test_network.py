@@ -465,17 +465,18 @@ INITRAMFS = "/run/NetworkManager/system-connections/default_connection.nmconnect
 OLD_MAC = "AA:BB:CC:DD:EE:99"
 
 
-def saved(name="uplink", mac="", interface="", addresses=f"{HOST}/24"):
+def saved(name="uplink", mac="", interface="", addresses=f"{HOST}/24", autoconnect="yes"):
     """What nmcli prints of a saved profile."""
     return (
         f"connection.id:{name}\nconnection.uuid:uuid-{name}\nconnection.interface-name:{interface}\n"
+        f"connection.autoconnect:{autoconnect}\n"
         f"802-3-ethernet.mac-address:{mac}\nipv4.addresses:{addresses}\n"
     )
 
 
-def switch(active, *profiles):
+def switch(active, *profiles, cmdline="ro rd.bootif=0 quiet\n"):
     seen = observed(uplink_dev(), connections=[active])
-    return network_uplink_switch(seen, declared(), network_preflight(seen, declared()), list(profiles))
+    return network_uplink_switch(seen, declared(), network_preflight(seen, declared()), list(profiles), cmdline)
 
 
 def on_initramfs():
@@ -513,6 +514,26 @@ def test_switch_leaves_an_uplink_on_a_saved_profile_that_fits_its_card(mac):
 def test_switch_to_the_saved_profile_with_the_hosts_address(active, profile, modify):
     got = switch(active, saved("other", addresses="192.0.2.7/24"), profile)
     assert (got["needed"], got["modify"], got["uuid"], got["problems"]) == (True, modify, "uuid-uplink", [])
+
+
+@pytest.mark.parametrize("profiles", [[], [saved(mac=UPLINK_MAC)], [saved(mac=OLD_MAC)]])
+@pytest.mark.parametrize("cmdline", ["ro quiet\n", "ro rd.bootif=01 xrd.bootif=0\n"])
+def test_switch_leaves_a_runtime_profile_alone_on_a_boot_without_rd_bootif_0(profiles, cmdline):
+    got = switch(on_initramfs(), *profiles, cmdline=cmdline)
+    assert (got["needed"], got["uuid"], got["problems"]) == (False, "uuid-Wired Connection", [])
+
+
+@pytest.mark.parametrize("active", [on_initramfs(), on_saved()])
+def test_switch_refuses_a_profile_that_would_not_come_up_at_the_next_boot(active):
+    got = switch(active, saved(mac=OLD_MAC, autoconnect="no"))
+    assert got["needed"] is False
+    assert len(got["problems"]) == 1
+    assert "nmcli connection modify uuid uuid-uplink connection.autoconnect yes" in got["problems"][0]
+
+
+def test_switch_leaves_a_fitting_profile_without_autoconnect_alone():
+    got = switch(on_saved(), saved(mac=UPLINK_MAC, autoconnect="no"))
+    assert (got["needed"], got["problems"]) == (False, [])
 
 
 def test_switch_reads_each_address_of_a_profile():

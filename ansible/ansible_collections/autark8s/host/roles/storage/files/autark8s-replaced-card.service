@@ -8,7 +8,7 @@ Before=NetworkManager.service
 [Service]
 Type=oneshot
 # 90-autark8s.conf refuses a profile with this origin.
-ExecStart=/usr/bin/find /run/NetworkManager/system-connections -name "*.nmconnection" -exec /usr/bin/sed -i "/^org.freedesktop.NetworkManager.origin=/d" {} +
+ExecStart=/usr/bin/find /run/NetworkManager/system-connections -name "*.nmconnection" -exec /usr/bin/sed -i "/^org.freedesktop.NetworkManager.origin=nm-initrd-generator$$/d" {} +
 
 [Install]
 WantedBy=NetworkManager.service

@@ -83,7 +83,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 
 A host whose kernel command line has `ip=<address>::<gateway>:<netmask>::<name>:none` and no `BOOTIF=` names the uplink by its old name. These steps need the GRUB menu at a console, or a rescue system. With neither, put the hardware back as it was.
 
-1. **Boot without the name.** One connected card then gets the host's address, so leave only the uplink connected. Take out `<name>` and leave the colons around it: `ip=<address>::<gateway>:<netmask>:::none`.
+1. **Boot without the name.** One connected card then gets the host's address, so leave only the uplink connected. Take out `<name>` and leave the colons around it: `ip=<address>::<gateway>:<netmask>:::none`. If the uplink's card was replaced too, also add `rd.bootif=0` to the end of the line.
    - At a console: press `e` on the entry in the GRUB menu, change the line that starts with `linux`, and press Ctrl+X. It counts for this boot only.
    - From a rescue system: mount the file system of `/boot`, which isn't encrypted, change the `options` line in each file in `loader/entries/`, and reboot.
 2. **If the uplink's card was replaced too,** go on with step 2 of [After a replaced card](#after-a-replaced-card), not here.
@@ -101,7 +101,7 @@ The kernel's command line, the host's network profile, the firewall and the host
 2. **Only if the host was last configured with a release before v0.3, or you don't know:** have the system keep the initramfs's network, once the initramfs answers and before the unlock. On a later release the host does it by itself, and the command changes nothing more:
 
    ```sh
-   ssh root@<ip> 'sed -i /^org.freedesktop.NetworkManager.origin=/d /run/NetworkManager/system-connections/*.nmconnection && echo KEPT'
+   ssh root@<ip> 'sed -i "/^org.freedesktop.NetworkManager.origin=nm-initrd-generator$/d" /run/NetworkManager/system-connections/*.nmconnection && echo KEPT'
    ```
 
    Expected: `KEPT`.
@@ -110,7 +110,8 @@ The kernel's command line, the host's network profile, the firewall and the host
 4. **Put the new card in the host file:** `autark8s host pull <host>`. It prints the new `mac`.
 5. **Repair the host:** look at `autark8s host configure <host>`, which says which profile gets the new MAC, then answer yes, or run it with `--apply`. It changes the profile and switches the host to it, then changes every kernel's command line, takes out `rd.bootif=0`, and changes the firewall. Until then the API ports, the nodes' way out and the vSwitch are closed on this host.
    - **It stops and names the saved profiles:** none has the host's address, or more than one has. Do what the message says, then run it again.
-   - **It says that the activation failed,** after up to two minutes: the host is back on the network it had, and still answers. `nmcli connection show <profile>` on the host shows what is wrong with the profile, such as its gateway.
+   - **It says that a saved profile doesn't come up by itself:** run the command it prints, then run it again.
+   - **It says that the activation failed, or the host stops answering:** NetworkManager goes back to the network the host had, at the latest 80 seconds after the switch began. Wait two minutes, then check that `ssh root@<ip> 'nmcli connection show --active'` answers. When it doesn't, power cycle the host and start at step 1. `nmcli connection show <profile>` on the host shows what is wrong with the profile, such as its gateway.
    - **It stopped for another reason:** run it again.
 6. **Before the next reboot,** check that every line has `ip=<address>::<gateway>:<netmask>:::none` and `BOOTIF=01-<the uplink's MAC, with dashes>`, and none has `rd.bootif`:
 

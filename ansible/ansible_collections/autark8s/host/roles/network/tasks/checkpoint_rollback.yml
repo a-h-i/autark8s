@@ -11,6 +11,11 @@
 - name: Fail after the rollback
   ansible.builtin.fail:
     msg: >-
-      Activation failed, and NetworkManager rolled back to the checkpoint
+      Activation failed, and {{ network_rollback_confirmed if network_rollback.rc | default(1) == 0 else network_rollback_unconfirmed }}
       ({{ network_rollback.stdout | default('') }}{{ network_rollback.stderr | default('') }}):
       {{ ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) }}
+  vars:
+    network_rollback_confirmed: NetworkManager rolled back to the checkpoint
+    network_rollback_unconfirmed: >-
+      the rollback is not confirmed: NetworkManager may have gone back by itself when the checkpoint ended.
+      Check the network with `nmcli connection show --active` on the host before running again

@@ -412,93 +412,94 @@ flowchart TB
     n14["Name the uplink"]:::step
   end
   subgraph p15 ["Have the uplink run on its saved profile"]
-    n16["Read the saved profiles of network cards"]:::step
-    n17["Find the uplink's saved profile"]:::step
-    n18{{"Refuse a host whose uplink has no one saved profile"}}:::refuse
-    n19[/"Say what a run would do to the uplink's profile"/]:::inform
-    subgraph p20 ["Switch to the saved profile inside a checkpoint"]
-      subgraph p21 ["Create a checkpoint"]
-        n22["Create a checkpoint of every device that deletes new profiles and devices on rollback"]:::step
-        n23["Note the checkpoint"]:::step
+    n16["Read the running kernel's command line"]:::step
+    n17["Read the saved profiles of network cards"]:::step
+    n18["Find the uplink's saved profile"]:::step
+    n19{{"Refuse a host without one saved profile that can take the uplink over"}}:::refuse
+    n20[/"Say what a run would do to the uplink's profile"/]:::inform
+    subgraph p21 ["Switch to the saved profile inside a checkpoint"]
+      subgraph p22 ["Create a checkpoint"]
+        n23["Create a checkpoint of every device that deletes new profiles and devices on rollback"]:::step
+        n24["Note the checkpoint"]:::step
       end
-      subgraph p24 ["Switch and verify, or roll back"]
-        subgraph p25 ["Switch to the saved profile"]
-          n26["Put the uplink's MAC in its saved profile"]:::step
-          n27["Bring the saved profile up"]:::step
-          n28["Close the SSH connection, so the next task needs a new session"]:::step
-          n29["Open a new session"]:::step
-          n30["Read the host's network again"]:::step
-          n31["Describe it"]:::step
-          n32{{"Verify that the uplink runs on its saved profile"}}:::refuse
+      subgraph p25 ["Switch and verify, or roll back"]
+        subgraph p26 ["Switch to the saved profile"]
+          n27["Put the uplink's MAC in its saved profile"]:::step
+          n28["Bring the saved profile up"]:::step
+          n29["Close the SSH connection, so the next task needs a new session"]:::step
+          n30["Open a new session"]:::step
+          n31["Read the host's network again"]:::step
+          n32["Describe it"]:::step
+          n33{{"Verify that the uplink runs on its saved profile"}}:::refuse
         end
       end
-      subgraph p33 ["If a task fails"]
-        subgraph p34 ["Roll back and fail"]
-          n35["Roll back to the checkpoint"]:::step
-          n36{{"Fail after the rollback"}}:::refuse
+      subgraph p34 ["If a task fails"]
+        subgraph p35 ["Roll back and fail"]
+          n36["Roll back to the checkpoint"]:::step
+          n37{{"Fail after the rollback"}}:::refuse
         end
       end
-      subgraph p37 ["Commit"]
-        n38["Commit by destroying the checkpoint"]:::step
-        n39{{"Fail when the checkpoint was gone"}}:::refuse
+      subgraph p38 ["Commit"]
+        n39["Commit by destroying the checkpoint"]:::step
+        n40{{"Fail when the checkpoint was gone"}}:::refuse
       end
     end
-    n40["Name the uplink's saved profile as the VLAN ports' parent"]:::step
+    n41["Name the uplink's saved profile as the VLAN ports' parent"]:::step
   end
-  subgraph p41 ["Have the remote unlock find the uplink"]
-    n42["Read the kernels' arguments"]:::step
-    n43["Look for the files new kernels take their arguments from"]:::step
-    n44["Read those files"]:::step
-    n45["Work out the arguments"]:::step
-    n46[/"Say what stays as it is"/]:::inform
-    n47["Have the host's own generator read each new command line"]:::step
-    n48{{"Refuse a command line that would not bring the uplink up in the initramfs"}}:::refuse
-    n49[/"Say what a run would write"/]:::inform
-    n50["Remove a command line for new kernels that holds nothing but the network"]:::step
-    n51["Have the initramfs find the uplink by its MAC"]:::step
+  subgraph p42 ["Have the remote unlock find the uplink"]
+    n43["Read the kernels' arguments"]:::step
+    n44["Look for the files new kernels take their arguments from"]:::step
+    n45["Read those files"]:::step
+    n46["Work out the arguments"]:::step
+    n47[/"Say what stays as it is"/]:::inform
+    n48["Have the host's own generator read each new command line"]:::step
+    n49{{"Refuse a command line that would not bring the uplink up in the initramfs"}}:::refuse
+    n50[/"Say what a run would write"/]:::inform
+    n51["Remove a command line for new kernels that holds nothing but the network"]:::step
+    n52["Have the initramfs find the uplink by its MAC"]:::step
   end
-  n52["Forward IPv4 between the uplink and the way-out bridges, and send no ICMP redirects"]:::step
-  n53["Keep br_netfilter from loading, so bridged frames never cross the inet hooks"]:::step
-  n54["Create virtqemud's drop-in folder"]:::step
-  n55["Start virtqemud, and the VMs it autostarts, once the bridges are up"]:::step
-  subgraph p56 ["Write the profiles"]
-    n57["Write each bridge's profile"]:::step
-    n58["Write each VLAN port's profile"]:::step
-    n59["List the profiles this run wrote, and the ones whose files it changed"]:::step
+  n53["Forward IPv4 between the uplink and the way-out bridges, and send no ICMP redirects"]:::step
+  n54["Keep br_netfilter from loading, so bridged frames never cross the inet hooks"]:::step
+  n55["Create virtqemud's drop-in folder"]:::step
+  n56["Start virtqemud, and the VMs it autostarts, once the bridges are up"]:::step
+  subgraph p57 ["Write the profiles"]
+    n58["Write each bridge's profile"]:::step
+    n59["Write each VLAN port's profile"]:::step
+    n60["List the profiles this run wrote, and the ones whose files it changed"]:::step
   end
-  subgraph p60 ["Activate the profiles inside a checkpoint"]
-    n61["Decide from observed state and the profiles this run changed"]:::step
-    n62[/"Show what differs and the steps that fix it"/]:::inform
-    n63[/"Warn about leftover bridges kept for their ports"/]:::inform
-    n64["Load the profiles, which changes no device"]:::step
-    subgraph p65 ["Activate inside a checkpoint"]
-      n66["Create a checkpoint"]:::step
-      subgraph p67 ["Apply and verify, or roll back"]
-        n68["Load the profiles"]:::step
-        subgraph p69 ["Run each step"]
-          n70["Strip the addresses of …"]:::step
-          n71["Delete the leftover profile …"]:::step
-          n72["Reapply …"]:::step
-          n73{{"Refuse to bring up a bridge with ports attached when NetworkManager can't reapply it"}}:::refuse
-          n74["Bring up …"]:::step
-          n75["Bring up again the VLAN port that bringing up the bridge detached, of …"]:::step
+  subgraph p61 ["Activate the profiles inside a checkpoint"]
+    n62["Decide from observed state and the profiles this run changed"]:::step
+    n63[/"Show what differs and the steps that fix it"/]:::inform
+    n64[/"Warn about leftover bridges kept for their ports"/]:::inform
+    n65["Load the profiles, which changes no device"]:::step
+    subgraph p66 ["Activate inside a checkpoint"]
+      n67["Create a checkpoint"]:::step
+      subgraph p68 ["Apply and verify, or roll back"]
+        n69["Load the profiles"]:::step
+        subgraph p70 ["Run each step"]
+          n71["Strip the addresses of …"]:::step
+          n72["Delete the leftover profile …"]:::step
+          n73["Reapply …"]:::step
+          n74{{"Refuse to bring up a bridge with ports attached when NetworkManager can't reapply it"}}:::refuse
+          n75["Bring up …"]:::step
+          n76["Bring up again the VLAN port that bringing up the bridge detached, of …"]:::step
         end
-        subgraph p76 ["Verify from a new session"]
-          n77["Close the SSH connection, so the next task needs a new session"]:::step
-          n78["Open a new session"]:::step
-          n79["Read the host's network again"]:::step
-          n80["Compare it with the declared network"]:::step
-          n81{{"Verify nothing differs and the default route is on the uplink"}}:::refuse
+        subgraph p77 ["Verify from a new session"]
+          n78["Close the SSH connection, so the next task needs a new session"]:::step
+          n79["Open a new session"]:::step
+          n80["Read the host's network again"]:::step
+          n81["Compare it with the declared network"]:::step
+          n82{{"Verify nothing differs and the default route is on the uplink"}}:::refuse
         end
       end
-      subgraph p82 ["If a task fails"]
-        n83["Roll back and fail"]:::step
+      subgraph p83 ["If a task fails"]
+        n84["Roll back and fail"]:::step
       end
-      n84["Commit"]:::step
+      n85["Commit"]:::step
     end
   end
-  subgraph p85 ["Remove what the topology no longer declares"]
-    n86["Remove the role's leftover files"]:::step
+  subgraph p86 ["Remove what the topology no longer declares"]
+    n87["Remove the role's leftover files"]:::step
   end
   n2 --> n3
   n3 --> n4
@@ -515,22 +516,22 @@ flowchart TB
   n16 --> n17
   n17 --> n18
   n18 --> n19
-  n19 --> n22
-  n22 --> n23
-  n23 --> n26
-  n26 --> n27
+  n19 --> n20
+  n20 --> n23
+  n23 --> n24
+  n24 --> n27
   n27 --> n28
   n28 --> n29
   n29 --> n30
   n30 --> n31
   n31 --> n32
-  n32 -.->|"a task fails"| n35
-  n35 --> n36
-  n32 --> n38
-  n38 --> n39
+  n32 --> n33
+  n33 -.->|"a task fails"| n36
+  n36 --> n37
+  n33 --> n39
   n39 --> n40
-  n40 --> n42
-  n42 --> n43
+  n40 --> n41
+  n41 --> n43
   n43 --> n44
   n44 --> n45
   n45 --> n46
@@ -543,30 +544,31 @@ flowchart TB
   n52 --> n53
   n53 --> n54
   n54 --> n55
-  n55 --> n57
-  n57 --> n58
+  n55 --> n56
+  n56 --> n58
   n58 --> n59
-  n59 --> n61
-  n61 --> n62
+  n59 --> n60
+  n60 --> n62
   n62 --> n63
   n63 --> n64
-  n64 --> n66
-  n66 --> n68
-  n68 --> n70
-  n70 --> n71
+  n64 --> n65
+  n65 --> n67
+  n67 --> n69
+  n69 --> n71
   n71 --> n72
   n72 --> n73
   n73 --> n74
   n74 --> n75
-  n75 --> n77
-  n77 --> n78
+  n75 --> n76
+  n76 --> n78
   n78 --> n79
   n79 --> n80
   n80 --> n81
-  n81 -.->|"a task fails"| n83
-  n81 --> n84
-  n83 --> n84
-  n84 --> n86
+  n81 --> n82
+  n82 -.->|"a task fails"| n84
+  n82 --> n85
+  n84 --> n85
+  n85 --> n87
 ```
 
 ## nftables

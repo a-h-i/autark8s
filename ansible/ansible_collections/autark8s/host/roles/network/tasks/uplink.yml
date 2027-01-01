@@ -1,6 +1,11 @@
 ---
-# Has the uplink run on its saved profile, which names the card by the host file's MAC. Changes a host whose uplink runs on
-# the initramfs's profile, as after a boot with rd.bootif=0, or whose saved profile names another MAC.
+# Has the uplink run on its saved profile, which names the card by the host file's MAC. Changes a host that
+# was started with rd.bootif=0 and whose uplink runs on the initramfs's profile, or whose saved profile names another MAC.
+- name: Read the running kernel's command line
+  ansible.builtin.slurp:
+    src: "{{ network_running_cmdline }}"
+  register: network_running_kernel
+
 - name: Read the saved profiles of network cards
   ansible.builtin.command:
     argv:
@@ -9,7 +14,7 @@
       - -e
       - "no"
       - -f
-      - connection.id,connection.uuid,connection.interface-name,802-3-ethernet.mac-address,ipv4.addresses
+      - connection.id,connection.uuid,connection.interface-name,connection.autoconnect,802-3-ethernet.mac-address,ipv4.addresses
       - connection
       - show
       - uuid
@@ -23,9 +28,9 @@
   ansible.builtin.set_fact:
     network_switch: >-
       {{ network_observed | autark8s.host.network_uplink_switch(network_declared, network_preflight,
-      network_saved.results | map(attribute='stdout') | list) }}
+      network_saved.results | map(attribute='stdout') | list, network_running_kernel.content | b64decode) }}
 
-- name: Refuse a host whose uplink has no one saved profile
+- name: Refuse a host without one saved profile that can take the uplink over
   ansible.builtin.assert:
     that: network_switch.problems | length == 0
     fail_msg: "{{ network_switch.problems | join('; ') }}. The network role changed nothing."

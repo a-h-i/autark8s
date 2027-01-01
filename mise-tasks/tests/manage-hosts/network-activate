@@ -29,7 +29,7 @@
 # profile (tasks/uplink.yml) with a real NetworkManager, in a
 # container with a network namespace of its own. Its uplink is the veth up0, whose peer stays unmanaged, and a folder of
 # the test's own says it is a physical card. nmcli, busctl and ip in /usr/local/bin note their arguments in /calls and run
-# the real tool. A hook there makes a change at an exact moment: /after-up after a profile came up, /gone-checkpoint.
+# the real tool. A hook there makes a change at an exact moment: /after-up after a profile came up, /gone-checkpoint, /gone-rollback.
 
 load ../../../tests/scripts/test_host
 
@@ -56,6 +56,7 @@ for tool in nmcli busctl ip; do
 #!/usr/bin/env bash
 echo "$tool \$*" >>/calls
 if [[ "$tool \$*" == busctl*CheckpointDestroy* && -e /gone-checkpoint ]]; then /usr/bin/env PATH=/usr/sbin:/usr/bin busctl "\$@" >/dev/null; fi
+if [[ "$tool \$*" == busctl*CheckpointRollback* && -e /gone-rollback ]]; then /usr/bin/env PATH=/usr/sbin:/usr/bin busctl "\${@/CheckpointRollback/CheckpointDestroy}" >/dev/null; fi
 # Under the nightly trace a run outlasts the time the role gives it before NetworkManager rolls it back.
 [[ "$tool \$*" != busctl*CheckpointCreate* ]] || set -- "\${@:1:\$#-2}" 1800 "\${@: -1}"
 /usr/bin/env PATH=/usr/sbin:/usr/bin $tool "\$@" || exit
@@ -88,13 +89,14 @@ setup() {
   br4000=a179803e-274c-525b-9225-abd557b7538a vlan4000=72c6eb5c-964a-5742-9c08-888ad53c535e
   br3=2fcc13ed-765e-561d-a049-a62c59f9eb17 br4=23438508-ac46-5b2f-a970-de1c0511808a
   cat >"$BATS_TEST_TMPDIR/vars.json" <<'EOF'
-{"uplink_mac": "00:00:5e:00:53:d1", "network_sysfs_dir": "/run/test-sys", "clusters": [
+{"uplink_mac": "00:00:5e:00:53:d1", "network_sysfs_dir": "/run/test-sys", "network_running_cmdline": "/run/test-cmdline", "clusters": [
   {"name": "ci", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400},
   {"name": "observability", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400}]}
 EOF
   # The host as the install leaves it: the uplink, its address and default route, and one profile.
   inside bash -euo pipefail <<'SH'
-rm -f /after-up /gone-checkpoint
+rm -f /after-up /gone-checkpoint /gone-rollback
+echo "ro quiet" >/run/test-cmdline
 systemctl stop NetworkManager
 rm -rf /etc/NetworkManager/system-connections/* /var/lib/NetworkManager/*
 for link in $(ip -o link show | awk -F': ' '{ sub(/@.*/, "", $2); print $2 }' | grep -E '^(up0|br-|vlan|vnet)'); do
@@ -362,6 +364,7 @@ autark8s-vlan4000.nmconnection' ]
 # old card, and the uplink runs on the initramfs's profile.
 new_card() {
   inside bash -euo pipefail -s -- "${1-198.51.100.65}" <<'SH'
+echo "ro quiet rd.bootif=0" >/run/test-cmdline
 nmcli connection modify uplink connection.interface-name "" ethernet.mac-address 00:00:5e:00:53:99 ipv4.gateway "$1"
 mkdir -p /run/NetworkManager/system-connections
 cd /run/NetworkManager/system-connections
@@ -440,6 +443,28 @@ saved_uuid() { inside /usr/bin/nmcli -g connection.uuid connection show uplink; 
   [ "$(uplink_profile)" = 'Wired Connection' ]
   [ "$(addresses up0)" = 198.51.100.70/32 ]
   [ -z "$(files)" ]
+}
+
+@test "a rollback that fails is not reported as gone back" {
+  new_card ""
+  inside touch /gone-rollback
+  play
+  fails
+  [[ "$output" == *"After the switch: the uplink up0 is not the default route's interface (None)"* ]]
+  [[ "$output" == *"the rollback is not confirmed"* ]]
+  [[ "$output" != *"NetworkManager rolled back"* ]]
+  [ "$(uplink_profile)" = uplink ]
+}
+
+@test "a saved profile that doesn't come up by itself: the run stops before it changes the network, and says how to turn that on" {
+  new_card
+  inside nmcli connection modify uplink connection.autoconnect no
+  play
+  fails
+  [[ "$output" == *"nmcli connection modify uuid $(saved_uuid) connection.autoconnect yes"*"The network role changed nothing."* ]]
+  [ "$(calls '^busctl call|connection (modify|up|load)')" = 0 ]
+  [ "$(saved_mac)" = 00:00:5E:00:53:99 ]
+  [ "$(uplink_profile)" = 'Wired Connection' ]
 }
 
 @test "no saved profile with the host's address, or two: the run stops before it changes the network, and names them" {

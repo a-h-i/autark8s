@@ -13,6 +13,8 @@ OWN_TYPES = ("bridge", "vlan")
 MAX_IFNAME = 15
 # Where NetworkManager keeps the profiles that are gone after a reboot, the initramfs's among them.
 RUNTIME_DIR = "/run/NetworkManager/system-connections/"
+# What a person boots a host with whose uplink's card was replaced.
+REPLACED_CARD_ARG = "rd.bootif=0"
 
 
 def network_bridges(clusters):
@@ -261,7 +263,7 @@ def _has_address(profile, address):
     return any(a.strip().split("/")[0] == address for a in profile.get("ipv4.addresses", "").split(","))
 
 
-def network_uplink_switch(observed, declared, preflight, saved):
+def network_uplink_switch(observed, declared, preflight, saved, cmdline):
     """Whether the uplink has to change to its saved profile, which one that is, and whether it needs the card's MAC first."""
     result = {"needed": False, "modify": False, "uuid": preflight["uplink_uuid"], "changes": [], "problems": []}
     uplink, address = preflight["uplink"], declared["ansible_host"]
@@ -269,6 +271,8 @@ def network_uplink_switch(observed, declared, preflight, saved):
     profiles = [_saved_profile(printed) for printed in saved]
     active = _active_on(observed, uplink)[0]
     on_runtime_profile = active["filename"].startswith(RUNTIME_DIR)
+    if on_runtime_profile and REPLACED_CARD_ARG not in cmdline.split():
+        return result
     if on_runtime_profile:
         found = [p for p in profiles if _has_address(p, address)]
     else:
@@ -294,6 +298,12 @@ def network_uplink_switch(observed, declared, preflight, saved):
     profile = found[0]
     named = profile.get("802-3-ethernet.mac-address", "").lower()
     if not on_runtime_profile and named in ("", mac):
+        return result
+    if profile["connection.autoconnect"] != "yes":
+        result["problems"].append(
+            f"the uplink's saved profile {profile['connection.id']} doesn't come up by itself at a boot. What to do: on the host, "
+            f"`nmcli connection modify uuid {profile['connection.uuid']} connection.autoconnect yes`, then run this again"
+        )
         return result
     result["needed"] = True
     result["uuid"] = profile["connection.uuid"]
