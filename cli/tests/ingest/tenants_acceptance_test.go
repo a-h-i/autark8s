@@ -577,7 +577,7 @@ func TestTenantsAcceptanceNoKeyAndNoWrite(t *testing.T) {
 	for how, in := range map[string]func() io.Reader{"a no": saysNo, "no terminal and no --apply": noTerminal} {
 		t.Run(how, func(t *testing.T) {
 			project.unchanged(t, func() {
-				out, err := project.says(t, in(), "cluster", "sync", "ci")
+				out, err := project.says(t, in(), "cluster", "sync", "ci", "--verbose")
 				if err != nil {
 					t.Fatal(out)
 				}

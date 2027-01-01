@@ -195,7 +195,7 @@ func (p writerProject) nextSyncGrants(t *testing.T) {
 	t.Helper()
 	t.Setenv("PATH", p.stubPath)
 	defer t.Setenv("PATH", p.realPath)
-	out, err := p.sync(t, noTerminal())
+	out, err := p.sync(t, noTerminal(), "--verbose")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

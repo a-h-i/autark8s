@@ -172,10 +172,11 @@ func TestSyncOfAnUnchangedClusterShowsAnEmptyPlanAndAsksNothing(t *testing.T) {
 	p := newSyncProject(t, noDisk)
 	for name, in := range map[string]io.Reader{"no terminal": noTerminal(), "a terminal": interact.AsTerminal(strings.NewReader(""))} {
 		out, err := p.sync(t, in)
-		if err != nil || strings.Contains(out, "would ") || strings.Contains(out, "[y/N]") {
+		if err != nil || strings.Contains(out, "would ") || strings.Contains(out, "\nci: ") || strings.Contains(out, "[y/N]") {
 			t.Errorf("%s: %v, %s", name, err, out)
 		}
-		contains(t, out, "THE PLAN", "ci matches its topology: nothing changed")
+		contains(t, out, "waiting for OpenTofu's plan of ci\n", "ci matches its topology: nothing changed")
+		showsNoTool(t, out)
 		if got := p.calls(t); !slices.Equal(got, []string{"tofu:init", "tofu:plan"}) {
 			t.Errorf("%s: ran %v", name, got)
 		}
@@ -185,12 +186,12 @@ func TestSyncOfAnUnchangedClusterShowsAnEmptyPlanAndAsksNothing(t *testing.T) {
 func TestSyncWritesTheCACertificateOfARotatedCAOnTheYesAndCheckLeavesIt(t *testing.T) {
 	p := newSyncProject(t, noDisk)
 	p.write(t, "talos/ci/kubernetes-ca.crt", "the CA before the rotation")
-	for _, args := range [][]string{{"--check"}, {"--files-only"}, nil} {
+	for _, args := range [][]string{{"--check"}, {"--files-only"}, {"--verbose"}} {
 		out, err := p.sync(t, noTerminal(), args...)
 		if ca := p.read(t, "talos/ci/kubernetes-ca.crt"); ca != "the CA before the rotation" {
 			t.Errorf("%v wrote the CA: %v, %s", args, err, out)
 		}
-		if args == nil {
+		if args[0] == "--verbose" {
 			contains(t, out, "would change talos/ci/kubernetes-ca.crt", dryRunMessage)
 		}
 	}
@@ -212,7 +213,7 @@ func TestSyncOnlyShowsATopologyEditUntilItIsAgreedTo(t *testing.T) {
 		in   io.Reader
 		says string
 	}{{noTerminal(), dryRunMessage}, {interact.AsTerminal(strings.NewReader("n\n")), "nothing changed"}} {
-		out, err := p.sync(t, c.in)
+		out, err := p.sync(t, c.in, "--verbose")
 		if err != nil || p.files(t) != before || slices.Contains(p.calls(t), "tofu:apply") {
 			t.Errorf("%v, ran %v", err, p.calls(t))
 		}
@@ -228,7 +229,7 @@ func TestSyncOnlyShowsATopologyEditUntilItIsAgreedTo(t *testing.T) {
 			t.Fatal(err)
 		}
 		p.setNode(t, oneDisk)
-		out, err := p.sync(t, c.in, c.args...)
+		out, err := p.sync(t, c.in, append(c.args, "--verbose")...)
 		if err != nil || !slices.Equal(p.calls(t), []string{"tofu:init", "tofu:plan", "tofu:show", "tofu:apply"}) {
 			t.Errorf("%v, ran %v", err, p.calls(t))
 		}
@@ -311,7 +312,7 @@ func TestSyncRemovesTopoLVMWithTheLastDataDisk(t *testing.T) {
 		p.answer(t, "crd", crd)
 		p.answer(t, "volumes", `{"items":[]}`)
 		before := p.files(t)
-		out, err := p.sync(t, noTerminal())
+		out, err := p.sync(t, noTerminal(), "--verbose")
 		if err != nil || p.files(t) != before {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -345,7 +346,10 @@ func TestSyncListsTheVolumesOfAClusterThatLosesTopoLVMAndStillRemovesIt(t *testi
 		if err != nil || p.files(t) != before {
 			t.Errorf("%s: %v", c.name, err)
 		}
-		contains(t, out, "this removes TopoLVM from ci", c.says, "make sure no valuable data is left", "THE PLAN", dryRunMessage)
+		contains(t, out, "this removes TopoLVM from ci", c.says, "make sure no valuable data is left", afterAFailure, dryRunMessage)
+		if strings.Index(out, "this removes TopoLVM from ci") < strings.Index(out, afterAFailure) {
+			t.Errorf("%s: the warning is above the list:\n%s", c.name, out)
+		}
 		if _, err := p.sync(t, noTerminal(), "--apply"); err != nil || strings.Contains(p.files(t), "topolvm") {
 			t.Errorf("%s: %v", c.name, err)
 		}
@@ -384,27 +388,32 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 	)
 	for name, c := range map[string]struct {
 		changes []string
+		lines   []string
 		says    string
 	}{
-		"a removed data disk":       {[]string{volumeChange("w-1", "data", `"fast"`, deletes)}, deletesTitle + "    w-1's data disk `fast` on h6\n  " + lost + "\n"},
-		"a replaced data disk":      {[]string{volumeChange("w-1", "data", `"fast"`, replaces)}, replacesTitle + "    w-1's data disk `fast` on h6\n  " + stays + "\n"},
-		"created before it deletes": {[]string{volumeChange("w-1", "system", "0", `"create","delete"`)}, replacesTitle + "    w-1's system disk on h6\n  " + stays + "\n"},
-		"a removed control plane":   {[]string{volumeChange("cp-1", "system_controlplane", "0", deletes)}, deletesTitle + "    cp-1's system disk on h6\n  " + lost + "\n" + quorum + "\n"},
-		"a replaced control plane":  {[]string{volumeChange("cp-1", "system_controlplane", "0", replaces)}, replacesTitle + "    cp-1's system disk on h6\n  " + stays + "\n" + quorum + "\n"},
+		"a removed data disk":       {[]string{volumeChange("w-1", "data", `"fast"`, deletes)}, []string{"DELETE w-1's data disk `fast` on h6"}, deletesTitle + "    w-1's data disk `fast` on h6\n  " + lost + "\n"},
+		"a replaced data disk":      {[]string{volumeChange("w-1", "data", `"fast"`, replaces)}, []string{"DELETE w-1's data disk `fast` on h6, and make an empty one"}, replacesTitle + "    w-1's data disk `fast` on h6\n  " + stays + "\n"},
+		"created before it deletes": {[]string{volumeChange("w-1", "system", "0", `"create","delete"`)}, []string{"DELETE w-1's system disk on h6, and make an empty one"}, replacesTitle + "    w-1's system disk on h6\n  " + stays + "\n"},
+		"a removed control plane":   {[]string{volumeChange("cp-1", "system_controlplane", "0", deletes)}, []string{"DELETE cp-1's system disk on h6"}, deletesTitle + "    cp-1's system disk on h6\n  " + lost + "\n" + quorum + "\n"},
+		"a replaced control plane":  {[]string{volumeChange("cp-1", "system_controlplane", "0", replaces)}, []string{"DELETE cp-1's system disk on h6, and make an empty one"}, replacesTitle + "    cp-1's system disk on h6\n  " + stays + "\n" + quorum + "\n"},
 		"one of each": {
 			[]string{volumeChange("w-1", "data", `"a"`, replaces), volumeChange("w-1", "data", `"b"`, deletes)},
+			[]string{"DELETE w-1's data disk `a` on h6, and make an empty one", "DELETE w-1's data disk `b` on h6"},
 			deletesTitle + "    w-1's data disk `b` on h6\n  " + lost + "\n" + replacesTitle + "    w-1's data disk `a` on h6\n  " + stays + "\n",
 		},
 		"images, which hold no data": {
 			[]string{volumeChange("w-1", "config_iso", "null", deletes), volumeChange("", "talos_iso", "null", replaces)},
+			[]string{"make h6's Talos ISO again", "delete w-1's config ISO on h6"},
 			deletesTitle + "    w-1's config ISO on h6\n" + replacesTitle + "    h6's Talos ISO\n",
 		},
 		"a volume of the project's own": {
 			[]string{`{"address":"libvirt_volume.ours","type":"libvirt_volume","name":"ours","change":{"actions":["delete"]}}`},
+			[]string{"DELETE libvirt_volume.ours"},
 			deletesTitle + "    libvirt_volume.ours\n  " + lost + "\n",
 		},
 		"no volume deleted": {
 			[]string{volumeChange("w-1", "data", `"a"`, `"create"`), volumeChange("w-1", "data", `"b"`, `"update"`), volumeChange("cp-1", "system_controlplane", "0", `"no-op"`), `{"address":"x.y","type":"x","name":"y","change":{"actions":["delete"]}}`},
+			[]string{"make w-1's data disk `a` on h6", "change w-1's data disk `b` on h6", "DELETE x.y"},
 			"",
 		},
 	} {
@@ -413,7 +422,8 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 			p.answer(t, "plan", "2")
 			p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
 			// Sync asks the nodes for their version, and none here answers.
-			shows := manualDNS + "THE PLAN\ncould not read the Kubernetes version of any node of ci: this plan is not checked against it.\n"
+			shows := manualDNS + "waiting for OpenTofu's plan of ci\ncould not read the Kubernetes version of any node of ci: this plan is not checked against it.\n" +
+				"\nci: 1 change\n\n 1. Machines\n      " + strings.Join(c.lines, "\n      ") + "\n\n"
 			out, err := p.sync(t, noTerminal())
 			if err != nil || out != shows+c.says+dryRunMessage+"\n" {
 				t.Errorf("the dry run: %v:\n%s", err, out)
@@ -547,9 +557,9 @@ func TestSyncSaysWhatLeavesWithTheLastRootBeforeItApplies(t *testing.T) {
 	out, _ = p.sync(t, noTerminal())
 	bundleWarning := "the ConfigMap and the Secret autark8s-trust-roots leave every namespace"
 	contains(t, out, "this removes trust-manager and its bundle from ci, and the platform's patches that read it from the controllers and apps layers",
-		bundleWarning, "won't start again", "endpointCA", "THE PLAN", dryRunMessage)
-	if strings.Index(out, bundleWarning) > strings.Index(out, "THE PLAN") {
-		t.Errorf("the warning comes after the plan:\n%s", out)
+		bundleWarning, "won't start again", "endpointCA", afterAFailure, dryRunMessage)
+	if strings.Index(out, bundleWarning) < strings.Index(out, afterAFailure) {
+		t.Errorf("the warning is above the list:\n%s", out)
 	}
 	if !strings.Contains(p.read(t, "kubernetes/ci/controllers/generated/kustomization.yaml"), "trust-roots") {
 		t.Error("a dry run removed the part")

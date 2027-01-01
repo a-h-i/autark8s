@@ -5,6 +5,7 @@
 package clustersync
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -42,24 +43,40 @@ func GatherDNS(ctx context.Context, env tool.Env, cluster string, d dns.Cluster)
 	return plan, nil
 }
 
-// GatherVMs saves OpenTofu's plan for the cluster to file, shows it, and reads its changes; it refuses one that deletes DNS.
-func GatherVMs(ctx context.Context, root tofu.Root, cluster, file string, out, errOut io.Writer) (bool, tofu.Plan, error) {
+// GatherVMs saves OpenTofu's plan for the cluster to file and reads its changes; it refuses one that deletes DNS. Without verbose the
+// plan is shown only where OpenTofu fails.
+func GatherVMs(ctx context.Context, root tofu.Root, cluster, file string, verbose bool, out, errOut io.Writer) (bool, tofu.Plan, error) {
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
 		return false, tofu.Plan{}, err
 	}
-	changes, err := root.Plan(ctx, file, out, errOut)
+	plan := planQuietly
+	if verbose {
+		plan = tofu.Root.Plan
+	}
+	changes, err := plan(root, ctx, file, out, errOut)
 	if err != nil || !changes {
 		return false, tofu.Plan{}, err
 	}
-	plan, err := root.ReadPlan(ctx, file)
+	saved, err := root.ReadPlan(ctx, file)
 	if err != nil {
 		return false, tofu.Plan{}, err
 	}
-	if err := keepsDNS(cluster, plan.DeletedDNS()); err != nil {
+	if err := keepsDNS(cluster, saved.DeletedDNS()); err != nil {
 		return false, tofu.Plan{}, err
 	}
-	return true, plan, nil
+	return true, saved, nil
+}
+
+// planQuietly is the root's Plan that shows the plan only where OpenTofu fails, and its standard error in any case.
+func planQuietly(root tofu.Root, ctx context.Context, file string, out, errOut io.Writer) (bool, error) {
+	var shown, said bytes.Buffer
+	changes, err := root.Plan(ctx, file, &shown, &said)
+	if err != nil {
+		_, _ = out.Write(shown.Bytes())
+	}
+	_, _ = errOut.Write(said.Bytes())
+	return changes, err
 }
 
 // GatherVersions is the facts with what the nodes run, each asked once and all at once; dir takes what it needs to reach them.

@@ -68,7 +68,7 @@ func (s *stream) Write(p []byte) (int, error) {
 }
 
 func TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream(t *testing.T) {
-	for name, args := range map[string][]string{"sync-dry-run.txt": nil, "sync-apply.txt": {"--apply"}} {
+	for name, args := range map[string][]string{"sync-dry-run.txt": nil, "sync-apply.txt": {"--apply"}, "sync-verbose.txt": {"--verbose"}} {
 		t.Run(name, func(t *testing.T) {
 			p, _ := everythingProject(t)
 			p.plans(t, append(patchedAll(), volumeMade(wk1, "delete", "create"))...)

@@ -15,6 +15,9 @@ import (
 // Step is one change: a command and the queries around it. A part that is nil does nothing.
 type Step struct {
 	ID string
+	// Title says what the step does, in one line, and Lines name the parts of it that have a line of their own.
+	Title string
+	Lines []string
 	// Needs are the IDs of the steps that have to be done before this one starts. One that is not in the plan is met.
 	Needs []string
 	// Preview runs before the question.

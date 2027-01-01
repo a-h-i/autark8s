@@ -54,8 +54,9 @@ type Changes struct {
 	Files      entail.Plan
 	// WriteFiles writes Files and names what it wrote.
 	WriteFiles func(context.Context) error
-	// VMs is the root whose plan is saved in PlanFile.
+	// VMs is the root whose plan, Machines, is saved in PlanFile.
 	VMs         tofu.Root
+	Machines    tofu.Plan
 	PlanFile    string
 	Out, ErrOut io.Writer
 }
@@ -63,11 +64,13 @@ type Changes struct {
 // Sync is the plan of the steps that Decide gave for the facts. Each waits for all before it.
 func Sync(f Facts, ids []string, c Changes) (syncplan.Plan, error) {
 	facts := &timeline{[]Facts{f}}
+	dnsStep, dnsLines := dnsTitle(c.DNS.Changes())
 	step := map[string]syncplan.Step{
 		KubernetesStep: c.Kubernetes.beforeChanges(f, len(ids) > 1),
-		DNSStep:        {Run: func(ctx context.Context) error { return c.DNS.Apply(ctx, c.Out) }},
-		FilesStep:      {Run: c.WriteFiles},
+		DNSStep:        {Title: dnsStep, Lines: dnsLines, Run: func(ctx context.Context) error { return c.DNS.Apply(ctx, c.Out) }},
+		FilesStep:      {Title: filesTitle(c.Files.Changes), Run: c.WriteFiles},
 		VMsStep: {
+			Title: "Machines", Lines: c.Machines.Lines(),
 			Guard: func(context.Context) error { return refusal(facts.newest()) },
 			Run: func(ctx context.Context) error {
 				root, err := c.VMs.WithCertificate(ctx)
@@ -111,22 +114,23 @@ func recording(facts *timeline, id string, effect func(Facts) Facts) syncplan.Mi
 // beforeChanges is the upgrade as a sync runs it, with other changes after it or alone.
 func (k Kubernetes) beforeChanges(f Facts, changes bool) syncplan.Step {
 	name, version, out := k.cluster.Name, k.run.Version, k.run.Out
-	first, then, now := "", "", ""
+	now := ""
 	// none ends what is said of a run that stops, where there are changes to leave.
 	none := ""
 	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
 	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", name, name)
 	k.Again = "Run " + wayOn
 	if changes {
-		first, then, now = " first", ", and then make this plan's changes", ": now the plan's changes"
+		now = ": now the plan's changes"
 		none = ", and none of the plan's changes are made"
 		k.Again = "none of the plan's changes are made. " + k.Again
 	}
 	k.Kept = "no version changed" + none
 	k.FailedDry = f.heldFix()
 	return syncplan.Step{
+		Title: kubernetesTitle(f),
 		Preview: func(ctx context.Context) error {
-			fmt.Fprintf(out, "would upgrade %s from Kubernetes %s to %s%s, one component and one node at a time%s\n", name, f.From(), f.File, first, then)
+			fmt.Fprintf(k.run.ErrOut, "waiting for talosctl's dry run, which pulls the images of Kubernetes %s to every node of %s\n", f.File, name)
 			found, err := k.Preview(ctx)
 			if err != nil && ctx.Err() == nil {
 				k.nameUnfiled(found)
