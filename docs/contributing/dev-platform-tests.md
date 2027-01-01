@@ -293,7 +293,7 @@ The snapshot holds the cluster's Secrets. It stays in the run's copy of the proj
 
 ### The `lost-scheduled` stage
 
-`tests/e2e/run lost-scheduled` shows that a lost cluster comes back from a snapshot its own schedule put in the bucket. It runs `cluster`, turns the schedule on as [`schedule`](#the-schedule-stage) does, waits for a snapshot, and destroys the small cluster's only control plane as [`lost`](#the-lost-stage) does. It then downloads the newest snapshot, and brings the control plane back from that file by the commands of the same pages. Use it for a change to `talos-backup`, to Talos, or to the snapshot commands. It needs what `cluster` needs. Allow about TIME minutes.
+`tests/e2e/run lost-scheduled` shows that a lost cluster comes back from a snapshot its own schedule put in the bucket. It runs `cluster`, turns the schedule on as [`schedule`](#the-schedule-stage) does, waits for a snapshot, and destroys the small cluster's only control plane as [`lost`](#the-lost-stage) does. It then downloads the newest snapshot, and brings the control plane back from that file by the commands of the same pages. Use it for a change to `talos-backup`, to Talos, or to the snapshot commands. It needs what `cluster` needs. Allow about 45 minutes: the cluster stage takes about 30, the rest about 15.
 
 After the recovery it judges what `lost` does, but for the volume claim. Those judgements have their breaks there; these are its own:
 
@@ -307,6 +307,8 @@ It also judges that cert-manager issues a new certificate after the recovery. It
 
 - the post-quantum one is from a run of the job by hand, not by the clock;
 - its key is stated under `etcd.backups.recipients`, and is not an admin's.
+
+A run that came due while the cluster was down starts right after the recovery, and can fail while the pods' network comes back. The stage does not count that as a fault: the next runs have to succeed.
 
 The other cluster is the same project with a new encryption key, which is what `verify` tells clusters apart by. No second cluster runs.
 
