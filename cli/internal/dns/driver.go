@@ -31,6 +31,8 @@ type Driver struct {
 	Name, Version string
 	// Path is the executable's file.
 	Path string
+	// Chosen says that Install chose the version, which the project did not pin.
+	Chosen bool
 
 	protocols, capabilities []string
 

@@ -52,6 +52,9 @@ func (d *Driver) Accepts(ctx context.Context) (Accepted, error) {
 func (d *Driver) describe(ctx context.Context, byHand string) (*adiv1.DescribeResponse, error) {
 	name := Executable(d.Name)
 	if !slices.Contains(d.protocols, describeProtocol) {
+		if d.Chosen {
+			return nil, fmt.Errorf("%s %s is too old to say which credentials it takes, which needs ADI %s. mise gave that version: it holds back releases younger than its minimum release age (`minimum_release_age`). Run this again once the newer release is old enough. Or pin that release now in mise.toml by its full version, all three numbers (%s shows the pin), and run this again. The releases: https://github.com/%s/releases", name, d.Version, describeProtocol, providerByHand, release.Repository)
+		}
 		return nil, fmt.Errorf("%s %s is too old to say which credentials it takes, which needs ADI %s: raise its version in mise.toml, then run `mise lock %s` and `mise install`. For a driver with no such release, make the file by hand: %s", name, d.Version, describeProtocol, name, byHand)
 	}
 	answer, err := d.client.Describe(ctx, &adiv1.DescribeRequest{})
