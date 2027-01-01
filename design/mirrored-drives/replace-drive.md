@@ -54,7 +54,7 @@ It only reads. It prints the drives and arrays, then the first of these that fit
 - `<id>` is a drive of the system array in the host file. It may be gone from the host.
 - **The two ids are two drives.** A host file that names one drive twice is refused, by the look and by `host prove mirror` too.
 - **One and the same good drive covers every array.** Each array is a running RAID 1 of two members, the good drive's is `in_sync`. A refusal says which drive the system is on and which one lacks members.
-- **No array on the system drives is `inactive`.** The look, `--old` (also under the lock, for both drives) and `--new` (for the good drive, and for any other system drive besides `--new`) refuse an `inactive` array with `<array> is not running: it is inactive`.
+- **No array on the system drives is `inactive`.** The look, `--old` (also under the lock, for both drives) and `--new` (for the good drive, also under the lock, and in planning for any other system drive besides `--new`) refuse an `inactive` array with `<array> is not running: it is inactive`.
 - **A resync after an unclean shutdown has ended.** Until then nothing says which drive has the newer data, so `--old` is refused and says how far it is. [How long that is](#with-a-bitmap-and-without) depends on the bitmap.
 - **The good drive can start the host:** what `host prove mirror --degraded <id>` judges, [of the good drive alone](#the-proof). The refusal says that the host wouldn't come up after the swap, and names the procedure's step that writes the boot loader, to be run on the good drive.
 
