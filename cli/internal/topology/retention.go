@@ -38,8 +38,11 @@ func HostSignals() []string {
 // Period reads a period, and refuses one that no store can keep.
 func Period(text string) (time.Duration, error) {
 	d, err := model.ParseDuration(text)
-	if err != nil || time.Duration(d) < shortestPeriod {
-		return 0, fmt.Errorf("%q is none; %s", text, periodRule)
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("%q is not a period; %s", text, periodRule)
+	case time.Duration(d) < shortestPeriod:
+		return 0, fmt.Errorf("%q is too short; %s", text, periodRule)
 	}
 	return time.Duration(d), nil
 }
