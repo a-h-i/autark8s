@@ -502,6 +502,10 @@ elif [[ $scenario == upgrade ]]; then
 elif [[ $scenario == in-use ]]; then
   one=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[0]}")
   three=$(vm_drive_id "${HOST_VM_DATA_SERIALS[2]}") four=$(vm_drive_id "${HOST_VM_DATA_SERIALS[3]}")
+  # The fixture's VMs leave the group vms, which this scenario removes.
+  for file in "$HOST_VM_STATE"/tree-*/topology/clusters/*.yaml; do
+    mise -C "$HOST_VM_TOOLS" exec -- yq -i "(.node_pools[].nodes[] | select(.host == \"$HOST_VM_NAME\")).storage_pool = \"images\"" "$file"
+  done
   declare_groups 2 2
   THREE=$three FOUR=$four in_host_files '.storage.arrays.mirror = {"raid": 1, "drives": [strenv(THREE), strenv(FOUR)]}
     | .storage.volume_groups.old = {"on": "mirror", "encrypted": true}
