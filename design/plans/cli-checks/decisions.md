@@ -24,27 +24,6 @@
 - **Decided (the maintainer, 2027-01-01).**
 - **Why:** the plan sends the VMs of both hosts to one server. Nothing but tests shares one.
 
-## The runner
-
-### Checks run at once within a limit, and one collector prints
-
-- **Decided (the maintainer, 2026-12-31):** reports never overwrite each other, and the other checks go on while a download waits.
-
-### A check that missed an input is `NOT RUN`, and fails the command
-
-- **Decided (the maintainer, 2027-01-01).**
-- **Why:** some checks say `PASS` today without having looked. A run with `--only` that passes today can fail for it.
-
-### No concurrency groups
-
-- **Decided (the maintainer, 2027-01-01):** no two of the 25 checks were found that can't run together. The first such pair would bring them back.
-
-### Inputs on demand, a line as each check ends, and a semaphore
-
-- **Decided (the maintainer, 2027-01-01):** findings follow in name order, and after 10 s without a line the checks still running are named.
-- **Rejected:** `errgroup`. A check that waits for a download would hold a place.
-- **Rejected:** a line for each retry. We can't see the retries inside a tool, and the line after 10 s covers them all.
-
 ## Downloads
 
 ### A download has a time limit, retries a little and ends in a clear error

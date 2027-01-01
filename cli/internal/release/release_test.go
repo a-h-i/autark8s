@@ -5,6 +5,9 @@
 package release_test
 
 import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"testing"
 
@@ -163,5 +166,22 @@ func TestLineBranchIsBuiltFromTheNumbersOfTheTag(t *testing.T) {
 	}
 	if _, err := release.LineBranch("1.2.3"); err == nil {
 		t.Error("accepted a tag without v")
+	}
+}
+
+func TestGitHubIsUnreachableWhenAskingLaterMayHelp(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusServiceUnavailable: true, http.StatusTooManyRequests: true, http.StatusNotFound: false, http.StatusForbidden: false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		_, err := (release.GitHub{API: server.URL}).List()
+		server.Close()
+		if _, silent := errors.AsType[release.Unreachable](err); silent != want {
+			t.Errorf("%d: unreachable is %v, want %v: %v", status, silent, want, err)
+		}
+	}
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	_, err := (release.GitHub{API: closed.URL}).List()
+	if _, silent := errors.AsType[release.Unreachable](err); !silent {
+		t.Errorf("a refused connection is not unreachable: %v", err)
 	}
 }

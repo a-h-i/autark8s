@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
@@ -28,8 +27,8 @@ func TestTopologySchemaListsEveryFailureWithTheNameFirstAndOnce(t *testing.T) {
 		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		results, err := Run(t.Context(), tool.Plain(root), release.GitHub{}, Options{Only: []string{"topology-schema"}})
-		if err != nil || len(results) != 1 || results[0].Passed || results[0].Output != want {
+		results, err := runAll(t.Context(), tool.Plain(root), Options{Only: []string{"topology-schema"}})
+		if err != nil || len(results) != 1 || results[0].Verdict != Fail || results[0].Output != want {
 			t.Errorf("got %+v, %v\nwant %q", results, err, want)
 		}
 	}
@@ -82,8 +81,8 @@ func TestTopologySchemaListsTheFaultsBetweenTheFilesAfterThoseInOne(t *testing.T
 					t.Fatal(err)
 				}
 			}
-			results, err := Run(t.Context(), tool.Plain(root), release.GitHub{}, Options{Only: []string{"topology-schema"}})
-			if err != nil || len(results) != 1 || results[0].Passed != (c.want == "") || results[0].Output != c.want {
+			results, err := runAll(t.Context(), tool.Plain(root), Options{Only: []string{"topology-schema"}})
+			if err != nil || len(results) != 1 || (results[0].Verdict == Pass) != (c.want == "") || results[0].Output != c.want {
 				t.Errorf("got %+v, %v\nwant %q", results, err, c.want)
 			}
 		})
@@ -95,8 +94,8 @@ func TestTopologySchemaRefusesAFolderNamedLikeAHostsFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "topology/hosts/atlas.yaml"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	results, err := Run(t.Context(), tool.Plain(root), release.GitHub{}, Options{Only: []string{"topology-schema"}})
-	if err != nil || len(results) != 1 || results[0].Passed || results[0].Output != "topology/hosts/atlas.yaml: expected a regular file" {
+	results, err := runAll(t.Context(), tool.Plain(root), Options{Only: []string{"topology-schema"}})
+	if err != nil || len(results) != 1 || results[0].Verdict != Fail || results[0].Output != "topology/hosts/atlas.yaml: expected a regular file" {
 		t.Errorf("got %+v, %v", results, err)
 	}
 }
