@@ -4,7 +4,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 - **Needs:**
   - a control plane that answers on its address and whose [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data): a new VM, or one whose etcd data was wiped;
-  - the snapshot's path in the variable `snapshot`, and the plain file beside it, as the caller's page left them;
+  - the snapshot's path in the variable `snapshot`, as the caller's page left it;
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
 - **Leaves:** every control plane an etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
@@ -14,26 +14,18 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 Run every command from the project's root, in the shell the caller's page set up, with `TALOSCONFIG` from `cluster talosconfig`.
 
-For what the commands do, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
+1. **Restore, on one control plane only.** Others join it by themselves; a second restore could start a second cluster. **On Talos 1.14** the command refuses: [recover by hand](#recover-by-hand-on-talos-114) instead, then go on with step 2.
 
-1. **Recover, on one control plane only.** Others join it by themselves; a second recovery could start a second cluster:
-
-   ```sh
-   autark8s cluster snapshot verify <cluster> "${snapshot%.zst.age}" &&
-     talosctl -n <ip> bootstrap --recover-from="${snapshot%.zst.age}"
-   ```
-
-   - Expected: the snapshot is whole, then `talosctl` prints its hash, revision and key count, and no error.
-   - **If `verify` prints the error,** etcd was asked nothing. In a new shell, set `TALOSCONFIG` and `snapshot` again as the caller's page says, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
-   - **Stop if `talosctl` prints an error,** even after the hash: etcd has not taken the snapshot, which is still untried. Don't recover again or wipe. Keep the node and every copy of the snapshot: there are no steps for this yet.
+   The command shows what it will do, and asks. **Answer `y` only when it names your cluster, the control plane at `<ip>` and the snapshot you mean, and prints no warning.** Otherwise answer `n` and stop.
 
    ```sh
-   talosctl -n <ip> service etcd
+   autark8s cluster snapshot restore <cluster> "$snapshot"
    ```
 
-   - Expected: `STATE` is `Running`; repeat the command for a minute or two.
-   - **Stop if `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot. If this is the cluster's only control plane and no other snapshot is left to try, go to [recreating a cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). With several, there are no steps for this yet. On Talos 1.15 `etcd` then stays not registered, and `talosctl -n <ip> get etcdmembershipstatus` says `failed to recover etcd from the snapshot` under `ERROR`.
-   - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
+   - Expected: `etcd of <cluster> runs on` the control plane. Sending the snapshot can take up to 30 minutes on a slow line, then etcd has five to start. Don't interrupt it.
+   - **`nothing was restored` or `nothing changed`:** etcd has no snapshot yet, and yours is untried. If it names the file, or says that the path is empty, set `TALOSCONFIG` and `snapshot` again as in step 1 of the runbook, and run it again. If it says to wait, that a control plane `does not answer`, that `nothing shows whether` it has an etcd, or something about its time or clock, wait a few minutes and run it again. If it still says so, or for anything else, stop. Don't add `--gone` here.
+   - **`etcd refused the snapshot`:** the control plane waits again. Don't wipe. Keep the node and every copy of the snapshot, and run this step once more with the same file, since a fault of the node ends like this too. If it is refused again, run it with another snapshot if you have one. **With none left to try, stop.** The command had checked the file, so the fault is probably the node's: keep the node and every copy, since there are no steps for this yet.
+   - **`The outcome is unknown`:** don't restore again, and don't wipe. Repeat only the commands it prints, which change nothing. Go on once `service etcd` says `Running` and `OK`. If it doesn't, stop, and keep the node and every copy of the snapshot.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
 
@@ -59,34 +51,9 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
 
    - **A worker you dropped with a dead host is still listed,** `NotReady`: the snapshot knows it. Delete it with `kubectl delete node <name>`, once you have checked that `topology/clusters/<cluster>.yaml` no longer names it.
    - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop.** Keep every control plane, its disk and every copy of the snapshot, and don't recover or bootstrap another one: there are no steps for this yet.
+   - **On Talos 1.14,** then [restart the kubelets and Cilium](#restart-the-kubelets-and-cilium-on-talos-114) before step 4.
 
-4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.
-
-   ```sh
-   talosctl -n <worker-ip> service kubelet restart
-   ```
-
-   - Expected: no error. Run it for each worker. Pods on the worker stop and start again.
-
-5. **Restart Cilium.** After the recovery, the worker's Cilium agent has no backend for the API's Service until it restarts. Without this step, the pods that reach the API through that address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
-
-   ```sh
-   kubectl -n kube-system rollout restart daemonset/cilium
-   ```
-
-   - Expected: no error.
-
-   Wait for the rollout:
-
-   ```sh
-   kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
-   ```
-
-   - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
-   - The pods that crashed come back by themselves, after a restart delay of up to five minutes.
-   - A node can turn `NotReady` for a minute meanwhile. Go on once `kubectl get nodes` shows every node `Ready` again.
-
-6. **Check that a new pod starts on each worker.** Nodes `Ready` and old pods running prove nothing here. Run it for one worker at a time, with `<worker>` its node name and any image your cluster can pull:
+4. **Check that a new pod starts on each worker.** Nodes `Ready` and old pods running prove nothing here. Run it for one worker at a time, with `<worker>` its node name and any image your cluster can pull:
 
    ```sh
    probe=$(kubectl -n default create -o name -f - <<'YAML'
@@ -109,9 +76,9 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - Expected: the pod becomes `Ready` within two minutes, and is deleted. It has a name of its own, so no other pod is touched.
-   - **If a command fails, the pod stays for you to look at, and nothing deletes it.** Stop before the next worker. `Pending` alone does not show that the kubelet is at fault: read `kubectl -n default describe "$probe"` for scheduling and image events first, and repeat step 4 only when they point at the node. Delete the pod when you are done.
+   - **If a command fails, the pod stays for you to look at, and nothing deletes it.** Stop before the next worker. `Pending` alone does not show that the kubelet is at fault: read `kubectl -n default describe "$probe"` for scheduling and image events. Delete the pod when you are done. When the events point at the node, there are no steps for this yet.
 
-7. **Inspect the cluster.**
+5. **Inspect the cluster.**
 
    ```sh
    kubectl get nodes
@@ -120,7 +87,60 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    kubectl -n flux-system get kustomizations
    ```
 
+   - Flux's controllers, cert-manager and trust-manager can crash while the API is away. They come back by themselves, within about six minutes of the restore.
    - A Kustomization that says `dependency … is not ready` becomes `True` by itself within a few minutes.
    - What else you find is yours to judge.
 
 If a runbook sent you here, go back to it for its next step.
+
+## Recover by hand, on Talos 1.14
+
+Only for step 1, and only when the nodes run Talos 1.14. If the snapshot's name ends in `.age`, decrypt it first:
+
+```sh
+autark8s cluster snapshot decrypt "$snapshot"
+```
+
+- Expected: the path of the plain snapshot, beside it, which ends in `.snap`.
+- **On an error, stop.** If it says that the plain file `already exists`, keep both files. Copy the encrypted one to an empty folder of your own, set `snapshot` to that copy, and decrypt that.
+
+Then recover, on one control plane only:
+
+```sh
+autark8s cluster snapshot verify <cluster> "${snapshot%.zst.age}" &&
+  talosctl -n <ip> bootstrap --recover-from="${snapshot%.zst.age}"
+```
+
+- Expected: the snapshot is whole, then `talosctl` prints its hash, revision and key count, and no error.
+- **If `verify` prints the error,** etcd was asked nothing. In a new shell, set `TALOSCONFIG` and `snapshot` again as the caller's page says, then repeat this. Never run the second command without the first: without a file it starts an empty etcd.
+- **Stop if `talosctl` prints an error,** even after the hash: etcd has not taken the snapshot, which is still untried. Don't recover again or wipe. Keep the node and every copy of the snapshot: there are no steps for this yet.
+
+```sh
+talosctl -n <ip> service etcd
+```
+
+- Expected: `STATE` is `Running`; repeat the command for a minute or two. Then go back to where you came from.
+- **Stop if `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot, and any other snapshot you have: there are no steps for this yet.
+
+### Restart the kubelets and Cilium, on Talos 1.14
+
+After step 3, before step 4. `talosctl` sends the snapshot with its old revision, so the kubelets and Cilium wait for changes that never reach them, until they restart.
+
+1. **Restart each worker's kubelet:**
+
+   ```sh
+   talosctl -n <worker-ip> service kubelet restart
+   ```
+
+   - Expected: no error. Run it for each worker. Pods on the worker stop and start again.
+
+2. **Restart Cilium,** then wait for the rollout:
+
+   ```sh
+   kubectl -n kube-system rollout restart daemonset/cilium &&
+     kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+   ```
+
+   - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
+   - Pods that crashed with `no route to host` come back by themselves, after a restart delay of up to five minutes.
+   - A node can turn `NotReady` for a minute meanwhile. Go on once `kubectl get nodes` shows every node `Ready` again.

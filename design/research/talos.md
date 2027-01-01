@@ -135,7 +135,11 @@ Checked 2026-12-17 and 2026-12-18. Tried with Talos v1.14.7 and Kubernetes v1.37
 
 Observed in runs of the recovery stages ([dev-platform-tests.md](../../docs/contributing/dev-platform-tests.md)) unless a bullet says otherwise. The runs before 2026-12-25 were on Talos 1.14, the later ones on 1.15.0.
 
-- **`talosctl bootstrap --recover-from=""` starts an empty etcd:** an empty path counts as no snapshot. V (code): `talosctl` v1.15.0
+- **`talosctl bootstrap --recover-from=""` starts an empty etcd:** an empty path counts as no snapshot. V (code): https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/talos/bootstrap.go
+- **`--recover-from` says little about the outcome.** It prints the file's hash, revision and key count before the upload, not whose snapshot it is, and exits 0 for a file that etcd refuses. With one changed byte, only `talosctl get etcdmembershipstatus` said `expected sha256 …, got …`. V: the same code, and observed
+- **A refusal stays in `etcdmembershipstatus` until etcd is started again,** so a look right after a second try can read the first one's error. V (code): https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/etcd/membership.go
+- **A bootstrap is guarded only by the node it is sent to.** That node refuses when it is not a control plane, is not in time or has data, and asks nothing about the others. V (code): v1.15.0
+- **Talos 1.14 has no `etcdmembershipstatus`,** and leaves the data of a refused file in place. V (code): https://github.com/siderolabs/talos/blob/v1.14.9/internal/app/machined/pkg/system/services/etcd.go
 - **An etcd whose file is broken says `Waiting`,** with `going to restart forever`, and tries again every few seconds. No run has seen `Failed`. V: observed
 - **An etcd that refused a snapshot looks like one without data:** `joining`, with the refusal under `ERROR`. Wiping etcd's data clears it, as it clears a broken file. V: observed
 - **Without quorum, `service etcd` goes on saying healthy for a while.** `etcd status`, which then names no leader, is the check to trust. V: observed
@@ -144,3 +148,13 @@ Observed in runs of the recovery stages ([dev-platform-tests.md](../../docs/cont
 - **A worker does not register with a new, empty cluster by itself.** Restarting its kubelet does it, without a reset, because the cluster's CAs are the same. V: observed
 - **With a dead host's address in the API's name,** `kubectl` waits 10 seconds for each such address on every call. `talosctl` doesn't. V: observed
 - **Clusters made from one secrets bundle share a cluster ID,** so the public discovery service lists the nodes of one as members of the other. V: observed
+
+## etcd's revision after a restore
+
+Tried on 2026-12-30 and 2026-12-31 with Talos 1.15.0, Kubernetes 1.37.4 and etcd 3.7.5.
+
+- **A restore puts the revision back, and Talos does not raise it.** It has no option for etcd's remedy, `--bump-revision` with `--mark-compacted`. V (code): https://github.com/siderolabs/talos/blob/v1.15.0/internal/pkg/etcd/snapshot.go
+- **A client that kept running then misses events without an error,** because the API server drops every event up to the revision the client last saw. After a plain restore, with nothing restarted, Cilium had no backend for the API, a new pod on the worker stayed `Pending` once about 8,500 revisions were lost, and Flux and cert-manager were down. V: [observed](https://github.com/a-h-i/autark8s/issues/1027#issuecomment-8230775151)
+- **With the revision raised by 1,000,000,000, all of them recovered by themselves.** The same raised file, restored once more, failed as a plain one does: each restore has to end above the one before. V: observed in the same runs
+- **Talos takes a raised file without `--recover-skip-hash-check`** once a new SHA-256 is put at its end. V: observed
+- **The time in milliseconds works as a revision.** It is about 1.8 × 10¹², below the 2⁵³ that JSON numbers hold exactly. An API server served, changed and watched objects at it, and a watch from before the raise got `410`, `too old resource version`, which makes a client read everything again. V: observed with etcd and the API server as plain processes, then on clusters with one and three control planes ([the runs](https://github.com/a-h-i/autark8s/issues/2163))

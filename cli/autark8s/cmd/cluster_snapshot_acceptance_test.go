@@ -170,34 +170,8 @@ func TestAnInterruptedTakeFailsAndLeavesNoFile(t *testing.T) {
 : >'`+saving+`'
 exec sleep 60
 `)
-			cmd, here, said := p.process(t.Context(), t, "take", "small")
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			ended := make(chan error, 1)
-			go func() { ended <- cmd.Wait() }()
-			for reached := false; !reached; {
-				select {
-				case <-ended:
-					t.Fatalf("take ended before it asked for a snapshot:\n%s", said)
-				case <-time.After(10 * time.Millisecond):
-					_, err := os.Stat(saving)
-					reached = err == nil
-				}
-			}
-			// A terminal's signals reach every process of the group, and a kill reaches one.
-			target := -cmd.Process.Pid
-			if signal == syscall.SIGTERM {
-				target = cmd.Process.Pid
-			}
-			if err := syscall.Kill(target, signal); err != nil {
-				t.Fatal(err)
-			}
-			if err := <-ended; err == nil {
-				t.Error("an interrupted take succeeded")
-			}
-			saysOneOf(t, withoutFolders(t, said.String()), "interrupt")
+			here, said := p.interrupted(t, signal, saving, "take", "small")
+			saysOneOf(t, said, "interrupt")
 			folderHolds(t, here)
 			p.leavesNoCopy(t)
 		})

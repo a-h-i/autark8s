@@ -427,7 +427,7 @@ EVENTS                [Waiting]: Error running Containerd(etcd), going to restar
   : >ran
   echo /project/small.snap.zst.age >"$E2E_WORK/snapshot"
   run e2e_survivor_recover
-  rg -F 'talosctl -n 10.32.1.12 bootstrap --recover-from="${snapshot%.zst.age}"' ran
+  rg -F 'autark8s cluster snapshot restore small "$snapshot" --gone small-cp-1 --gone small-cp-3 --apply' ran
   e2e_lost_stage
   [ "$(rg -x 'lost-(left|restore|sync-apply|recover|join)' steps | paste -sd' ')" = "lost-left lost-restore lost-sync-apply lost-recover lost-join" ]
 }
@@ -449,32 +449,30 @@ recovery_tools() {
   echo "$E2E_PROJECT/small-1.snap.zst.age" >"$E2E_WORK/snapshot"
 }
 
-@test "the pages' wipe and recovery run on the plain snapshot, and not when its check fails" {
+@test "the pages' wipe runs once the snapshot has passed its check again, and the recovery names the lost control planes" {
   recovery_tools
-  local plain=$E2E_PROJECT/small-1.snap
+  local snapshot=$E2E_PROJECT/small-1.snap.zst.age
   e2e_wipe_etcd 10.32.1.10
-  e2e_bootstrap_snapshot 10.32.1.10
-  [ "$(<"$ASKED")" = "autark8s cluster snapshot verify small $plain
+  e2e_restore_snapshot_beside
+  e2e_restore_snapshot_beside small-cp-1 small-cp-3
+  [ "$(<"$ASKED")" = "autark8s cluster snapshot verify small $snapshot
 talosctl -n 10.32.1.10 reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL
-autark8s cluster snapshot verify small $plain
-talosctl -n 10.32.1.10 bootstrap --recover-from=$plain" ]
-  echo "$plain" >"$REFUSED"
+autark8s cluster snapshot restore small $snapshot --apply
+autark8s cluster snapshot restore small $snapshot --gone small-cp-1 --gone small-cp-3 --apply" ]
+  echo "$snapshot" >"$REFUSED"
   : >"$ASKED"
   run ! e2e_wipe_etcd 10.32.1.10
-  run ! e2e_bootstrap_snapshot 10.32.1.10
   echo >"$E2E_WORK/snapshot"
   run ! e2e_wipe_etcd 10.32.1.10
-  run ! e2e_bootstrap_snapshot 10.32.1.10
   run ! rg talosctl "$ASKED"
 }
 
-@test "a refused snapshot stops the stage before it is decrypted" {
+@test "a refused snapshot stops the stage" {
   recovery_tools
   cp "$E2E_WORK/snapshot" "$REFUSED"
   run e2e_check_snapshot down
   [ "$status" -eq 1 ]
   [[ "$output" == *"FAIL down: the snapshot is missing or refused"* ]]
-  run ! rg decrypt "$ASKED"
 }
 
 @test "a snapshot counts only when the command names a file that is there, and says so of a control plane without a leader" {
