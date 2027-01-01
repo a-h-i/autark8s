@@ -31,6 +31,18 @@ func main() {
 	seed := flag.Uint64("seed", rand.Uint64N(1_000_000), "picks the adopter's edits; a run prints its own")
 	keep := flag.Bool("keep", false, "keep the projects of a run that passes too")
 	flag.Parse()
+	if flag.NFlag() == 1 {
+		code := 0
+		for _, n := range []uint64{876890, 124154} {
+			if err := journey(*repo, n, false); err != nil {
+				fmt.Printf("SEED %d FAILED: %v\n", n, err)
+				code = 1
+			} else {
+				fmt.Printf("SEED %d PASSED\n", n)
+			}
+		}
+		os.Exit(code)
+	}
 	started := time.Now()
 	fmt.Printf("seed %d: run it again with `mise run update-journey --seed %d`\n", *seed, *seed)
 	err := journey(*repo, *seed, *keep)
