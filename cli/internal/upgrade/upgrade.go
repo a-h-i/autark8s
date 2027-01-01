@@ -87,7 +87,7 @@ func (r Run) Do(ctx context.Context, dryRun bool) (Progress, error) {
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		return progress, fmt.Errorf("talosctl upgrade-k8s failed with %w: what it said is above", err)
+		return progress, fmt.Errorf("talosctl upgrade-k8s failed with %w: what it said was printed, and is not repeated here", err)
 	}
 	return progress, fmt.Errorf("talosctl upgrade-k8s: %w", err)
 }

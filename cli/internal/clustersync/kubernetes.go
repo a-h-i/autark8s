@@ -35,6 +35,8 @@ type Kubernetes struct {
 	Quiet bool
 	// Docs is the website's documentation for this CLI.
 	Docs string
+	// Checked, when not nil, gets what each check read.
+	Checked func(Checked)
 
 	cluster topology.Cluster
 	run     upgrade.Run
@@ -71,14 +73,14 @@ func (k Kubernetes) Preview(ctx context.Context) (upgrade.State, error) {
 	}
 	if err != nil {
 		stopped := k.stopped("the dry run", shown, err, k.Kept)
-		found := k.run.Check(ctx, k.cluster, k.dir)
+		found := k.check(ctx, nil)
 		k.sayStopped(found)
 		if k.FailedDry != "" && ctx.Err() == nil {
 			fmt.Fprintln(k.run.ErrOut, k.FailedDry)
 		}
 		return found, stopped
 	}
-	found := k.run.Check(ctx, k.cluster, k.dir)
+	found := k.check(ctx, nil)
 	if ctx.Err() != nil {
 		return found, fmt.Errorf("%w; %s", ctx.Err(), k.Kept)
 	}
@@ -99,8 +101,9 @@ func (k Kubernetes) Run(ctx context.Context) error {
 		return nil
 	}
 	stopped := k.stopped("the upgrade", done, err, "")
-	k.listDone(done)
-	after := k.run.Check(ctx, k.cluster, k.dir)
+	finished := k.finished(done)
+	k.listFinished(finished)
+	after := k.check(ctx, finished)
 	k.sayStopped(after)
 	k.carryOn(done, after.Fault())
 	return stopped
@@ -108,7 +111,7 @@ func (k Kubernetes) Run(ctx context.Context) error {
 
 // LeftBehind checks the cluster after an upgrade, and says whether a kubelet is on another version.
 func (k Kubernetes) LeftBehind(ctx context.Context) bool {
-	after := k.run.Check(ctx, k.cluster, k.dir)
+	after := k.check(ctx, nil)
 	after.Wanted = k.run.Version
 	k.say(after)
 	if after.Behind() {
@@ -187,25 +190,52 @@ func (k Kubernetes) node(address string) string {
 	return address
 }
 
-// listDone lists every node with what this run finished on it.
-func (k Kubernetes) listDone(p upgrade.Progress) {
-	out := k.run.ErrOut
-	var addresses []string
+// Checked is what a check of an upgrade read, and after an upgrade that stopped, what that run had finished on each node.
+type Checked struct {
+	Health   upgrade.State
+	Finished []Finished
+}
+
+// Finished are the components that an upgrade finished on a node. One that is not in the cluster's file has no name.
+type Finished struct {
+	Name, Address string
+	Components    []string
+}
+
+// check reads the health of etcd and the nodes, and tells Checked of it.
+func (k Kubernetes) check(ctx context.Context, finished []Finished) upgrade.State {
+	found := k.run.Check(ctx, k.cluster, k.dir)
+	if k.Checked != nil {
+		k.Checked(Checked{found, finished})
+	}
+	return found
+}
+
+// finished is every node of the cluster's file with what this run finished on it, then any other node that talosctl named.
+func (k Kubernetes) finished(p upgrade.Progress) []Finished {
+	var all []Finished
 	for _, n := range k.cluster.Nodes {
-		addresses = append(addresses, k.cluster.Address(n))
+		address := k.cluster.Address(n)
+		all = append(all, Finished{n.Name, address, p.Done(address)})
 	}
 	for _, a := range p.Addresses() {
-		if !slices.Contains(addresses, a) {
-			addresses = append(addresses, a)
+		if !slices.ContainsFunc(all, func(f Finished) bool { return f.Address == a }) {
+			all = append(all, Finished{"", a, p.Done(a)})
 		}
 	}
+	return all
+}
+
+// listFinished prints what this run finished on each node.
+func (k Kubernetes) listFinished(all []Finished) {
+	out := k.run.ErrOut
 	fmt.Fprintln(out, "this run finished, on each node:")
-	for _, a := range addresses {
-		done := strings.Join(p.Done(a), ", ")
+	for _, f := range all {
+		done := strings.Join(f.Components, ", ")
 		if done == "" {
 			done = "nothing"
 		}
-		fmt.Fprintf(out, "  %s: %s\n", k.node(a), done)
+		fmt.Fprintf(out, "  %s: %s\n", k.node(f.Address), done)
 	}
 }
 

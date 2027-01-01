@@ -23,6 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/clustersync"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
 // What may enter a trace is listed here: what is not on a list is replaced.
@@ -91,7 +92,7 @@ func operations() []string {
 
 // value is an argument that is an address, a version, a field's name or a path that may be shown.
 func (t *Trace) value(arg string) string {
-	if addr, err := netip.ParseAddr(arg); err == nil && addr.Zone() == "" || version.MatchString(arg) {
+	if isAddress(arg) || version.MatchString(arg) {
 		return arg
 	}
 	if keyPath.MatchString(arg) {
@@ -102,6 +103,11 @@ func (t *Trace) value(arg string) string {
 		return notShown
 	}
 	return t.path(arg)
+}
+
+func isAddress(text string) bool {
+	address, err := netip.ParseAddr(text)
+	return err == nil && address.Zone() == ""
 }
 
 // path is a path in one of the project's folders, from its root, or the name of a file of sync's own.
@@ -260,6 +266,69 @@ func nodes(f clustersync.Facts) []string {
 			line += fmt.Sprintf(", API server %s, controller manager %s, scheduler %s", n.APIServer, n.ControllerManager, n.Scheduler)
 		}
 		lines = append(lines, line)
+	}
+	return lines
+}
+
+// node is a node by the name that the cluster's file has for it, which is empty for another.
+func node(name, address string) string {
+	if name == "" {
+		name = "a node that is not in the cluster's file"
+	}
+	if !isAddress(address) {
+		address = notShown
+	} else {
+		address = "(" + address + ")"
+	}
+	return name + " " + address
+}
+
+// health is what a check of an upgrade read. What the tools printed for it enters as an address, a version, or a word of ours.
+func (t *Trace) health(s upgrade.State) []string {
+	var lines []string
+	for _, c := range s.ControlPlanes {
+		etcd := "not healthy"
+		if c.Etcd.Err != nil {
+			etcd = "not read: " + t.words(c.Etcd.Err)
+		} else if c.Etcd.Healthy {
+			etcd = "healthy"
+		}
+		lines = append(lines, "etcd on "+node(c.Name, c.Address)+": "+etcd)
+	}
+	if s.NodesErr != nil {
+		lines = append(lines, "the nodes are not read: "+t.words(s.NodesErr))
+	}
+	for _, n := range s.Nodes {
+		name, ready, kubelet := n.Name, "Ready", n.Kubelet
+		if n.Unfiled {
+			name = ""
+		}
+		if !n.Ready {
+			ready = "not Ready"
+		}
+		if !version.MatchString(kubelet) {
+			kubelet = notShown
+		}
+		lines = append(lines, node(name, n.Address)+": "+ready+", kubelet "+kubelet)
+	}
+	return lines
+}
+
+// finished is what an upgrade that stopped had finished on each node, of the components that an upgrade updates.
+func finished(all []clustersync.Finished) []string {
+	var lines []string
+	for _, f := range all {
+		var done []string
+		for _, c := range f.Components {
+			if !slices.Contains(upgrade.Components, c) {
+				c = notShown
+			}
+			done = append(done, c)
+		}
+		if len(done) == 0 {
+			done = []string{"nothing"}
+		}
+		lines = append(lines, node(f.Name, f.Address)+": "+strings.Join(done, ", "))
 	}
 	return lines
 }

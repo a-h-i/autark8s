@@ -7,6 +7,7 @@
 package synctrace
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -39,7 +40,10 @@ func Create(path, version string) (*Trace, error) {
 	}
 	t := &Trace{file: file}
 	t.write(fmt.Sprintf("autark8s %s, cluster sync, %s, times in UTC\n", version, time.Now().UTC().Format(time.DateOnly)))
-	return t, t.fault
+	if t.fault != nil {
+		return nil, errors.Join(t.fault, file.Close(), os.Remove(path))
+	}
+	return t, nil
 }
 
 // Project says which project's cluster is synced.
@@ -92,6 +96,20 @@ func (t *Trace) Read(f clustersync.Facts) { t.add("read:", known(f)...) }
 // Upgraded records the facts as a finished upgrade leaves them.
 func (t *Trace) Upgraded(f clustersync.Facts) {
 	t.add("worked out after the upgrade, not read again:", nodes(f)...)
+}
+
+// Checked records the health that an upgrade's check read, and what an upgrade that stopped had finished.
+func (t *Trace) Checked(c clustersync.Checked) {
+	if t == nil {
+		return
+	}
+	if len(c.Finished) > 0 {
+		t.add("the upgrade had finished, on each node:", finished(c.Finished)...)
+	}
+	// A check that was cut off read nothing.
+	if c.Health.Cluster != "" {
+		t.add("health of etcd and the nodes:", t.health(c.Health)...)
+	}
 }
 
 // Planned records the list that the operator sees.

@@ -36,7 +36,7 @@ const (
 	dryOnly      = "dry run: " + unchanged + "; pass --apply to make the change\n"
 	upgradedLine = "upgraded small to Kubernetes v1.37.4: run `autark8s cluster sync small` next\n"
 	againFixed   = "run `autark8s cluster upgrade small` again once that is fixed: it carries on from there\n"
-	talosFailed  = "talosctl upgrade-k8s failed with exit status 1: what it said is above"
+	talosFailed  = "talosctl upgrade-k8s failed with exit status 1: what it said was printed, and is not repeated here"
 )
 
 func testdata(t *testing.T, name string) string {

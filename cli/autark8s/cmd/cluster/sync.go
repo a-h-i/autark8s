@@ -6,6 +6,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -39,6 +40,49 @@ import (
 func syncCommand() *cobra.Command {
 	var check, filesOnly, verbose bool
 	var traceFile string
+	run := func(cmd *cobra.Command, args []string, trace *synctrace.Trace) error {
+		cluster, err := clusterName(cmd, args)
+		if err != nil {
+			return err
+		}
+		root, err := flags.ProjectRoot(cmd)
+		if err != nil {
+			return err
+		}
+		trace.Project(root, cluster)
+		p := model.Open(root)
+		used, err := resolve(p, cluster)
+		if err != nil {
+			return err
+		}
+		env, err := tool.Watched(root, trace.Watch())
+		if err != nil {
+			return err
+		}
+		c, err := dns.For(cmd.Context(), env, used)
+		if err != nil {
+			return err
+		}
+		if check {
+			files, err := entail.For(used, c.Bridge())
+			if err != nil {
+				return err
+			}
+			warn(cmd, p)
+			nameStack(cmd, files)
+			return checkFiles(cluster, files)
+		}
+		files, err := entail.ForSync(cmd.Context(), env, used, c.Bridge())
+		if err != nil {
+			return err
+		}
+		warn(cmd, p)
+		if filesOnly {
+			return writeFiles(cmd, env, cluster, files, c.Unstated())
+		}
+		s := sync{cmd: cmd, env: env, cluster: cluster, topology: used.Cluster, files: files, dns: c, verbose: verbose, trace: trace}
+		return s.run()
+	}
 	cmd := &cobra.Command{
 		Use:   "sync <cluster>",
 		Short: "Bring a cluster in line with its topology",
@@ -58,7 +102,7 @@ func syncCommand() *cobra.Command {
 			"Then shows one numbered list of what it will do to these files, the cluster's DNS, its Kubernetes version and its machines, in the order it does it. What is deleted is written `DELETE`, a node that restarts `RESTART`, a VM that is not running and would run again `START`, " +
 			"and a change sync has no words for has its address in OpenTofu. What can cost data follows the list, just above the question. " +
 			"`--verbose` first shows the name of each file, each DNS change, OpenTofu's whole plan and `talosctl`'s dry run; without it, OpenTofu's plan and the dry run are shown only when they fail.\n\n" +
-			"`--trace <file>` records the run in a new file, to find out later what happened or to send to someone who helps: what sync read, the list, your answer, how each step ended, and each command with its arguments, its exit code and how long it took. " +
+			"`--trace <file>` records the run in a new file, to find out later what happened or to send to someone who helps: what sync read, the health of etcd and the nodes around an upgrade, the list, your answer, how each step ended, and each command with its arguments, its exit code and how long it took. " +
 			"It is made to hold no secret: what a tool printed is left out, also where an error quotes it, and an argument that sync does not know as harmless is replaced. It does name hosts, addresses, domains and your own resources, so only you can read the file, and read it before you send it. It is written as the run goes, so a sync that is killed leaves what it had. Keep it out of git.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
 			"The zone of the domain, `dns.infra.zone`, is made at `dns.infra.provider` and delegated from `dns.infra.parent` first, when that is set and the provider's driver can make zones; otherwise it is yours to make, and sync stops before it changes anything while it is missing. " +
@@ -79,62 +123,14 @@ func syncCommand() *cobra.Command {
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
 			"`--check` needs no age key, so it does not see an ingest's list that is behind. `--files-only` needs one only to add a provider's key to TSIG files that exist, to copy one TSIG file's key into the other, or to fill in a credential file with empty values; without one it leaves the ingest's list to an admin's `autark8s cluster sync <ingest>`, and says so when it made a password.",
-		Example:           "  autark8s cluster sync ci\n  autark8s cluster sync ci --verbose\n  autark8s cluster sync ci --apply --trace sync.trace\n  autark8s cluster sync ci --check",
+		Example:           "  autark8s cluster sync ci\n  autark8s cluster sync ci --verbose\n  autark8s cluster sync ci --apply --trace ~/ci-sync.trace\n  autark8s cluster sync ci --check",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
-		RunE: func(cmd *cobra.Command, args []string) (err error) {
-			var trace *synctrace.Trace
-			if cmd.Flags().Changed("trace") {
-				if trace, err = startTrace(cmd, homepath.Expand(traceFile)); err != nil {
-					return err
-				}
-				defer func() {
-					if fault := trace.End(err); fault != nil {
-						fmt.Fprintf(cmd.ErrOrStderr(), "the trace is not whole: %v\n", fault)
-					}
-				}()
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("trace") {
+				return run(cmd, args, nil)
 			}
-			cluster, err := clusterName(cmd, args)
-			if err != nil {
-				return err
-			}
-			root, err := flags.ProjectRoot(cmd)
-			if err != nil {
-				return err
-			}
-			trace.Project(root, cluster)
-			p := model.Open(root)
-			used, err := resolve(p, cluster)
-			if err != nil {
-				return err
-			}
-			env, err := tool.Watched(root, trace.Watch())
-			if err != nil {
-				return err
-			}
-			c, err := dns.For(cmd.Context(), env, used)
-			if err != nil {
-				return err
-			}
-			if check {
-				files, err := entail.For(used, c.Bridge())
-				if err != nil {
-					return err
-				}
-				warn(cmd, p)
-				nameStack(cmd, files)
-				return checkFiles(cluster, files)
-			}
-			files, err := entail.ForSync(cmd.Context(), env, used, c.Bridge())
-			if err != nil {
-				return err
-			}
-			warn(cmd, p)
-			if filesOnly {
-				return writeFiles(cmd, env, cluster, files, c.Unstated())
-			}
-			s := sync{cmd: cmd, env: env, cluster: cluster, topology: used.Cluster, files: files, dns: c, verbose: verbose, trace: trace}
-			return s.run()
+			return traced(cmd, homepath.Expand(traceFile), func(trace *synctrace.Trace) error { return run(cmd, args, trace) })
 		},
 	}
 	interact.AddApply(cmd)
@@ -148,14 +144,21 @@ func syncCommand() *cobra.Command {
 	return cmd
 }
 
-// startTrace makes the trace's file and says what it will hold.
-func startTrace(cmd *cobra.Command, path string) (*synctrace.Trace, error) {
+// traced runs the sync with a trace in a new file at path, which ends with how the sync ended, a crash included.
+func traced(cmd *cobra.Command, path string, run func(*synctrace.Trace) error) error {
 	trace, err := synctrace.Create(path, cmd.Root().Version)
 	if err != nil {
-		return nil, fmt.Errorf("--trace: %w", err)
+		return fmt.Errorf("--trace: %w", err)
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "recording this sync in %s: what tools print is left out, but it names hosts, addresses and domains: read it before you send it\n", printable.Text(path))
-	return trace, nil
+	ended := errors.New("the sync crashed")
+	defer func() {
+		if fault := trace.End(ended); fault != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "the trace is not whole: %v\n", fault)
+		}
+	}()
+	ended = run(trace)
+	return ended
 }
 
 // resolve is the cluster with all it refers to.
@@ -412,6 +415,7 @@ func (s sync) run() error {
 			return err
 		}
 		changes.Kubernetes.Quiet = !s.verbose
+		changes.Kubernetes.Checked = s.trace.Checked
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, s.topology.KubernetesVersion)
 		if len(steps) > 1 {
 			question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, s.topology.KubernetesVersion)

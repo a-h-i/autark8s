@@ -6,7 +6,9 @@ package cmd
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,16 +108,76 @@ func TestATraceTellsWhatASyncReadPlannedAndRan(t *testing.T) {
 func TestATraceSaysWhyAStepFailedAndWhatWasNotStarted(t *testing.T) {
 	p, _ := everythingProject(t)
 	p.cluster().replay(t, "upgrade", "interrupted-at-a-kubelet")
+	p.cluster().unhealthyEtcd(t, "10.32.1.12")
+	p.cluster().notReady(t, "small-worker-1")
 	trace, _, err := p.traced(t, "--apply")
 	if err == nil {
 		t.Fatal("it passed")
 	}
+	health := []string{at + `health of etcd and the nodes:$`,
+		`^    etcd on small-cp-1 \(10\.32\.1\.10\): healthy$`,
+		`^    etcd on small-cp-2 \(10\.32\.1\.12\): not healthy$`,
+		`^    etcd on small-cp-3 \(10\.32\.1\.13\): healthy$`,
+		`^    small-cp-1 \(10\.32\.1\.10\): Ready, kubelet v1\.\d+\.\d+$`,
+		`^    small-worker-1 \(10\.32\.1\.11\): not Ready, kubelet v1\.\d+\.\d+$`}
+	inOrder(t, trace, slices.Concat(health, []string{
+		at + `plan:$`,
+		at + `command \d+: talosctl .* upgrade-k8s --nodes 127\.0\.0\.1 --to v1\.37\.4$`,
+		at + `command \d+ ended: exit status 1, after `,
+		at + `the upgrade had finished, on each node:$`,
+		`^    small-cp-1 \(10\.32\.1\.10\): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet$`,
+		`^    small-worker-1 \(10\.32\.1\.11\): nothing$`,
+	}, health)...)
 	inOrder(t, trace,
-		at+`command \d+: talosctl .* upgrade-k8s --nodes 127\.0\.0\.1 --to v1\.37\.4$`,
-		at+`command \d+ ended: exit status 1, after `,
 		at+`step kubernetes: failed: talosctl upgrade-k8s failed with exit status 1`,
 		at+`step dns: held$`, at+`step files: held$`, at+`step vms: held$`,
 		at+`sync ended: talosctl upgrade-k8s failed with exit status 1`)
+}
+
+// A sync that crashes does not say that it ended well, nor what it crashed with, which can hold data.
+func TestATraceSaysThatASyncCrashed(t *testing.T) {
+	p, _ := everythingProject(t)
+	file := filepath.Join(t.TempDir(), "sync.trace")
+	cmd := NewWith("test", nil)
+	cmd.SetOut(crashing{})
+	cmd.SetErr(io.Discard)
+	cmd.SetIn(noTerminal())
+	cmd.SetArgs([]string{"--project", p.root, "cluster", "sync", "ci", "--trace", file})
+	var crash any
+	func() {
+		defer func() { crash = recover() }()
+		_ = cmd.ExecuteContext(t.Context())
+	}()
+	if crash != any(crashing{}) {
+		t.Fatalf("the crash does not go on: %v", crash)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inOrder(t, string(raw), at+`cluster ci$`, at+`sync ended: the sync crashed$`)
+	if strings.Contains(string(raw), "ended well") || strings.Contains(string(raw), "s3cret") {
+		t.Errorf("the trace is\n%s", raw)
+	}
+}
+
+// crashing is an output that panics with itself on the first write.
+type crashing struct{}
+
+func (c crashing) Write([]byte) (int, error) { panic(c) }
+func (crashing) String() string              { return "s3cret" }
+
+// A file that could not be begun is not left in the way of the next try.
+func TestATraceThatCannotBeBegunLeavesNoFile(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	file := filepath.Join(t.TempDir(), "sync.trace")
+	out, err := exec.Command("sh", "-c", "ulimit -f 0; exec \"$@\" 2>&1 | cat", "sh", builtCLI(t), "--project", p.root, "cluster", "sync", "ci", "--trace", file).Output()
+	if err != nil || !strings.Contains(string(out), "--trace: write "+file+": file too large") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if _, err := os.Lstat(file); !os.IsNotExist(err) {
+		t.Errorf("it left the file: %v", err)
+	}
 }
 
 // Scenario 6, a sync that fails before it has a plan: what it knew by then is there, and nobody is said to have answered.
@@ -353,7 +415,43 @@ exec `+tofu+` "$@"
 	for _, name := range []string{"dry", "upgrade"} {
 		u.script(t, name, "echo '"+secret("what talosctl prints in "+name)+"'\necho '"+secret("what talosctl says in "+name)+"' >&2\n"+p.stubbed(t, name))
 	}
+	services := strings.Replace(testdata(t, "talosctl-get-services.yaml"), "id: apid", "id: "+secret("a service that the health check reads"), 1)
+	u.etcd(t, "10.32.1.12", u.output(t, "services.out", services, 1)+"echo '"+secret("what talosctl says of a service")+"' >&2\n")
+	u.etcd(t, "10.32.1.13", "echo '"+secret("what a failing health check prints")+"' | tee /dev/stderr\nexit 1\n")
+	u.nodes(t, withAnotherNode(t, secret("the name of a node that is not in the file"), secret("its address")))
 	return p, known
+}
+
+// withAnotherNode is the list of nodes that kubectl prints with one more, like the first but for its name and address.
+func withAnotherNode(t *testing.T, name, address string) string {
+	t.Helper()
+	var list map[string]any
+	if err := json.Unmarshal([]byte(testdata(t, "kubectl-get-nodes.json")), &list); err != nil {
+		t.Fatal(err)
+	}
+	items := list["items"].([]any)
+	raw, err := json.Marshal(items[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var another map[string]any
+	if err := json.Unmarshal(raw, &another); err != nil {
+		t.Fatal(err)
+	}
+	another["metadata"].(map[string]any)["name"] = name
+	status := another["status"].(map[string]any)
+	status["addresses"] = []any{map[string]any{"type": "InternalIP", "address": address}}
+	for _, c := range status["conditions"].([]any) {
+		if condition := c.(map[string]any); condition["type"] == "Ready" {
+			condition["status"] = "False"
+		}
+	}
+	list["items"] = append(items, another)
+	out, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 // holdsNone holds that the text has none of the secrets, as they are or in base64.
@@ -368,6 +466,31 @@ func holdsNone(t *testing.T, text string, known map[string]string) {
 	}
 }
 
+// Scenario 7, of an upgrade that stops: what it finished is read from what talosctl prints.
+func TestATraceHoldsNoSecretOfWhatAnUpgradeFinished(t *testing.T) {
+	p, known := secretProject(t)
+	known["a component"], known["a node's address"], known["a kubelet's version"] = "scret-component", "s3cret-address", "v1.37.4-s3cret"
+	u := p.cluster()
+	u.script(t, "upgrade", `echo 'updating "kubelet" to version "1.37.4"'
+echo ' < "10.32.1.11": successfully updated'
+echo ' < "s3cret-address": successfully updated'
+echo 'updating "scret-component" to version "1.37.4"'
+echo ' < "10.32.1.11": successfully updated'
+exit 1
+`)
+	u.nodes(t, strings.Replace(testdata(t, "kubectl-get-nodes.json"), `"v1.37.4"`, `"v1.37.4-s3cret"`, 1))
+	trace, out, err := p.traced(t, "--apply")
+	if err == nil {
+		t.Fatal("it passed")
+	}
+	contains(t, out, "small-worker-1 (10.32.1.11): kubelet, scret-component\n", "  s3cret-address: kubelet\n")
+	inOrder(t, trace, `^    small-cp-1 \(10\.32\.1\.10\): .*Ready, kubelet \(not shown\)$`,
+		at+`the upgrade had finished, on each node:$`,
+		`^    small-worker-1 \(10\.32\.1\.11\): kubelet, \(not shown\)$`,
+		`^    a node that is not in the cluster's file \(not shown\): kubelet$`)
+	holdsNone(t, trace, known)
+}
+
 // Scenario 7.
 func TestATraceHoldsNoSecret(t *testing.T) {
 	t.Run("of a sync that ends well", func(t *testing.T) {
@@ -376,7 +499,9 @@ func TestATraceHoldsNoSecret(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v:\n%s", err, out)
 		}
-		contains(t, out, known["what tofu prints"], known["what talosctl prints in upgrade"])
+		contains(t, out, known["what tofu prints"], known["what talosctl prints in upgrade"], known["the name of a node that is not in the file"])
+		inOrder(t, trace, at+`health of etcd and the nodes:$`, `^    etcd on small-cp-2 .*: healthy$`, `^    etcd on small-cp-3 .*: not read: talosctl failed$`,
+			`^    a node that is not in the cluster's file \(not shown\): not Ready, kubelet v1\.`, at+`plan:$`)
 		inOrder(t, trace, at+`step vms: done$`, at+`sync ended well$`)
 		holdsNone(t, trace, known)
 	})
