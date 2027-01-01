@@ -272,7 +272,10 @@ spec:
           storage_prefix: ruler
         alertmanager_storage:
           storage_prefix: alertmanager
-        # Empty, for a JSON patch to add to.
-        limits: {}
+        # A JSON patch adds to this map and to the overrides. Keep both filled: the API server can store null for an emptied map, which wipes the periods.
+        limits:
+          # The chart's own value, so it changes nothing.
+          max_query_parallelism: 240
     runtimeConfig:
-      overrides: {}
+      overrides:
+        no-tenant: {}
