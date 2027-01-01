@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -109,8 +110,8 @@ func playCommand(v playVerb) *cobra.Command {
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 				hosts, extra = args[:dash], args[dash:]
 			}
-			if limit, given := givenLimit(extra); given {
-				return fmt.Errorf("%s after -- is refused, and nothing ran: name only the hosts to run on, as in `autark8s host %s <host>...`", limit, v.name)
+			if err := checkPlaybookArgs(v.name, extra); err != nil {
+				return err
 			}
 			session := interact.New(cmd)
 			if len(hosts) == 0 && v.neverAsks {
@@ -268,23 +269,21 @@ const playbookValueFlags = "eiltfucTM"
 // playbookNoChange are ansible-playbook's flags that keep it from changing a host.
 var playbookNoChange = []string{"--check", "--syntax-check", "--list-hosts", "--list-tags", "--list-tasks", "--help", "--version"}
 
-// givenLimit finds the first argument that ansible-playbook reads as --limit, bundled (-vl) or shortened (--lim) too.
-func givenLimit(args []string) (limit string, given bool) {
+// playbookLimit matches an argument that ansible-playbook reads as --limit, also shortened (--lim) or behind short flags without a
+// value (-vl).
+var playbookLimit = regexp.MustCompile(`^(--lim(i|it)?(=|$)|-[bhkvCDJK]*l)`)
+
+// checkPlaybookArgs refuses the arguments for ansible-playbook that compete with the command's own limit.
+func checkPlaybookArgs(verb string, args []string) error {
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "--") {
-			name, _, _ := strings.Cut(arg, "=")
-			// Anything shorter could also be --list-hosts, and ansible-playbook refuses it.
-			if strings.HasPrefix(name, "--lim") && strings.HasPrefix("--limit", name) {
-				return name, true
-			}
-			continue
+		if arg == "--" {
+			return errors.New("a second -- is refused, and nothing ran: ansible-playbook would read what follows as playbooks")
 		}
-		flags, bundled := strings.CutPrefix(arg, "-")
-		if end := strings.IndexAny(flags, playbookValueFlags); bundled && end >= 0 && flags[end] == 'l' {
-			return "-l", true
+		if playbookLimit.MatchString(arg) {
+			return fmt.Errorf("%s after -- is refused, and nothing ran: name only the hosts to run on, as in `autark8s host %s <host>...`", arg, verb)
 		}
 	}
-	return "", false
+	return nil
 }
 
 // asksForNoChange says whether the arguments for ansible-playbook keep it from changing a host, bundled (-Cv) or shortened (--che) as

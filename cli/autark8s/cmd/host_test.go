@@ -381,18 +381,25 @@ func TestALimitAfterTheDashesIsRefusedBeforeAnythingRuns(t *testing.T) {
 			t.Errorf("%q: %v", limit, err)
 		}
 	}
+	_, err := runIn(t, noTerminal(), "--project", root, "host", "wipe", "a", "--apply", "--", "--")
+	if err == nil || !strings.Contains(err.Error(), "a second -- is refused") {
+		t.Errorf("a second --: %v", err)
+	}
 	if got := playbookRuns(t, runs); len(got) != 0 {
 		t.Errorf("runs %q", got)
 	}
 }
 
 func TestArgumentsThatOnlyLookLikeALimitGoOn(t *testing.T) {
-	for _, extra := range []string{"-e x=-l", "-ex=-l", "-tl", "-vel=1", "--list-hosts", "--list-tasks", "--extra-vars=x=--limit", "--tags limit"} {
+	for _, extra := range [][]string{
+		{"-e", "x=-l"}, {"-ex=-l"}, {"-tl"}, {"-vel=1"}, {"--list-hosts"}, {"--list-tasks"}, {"--extra-vars=x=--limit"}, {"--tags", "limit"},
+		{"--ssh-common-args", "-o GlobalKnownHostsFile=/dev/null"},
+	} {
 		root, runs := hostProject(t, "a")
-		if _, err := runIn(t, noTerminal(), append([]string{"--project", root, "host", "wipe", "a", "--"}, strings.Fields(extra)...)...); err != nil {
-			t.Fatalf("%s: %v", extra, err)
+		if _, err := runIn(t, noTerminal(), append([]string{"--project", root, "host", "wipe", "a", "--"}, extra...)...); err != nil {
+			t.Fatalf("%q: %v", extra, err)
 		}
-		if got, want := playbookRuns(t, runs), "autark8s.host.wipe --check "+extra+" --limit a"; !slices.Equal(got, []string{want}) {
+		if got, want := playbookRuns(t, runs), "autark8s.host.wipe --check "+strings.Join(extra, " ")+" --limit a"; !slices.Equal(got, []string{want}) {
 			t.Errorf("runs %q, want %s", got, want)
 		}
 	}
