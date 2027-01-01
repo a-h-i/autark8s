@@ -32,6 +32,7 @@ func TestAVSwitchReplyIsRefusedForEachPartItLacks(t *testing.T) {
 	)
 	for name, tc := range map[string]struct{ old, new, want string }{
 		"the whole reply":             {"", "", ""},
+		"an empty subnet list":        {subnet, "", ""},
 		"no name":                     {`"blue"`, `" "`, partial},
 		"a name with a control code":  {`"blue"`, `"bl\u001bue"`, partial},
 		"no cancellation state":       {`"cancelled":false,`, "", partial},
