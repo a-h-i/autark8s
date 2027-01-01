@@ -99,6 +99,16 @@ issues() { jq -r '.[] | "\(.number) \(.state) \(.title) +\(.comments | length)"'
   [ -z "$(issues)" ]
 }
 
+@test "a skipped or neutral run opens no issue, and leaves an open one as it is" {
+  ended check skipped
+  ended check neutral
+  [ -z "$(issues)" ]
+  ended check failure
+  ended check skipped
+  ended check neutral
+  [ "$(issues)" = '1 open The scheduled run of check does not pass +0' ]
+}
+
 @test "each workflow has its own issue" {
   ended check failure
   ended images failure

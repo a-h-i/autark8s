@@ -89,6 +89,12 @@ v0.0.2'
   [ "$output" = v0.1.0 ]
 }
 
+@test "reads every release, not only the 30 that gh lists by default" {
+  STUB_RELEASES="$(printf 'v0.1.%s\n' {1..40})"$'\nv0.2.0' run "$repo/scripts/last-release"
+  [ "$status" -eq 0 ]
+  [ "$output" = v0.2.0 ]
+}
+
 @test "refuses a bound with a suffix other than -rc.N" {
   run "$repo/scripts/last-release" --before v0.1.0-foo
   [ "$status" -eq 2 ]
