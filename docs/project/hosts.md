@@ -3,9 +3,8 @@
 Ansible installs the hosts that run the clusters' VMs and sets them up, with the playbooks of the platform's host collection, `autark8s.host`. Each playbook runs through an `autark8s host` command, from inside the project, against the hosts it names:
 
 ```sh
-autark8s host <verb> <host>...                              # a dry run, then a yes in a terminal
-autark8s host <verb> <host>... --apply                      # the real run, without asking
-autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansible-playbook
+autark8s host <verb> <host>...            # a dry run, then a yes in a terminal
+autark8s host <verb> <host>... --apply    # the real run, without asking
 ```
 
 | Command              | Playbook        |
@@ -18,8 +17,11 @@ autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansi
 | `host replace-drive` | `replace_drive` |
 
 - Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing. `host wipe` never asks.
-- `host replace-drive` takes one host and no arguments for `ansible-playbook`: [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md). Without `--old` or `--new` it only reads: it never asks and rejects `--apply`. Only `--old` and `--new` follow the dry-run, `--apply` and prompt behaviour above.
+- `host replace-drive` takes one host, and only the switches of its own: [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md). Without `--old` or `--new` it only reads: it never asks and rejects `--apply`. Only `--old` and `--new` follow the dry-run, `--apply` and prompt behaviour above.
 - Every named host needs its host file, and the run is limited to those hosts.
+- `host configure` and `host update` also show what changes in each file with `--verbose`, line by line.
+- `--trace <file>` records a run of any of them but `host replace-drive` in a new file that only you can read: Ansible's own log, with each step and the commands that reached the host. Ansible leaves out what a step marks as secret. It names hosts and addresses, so read it before you send it to someone.
+- To reach a host through a jump host, give its address a `ProxyJump` in your `~/.ssh/config`. These commands and `host unlock` all use it.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
 
 ## Inventory and limits
@@ -37,7 +39,7 @@ The inventory includes all hosts. The CLI passes the requested names to Ansible 
 - **The real run is refused when what the dry run read has changed by the time you confirm.** That is `autark8s.yaml`, a file it used under `topology/`, a file of `trust.roots`, or anything in `ansible/inventory/group_vars` or `host_vars`, a note or an editor's swap file included. An entry that was added or removed counts too. Nothing is changed then: run the command again to see a new dry run. With `--apply` there is no dry run to compare with, except in `host replace-drive`, which always shows one first. An edit made while a play runs is not caught: Ansible reads the variables again for the real run, so leave these files alone until it ends. That includes the hours in which `host replace-drive` fills a drive.
 - Set `ANSIBLE_INVENTORY` to a nonempty source to bypass generation, its checks and the comparison with the dry run. Requested host names still need project files. Check that the source points those names at the intended machines and supplies the required variables.
 - The CLI sets `ANSIBLE_INVENTORY_ENABLED` to `yaml` for generated inventory and `script` for a custom source. These environment defaults take precedence over `ansible.cfg`. An explicit environment value wins. For generated inventory it must include `yaml`, `ansible.builtin.yaml` or `ansible.legacy.yaml`, for example `script,yaml`.
-- Everything after `--` goes to `ansible-playbook` unchanged. Extra variables such as `-e name=value` can override inventory values. A forwarded `-i` or `--limit` can change the targets Ansible uses without changing the CLI's generation checks.
+- A variable of a playbook that no file of the project states goes in `ansible/inventory/host_vars/<host>.yaml`, or in `ansible/inventory/group_vars/hosts.yaml` for every host. One there overrides the generated inventory's.
 
 ## `host configure`
 
@@ -45,7 +47,7 @@ Sets a host up to run VMs, or brings it back in line after a change: its package
 
 ```sh
 autark8s host configure <host>...
-autark8s host configure <host> -- --diff     # a dry run that shows what each file would become
+autark8s host configure <host> --verbose     # a dry run that shows what each file would become
 ```
 
 - **The storage plan comes first** in the dry run, per host: `erases` lists every action that loses data (a drive wiped, LUKS erased, a volume group or a partition removed, or something replaced), `actions` everything it would erase, resize and create, and `refusals` why it won't. Read it before applying: making the drives match the `storage` block can erase them. An unencrypted volume group that still holds VMs' disks is overwritten first, which can take hours; its line says so ([Reading the plan](../troubleshooting/host-storage.md#reading-the-plan)).
@@ -106,8 +108,8 @@ autark8s host reboot <host>... --apply
 - The unlock is `autark8s host unlock <host>`: it answers the passphrase prompt of the initramfs's SSH server with the host's `luks_passphrase`, from `ansible/inventory/host_vars/<host>.sops.yaml`.
 - One host at a time: each is back and unlocked before the next goes down.
 - It knows the host has started anew by its boot ID (`/proc/sys/kernel/random/boot_id`), which it reads over SSH before the reboot and then until it is another one. Only then does it unlock the host.
-- A reboot that can't be confirmed within 20 minutes fails the run, which says whether the host answers now. No further host is rebooted. Look at the host before you reboot it again: it may still be going down, or wait for its unlock. For a host whose VMs take longer to stop, `-- -e reboot_timeout=<seconds>` sets the limit.
-- It reaches the host as the other plays do, with the inventory's `ansible_port` and `ansible_ssh_common_args`. The unlock runs `ssh` itself: `-- -e '{"reboot_ssh_args": ["-o", "ProxyJump=admin@bastion.example.com"]}'` gives it extra ssh options.
+- A reboot that can't be confirmed within 20 minutes fails the run, which says whether the host answers now. No further host is rebooted. Look at the host before you reboot it again: it may still be going down, or wait for its unlock. For a host whose VMs take longer to stop, `reboot_timeout: <seconds>` in `ansible/inventory/host_vars/<host>.yaml` sets the limit.
+- It reaches the host as the other plays do, with the inventory's `ansible_port` and `ansible_ssh_common_args`. The unlock runs `ssh` itself, which reads your `~/.ssh/config` and not those variables.
 
 ## `host wipe`
 
@@ -130,7 +132,7 @@ autark8s host wipe <host>... --apply      # erases it at once
 - The installer uses `install_nameservers`, else the server's non-loopback resolvers in `/etc/resolv.conf`, else the host's own `resolvers_servers`.
 - It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server, and no passphrase (`pvs` is optional and adds volume group names to the preview when installed).
 - Each drive is overwritten with zeros from start to end in parallel, which takes hours on a large hard disk.
-- The run prints each drive's progress on state change and every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
+- The run prints each drive's progress on state change and every ten minutes, and gives up only when no drive moved for 30 minutes (`install_wipe_wait: <seconds>` in `ansible/inventory/host_vars/<host>.yaml` sets another limit).
 - Several hosts are wiped in one run, each by itself: one that is refused or fails leaves the others to finish.
 - A drive that can't be erased doesn't stop the others. The command then names it and fails, and the server stays on, in the installer.
 - It fails the same way when the installer doesn't show a drive that the server showed just before. Another run starts from the installer and can't see that drive either: start a rescue system that shows it and wipe from there, or have your provider erase or destroy it.

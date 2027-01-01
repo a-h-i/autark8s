@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -22,6 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -40,11 +41,20 @@ type playVerb struct {
 	writesPeers bool
 	// neverAsks makes a run without --apply end after the dry run.
 	neverAsks bool
+	// showsFiles gives the command --verbose, and checksKey gives it --accept-changed-host-key.
+	showsFiles, checksKey bool
+}
+
+// playOptions are the switches of a host verb.
+type playOptions struct {
+	verbose, acceptChangedKey bool
+	// trace is the file to record the run in; empty records nothing.
+	trace string
 }
 
 var playVerbs = []playVerb{
 	{
-		name: "install", playbook: "install", install: true, needsPassword: true,
+		name: "install", playbook: "install", install: true, needsPassword: true, checksKey: true,
 		short: "Install hosts from scratch, erasing the drives their files list",
 		long: "Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive the host file lists.**\n\n" +
 			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals and information. " +
@@ -54,19 +64,19 @@ var playVerbs = []playVerb{
 		example: "  autark8s host install host-1\n  autark8s host install host-1 host-2 --apply",
 	},
 	{
-		name: "configure", playbook: "host", needsPassword: true, writesPeers: true,
+		name: "configure", playbook: "host", needsPassword: true, writesPeers: true, showsFiles: true,
 		short: "Set up hosts as their files describe them, their drives included",
 		long: "Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. " +
 			"Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. " +
 			"Where the ingest is a cluster of the project and the hosts have no password for it, the change makes one, before the hosts change. " +
 			"The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.\n\n" +
 			"Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.",
-		example: "  autark8s host configure host-1 host-2\n  autark8s host configure host-1 -- --diff\n  autark8s host configure host-1 --apply",
+		example: "  autark8s host configure host-1 host-2\n  autark8s host configure host-1 --verbose\n  autark8s host configure host-1 --apply",
 	},
 	{
-		name: "update", playbook: "update",
+		name: "update", playbook: "update", showsFiles: true,
 		short:   "Update every package of hosts",
-		long:    "Updates every package on each host to the newest its repositories have, and Alloy to the version the release names. An Alloy that runs is restarted when its version changed; one that is off stays off. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.",
+		long:    "Updates every package on each host to the newest its repositories have, and Alloy to the version the release names. An Alloy that runs is restarted when its version changed; one that is off stays off. The dry run lists each package it would install or remove; in a terminal it then asks, outside one it updates only with `--apply`.",
 		example: "  autark8s host update host-1\n  autark8s host update host-1 host-2 --apply",
 	},
 	{
@@ -77,14 +87,14 @@ var playVerbs = []playVerb{
 		example: "  autark8s host reboot host-1\n  autark8s host reboot host-1 host-2 --apply",
 	},
 	{
-		name: "wipe", playbook: "wipe", neverAsks: true,
+		name: "wipe", playbook: "wipe", neverAsks: true, checksKey: true,
 		short: "Erase every drive of hosts and power them off, without asking",
 		long: "Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and tells it to power off. Nothing is installed. **Nothing on the drives can be recovered.**\n\n" +
 			"**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.\n\n" +
 			"Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk.\n\n" +
 			"It checks the server's SSH key only against the entry in your `~/.ssh/known_hosts` for the host file's address (`<ip>`, or `[<ip>]:<port>` on another port than 22), and refuses a server that answers with another key. " +
 			"It does not check against `/etc/ssh/ssh_known_hosts`, the files or host names your `~/.ssh/config` sets, or `@cert-authority` lines. " +
-			"**With no such entry, it trusts the first key the server presents, for that run only,** as it does with `-- -e install_accept_new_host_key=true` even when the entry holds another key. " +
+			"**With no such entry, it trusts the first key the server presents, for that run only,** as it does with `--accept-changed-host-key` even when the entry holds another key. " +
 			"The key is not saved, so the run with `--apply` trusts whatever answers then: before it, check the fingerprint at the provider and put the server's key in `~/.ssh/known_hosts` under that address.\n\n" +
 			"It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. " +
 			"A host with a drive that could not be erased, or that the installer doesn't show, stays on, and the command fails and names the drive. " +
@@ -94,20 +104,21 @@ var playVerbs = []playVerb{
 }
 
 func playCommand(v playVerb) *cobra.Command {
+	var options playOptions
 	cmd := &cobra.Command{
-		Use:               v.name + " <host>... [-- <ansible-playbook args>]",
-		Short:             v.short,
-		Long:              v.long + "\n\nEach host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.",
+		Use:   v.name + " <host>...",
+		Short: v.short,
+		Long: v.long + "\n\nEach host is named by its file in `topology/hosts/`.\n\n" +
+			"`--trace <file>` records the run in a new file that only you can read: Ansible's own log, with each step and the commands that reached the host. Ansible leaves out what the steps mark as secret.",
 		Example:           v.example,
 		ValidArgsFunction: completion.Repeated(completion.Host),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, hosts []string) error {
+			if cmd.ArgsLenAtDash() >= 0 {
+				return v.takesNoArguments()
+			}
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err
-			}
-			hosts, extra := args, []string(nil)
-			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
-				hosts, extra = args[:dash], args[dash:]
 			}
 			session := interact.New(cmd)
 			if len(hosts) == 0 && v.neverAsks {
@@ -128,14 +139,48 @@ func playCommand(v playVerb) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runPlay(cmd, session, v, env, p, hosts, extra)
+			return runPlay(cmd, session, v, env, p, hosts, options)
 		},
 	}
 	interact.AddApply(cmd)
 	if v.neverAsks {
 		cmd.Flags().Lookup("apply").Usage = "make the change, without asking; without it nothing is changed"
 	}
+	if v.showsFiles {
+		cmd.Flags().BoolVar(&options.verbose, "verbose", false, "also show what changes in each file, line by line")
+	}
+	cmd.Flags().StringVar(&options.trace, "trace", "", "record the run in this new file: Ansible's own log, with each step and how it reached the host")
+	if v.checksKey {
+		cmd.Flags().BoolVar(&options.acceptChangedKey, "accept-changed-host-key", false,
+			"for this run, trust the SSH key the server answers with, even when known_hosts holds another; a server with no key there is trusted without this")
+	}
 	return cmd
+}
+
+// takesNoArguments refuses arguments after --, and names what there is for what they were needed for.
+func (v playVerb) takesNoArguments() error {
+	var instead []string
+	if v.showsFiles {
+		instead = append(instead, "--verbose for --diff")
+	}
+	instead = append(instead, "--trace <file> for -vvv")
+	if v.checksKey {
+		instead = append(instead, "--accept-changed-host-key for install_accept_new_host_key")
+	}
+	return fmt.Errorf("host %s takes no arguments after --: use %s, and ansible/inventory/host_vars/<host>.yaml for other variables", v.name, strings.Join(instead, ", "))
+}
+
+// createTrace makes the file a run is recorded in, which only its owner can read, and returns its absolute path.
+func createTrace(path string) (string, error) {
+	path, err := filepath.Abs(homepath.Expand(path))
+	if err != nil {
+		return "", fmt.Errorf("--trace: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("--trace: %w", err)
+	}
+	return path, file.Close()
 }
 
 // checkHosts refuses a wrong name and a host without a file; it reads no file.
@@ -152,7 +197,7 @@ func checkHosts(root string, hosts []string) error {
 }
 
 // runPlay shows the dry run and makes the change on the person's yes, or on --apply.
-func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, p *model.Project, hosts, extra []string) error {
+func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, p *model.Project, hosts []string, options playOptions) error {
 	root := env.Root()
 	out := cmd.OutOrStdout()
 	held, err := ansible.Hold(env, p, hosts, v.writesPeers)
@@ -189,8 +234,18 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 			return err
 		}
 	}
-	play := func(check bool, args []string) error {
-		run := ansible.Play{Playbook: v.playbook, Hosts: hosts, Inventory: held.Inventory, Check: check, Args: args}
+	var log string
+	if options.trace != "" {
+		if log, err = createTrace(options.trace); err != nil {
+			return err
+		}
+	}
+	var vars []string
+	if options.acceptChangedKey {
+		vars = append(vars, `{"install_accept_new_host_key": true}`)
+	}
+	play := func(check bool, vars []string) error {
+		run := ansible.Play{Playbook: v.playbook, Hosts: hosts, Inventory: held.Inventory, Check: check, Diff: options.verbose, Log: log, Vars: vars}
 		var written []string
 		run.Yes = v.install && !check
 		if !check && (v.install || makesPassword) {
@@ -215,30 +270,29 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		}
 		return nil
 	}
-	changesNothing := asksForNoChange(extra)
-	if session.ApplyGiven() && !changesNothing {
-		return play(false, extra)
+	if session.ApplyGiven() {
+		return play(false, vars)
 	}
-	dryArgs := extra
+	dryVars := vars
 	if makesPassword {
 		for _, c := range password.Changes {
 			fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 		}
 		// The dry run has no password yet, and the role refuses a host without one.
 		standIn, _ := json.Marshal(map[string]string{project.HostsPasswordKey: "made after the dry run"})
-		dryArgs = append([]string{"-e", string(standIn)}, extra...)
+		dryVars = append(dryVars, string(standIn))
 	}
 	if v.install {
 		if planned := sayPassphrases(out, hosts, passphrases); len(planned) > 0 {
-			vars, _ := json.Marshal(map[string][]string{"install_passphrase_planned": planned})
-			dryArgs = append([]string{"-e", string(vars)}, dryArgs...)
+			counted, _ := json.Marshal(map[string][]string{"install_passphrase_planned": planned})
+			dryVars = append(dryVars, string(counted))
 		}
 	}
-	if v.neverAsks || changesNothing {
-		return play(true, dryArgs)
+	if v.neverAsks {
+		return play(true, dryVars)
 	}
 	unchanged := watch(session, held)
-	if err := play(true, dryArgs); err != nil {
+	if err := play(true, dryVars); err != nil {
 		return err
 	}
 	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")
@@ -248,7 +302,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	if err := unchanged(); err != nil {
 		return err
 	}
-	return play(false, extra)
+	return play(false, vars)
 }
 
 // watch is the comparison to make after the person's yes, or nil where there can be none.
@@ -257,27 +311,6 @@ func watch(session *interact.Session, held ansible.Held) (unchanged func() error
 		return nil
 	}
 	return held.Watch()
-}
-
-// playbookValueFlags are ansible-playbook's short flags that take a value, which may follow in the same argument.
-const playbookValueFlags = "eiltfucTM"
-
-// playbookNoChange are ansible-playbook's flags that keep it from changing a host.
-var playbookNoChange = []string{"--check", "--syntax-check", "--list-hosts", "--list-tags", "--list-tasks", "--help", "--version"}
-
-// asksForNoChange says whether the arguments for ansible-playbook keep it from changing a host, bundled (-Cv) or shortened (--che) as
-// it reads them.
-func asksForNoChange(args []string) bool {
-	return slices.ContainsFunc(args, func(arg string) bool {
-		if strings.HasPrefix(arg, "--") {
-			return len(arg) > 2 && slices.ContainsFunc(playbookNoChange, func(flag string) bool { return strings.HasPrefix(flag, arg) })
-		}
-		flags, bundled := strings.CutPrefix(arg, "-")
-		if end := strings.IndexAny(flags, playbookValueFlags); end >= 0 {
-			flags = flags[:end]
-		}
-		return bundled && strings.ContainsAny(flags, "Ch")
-	})
 }
 
 // writeSecrets makes the hosts' password, with its line in the ingest's list, and the secrets of the others, once all are encrypted.

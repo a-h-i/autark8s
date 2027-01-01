@@ -55,13 +55,13 @@ func lines(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 }
 
-func TestRunLimitsThePlaybookToTheHostsAndPassesTheRestOn(t *testing.T) {
+func TestRunLimitsThePlaybookToTheHosts(t *testing.T) {
 	root, records := fakeAnsible(t)
 	for _, c := range []struct {
 		play Play
 		want []string
 	}{
-		{Play{Playbook: "host", Hosts: []string{"a", "b"}, Check: true, Args: []string{"--diff"}}, []string{"autark8s.host.host", "--limit", "a,b", "--check", "--diff"}},
+		{Play{Playbook: "host", Hosts: []string{"a", "b"}, Check: true, Diff: true, Vars: []string{"@vars", "x=1"}}, []string{"autark8s.host.host", "--limit", "a,b", "--check", "--diff", "-e", "@vars", "-e", "x=1"}},
 		{Play{Playbook: "install", Hosts: []string{"a"}, Yes: true}, []string{"autark8s.host.install", "--limit", "a", "-e", `{"autark8s_yes": true}`}},
 	} {
 		if err := Run(context.Background(), tooltest.Env(t, root), c.play, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {

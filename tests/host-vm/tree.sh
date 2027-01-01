@@ -15,11 +15,13 @@
 #   tree_standin_certificate             $HOST_VM_STATE/standin.crt, a throwaway certificate for the stand-ins of
 #                                        tests/host-vm/verify, and standin.pem, it and its key; made once per state
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
-#   tree_vars <tree>                     a file with the fixture's variables for that tree's playbooks, without a passphrase
+#   tree_vars <tree>                     prints the fixture's variables for that tree's playbooks, without a passphrase
+#   tree_give_vars <tree> [name]         makes its standard input the host's variables of that name (run) for that tree's playbooks;
+#                                        those of a name that sorts later win
 #   tree_secrets <tree>                  the tree's SOPS file
 #   tree_passphrase <tree>               the passphrase that file holds now
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
-#   tree_connection                      writes connection.yml, the variables that reach the VM's SSH
+#   tree_connection                      prints the variables that reach the VM's SSH through QEMU's port forward
 #   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its `autark8s host` verb
 #                                        (its autark8s-ansible in an older tree),
 #                                        with the packages repo.sh built for that tree, when it built any
@@ -108,11 +110,15 @@ tree_fixture() {
   fi
 }
 
-# An older tree's fixture has a passphrase, which as an extra variable would win over the tree's SOPS file.
+# An older tree's fixture has a passphrase, and the one of this run is in the tree's SOPS file.
 tree_vars() {
-  local vars=$HOST_VM_STATE/vars-${1##*/}.yml
-  sed '/^luks_passphrase:/d' "$(tree_fixture "$1")/vars.yml" >"$vars"
-  echo "$vars"
+  sed '/^luks_passphrase:/d' "$(tree_fixture "$1")/vars.yml"
+}
+
+tree_give_vars() {
+  local folder=$1/ansible/inventory/host_vars/$HOST_VM_NAME
+  mkdir -p "$folder"
+  cat >"$folder/${2:-run}.yml"
 }
 
 tree_secrets() {
@@ -133,7 +139,7 @@ tree_env() {
 }
 
 # tree_exec <tree> <name> <args...>: that tree's script <name> (autark8s-<name> in its tools tree, else scripts/<name>), with its tools first on PATH and the tree as the project.
-# In a tree whose CLI has the host verbs, `ansible <playbook> <host>... [--apply] [--yes] [-- args]` and `unlock` run as its `autark8s host` verbs.
+# In a tree whose CLI has the host verbs, `ansible <playbook> <host>... [--apply] [--yes]` and `unlock` run as its `autark8s host` verbs.
 tree_exec() {
   local tree=$1 name=$2
   shift 2
@@ -161,7 +167,7 @@ tree_exec() {
   ' _ "$tree" "$name" "$@"
 }
 
-# tree_ansible <tree> <playbook> <host>... [--apply] [--yes] [-- args]: the playbook through the tree's host verb; --yes
+# tree_ansible <tree> <playbook> <host>... [--apply] [--yes]: the playbook through the tree's host verb; --yes
 # goes, as --apply answers the warnings, and the storage playbook is part of configure.
 tree_ansible() {
   local tree=$1 playbook=$2 verb args=()
@@ -190,9 +196,8 @@ tree_host() {
   tree_env bash -c 'PATH=$2:$PATH exec "$2/autark8s" --project "$1" host "${@:3}"' _ "$tree" "$bin" "$@" </dev/null
 }
 
-# tree_connection: writes $HOST_VM_STATE/connection.yml, the variables that reach the VM's SSH through QEMU's port forward.
 tree_connection() {
-  cat >"$HOST_VM_STATE/connection.yml" <<VARS
+  cat <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $HOST_VM_STATE/id_ed25519
 ansible_ssh_common_args: >-
@@ -203,10 +208,12 @@ VARS
 }
 
 tree_play() {
-  local tree=$1 playbook=$2 log=$3 packages
+  local tree=$1 playbook=$2 log=$3
   shift 3
-  mapfile -t packages < <(repo_use "${tree##*/tree-}")
-  tree_connection
-  tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "$@" -- \
-    -e "@$(tree_vars "$tree")" -e "@$HOST_VM_STATE/connection.yml" "${packages[@]}" >"$log" 2>&1
+  {
+    tree_vars "$tree"
+    tree_connection
+    repo_use "${tree##*/tree-}"
+  } | tree_give_vars "$tree"
+  tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "$@" >"$log" 2>&1
 }

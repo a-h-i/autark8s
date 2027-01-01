@@ -77,7 +77,7 @@ autark8s check --only topology-schema --only host-capacity
 **Anything else, above all a drive: answer `no` and stop.** [Reading the plan](../../troubleshooting/host-storage.md#reading-the-plan) says what the storage plan's lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
 
 ```sh
-autark8s host configure <new-host> -- --diff
+autark8s host configure <new-host> --verbose
 ```
 
 In step 3 the plan then differs from the same host's:

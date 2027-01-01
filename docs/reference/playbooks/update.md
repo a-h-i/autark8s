@@ -36,10 +36,12 @@ flowchart TB
 ```mermaid
 flowchart TB
   n1["Update every package"]:::step
-  n2["Bring the boot loaders to the installed packages"]:::step
-  n3["Look again what the host is due for"]:::step
+  n2[/"Show each package that is installed or removed"/]:::inform
+  n3["Bring the boot loaders to the installed packages"]:::step
+  n4["Look again what the host is due for"]:::step
   n1 --> n2
   n2 --> n3
+  n3 --> n4
 ```
 
 ## alloy

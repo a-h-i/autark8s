@@ -7,7 +7,7 @@ Installs a server from its host file and sets it up to run VMs. It is a step of 
 
 Run every command from inside the project. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
 
-`autark8s host install`, `configure` and `reboot` dry-run first and ask before applying; pass `--apply` to skip the prompt and `--` for `ansible-playbook` arguments ([hosts.md](../project/hosts.md)). What each playbook does, step by step, and where it can stop: [install](../reference/playbooks/install.md), [host](../reference/playbooks/host.md) (run by `configure`), [reboot](../reference/playbooks/reboot.md).
+`autark8s host install`, `configure` and `reboot` dry-run first and ask before applying; pass `--apply` to skip the prompt ([hosts.md](../project/hosts.md)). What each playbook does, step by step, and where it can stop: [install](../reference/playbooks/install.md), [host](../reference/playbooks/host.md) (run by `configure`), [reboot](../reference/playbooks/reboot.md).
 
 When a step fails or refuses, the pages in [docs/troubleshooting/](../troubleshooting/README.md) say what to look at.
 
@@ -55,31 +55,30 @@ The server's host key:
 - When your `~/.ssh/known_hosts` holds a key for `<ip>` (`[<ip>]:<port>` when SSH listens on another port than 22), the install checks the server against it before it sends anything, and stops when the server answers with another key.
 - It reads only that file and that name, not `/etc/ssh/ssh_known_hosts`, the files or the host names your `~/.ssh/config` sets, or `@cert-authority` lines: a key held only there is not checked.
 - A rescue system or network boot can have its own key. At Hetzner, `autark8s hetzner host rescue <host> --last` shows historical fingerprints. Verify its fingerprint independently, for example through the provider's console, and put the current key in the entry above. Run the normal install command.
-- Without a matching entry, the install trusts the first key presented for this run. The override `-- -e install_accept_new_host_key=true` skips the lookup even when a key is saved, so a different key can pass unchecked on first contact. Leave it off when installing from a verified rescue system.
+- Without a matching entry, the install trusts the first key presented for this run. `--accept-changed-host-key` skips the lookup, for this run, even when a key is saved, so a different key can pass unchecked on first contact. Leave it off when installing from a verified rescue system.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
 
 Your own SSH options:
 
 - The install sets its own SSH options for every connection of its run, so that each is checked against the host key above. They replace `ansible_ssh_args` and `ansible_ssh_common_args` from your project's `ansible.cfg` or inventory. Your `~/.ssh/config` still applies, except for host keys.
-- To add options, such as a jump host or a key, pass them as `install_ssh_args`, as JSON when they hold a space:
+- To reach the server through a jump host, or with another key, say so there. The other `autark8s host` commands then take the same way:
 
-  ```sh
-  autark8s host install <host> -- -e '{"install_ssh_args": "-o ProxyJump=admin@bastion.example.com"}'
+  ```text
+  Host <ip>
+    ProxyJump admin@bastion.example.com
   ```
 
 A server whose only console is a serial port ([a screen or a serial port](../concepts/consoles.md)):
 
 - The installer's kernel and the new system's get no `console=` argument, so a serial console shows nothing after GRUB, the passphrase prompt at boot included. The passphrase is still asked over SSH (step 3).
-- To see them on the serial port, add the arguments to the command of step 2, with the port and speed of your server:
+- To see them on the serial port, put the arguments in `ansible/inventory/host_vars/<host>.yaml` before step 2, with the port and speed of your server:
 
-  ```sh
-  autark8s host install <host> -- \
-    -e 'install_installer_args=console=ttyS0,115200n8' \
-    -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
+  ```yaml
+  install_installer_args: console=ttyS0,115200n8
+  install_system_args: console=tty0 console=ttyS0,115200n8
   ```
 
-- `install_installer_args` is added to the installer's kernel line, for this install only. Any value that contains `OEMDRV` is refused: the install reads no driver disk by that label. Name a driver disk in `inst.dd=` by its `/dev/disk/by-id/` path; the installer then trusts whatever is on it. `install_system_args` is added to the new system's, which keeps it.
-- A value with a space is passed as JSON, as `install_system_args` is above: in the `key=value` form, Ansible splits it at the space and keeps only the first argument.
+- `install_installer_args` is added to the installer's kernel line, for the time of the install. Any value that contains `OEMDRV` is refused: the install reads no driver disk by that label. Name a driver disk in `inst.dd=` by its `/dev/disk/by-id/` path; the installer then trusts whatever is on it. `install_system_args` is added to the new system's, which keeps it.
 - The last `console=` is where the kernel and the boot's prompts go; the others get the kernel's messages too.
 
 ## 2. The install
