@@ -1,0 +1,11 @@
+component: Changed
+kind: cli
+body: |-
+  Before, several checks said `PASS` when the platform's release could not be fetched or a folder did not build, because there was nothing to look at. They now say `NOT RUN` with the reason, and the command fails.
+
+  Only the checks that read the platform's release wait for it, so `autark8s check --only topology-schema` works without a network, and the other checks finish during an outage. Each check's line is printed as it ends, so the lines are no longer in name order; what the failed checks found still is. After 10 seconds without a line, the checks still running are named on stderr, and Ctrl-C prints what was found so far.
+custom:
+  Title: |-
+    `autark8s check` says `NOT RUN` for a check that could not look, and no longer `PASS`.
+  Action: |-
+    if a script of yours reads the order of the `PASS` and `FAIL` lines, sort them first.

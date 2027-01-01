@@ -29,6 +29,12 @@ type Release struct {
 	Prerelease bool   `json:"prerelease"`
 }
 
+// Unreachable is the error of a server that gave no answer: no connection, a fault of its own, or too many requests.
+type Unreachable struct{ Err error }
+
+func (u Unreachable) Error() string { return u.Err.Error() }
+func (u Unreachable) Unwrap() error { return u.Err }
+
 // Releases lists the releases of the platform's repository.
 type Releases interface {
 	List() ([]Release, error)
@@ -199,7 +205,7 @@ func (g GitHub) get(ctx context.Context, path string, v any) (int, error) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, Unreachable{err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -208,11 +214,15 @@ func (g GitHub) get(ctx context.Context, path string, v any) (int, error) {
 	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(v)
 }
 
-// refusal is the error for an answer that is not a 200; one over GitHub's request limit says when to try again,
+// refusal is the error for an answer that is not a 200, Unreachable when asking later may help; one over GitHub's request limit says when to try again,
 // and how to raise the limit when no GITHUB_TOKEN is set.
 func refusal(resp *http.Response) error {
 	if resp.Header.Get("X-RateLimit-Remaining") != "0" || resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
-		return fmt.Errorf("GitHub answered %s", resp.Status)
+		err := fmt.Errorf("GitHub answered %s", resp.Status)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+			return Unreachable{err}
+		}
+		return err
 	}
 	wait := "later"
 	if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
@@ -221,5 +231,5 @@ func refusal(resp *http.Response) error {
 	if os.Getenv("GITHUB_TOKEN") == "" {
 		wait += ", or set GITHUB_TOKEN to a GitHub token, which has a higher limit"
 	}
-	return fmt.Errorf("GitHub answered %s: its limit on requests is reached; try again %s", resp.Status, wait)
+	return Unreachable{fmt.Errorf("GitHub answered %s: its limit on requests is reached; try again %s", resp.Status, wait)}
 }

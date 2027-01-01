@@ -20,7 +20,10 @@ check_alert_rules() {
     echo "$settings: no REPO_SYNC_URL to build the runbook_url prefix from"
     return 1
   fi
-  tree=$(cluster_tree "$c") || return 0 # the kustomize check reports it
+  for c in $(flux_clusters); do
+    tree=$(cluster_tree "$c") && break # the kustomize check reports a missing one
+  done
+  [[ -d $tree ]] || return 0
   ref=$(yq -N 'select(.kind == "FluxInstance") | .spec.sync.ref' "$tree/kubernetes/autark8s/cluster/flux-system/flux-instance.yaml" 2>/dev/null)
   sync=${sync#ssh://git@}
   repo_url=https://${sync%.git}/blob/${ref#refs/heads/}/

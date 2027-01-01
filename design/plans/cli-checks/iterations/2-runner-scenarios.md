@@ -1,6 +1,6 @@
 # Iteration 2: the runner, scenarios
 
-Status: draft
+Status: approved 2027-01-01 by the line lead, under the go-ahead the maintainer gave for this plan
 
 ```text
 Scenario: a check that needs no network does not wait for it

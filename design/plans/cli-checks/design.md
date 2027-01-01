@@ -23,26 +23,7 @@ A command asks the facade. It never names a check or calls the runner.
 
 ## The runner
 
-- **Limit:** as many checks and builds at once as the machine has threads, and at least 4. Only three checks download by themselves, so one place is always free for the others.
-- **A semaphore, not `errgroup`**: a check takes its place after its input is ready, so waiting for a download costs no place. It is the buffered channel the builds use today, shared by both, so there is no new dependency.
-- **Inputs are prepared once, and only when a chosen check reads them**. There are two: a cluster's tree, which needs the platform's release, and what kustomize builds of it. Eight checks read them. The others start at once.
-- **Three results**: `PASS`, `FAIL` and `NOT RUN`, the last with its reason. `NOT RUN` makes the command fail, as `FAIL` does.
-  - **A check still looks at what is there,** such as the other clusters. When it passes and one of its inputs was missing, the runner makes that `NOT RUN`. A `FAIL` stays a `FAIL`.
-  - **A fault in the project is a `FAIL` of `kustomize`,** as today: a folder that does not build, a release with a bad signature. What could not be fetched is no fault, so `kustomize` is then `NOT RUN` too.
-  - **In doubt it is a `FAIL`.**
-- **What is printed**: a line for each check as it ends, then the findings in name order, then the summary. After Ctrl-C the lines already printed stay, and the findings of the checks that ended follow.
-- **When nothing was printed for 10 s,** the collector names the checks still running, on stderr. It covers every wait and retry, also those inside a tool, which we can't see.
-
-```text
-PASS topology-schema
-FAIL host-capacity
-NOT RUN kustomize
-host-capacity:
-  ...
-kustomize:
-  not run: the platform's release for ci could not be fetched: ghcr.io did not answer within 2 minutes. Check the network, then run again.
-autark8s: 1 of 25 checks failed: host-capacity; 1 not run: kustomize
-```
+Built: [project-checks.md](../../project-checks.md) says how it works.
 
 ## The downloads
 
@@ -91,14 +72,7 @@ Each is one pull request. 1 stands alone, and 3 builds on 2.
      - A file with a fault of its own is not compared with others, or a broken host file reads as "no such pool".
      - A cluster without VMs is on its way out ([#932](https://github.com/a-h-i/autark8s/issues/932)). None of these rules may refuse it.
      - Shared test data breaks two rules: several hosts with `qemu:///system`, and VMs in `vms` on hosts without a `storage` block.
-2. **The runner.**
-   - **Outcome:** a check that missed an input never says `PASS`, and `--only topology-schema` works offline.
-   - **Holds:** the limit, inputs on demand, the third result for trees and builds, the collector.
-   - **Shown by:** with the platform's release out of reach, the checks that don't read it finish and print, and the eight that do say `NOT RUN` and why.
-   - **Watch:**
-     - `platform.go` reports every failure of `cosign` as "no valid signature". An outage has to be told apart.
-     - An adopter's own script (`--checks`) keeps working unchanged, so `cluster_build` still builds what was not prepared.
-     - The order of the `PASS` lines is no longer fixed. The help says it is, and tests compare it.
+2. **The runner.** Built, as [project-checks.md](../../project-checks.md) says. [Its scenarios](iterations/2-runner-scenarios.md).
 3. **The downloads.**
    - **Outcome:** no download waits for ever, and each ends in a message that says what to do.
    - **Holds:** the table above, the watch on silence, `NOT RUN` for schemas, modules and providers, the help and the docs.
@@ -118,4 +92,4 @@ Each is one pull request. 1 stands alone, and 3 builds on 2.
 
 ## Left to the builder
 
-How a script says `NOT RUN`, how the runner knows which input a script reads, and the names in the code.
+How a script says `NOT RUN` for its own downloads, and the names in the code.

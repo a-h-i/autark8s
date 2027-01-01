@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -143,6 +145,23 @@ func (s source) ref() string {
 	return strings.TrimPrefix(s.Spec.URL, "oci://") + "@" + s.Spec.Ref.Digest
 }
 
+// unsigned are cosign's exit codes for an artifact without a signature, without a matching one, and with one that has no certificate.
+var unsigned = []int{10, 12, 13}
+
+// noAnswer matches what cosign and flux say when a server can't be reached, has a fault of its own or gets too many requests.
+var noAnswer = regexp.MustCompile(`dial (tcp|udp)|no such host|i/o timeout|TLS handshake timeout|context deadline exceeded|connection reset by peer|unexpected EOF|status code (429|5\d\d)|: (TOOMANYREQUESTS|UNAVAILABLE):`)
+
+// outage is the line of a tool's error that says that a server did not answer, as release.Unreachable; nil for any other error.
+func outage(err error) error {
+	for _, line := range slices.Backward(strings.Split(err.Error(), "\n")) {
+		// A warning is about what the tool went on without.
+		if !strings.HasPrefix(line, "WARNING") && noAnswer.MatchString(line) {
+			return release.Unreachable{Err: errors.New(line)}
+		}
+	}
+	return nil
+}
+
 // verify checks the release with cosign against the identities of the verify block; without a block it checks nothing. A
 // release on ghcr.io must also be signed by the workflow run on its tag, at that tag's commit on main or its line's release branch.
 func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub) error {
@@ -171,6 +190,7 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 			"--certificate-github-workflow-ref", "refs/tags/"+tag, "--certificate-github-workflow-sha", commit)
 	}
 	var refused error
+	problem := "has no valid signature from the identities of its verify block"
 	for _, id := range v.Identities {
 		args := append([]string{"verify", "--certificate-oidc-issuer-regexp", id.Issuer, "--certificate-identity-regexp", id.Subject}, bound...)
 		if _, refused = env.Output(ctx, nil, "cosign", append(args, s.ref())...); refused == nil {
@@ -179,8 +199,16 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		exited, ok := errors.AsType[*exec.ExitError](refused)
+		if ok && slices.Contains(unsigned, exited.ExitCode()) {
+			continue
+		}
+		if silent := outage(refused); silent != nil {
+			return fmt.Errorf("%s could not be verified: %w", s.ref(), silent)
+		}
+		problem = "could not be verified"
 	}
-	return fmt.Errorf("%s has no valid signature from the identities of its verify block: %w", s.ref(), refused)
+	return fmt.Errorf("%s %s: %w", s.ref(), problem, refused)
 }
 
 // pull fetches the release into cache. Of two runs that pull at once, the first to finish keeps the name.
@@ -199,7 +227,10 @@ func (s source) pull(ctx context.Context, env tool.Env, cache string) error {
 		args = append(args, "--insecure-registry")
 	}
 	if _, err := env.Output(ctx, nil, "flux", args...); err != nil {
-		return fmt.Errorf("cannot pull %s: %w", address, err)
+		if silent := outage(err); silent != nil {
+			err = silent
+		}
+		return fmt.Errorf("%s could not be fetched: %w", address, err)
 	}
 	if err := os.Rename(tmp, cache); err != nil {
 		if _, taken := os.Stat(cache); taken != nil {

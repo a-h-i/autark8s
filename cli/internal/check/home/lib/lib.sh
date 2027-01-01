@@ -4,12 +4,22 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The functions every check may call. `autark8s check` sources this file before a check, in the root of the tree it
-# checks, with REPO_ROOT that root, CHECK_HOME the folder this file is in, under lib/, CHECK_TREES the folder of the
-# clusters' trees it laid out, and CHECK_BUILDS the folder of what it built of them.
+# checks, with REPO_ROOT that root, and CHECK_HOME the folder this file is in, under lib/. A check whose file names
+# cluster_tree or cluster_build also gets CHECK_TREES, the folder of the clusters' trees it laid out, and one that names
+# cluster_build gets CHECK_BUILDS, the folder of what it built of them.
 
 # die <msg>: print the message to stderr and exit 1.
 die() {
   printf '%s\n' "$*" >&2
+  exit 1
+}
+
+# _prepared <variable> <function>: fail the check, also when its caller drops the error, unless `autark8s check` set the
+# variable: it prepares what the function reads only for a check whose file names it.
+_prepared() {
+  [[ -z ${!1:-} ]] || return 0
+  echo "$2 was called, but the check's own file does not name it, so what it reads was not prepared: name $2 in that file" \
+    | tee -a "${CHECK_UNPREPARED:-/dev/null}" >&2
   exit 1
 }
 
@@ -50,8 +60,10 @@ check_files() {
 }
 
 # cluster_tree <cluster>: the folder that holds the cluster's tree as Flux builds it,
-# laid out once for this run. When it could not be laid out, prints why and returns 1.
+# laid out once for this run. When it could not be laid out, prints why and returns 1. A check that then passes is
+# reported as NOT RUN.
 cluster_tree() {
+  _prepared CHECK_TREES cluster_tree
   if [[ -d $CHECK_TREES/$1 ]]; then
     printf '%s\n' "$CHECK_TREES/$1"
   else
@@ -60,11 +72,19 @@ cluster_tree() {
   fi
 }
 
+# cluster_unfetched <cluster>: whether the cluster's tree is missing only because its release could not be fetched,
+# which is no fault of the project.
+cluster_unfetched() {
+  _prepared CHECK_TREES cluster_tree
+  [[ -e $CHECK_TREES/$1.unfetched ]]
+}
+
 # cluster_builds: every folder Flux builds for every cluster on Flux whose tree is laid out, as
 # "<cluster>\t<the folder in the project>\t<the folder in the tree>": the cluster's own folder and
 # its controllers, configs, apps and etcd-backup.
 cluster_builds() {
   local c tree layer d
+  _prepared CHECK_TREES cluster_tree
   for c in $(flux_clusters); do
     tree=$(cluster_tree "$c") || continue
     for layer in "" /controllers /configs /apps /etcd-backup; do
@@ -78,6 +98,7 @@ cluster_builds() {
 # cluster_build <folder>: what kustomize builds of a folder in a cluster's tree. `autark8s check` has built the folders
 # cluster_builds lists, but for one that fails or warns: that one is built here, and says so again.
 cluster_build() {
+  _prepared CHECK_BUILDS cluster_build
   local built=$CHECK_BUILDS/${1#"$CHECK_TREES"/}.yaml
   if [[ -f $built ]]; then
     cat -- "$built"

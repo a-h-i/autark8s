@@ -6,10 +6,12 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -28,9 +30,11 @@ func checkCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Run the static checks on the project's files",
-		Long: "Runs every check on the project's files, in parallel, and prints `PASS` or `FAIL` for each, in name order, then each failed check's name with what it found, and a summary line. It changes nothing, and needs no age key and no cluster. " +
-			"Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`.\n\n" +
-			"`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder.",
+		Long: "Runs every check on the project's files, in parallel, and prints `PASS`, `FAIL` or `NOT RUN` for each as it ends, then what each failed check found, in name order, and a summary line. It changes nothing, and needs no age key and no cluster. " +
+			"`NOT RUN` is a check that found no fault but could not read all it should, with the reason; the command then fails too. " +
+			"When nothing was printed for 10 seconds, it names the checks that still run.\n\n" +
+			"Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`. Only the checks that read those files wait for them.\n\n" +
+			"`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder. One that reads the clusters' trees names `cluster_tree` or `cluster_build` in its own file.",
 		Example: "  autark8s check\n  autark8s check --only topology-schema --only host-capacity",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -52,35 +56,21 @@ func checkCommand() *cobra.Command {
 				return err
 			}
 			env = env.Over(root)
-			results, err := check.Run(cmd.Context(), env, release.GitHub{}, opts)
+			run, err := check.Start(cmd.Context(), env, release.GitHub{}, opts)
 			if err != nil {
 				return err
 			}
-			var failed []check.Result
-			for _, r := range results {
-				if r.Passed {
-					fmt.Fprintln(cmd.OutOrStdout(), "PASS "+r.Name)
-					continue
-				}
-				failed = append(failed, r)
-				fmt.Fprintln(cmd.OutOrStdout(), "FAIL "+r.Name)
+			results := collect(run, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			printFindings(cmd.OutOrStdout(), results)
+			if len(results) < len(run.Names) {
+				return cmd.Context().Err()
 			}
-			var names []string
-			for _, r := range failed {
-				names = append(names, r.Name)
-				if r.Output != "" {
-					fmt.Fprintf(cmd.OutOrStdout(), "%s:\n  %s\n", r.Name, strings.ReplaceAll(r.Output, "\n", "\n  "))
-				}
-			}
-			if slices.ContainsFunc(results, func(r check.Result) bool { return r.Name == "cluster-files" }) {
+			if slices.Contains(run.Names, "cluster-files") {
 				for _, line := range append(report.StackNotes(env.Root()), report.RetentionNotes(env.Root())...) {
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}
-			if len(failed) > 0 {
-				return fmt.Errorf("%d of %d checks failed: %s", len(failed), len(results), strings.Join(names, ", "))
-			}
-			return nil
+			return summary(results)
 		},
 	}
 	cmd.Flags().StringVar(&root, "root", "", "check this folder, which need not be a project: with its own tools when it is one, else the project's (the project)")
@@ -91,4 +81,71 @@ func checkCommand() *cobra.Command {
 		_ = cmd.RegisterFlagCompletionFunc(flag, completion.Unused(flag, completion.Words(check.Names()...)))
 	}
 	return cmd
+}
+
+// quiet is how long a run prints nothing before it names the checks that still run.
+const quiet = 10 * time.Second
+
+// collect prints each check's verdict as it ends, and returns the results in name order.
+func collect(run *check.Run, out, errOut io.Writer) []check.Result {
+	var results []check.Result
+	left := slices.Clone(run.Names)
+	silence := time.NewTicker(quiet)
+	defer silence.Stop()
+	for {
+		select {
+		case r, ok := <-run.Results:
+			if !ok {
+				slices.SortFunc(results, func(a, b check.Result) int { return strings.Compare(a.Name, b.Name) })
+				return results
+			}
+			fmt.Fprintln(out, r.Verdict, r.Name)
+			results = append(results, r)
+			left = slices.DeleteFunc(left, func(name string) bool { return name == r.Name })
+			silence.Reset(quiet)
+		case <-silence.C:
+			fmt.Fprintln(errOut, "autark8s: still running:", strings.Join(left, ", "))
+		}
+	}
+}
+
+// printFindings prints what each failed check found, and once for all the checks it held up, each reason that one was not run.
+func printFindings(out io.Writer, results []check.Result) {
+	heldUp := map[string][]string{}
+	for _, r := range results {
+		for _, why := range r.Missing {
+			heldUp[why] = append(heldUp[why], r.Name)
+		}
+	}
+	block := func(names, text string) {
+		fmt.Fprintf(out, "%s:\n  %s\n", names, strings.ReplaceAll(text, "\n", "\n  "))
+	}
+	for _, r := range results {
+		if r.Verdict == check.Fail && r.Output != "" {
+			block(r.Name, r.Output)
+		}
+		for _, why := range r.Missing {
+			if names := heldUp[why]; names[0] == r.Name {
+				block(strings.Join(names, ", "), "not run: "+why)
+			}
+		}
+	}
+}
+
+// summary is the error that names the checks that failed and those not run; nil when all passed.
+func summary(results []check.Result) error {
+	named := map[check.Verdict][]string{}
+	for _, r := range results {
+		named[r.Verdict] = append(named[r.Verdict], r.Name)
+	}
+	failed, notRun := named[check.Fail], named[check.NotRun]
+	switch {
+	case len(failed) > 0 && len(notRun) > 0:
+		return fmt.Errorf("%d of %d checks failed: %s; %d not run: %s", len(failed), len(results), strings.Join(failed, ", "), len(notRun), strings.Join(notRun, ", "))
+	case len(failed) > 0:
+		return fmt.Errorf("%d of %d checks failed: %s", len(failed), len(results), strings.Join(failed, ", "))
+	case len(notRun) > 0:
+		return fmt.Errorf("%d of %d checks not run: %s", len(notRun), len(results), strings.Join(notRun, ", "))
+	}
+	return nil
 }
