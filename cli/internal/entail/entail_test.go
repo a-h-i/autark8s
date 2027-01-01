@@ -102,6 +102,19 @@ func forChanged(root, cluster string, dns []DNSProvider, change func(*model.Sett
 	return For(used, dns)
 }
 
+// forEdit is forCluster of the cluster t as a command that only edits resolves it, which the rules on the VMs do not stop.
+func forEdit(root string) (Plan, error) {
+	c, err := model.Open(root).Cluster("t")
+	if err != nil {
+		return Plan{}, err
+	}
+	used, err := c.ResolveToEdit()
+	if err != nil {
+		return Plan{}, err
+	}
+	return For(used, nil)
+}
+
 // setIngest states the ingest, or drops it for the zero value.
 func setIngest(to project.Ingest) func(*model.Settings) error {
 	return func(s *model.Settings) error {
@@ -258,6 +271,8 @@ func TestStorageClassesAndNodesFollowTheDataDisks(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := newProject(t, c.nodes...)
+			// The nodes of some cases are on two hosts.
+			write(t, root, "topology/vswitches/v.yaml", "name: v\nvlan: 4000\nclusters:\n  t: { addresses: [] }\n")
 			sync(t, root)
 			if got := classLines(t, root); !slices.Equal(got, c.classes) {
 				t.Errorf("classes\n%q, want\n%q", got, c.classes)
@@ -317,7 +332,7 @@ func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, err := forCluster(newProject(t, c.nodes...), "t", nil)
+			p, err := forEdit(newProject(t, c.nodes...))
 			if err == nil || err.Error() != c.want || len(p.Changes) != 0 {
 				t.Errorf("got %v, changes %v; want %s", err, changes(p), c.want)
 			}

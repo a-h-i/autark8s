@@ -21,12 +21,12 @@ import (
 )
 
 const (
-	inventoryHostSettings    = "region: west\nlibvirt_uri: qemu:///system\nreserve_mib: 1024\ncpus: {exclusive: [], shared: [0]}\n"
-	inventoryHostA           = inventoryHostSettings + "name: a\naddress: 192.0.2.1\nhardware: {memory_mib: 8192}\n"
-	inventoryHostAB          = inventoryHostSettings + "name: ab\naddress: 192.0.2.2\nhardware: {memory_mib: 8192}\n"
-	inventoryUplinkAB        = inventoryHostSettings + "name: ab\naddress: 192.0.2.2\nhardware: {memory_mib: 8192, uplink: {mac: '02:00:00:00:00:02'}}\n"
+	inventoryHostSettings    = "region: west\nreserve_mib: 1024\ncpus: {exclusive: [], shared: [0]}\n"
+	inventoryHostA           = inventoryHostSettings + "libvirt_uri: qemu+ssh://root@a/system\nname: a\naddress: 192.0.2.1\nhardware: {memory_mib: 8192}\n"
+	inventoryHostAB          = inventoryHostSettings + "libvirt_uri: qemu+ssh://root@ab/system\nname: ab\naddress: 192.0.2.2\nhardware: {memory_mib: 8192}\n"
+	inventoryUplinkAB        = inventoryHostSettings + "libvirt_uri: qemu+ssh://root@ab/system\nname: ab\naddress: 192.0.2.2\nhardware: {memory_mib: 8192, uplink: {mac: '02:00:00:00:00:02'}}\n"
 	inventoryClusterSettings = "requirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\n"
-	inventoryNode            = "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 2048, storage_pool: vms, system_disk_gib: 20"
+	inventoryNode            = "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 2048, storage_pool: images, system_disk_gib: 20"
 	inventoryBlue            = inventoryClusterSettings + "name: blue\nid: 3\napi_hostname: api.blue.example.org\nhosts: [ab]\n" +
 		"node_pools:\n  cp:\n    role: controlplane\n    nodes:\n      primary: {" + inventoryNode + ", host: ab, ip_last_octet: 10}\n"
 )
@@ -192,7 +192,8 @@ func TestInventoryAcceptanceLegacy(t *testing.T) {
 		"trust: {roots: [two.pem, one.pem]}\n")
 	writeFile(t, filepath.Join(f.root, "two.pem"), "comment\r\n-----BEGIN CERTIFICATE-----\r\n BBBB\r\n-----END CERTIFICATE-----\r\n")
 	writeFile(t, filepath.Join(f.root, "one.pem"), "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
-	writeFile(t, filepath.Join(f.root, "topology/hosts/a.yaml"), inventoryHostSettings+`name: a
+	writeFile(t, filepath.Join(f.root, "topology/hosts/a.yaml"), inventoryHostSettings+`libvirt_uri: qemu+ssh://root@a/system
+name: a
 address: 192.0.2.1
 hardware: {memory_mib: 8192, uplink: {mac: "02:00:00:00:00:01"}}
 storage: {system: {on: disk1, boot_gib: 1, root_gib: 20, encrypted: false, fs: ext4}, volume_groups: {vms: {on: "001", size_gib: 10, encrypted: true}}}
@@ -329,7 +330,7 @@ func TestInventoryAcceptanceSetupFailure(t *testing.T) {
 
 func TestInventoryAcceptanceWholeTopology(t *testing.T) {
 	const cluster = inventoryBlue
-	const spare = inventoryHostSettings + "name: spare\naddress: 192.0.2.3\nhardware: {memory_mib: 8192, uplink: {mac: '02:00:00:00:00:03'}}\n"
+	const spare = inventoryHostSettings + "libvirt_uri: qemu+ssh://root@spare/system\nname: spare\naddress: 192.0.2.3\nhardware: {memory_mib: 8192, uplink: {mac: '02:00:00:00:00:03'}}\n"
 	const sw = "name: sw\nvlan: 4000\nclusters: {blue: {addresses: []}}\n"
 	for _, c := range []struct {
 		name, path, body string

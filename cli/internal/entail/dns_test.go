@@ -17,7 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
 )
 
-const node = `cp: { host: h3 }`
+const node = `cp: { host: h3, storage_pool: images }`
 
 var twoProviders = []DNSProvider{
 	{Name: "main", Driver: "rfc2136", Version: "0.1.0", Settings: map[string]any{"server": "192.0.2.53"}, Zones: []string{"infra.example.com", "apps.example.com"}, Names: []string{"t.infra.example.com", "apps.example.com"}},

@@ -123,9 +123,12 @@ type Node struct {
 	Host         string
 	ControlPlane bool
 	IPLastOctet  int
-	Tainted      bool       // a taint keeps off, or evicts, a pod that does not tolerate it
-	StoragePool  string     // the system disk's
-	DataDisks    []DataDisk // sorted by key
+	Tainted      bool // a taint keeps off, or evicts, a pod that does not tolerate it
+	VCPUs        int  // 0 when the file gives no number
+	// ExclusiveCPUs says the VM's cpu_pool is exclusive.
+	ExclusiveCPUs bool
+	StoragePool   string     // the system disk's
+	DataDisks     []DataDisk // sorted by key
 }
 
 // DataDisk is a node's data disk: its key, and the host's volume group it is in, or images.
@@ -205,6 +208,8 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 				Host        string `yaml:"host"`
 				StoragePool string `yaml:"storage_pool"`
 				IPLastOctet int    `yaml:"ip_last_octet"`
+				VCPU        any    `yaml:"vcpu"`
+				CPUPool     string `yaml:"cpu_pool"`
 				DataDisks   map[string]struct {
 					StoragePool string `yaml:"storage_pool"`
 				} `yaml:"data_disks"`
@@ -228,7 +233,8 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 			tainted = tainted || taint.Effect != "PreferNoSchedule"
 		}
 		for name, node := range p.Nodes {
-			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet, Tainted: tainted, StoragePool: node.StoragePool}
+			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet, Tainted: tainted, StoragePool: node.StoragePool, ExclusiveCPUs: node.CPUPool == "exclusive"}
+			n.VCPUs, _ = node.VCPU.(int)
 			for key, disk := range node.DataDisks {
 				n.DataDisks = append(n.DataDisks, DataDisk{Key: key, Pool: cmp.Or(disk.StoragePool, node.StoragePool)})
 			}

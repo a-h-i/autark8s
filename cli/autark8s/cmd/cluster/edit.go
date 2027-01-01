@@ -63,7 +63,7 @@ func (e *edit) env() (tool.Env, error) {
 
 // plan is the cluster as it is changed, and the files that follow from it. It writes nothing.
 func (e *edit) plan() (*model.Resolved, entail.Plan, error) {
-	used, err := e.cluster.Resolve()
+	used, err := e.cluster.ResolveToEdit()
 	if err != nil {
 		return nil, entail.Plan{}, err
 	}

@@ -197,7 +197,7 @@ func resolve(p *model.Project, cluster string) (*model.Resolved, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Resolve()
+	return c.ResolveToEdit()
 }
 
 // plan is what the changed ingest changes in every cluster on Flux, and in the passwords of all that send to it. It judges every

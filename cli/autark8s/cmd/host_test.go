@@ -31,7 +31,7 @@ func hostProject(t *testing.T, hosts ...string) (root, runs string) {
 	}
 	for i, h := range hosts {
 		address := fmt.Sprintf("192.0.2.%d", i+1)
-		writeFile(t, filepath.Join(root, "topology", "hosts", h+".yaml"), "name: "+h+"\naddress: "+address+"\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1}\n")
+		writeFile(t, filepath.Join(root, "topology", "hosts", h+".yaml"), "name: "+h+"\naddress: "+address+"\nregion: west\nlibvirt_uri: qemu+ssh://root@"+h+"/system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1}\n")
 	}
 	runs = filepath.Join(t.TempDir(), "runs")
 	stubTool(t, "ansible-playbook", "#!/bin/sh\necho \"$*\" >>"+runs+"\necho ran\n")

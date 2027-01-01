@@ -40,7 +40,7 @@ func TestTopologySchemaListsTheFaultsBetweenTheFilesAfterThoseInOne(t *testing.T
 		return "name: " + name + "\nvlan: " + vlan + "\nclusters: {" + clusters + "}\n"
 	}
 	cluster := func(name, hosts string) string {
-		return topologytest.Cluster(t, "name: "+name+"\nid: 7\nhosts: ["+hosts+"]\nnode_pools: {cps: {role: controlplane, nodes: {"+name+"-1: {host: atlas}}}}\n")
+		return topologytest.Cluster(t, "name: "+name+"\nid: 7\nhosts: ["+hosts+"]\nnode_pools: {cps: {role: controlplane, nodes: {"+name+"-1: {host: atlas, storage_pool: images}}}}\n")
 	}
 	for name, c := range map[string]struct {
 		files map[string]string
