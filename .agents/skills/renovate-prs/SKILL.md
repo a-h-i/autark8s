@@ -102,9 +102,9 @@ Then assess the pull request again from its checks. A pull request the round com
 
 Run the proof `docs/contributing/live-proofs.md` names for what the dependency reaches: the host VM tests for host packages, a cluster on the dev platform for images, charts, Talos and Kubernetes, a throwaway project for the CLI. A Talos or TopoLVM bump runs `tests/e2e/run volumes`, not only `cluster`, because the `cluster` stage has no data disk. Comment the command, the commit it ran on and its result on the pull request.
 
-When no machine can run it, comment why and what would. Then:
+When no machine can run it, comment why and what would, once per reason. Then:
 
-- **A Kubernetes patch** (the `kubernetes` group in `renovate.json`, which skips the 3-day wait) never merges without a cluster run that passed. Mark it **wait**: the next run tries again. Only a run that fails because of the patch itself makes it a **fix** or a **hold**. One that step 8 opened into a release line gets no auto merge until then, and no `--waiting`: `open` takes it up.
+- **A Kubernetes patch** (the `kubernetes` group in `renovate.json`, which skips the 3-day wait) never merges without a cluster run that passed. Mark it **wait**: the next run tries again. Only a run that fails because of the patch itself makes it a **fix** or a **hold**. One that step 8 opened into a release line gets no auto merge until then, and no `--waiting`: `open` takes it up, and each run that can't prove it tells the maintainer why in the home chat.
 - **Any other bump** is treated as proven by its checks alone; the report says so.
 
 ## 5. Merge
@@ -181,7 +181,7 @@ Comment and record as `.agents/review-boards/scopes.md` ("The record") says. The
 
 - `merged`, with the dependency and its versions;
 - `ready for the maintainer`, with the proof run or why there is none. Name it with `--waiting` too;
-- `waits`, and on what. Name it with `--next-run '<n>=<on what, and why>'` when it is Renovate's and a later run can settle it: a proof, checks, a rebase, another pull request that lands first. Use `--waiting` for the rest and for what only a person can settle: it starts no run;
+- `waits`, and on what. Name it with `--next-run '<n>=<on what, and why>'` when it is Renovate's and a later run can settle it: a proof, checks, a rebase, another pull request that lands first. Use `--waiting` for the rest and for what only a person can settle: it starts no run. A Kubernetes patch into a release line takes neither (step 4);
 - `held`, with its issue;
 - `backport/vX.Y`, or `backport by hand`;
 - `into release/vX.Y`, for one the run opened into a line;

@@ -350,7 +350,7 @@ def still_waiting(waiting, named):
 
 
 def check_next_run(args, name, scope):
-    """Refuses a wait for the next run that the scope's next run would not be given."""
+    """Refuses a wait for the next run on what is not the scope's, or that also waits for a person."""
     if scope.get("kind", name) != "authored":
         sys.exit(f"board: --next-run is for a scope of one author's pull requests, not {name!r}")
     opened = {str(item["number"]) for item in authored_prs(scope)}
