@@ -743,7 +743,7 @@ func TestACheckAskedOfAnsibleIsADryRun(t *testing.T) {
 			}
 		}
 	}
-	for _, args := range [][]string{{"-vv"}, {"-tCh"}, {"-e", "Ch=1"}, {"-lC"}, {"--connection", "ssh"}} {
+	for _, args := range [][]string{{"-vv"}, {"-tCh"}, {"-e", "Ch=1"}, {"-iC"}, {"--connection", "ssh"}} {
 		p, runs := p.copied(t), stubPlaybook(t)
 		p.must(t, append([]string{"host", "configure", "host-1", "--apply", "--"}, args...)...)
 		if raw, err := os.ReadFile(runs); err != nil || string(raw) != "real with\n" {
