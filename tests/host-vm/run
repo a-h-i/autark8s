@@ -455,8 +455,8 @@ fi
 vm_boot_image "$image" "${extra[@]}"
 make_tree head WORKTREE
 if [[ $scenario == in-use ]]; then
-  # The image has the host's packages, which these two roles only use; neither reads a fact.
-  mise -C "$HOST_VM_TOOLS" exec -- yq -i 'del(.[0]) | .[0].gather_facts = false | .[0].roles |= map(select(.role == "storage" or . == "libvirt"))' \
+  # The image has the host's packages, which these two roles only use; neither reads a fact. The first play is the dry run's plan.
+  mise -C "$HOST_VM_TOOLS" exec -- yq -i '.[].gather_facts = false | .[].roles |= map(select(.role == "storage" or . == "libvirt"))' \
     "$HOST_VM_STATE/tree-head/ansible/ansible_collections/autark8s/host/playbooks/host.yml"
 else
   repo_serve
