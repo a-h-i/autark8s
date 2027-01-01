@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -528,6 +529,53 @@ func TestAPasswordThatAppearedSinceThePlanIsKeptAndNothingIsWritten(t *testing.T
 	refuses(t, err, credentialOf("db")+" got a password while this ran")
 	if decrypted(t, env, credentialOf("db"))["password"] != "theirs" || exists(filepath.Join(root, ingestList)) || exists(filepath.Join(root, credentialOf("app"))) {
 		t.Fatal("the run wrote something")
+	}
+}
+
+func TestOverwriteFillsAPasswordThatWasEditedSinceThePlan(t *testing.T) {
+	_, env := ingestProject(t)
+	seal(t, env, credentialOf("db"), credentialText("", ""))
+	p := forWriters(t, env)
+	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
+	if _, err := p.Overwrite(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	db := decrypted(t, env, credentialOf("db"))
+	if db["username"] != "db" || db["password"] == "" || db["password"] == "theirs" {
+		t.Error("db's password is not the one that was made")
+	}
+	if got := decrypted(t, env, ingestList)[".htpasswd"]; !strings.Contains(got, line("db", db["password"])) {
+		t.Error("the list does not have db's password")
+	}
+}
+
+func TestOverwriteRefusesASecretToCreateThatIsThere(t *testing.T) {
+	root, env := ingestProject(t)
+	p := forWriters(t, env)
+	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
+	if _, err := p.Overwrite(t.Context(), env); !errors.Is(err, project.ErrExists) || !strings.Contains(err.Error(), credentialOf("db")) {
+		t.Errorf("got %v", err)
+	}
+	if decrypted(t, env, credentialOf("db"))["password"] != "theirs" || exists(filepath.Join(root, ingestList)) {
+		t.Error("the run wrote something")
+	}
+}
+
+func TestOverwriteRefusesTwoSecretsThatAreOneFile(t *testing.T) {
+	root, env := ingestProject(t)
+	seal(t, env, credentialOf("app"), credentialText("", ""))
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, credentialOf("db"))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, credentialOf("app")), filepath.Join(root, credentialOf("db"))); err != nil {
+		t.Fatal(err)
+	}
+	p := forWriters(t, env)
+	before := tree(t, root)
+	_, err := p.Overwrite(t.Context(), env)
+	refuses(t, err, credentialOf("app"), credentialOf("db"), "are the same file")
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("a refused plan wrote a file")
 	}
 }
 

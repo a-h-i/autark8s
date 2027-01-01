@@ -12,12 +12,12 @@ import (
 )
 
 // Upgrade is the plan of cluster upgrade: Kubernetes, whether an upgrade is due or not.
-func Upgrade(k Kubernetes) syncplan.Plan {
+func Upgrade(k Kubernetes) (syncplan.Plan, error) {
 	name, version := k.cluster.Name, k.run.Version
 	k.Kept = "no version changed"
 	k.Again = fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)
-	return syncplan.New(syncplan.Step{
-		ID: "kubernetes",
+	return syncplan.New([]syncplan.Step{{
+		ID: KubernetesStep,
 		Preview: func(ctx context.Context) error {
 			_, err := k.Preview(ctx)
 			return err
@@ -29,5 +29,5 @@ func Upgrade(k Kubernetes) syncplan.Plan {
 			}
 			return nil
 		},
-	})
+	}})
 }

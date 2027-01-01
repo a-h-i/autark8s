@@ -543,7 +543,7 @@ func (w passwords) makes() bool { return len(w.missing) > 0 || w.list != "" }
 
 // stage makes ready the missing passwords, and brings them and the known ones into the ingest's list. The list goes in place first:
 // a run that ends before a writer's file is there leaves its password missing, so the next one makes it anew, with its line.
-func (w passwords) stage(ctx context.Context, env tool.Env) (staged []secrets.Staged, err error) {
+func (w passwords) stage(ctx context.Context, env tool.Env, overwrite bool) (staged []secrets.Staged, err error) {
 	if !w.makes() {
 		return nil, nil
 	}
@@ -558,7 +558,7 @@ func (w passwords) stage(ctx context.Context, env tool.Env) (staged []secrets.St
 		}
 		if lacks, err := lacksPassword(env.Root(), m); err != nil {
 			return staged, err
-		} else if !lacks {
+		} else if !lacks && !overwrite {
 			return staged, fmt.Errorf("%s got a password while this ran, and it is kept: run this again", m.file)
 		}
 		password, err := secrets.Password()

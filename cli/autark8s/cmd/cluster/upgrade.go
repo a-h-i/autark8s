@@ -61,7 +61,11 @@ func upgradeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runUpgrade(cmd, c, clustersync.Upgrade(k))
+			plan, err := clustersync.Upgrade(k)
+			if err != nil {
+				return err
+			}
+			return runUpgrade(cmd, c, plan)
 		},
 	}
 	interact.AddApply(cmd)
@@ -88,10 +92,8 @@ func runUpgrade(cmd *cobra.Command, c topology.Cluster, plan syncplan.Plan) erro
 	if err != nil || !yes {
 		return err
 	}
-	for _, step := range plan.Execute(ctx) {
-		if step.State != syncplan.Done {
-			return step.Err
-		}
+	if err := plan.Execute(ctx).Err(); err != nil {
+		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
 	return nil

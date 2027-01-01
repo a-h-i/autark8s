@@ -137,9 +137,8 @@ type Saved struct{ Created, Changed, Removed []string }
 // Empty says it did nothing.
 func (s Saved) Empty() bool { return len(s.Created)+len(s.Changed)+len(s.Removed) == 0 }
 
-// Check is what Save refuses, without writing: a file to create that is there, two to change that are one, and a file that
-// changed since it was read.
-func (f *Files) Check() error {
+// Conflicts refuses a file to create that is there, and two to change that are one.
+func (f *Files) Conflicts() error {
 	planned := f.Changes()
 	for _, path := range planned.Created {
 		if _, err := os.Lstat(path); err == nil {
@@ -152,6 +151,14 @@ func (f *Files) Check() error {
 	}
 	if one != "" {
 		return fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", one, other)
+	}
+	return nil
+}
+
+// Check is what Save refuses, without writing: what Conflicts refuses, and a file that changed since it was read.
+func (f *Files) Check() error {
+	if err := f.Conflicts(); err != nil {
+		return err
 	}
 	for _, path := range slices.Sorted(maps.Keys(f.held)) {
 		now, err := os.ReadFile(path)
@@ -168,10 +175,35 @@ func (f *Files) Check() error {
 // Save writes the new files, then the changed ones, and then removes what goes, once it has checked them all; with nothing
 // changed it writes nothing. With an error, Saved is what it did before that.
 func (f *Files) Save() (Saved, error) {
-	var saved Saved
 	if err := f.Check(); err != nil {
-		return saved, err
+		return Saved{}, err
 	}
+	return f.write(replace, os.Remove)
+}
+
+// Overwrite is Save over what was edited or removed since it was read: it refuses only what Conflicts refuses.
+func (f *Files) Overwrite() (Saved, error) {
+	if err := f.Conflicts(); err != nil {
+		return Saved{}, err
+	}
+	change := func(path string, text []byte) error {
+		err := replace(path, text)
+		if errors.Is(err, os.ErrNotExist) {
+			return project.WriteNew(path, text)
+		}
+		return err
+	}
+	remove := func(path string) error {
+		if err := os.Remove(path); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return f.write(change, remove)
+}
+
+func (f *Files) write(change func(path string, text []byte) error, remove func(path string) error) (Saved, error) {
+	var saved Saved
 	planned := f.Changes()
 	each := func(paths []string, done *[]string, do func(path string, text []byte) error) error {
 		for _, path := range paths {
@@ -190,10 +222,10 @@ func (f *Files) Save() (Saved, error) {
 	if err := each(planned.Created, &saved.Created, project.WriteNew); err != nil {
 		return saved, err
 	}
-	if err := each(planned.Changed, &saved.Changed, replace); err != nil {
+	if err := each(planned.Changed, &saved.Changed, change); err != nil {
 		return saved, err
 	}
-	return saved, each(planned.Removed, &saved.Removed, func(path string, _ []byte) error { return os.Remove(path) })
+	return saved, each(planned.Removed, &saved.Removed, func(path string, _ []byte) error { return remove(path) })
 }
 
 // OneFile gives the first two of the paths that are one file, by a link of either kind, or nothing. A path without a file is passed over.
