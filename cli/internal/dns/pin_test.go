@@ -14,15 +14,20 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-func TestInstallLocksADriverThatIsPinnedAndInstalledButNotLocked(t *testing.T) {
+// pinnedProject is a project whose mise.toml pins the driver and whose mise.lock is empty.
+func pinnedProject(t *testing.T, name, version string) string {
+	t.Helper()
 	root := t.TempDir()
-	write := func(name, text string) {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+	for file, text := range map[string]string{"mise.toml": "[tools." + name + "]\nversion = \"" + version + "\"\n", "mise.lock": ""} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("mise.toml", "[tools.autark8s-dns-rfc2136]\nversion = \"0.2\"\n")
-	write("mise.lock", "")
+	return root
+}
+
+func TestInstallLocksADriverThatIsPinnedAndInstalledButNotLocked(t *testing.T) {
+	root := pinnedProject(t, "autark8s-dns-rfc2136", "0.2")
 	// As mise does: a locked install of an installed tool fails while mise.lock lacks it.
 	tooltest.Stub(t, "mise", `case "$1" in
 -C) printf '{"PATH":"%s"}' "$PATH" ;;
@@ -36,5 +41,22 @@ esac`)
 	}
 	if !strings.Contains(string(installed.Files["mise.lock"]), "[[tools.autark8s-dns-rfc2136]]") {
 		t.Errorf("the lock does not get the driver: %q", installed.Files)
+	}
+}
+
+func TestInstallLeavesADriverOfOnesOwnThatMiseCannotLock(t *testing.T) {
+	root := pinnedProject(t, "autark8s-dns-acme", "path:/opt/acme")
+	// As mise does for a tool pinned by path: it finds it, and neither locks it nor installs it locked.
+	tooltest.Stub(t, "mise", `case "$1" in
+-C) printf '{"PATH":"%s"}' "$PATH" ;;
+which) echo /opt/acme/"$2" ;;
+*) echo "No lockfile URL found" >&2; exit 1 ;;
+esac`)
+	installed, err := dns.Install(t.Context(), tooltest.Env(t, root), "acme", func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(installed.Files) != 0 {
+		t.Errorf("it changes %q", installed.Files)
 	}
 }
