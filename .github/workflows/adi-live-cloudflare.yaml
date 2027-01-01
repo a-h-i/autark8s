@@ -1,0 +1,71 @@
+name: adi-live-cloudflare
+# The Cloudflare driver's live test, on a test zone of its own, when the ADI schema, the SDK or this driver changes:
+# another driver's live test is a workflow of its own.
+# Cloudflare takes no OIDC login, so the environment adi-live-cloudflare holds an API token as the secret
+# CLOUDFLARE_API_TOKEN, with Zone Read and DNS Edit on the test zone alone. Its variable ADI_CLOUDFLARE_ZONE names the
+# zone. With one of them unset, the job fails.
+# Only the test's own step has the token, and the test never prints it. A pull request's run executes that branch's code
+# with the token: the environment's protection rules decide whether it waits for an approval.
+# ci.yaml calls it for a pull request that changes one of its paths below, and its result counts in ci's gate.
+# ADI has versions of its own, so autark8s's release gate does not read it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - adi/proto/**
+      - adi/sdk/**
+      - adi/drivers/cloudflare/**
+      - images/adi-driver-cloudflare/**
+      - adi/go.mod
+      - adi/go.sum
+      # A release's notes: adi-release.yaml's gate reads the run on the commit that adds them.
+      - docs/releases/adi/drivers/cloudflare/v*.md
+      - .github/workflows/adi-live-cloudflare.yaml
+  workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+  workflow_dispatch:
+permissions:
+  contents: read
+# One run at a time, as they share the zone, and every waiting one keeps its turn. A newer push to a pull request cancels
+# its ci run, and with it this one: the next run deletes the records that leaves.
+concurrency:
+  group: adi-live-cloudflare
+  queue: max
+jobs:
+  cloudflare:
+    # GitHub gives a fork's pull request no secret.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: adi-live-cloudflare
+    env:
+      ADI_CLOUDFLARE_ZONE: ${{ vars.ADI_CLOUDFLARE_ZONE }}
+    steps:
+      - name: Check that the test zone and its token are set
+        env:
+          TOKEN_IS_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          missing=()
+          [ -n "$ADI_CLOUDFLARE_ZONE" ] || missing+=("the variable ADI_CLOUDFLARE_ZONE")
+          [ "$TOKEN_IS_SET" = true ] || missing+=("the secret CLOUDFLARE_API_TOKEN")
+          if [ ${#missing[@]} -gt 0 ]; then
+            printf '::error::the environment adi-live-cloudflare lacks %s\n' "${missing[@]}"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.21
+          cache: false
+          install_args: --locked go
+      - name: Build the test
+        run: go -C adi/drivers/cloudflare test -c -o "$RUNNER_TEMP/adi-live" .
+      - name: Test
+        env:
+          ADI_CLOUDFLARE_LIVE: "1"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: '"$RUNNER_TEMP/adi-live" -test.run "^TestLive$" -test.v -test.timeout 25m'

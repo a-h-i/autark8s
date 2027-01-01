@@ -158,7 +158,8 @@ for provider in main second; do openssl rand -base64 64 | tr -d '\n' >"$work/tsi
   for zone in adi-main.test adi-second.test adi-third.test; do
     echo "zone \"$zone\" { type primary; file \"$zone\"; allow-transfer { key \"driver\"; 127.0.0.1; };"
     echo "  update-policy { deny driver name refused.$zone ANY; grant driver zonesub ANY; }; };"
-    printf '%s\n' '$TTL 5' '@ SOA ns hostmaster 1 3600 600 86400 5' '@ NS ns' "ns A $BIND_ADDRESS" 'by-hand TXT "not external-dns'"'"'s"' >"$work/live/$zone"
+    printf '%s\n' '$TTL 5' '@ SOA ns hostmaster 1 3600 600 86400 5' '@ NS ns' "ns A $BIND_ADDRESS" 'by-hand TXT "not external-dns'"'"'s"' 'by-hand A 192.0.2.99' \
+      'other A 192.0.2.99' '_a-owner.other TXT "heritage=external-dns,external-dns/owner=other-main,external-dns/resource=httproute/web/other"' >"$work/live/$zone"
   done
 } >"$work/live/named.conf"
 touch "$work/live/ready"
@@ -239,10 +240,12 @@ kubectl -n web patch gateway web --subresource=status --type=merge -p '{"status"
 route apex adi-main.test
 route host www.adi-main.test
 route wildcard '*.apps.adi-main.test'
+route by-hand by-hand.adi-main.test
+route other other.adi-main.test
 for host in adi-main.test www.adi-main.test any.apps.adi-main.test; do
   eventually 90 "$host resolves" has_record "$host" A 192.0.2.10
 done
-want=$(printf '%s\n' _a-owner._wildcard.apps.adi-main.test. _a-owner.adi-main.test. _a-owner.www.adi-main.test. by-hand.adi-main.test. | sort)
+want=$(printf '%s\n' _a-owner._wildcard.apps.adi-main.test. _a-owner.adi-main.test. _a-owner.other.adi-main.test. _a-owner.www.adi-main.test. by-hand.adi-main.test. | sort)
 got=$(zone_texts adi-main.test)
 [[ $got == "$want" ]] || fail "the zone's TXT records are at
 $got
@@ -252,10 +255,16 @@ echo "ok: the ownership records have the names the manifests set"
 kubectl -n web patch gateway web --subresource=status --type=merge -p '{"status": {"addresses": [{"type": "IPAddress", "value": "192.0.2.20"}]}}'
 eventually 90 "an update of the wildcard" has_record any.apps.adi-main.test A 192.0.2.20
 eventually 90 "an update of the apex" has_record adi-main.test A 192.0.2.20
-kubectl -n web delete httproute wildcard host
+kubectl -n web delete httproute wildcard host by-hand other
 eventually 90 "the deleted wildcard is gone" no_record any.apps.adi-main.test A
 eventually 90 "the deleted wildcard's ownership record is gone" no_record _a-owner._wildcard.apps.adi-main.test TXT
 has_record by-hand.adi-main.test TXT "not external-dns" || fail "a record external-dns doesn't own is gone"
+# This cluster wanted both names, then no longer did.
+for host in by-hand.adi-main.test other.adi-main.test; do
+  has_record "$host" A 192.0.2.99 || fail "external-dns changed $host, which is a person's or another cluster's"
+done
+has_record _a-owner.other.adi-main.test TXT owner=other-main || fail "external-dns changed another cluster's ownership record"
+echo "ok: what a person and another cluster wrote in the zone stays"
 
 step "A record the server refuses stops no other"
 route refused refused.adi-main.test

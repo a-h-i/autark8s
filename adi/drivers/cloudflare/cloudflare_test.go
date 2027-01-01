@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -317,6 +318,26 @@ func TestABatchWhoseAnswerIsLostGoesAgain(t *testing.T) {
 	wantError(t, c.apply(t, made), sdk.Unavailable, true, "Bad Gateway")
 	if err := c.apply(t, made); err != nil || len(c.batches) != 1 {
 		t.Errorf("the second try gives %v, after %d batches", err, len(c.batches))
+	}
+}
+
+// transport answers the driver's calls.
+type transport func(*http.Request) (*http.Response, error)
+
+func (answer transport) RoundTrip(r *http.Request) (*http.Response, error) { return answer(r) }
+
+func TestACallWithNoWholeAnswerIsTriedAgain(t *testing.T) {
+	for name, answer := range map[string]transport{
+		"no connection": func(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF },
+		"an answer cut short": func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(io.MultiReader(strings.NewReader(`{"success":`), iotest.ErrReader(io.ErrUnexpectedEOF)))}, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := adiv1.NewDriverClient(client.InProcess(driver("test", answer)))
+			_, err := d.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account(goodToken), Zone: testZone})
+			wantError(t, err, sdk.Unavailable, true, "finding the zone example.com")
+		})
 	}
 }
 

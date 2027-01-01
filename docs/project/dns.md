@@ -140,7 +140,7 @@ These read only the project's files.
 
 ## A provider by hand
 
-`dns provider add` needs a driver that speaks ADI 1.2: the built-in ones from 0.3, and `rfc2136` from 0.2. For another one, state the provider in [`autark8s.yaml`](#autark8syaml) and pin its driver in `mise.toml`:
+`dns provider add` needs a driver that speaks ADI 1.2: the built-in ones from 0.3, `rfc2136` from 0.2, and every version of `cloudflare`. For another one, state the provider in [`autark8s.yaml`](#autark8syaml) and pin its driver in `mise.toml`:
 
 ```toml
 [tool_alias]
@@ -201,7 +201,7 @@ certificates:
 | `dns.infra.parent`                 | Optional. The zone of `dns.zones` above your domain that sync delegates it from, at that zone's provider. If `dns.zones` also gives your domain a `parent`, both must be the same.                                                                  |
 | `certificates.issuers.<name>.acme` | A named ACME DNS-01 issuer: `server`, optional `email` and `ca_roots`, `challenge: dns01` ([Settings](settings.md#certificatesissuers)).                                                                                                            |
 | `dns.providers.<name>`             | One account at a DNS provider. Two accounts at one cloud are two providers. The name is lower-case letters, digits and dashes.                                                                                                                      |
-| `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `google`, `rfc2136`, `route53`, or one of your own.                                                                                                                 |
+| `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `cloudflare`, `google`, `rfc2136`, `route53`, or one of your own.                                                                                                   |
 | `dns.providers.<name>.settings`    | The driver's [settings](#built-in-driver-reference).                                                                                                                                                                                                |
 | `dns.providers.<name>.credentials` | The encrypted file of the driver's credentials, in `dns/`, which only the admins can decrypt.                                                                                                                                                       |
 | `dns.providers.<name>.image`       | Required for a driver of your own, and a mirror's for a built-in one: the repository of the driver's image, without a tag. The image holds `/usr/local/bin/autark8s-dns-<driver>`; sync tags it with the installed driver's version, without a `v`. |
@@ -346,6 +346,18 @@ Driver: `google`. Declares `zones`, `writer-grants` and `atomic-batch`.
 - **Project's permissions:** `roles/dns.admin` on the project.
 - **Writer identity:** a service account's email.
 
+**Cloudflare**
+
+Driver: `cloudflare`. Declares `atomic-batch`: you add each zone at Cloudflare and delegate it yourself.
+
+| Key         | In          | Meaning                                                     |
+| ----------- | ----------- | ----------------------------------------------------------- |
+| `api_token` | credentials | API token, a user's or an account's; not the global API key |
+
+- **Token's permissions:** `Zone Read` and `DNS Edit`, on the zones it is for and no others. An account's token, which doesn't end with a person's access, suits a cluster.
+- **Your domain:** `dns.infra.zone` is the Cloudflare zone itself, such as `example.com`. Cloudflare takes a subdomain as a zone of its own only on Enterprise.
+- **Writer identity:** none.
+
 **RFC 2136**
 
 Driver: `rfc2136`, for any server that takes TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are made on the server.
@@ -375,15 +387,24 @@ A credential that names a token file needs that file in the driver's container t
 
 - **A Google zone that existed before sync** needs `roles/dns.reader` on the project for the writer. With it the writer reads every zone of the project.
 
+- **One writer for each name at Cloudflare.** Cloudflare can't make a change depend on what a record held, so of two changes to one name at the same moment the later one wins. Don't edit by hand, or with another tool, a name that a cluster writes.
+- **A proxied Cloudflare record stays proxied,** with its comment and tags, when a cluster changes its address. Its TTL is always 300, and a change to another is refused. A record that a cluster makes is not proxied.
+- **A record that a Cloudflare service locks,** such as Email Routing's, can't be changed by a cluster: change it in that service.
+- **A Free zone at Cloudflare holds 200 records,** and 1,000 if it is older than September 2024. Each name a cluster writes takes two, one of them its ownership marker. When the zone is full, the error says so.
+- **Cloudflare takes 1,200 API calls in 5 minutes** from one user, over all of their tokens, then refuses every call for 5 minutes. A cluster that shares a user with other tools shares that limit.
+
 ## The rights of a production writer
 
 Give each cluster an identity and a credential of its own, with fewer rights than the project's.
 
-| Driver    | Give the writer                                       | What it can then do                                                             |
-| --------- | ----------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `route53` | Nothing: sync grants it each zone                     | Change the records of its zones, and see the names of every zone in the account |
-| `azure`   | Nothing: sync assigns `DNS Zone Contributor` per zone | Change its zones' records, **and delete those zones**                           |
-| `google`  | Nothing: sync grants it each zone                     | Change its zones' records; it can't delete a zone or change its policy          |
-| `rfc2136` | A TSIG key of its own, with transfer and update       | What the server's update policy allows: limit it                                |
+| Driver       | Give the writer                                                 | What it can then do                                                             |
+| ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `route53`    | Nothing: sync grants it each zone                               | Change the records of its zones, and see the names of every zone in the account |
+| `azure`      | Nothing: sync assigns `DNS Zone Contributor` per zone           | Change its zones' records, **and delete those zones**                           |
+| `cloudflare` | A token of its own, with `Zone Read` and `DNS Edit` on the zone | Change **every record of the whole domain**, other clusters' included           |
+| `google`     | Nothing: sync grants it each zone                               | Change its zones' records; it can't delete a zone or change its policy          |
+| `rfc2136`    | A TSIG key of its own, with transfer and update                 | What the server's update policy allows: limit it                                |
 
 **With a driver that can't make zones, the writer holds rights on your whole domain:** every cluster's records are in one zone. Limit each key in the server's update policy, such as BIND's `update-policy { grant <key> subdomain ci.infra.example.com ANY; };`, so that one cluster can't write another's names.
+
+**A Cloudflare token can't be limited to some names of a zone:** whoever has one cluster's token can change the records of every cluster, and your website's and mail's if they are in that zone. Keep clusters that must not reach each other in domains of their own.

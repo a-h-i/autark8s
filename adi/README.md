@@ -108,6 +108,19 @@ It writes and deletes records in the zone it is given: use a zone nothing else d
 - **A batch is not atomic.** A conflict the driver can see beforehand changes nothing. A failure during the writes leaves the earlier ones in place.
 - **Azure's limits are per zone:** [60 lists, 200 creates, 200 updates and 200 deletes a minute](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-dns-limits). Over one, the driver waits as long as Azure asks when the operation's time limit allows it, and fails with unavailable otherwise.
 
+### Cloudflare
+
+- **It finds a zone by its name,** which takes `Zone Read`, and refuses two with the same one, in two accounts.
+- **Each operation reads the whole zone.** A change of records takes three calls of Cloudflare's API, and a list two.
+- **A batch is one call,** made as a whole or not at all. Cloudflare's name servers get its records one by one.
+- **Cloudflare has no conditional write.** The driver reads the zone and then writes, so a change by someone else between the two can be overwritten. When Cloudflare refuses the batch because of it, the driver fails with a conflict that may be tried again.
+- **It changes a record rather than replacing it,** so the record keeps its proxy status, comment, tags and settings. Cloudflare treats a set as proxied when one of its records is, so a record that joins such a set is proxied too. Any other new record is not.
+- **A proxied record is listed with its own values,** not Cloudflare's addresses, and a flattened CNAME as the CNAME it is.
+- **The TTL Auto is listed as 300,** which is what it means. A proxied set takes no other.
+- **A record that Cloudflare locks,** such as Email Routing's, is listed with no values, and no change touches it.
+- **It writes the types the schema names,** and lists the others.
+- **A full zone fails with internal,** and the message gives the cause. Cloudflare's rate limit blocks a user for 5 minutes, so the driver doesn't wait: it fails with unavailable and says when to try again.
+
 ### Google Cloud DNS
 
 - **`credentials_json` has the `type`** `service_account` or `external_account` (workload identity federation). An external account's configuration names the file of its own token: the driver takes no other `credential_source`.
@@ -294,7 +307,7 @@ Both commands answer on port 8080:
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** the `unit:adi`, `unit:adi-bridge` and `unit:dns-<driver>` tasks and `mise run lint:go` cover every module. They run on fakes: Azure's on the Azure SDK's fake servers, Google's and Route 53's on a fake of the provider's API, and RFC 2136's on a fake server in the test's own process.
+- **Tests:** the `unit:adi`, `unit:adi-bridge` and `unit:dns-<driver>` tasks and `mise run lint:go` cover every module. They run on fakes: Azure's on the Azure SDK's fake servers, Cloudflare's, Google's and Route 53's on a fake of the provider's API, and RFC 2136's on a fake server in the test's own process.
 
 **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. It also needs:
 
@@ -307,32 +320,40 @@ Both commands answer on port 8080:
 
 Only the live tests reach a provider, or BIND. Each runs in a workflow when the schema, the SDK or its driver changes. The bridge's also runs when a manifest it uses changes, and Route 53's when the CLI's DNS code does, since it runs the CLI's live test too. The workflow's `paths` has the full list.
 
-| Test     | Workflow                                                       | On                                                           |
-| -------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
-| Azure    | [adi-live-azure](../.github/workflows/adi-live-azure.yaml)     | A zone at Azure                                              |
-| Google   | [adi-live-google](../.github/workflows/adi-live-google.yaml)   | A zone at Cloud DNS                                          |
-| Route 53 | [adi-live-route53](../.github/workflows/adi-live-route53.yaml) | Zones and IAM users, the users under the path `/adi-live/`   |
-| RFC 2136 | [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml) | BIND in a container, with a plain zone and a signed one      |
-| Bridge   | [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml)   | A kind cluster, a BIND server and Pebble, a test ACME server |
+| Test       | Workflow                                                             | On                                                           |
+| ---------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Azure      | [adi-live-azure](../.github/workflows/adi-live-azure.yaml)           | A zone at Azure                                              |
+| Cloudflare | [adi-live-cloudflare](../.github/workflows/adi-live-cloudflare.yaml) | One test zone, which every run shares                        |
+| Google     | [adi-live-google](../.github/workflows/adi-live-google.yaml)         | A zone at Cloud DNS                                          |
+| Route 53   | [adi-live-route53](../.github/workflows/adi-live-route53.yaml)       | Zones and IAM users, the users under the path `/adi-live/`   |
+| RFC 2136   | [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml)       | BIND in a container, with a plain zone and a signed one      |
+| Bridge     | [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml)         | A kind cluster, a BIND server and Pebble, a test ACME server |
 
-**At a cloud,** the test runs only with its variable set to 1, `ADI_AZURE_LIVE`, `ADI_GOOGLE_LIVE` or `ADI_ROUTE53_LIVE`:
+**At a cloud,** the test runs only with its variable set to 1, `ADI_AZURE_LIVE`, `ADI_CLOUDFLARE_LIVE`, `ADI_GOOGLE_LIVE` or `ADI_ROUTE53_LIVE`:
 
 ```sh
 cd adi/drivers/azure
 ADI_AZURE_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
 ```
 
-For the others, run the same command in `adi/drivers/google` with `ADI_GOOGLE_LIVE=1`, or in `adi/drivers/route53` with `ADI_ROUTE53_LIVE=1`.
+For the others, run the same command in `adi/drivers/cloudflare` with `ADI_CLOUDFLARE_LIVE=1`, in `adi/drivers/google` with `ADI_GOOGLE_LIVE=1`, or in `adi/drivers/route53` with `ADI_ROUTE53_LIVE=1`.
 
-- **What it makes** is named `adi-live-<time>-<random>` (a zone ends in `.invalid`), and it deletes it. It first deletes any older than an hour that a killed run left.
+- **What it makes,** except at Cloudflare, is named `adi-live-<time>-<random>` (a zone ends in `.invalid`), and it deletes it. It first deletes any older than an hour that a killed run left.
 - **It runs the conformance test,** logs what each operation takes, and fails where the provider answers an error other than its fake does.
-- **In the workflow it logs in with GitHub's OIDC token.** The token's subject has the owner and the repository with their ids, such as `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live`. `gh api repos/a-h-i/autark8s/actions/oidc/customization/sub` prints them.
+- **In the workflow it logs in with GitHub's OIDC token,** except at Cloudflare. The token's subject has the owner and the repository with their ids, such as `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live`. `gh api repos/a-h-i/autark8s/actions/oidc/customization/sub` prints them.
 
 **Azure:**
 
 - Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `ADI_AZURE_RESOURCE_GROUP`, and either `AZURE_FEDERATED_TOKEN_FILE` or `AZURE_CLIENT_SECRET`.
 - The subject's environment is `adi-live`.
 - It can't show how long a new role assignment takes to work, only how long until Azure lists it.
+
+**Cloudflare:**
+
+- Set `ADI_CLOUDFLARE_ZONE`, a Free zone that nothing else uses, and `CLOUDFLARE_API_TOKEN`, an API token with `Zone Read` and `DNS Edit` on that zone alone.
+- The workflow takes both from the environment `adi-live-cloudflare`: the zone as a variable, the token as a secret. Cloudflare has no login with an OIDC token.
+- The zone may have no TXT record at its apex. The test fills the zone to Cloudflare's limit of 200 records, and deletes the records it makes, which have a label that starts with `adi-` or an ownership record's name at the apex. It first deletes those of an earlier run, so run one at a time.
+- It can't show what Cloudflare answers for a record it locks.
 
 **Google:**
 

@@ -24,6 +24,7 @@ jobs:
       adi-live-azure: ${{ steps.match.outputs.adi-live-azure }}
       dns-live-azure: ${{ steps.match.outputs.dns-live-azure }}
       adi-live-bridge: ${{ steps.match.outputs.adi-live-bridge }}
+      adi-live-cloudflare: ${{ steps.match.outputs.adi-live-cloudflare }}
       adi-live-google: ${{ steps.match.outputs.adi-live-google }}
       adi-live-rfc2136: ${{ steps.match.outputs.adi-live-rfc2136 }}
       adi-live-route53: ${{ steps.match.outputs.adi-live-route53 }}
@@ -44,7 +45,7 @@ jobs:
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
-            host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
+            host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-cloudflare adi-live-google adi-live-rfc2136 adi-live-route53 \
             codeql-go codeql-actions codeql-python publish-deb-test publish-rpm-test > matched
           if [[ $BASE_BRANCH == release/* ]]; then
             sed -i -E 's/^(publish-(deb|rpm)-test)=true$/\1=false/' matched
@@ -143,6 +144,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.adi-live-bridge == 'true'
     uses: ./.github/workflows/adi-live-bridge.yaml
+  adi-live-cloudflare:
+    needs: changes
+    if: needs.changes.outputs.adi-live-cloudflare == 'true'
+    uses: ./.github/workflows/adi-live-cloudflare.yaml
+    # The environment's secret: GitHub gives the called job an empty one unless it is named here.
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   adi-live-google:
     needs: changes
     if: needs.changes.outputs.adi-live-google == 'true'
@@ -203,6 +211,7 @@ jobs:
       - adi-live-azure
       - dns-live-azure
       - adi-live-bridge
+      - adi-live-cloudflare
       - adi-live-google
       - adi-live-rfc2136
       - adi-live-route53
