@@ -42,8 +42,7 @@ func GatherDNS(ctx context.Context, env tool.Env, cluster string, d dns.Cluster)
 	return plan, nil
 }
 
-// GatherVMs saves OpenTofu's plan for the cluster to file and shows it, says whether it has changes, and reads them. It refuses a
-// plan that deletes DNS.
+// GatherVMs saves OpenTofu's plan for the cluster to file, shows it, and reads its changes; it refuses one that deletes DNS.
 func GatherVMs(ctx context.Context, root tofu.Root, cluster, file string, out, errOut io.Writer) (bool, tofu.Plan, error) {
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
@@ -63,9 +62,7 @@ func GatherVMs(ctx context.Context, root tofu.Root, cluster, file string, out, e
 	return true, plan, nil
 }
 
-// GatherVersions is the facts with the versions of the nodes that OpenTofu's plan does not make, and whether etcd has its quorum
-// where an upgrade is due. It asks the nodes all at once and one time each; a cluster the plan creates has none to ask. What it
-// needs to reach them is written into dir.
+// GatherVersions is the facts with what the nodes run, each asked once and all at once; dir takes what it needs to reach them.
 func GatherVersions(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string, f Facts) (Facts, error) {
 	f.Cluster, f.File = cluster.Name, upgrade.WithV(cluster.KubernetesVersion)
 	if f.Machines.NewCluster {

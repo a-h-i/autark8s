@@ -61,7 +61,7 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 
 ## The guards
 
-A guard is a small pure function with one rule. It takes the facts, and lets a step go on or refuses it with the way on.
+A guard is a small pure function with one rule. It takes the facts, and lets a step go on or refuses it with the way on. `keepsDNS` takes what the plan deletes.
 
 | Guard           | Refuses                                                                                                 |
 | --------------- | ------------------------------------------------------------------------------------------------------- |
@@ -71,7 +71,7 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 | `skippedMinor`  | a file two minors or more ahead. In `cluster upgrade`, `talosctl`'s dry run refuses it in its own words |
 | `keepsDNS`      | an OpenTofu plan that deletes DNS. It is asked as soon as the plan is read, before the nodes are        |
 
-- **The guards on versions judge the facts as an upgrade leaves them,** so none has to know whether one comes first. They are asked before the question, and again just before the `vms` step.
+- **The guards on versions judge the facts as an upgrade leaves them,** so none has to know whether one comes first. They are asked before the question, and again just before the `vms` step, on the newest facts. Nothing is read from the cluster again for that.
 - **Where more than one refuses,** `fileBehind` is shown alone, then `minorByOrder` and `versionPolicy` together, and `skippedMinor` last.
 - **With no node answering they refuse nothing.**
 - **Rejected:** one guard on version skew that also knows whether an upgrade comes first. It was hard to follow and to test.

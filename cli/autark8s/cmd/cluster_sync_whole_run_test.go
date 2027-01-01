@@ -175,17 +175,23 @@ func (e *editing) Read(p []byte) (int, error) {
 
 func TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS(t *testing.T) {
 	const created = "kubernetes/ci/lb-pools.yaml"
-	for name, upgrades := range map[string]bool{"while it asks": false, "during the upgrade": true} {
+	for name, c := range map[string]struct{ upgrades, during bool }{
+		"while it asks":                 {false, false},
+		"while it asks, an upgrade due": {true, false},
+		"during the upgrade":            {true, true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			p, fake := everythingProject(t)
 			if err := os.Remove(filepath.Join(p.root, created)); err != nil {
 				t.Fatal(err)
 			}
 			yes := &editing{nil, strings.NewReader("y\n")}
-			if upgrades {
+			if !c.upgrades {
+				p.runs(t, "v1.37.4", cp1, cp2, cp3, wk1)
+			}
+			if c.during {
 				p.cluster().duringTheUpgrade(t, "echo mine >"+filepath.Join(p.root, created)+"\n")
 			} else {
-				p.runs(t, "v1.37.4", cp1, cp2, cp3, wk1)
 				yes.edit = func() { p.write(t, created, "mine\n") }
 			}
 			held := zones(t, fake)
@@ -196,7 +202,10 @@ func TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS(t *testing.T
 			if p.read(t, created) != "mine\n" || !reflect.DeepEqual(zones(t, fake), held) || slices.Contains(p.calls(t), "tofu:apply") {
 				t.Errorf("it went on:\n%s", out)
 			}
-			if said := strings.Contains(out, "this plan was not applied in full"); said != upgrades {
+			if slices.Contains(p.calls(t), "upgrade:run") != c.during {
+				t.Errorf("ran %v", p.calls(t))
+			}
+			if said := strings.Contains(out, "this plan was not applied in full"); said != c.during {
 				t.Errorf("says that the plan was not applied in full: %t:\n%s", said, out)
 			}
 		})

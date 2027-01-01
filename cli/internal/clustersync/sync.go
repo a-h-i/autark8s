@@ -24,8 +24,7 @@ const (
 	VMsStep        = "vms"
 )
 
-// Decide is the strategy of cluster sync: the steps it takes for the facts, in their order, or the guards' refusal. The guards judge
-// the facts as an upgrade leaves them.
+// Decide gives the steps of a sync in their order, or the guards' refusal of the facts as an upgrade leaves them.
 func Decide(f Facts) ([]string, error) {
 	var steps []string
 	after := f

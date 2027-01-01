@@ -18,8 +18,7 @@ import (
 // maxKubeletSkew is how many minors a kubelet may be older than an API server.
 const maxKubeletSkew = 3
 
-// refusal asks the guards on versions, and is nil with no node answering. fileBehind is asked first and skippedMinor last, each
-// alone; what the two on the machines refuse is joined.
+// refusal asks the guards on versions in their precedence; those on the machines are joined, and no node answering refuses nothing.
 func refusal(f Facts) error {
 	if len(f.Nodes) == 0 {
 		return nil

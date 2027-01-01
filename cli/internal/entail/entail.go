@@ -538,6 +538,9 @@ func (p Plan) Check(others ...string) error {
 
 // Conflicts is what Overwrite refuses before it writes: a file to create that is there, and two to change that are one.
 func (p Plan) Conflicts() error {
+	if p.files == nil {
+		return nil
+	}
 	if err := p.files.Conflicts(); err != nil {
 		return err
 	}
@@ -568,8 +571,7 @@ func (p Plan) Save(ctx context.Context, env tool.Env) ([]Change, error) {
 	return p.save(ctx, env, (*model.Files).Save)
 }
 
-// Overwrite is Save over files that were edited since the plan read them: it refuses what Conflicts does, and a secret that
-// WriteSecrets keeps.
+// Overwrite is Save over files edited since the plan read them: it refuses what Conflicts does, and an edited secret.
 func (p Plan) Overwrite(ctx context.Context, env tool.Env) ([]Change, error) {
 	if err := p.Conflicts(); err != nil {
 		return nil, err

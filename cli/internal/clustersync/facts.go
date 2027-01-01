@@ -16,8 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
-// Facts is what a sync read: which changes it has to make, and the versions the cluster runs. They hold no secret, and are never
-// changed: what a step does to them makes new ones.
+// Facts is what a sync read. They hold no secret and are never changed: what a step does to them makes new ones.
 type Facts struct {
 	Cluster, File string
 	// DNS, Files and VMs are whether the sync has such changes to make.
@@ -108,8 +107,7 @@ func (f Facts) skips() bool {
 	return len(f.Nodes) > 0 && !f.newer() && minor(f.File)-minor(f.upgradesFrom()) > 1
 }
 
-// Lines name each node that was not checked, and of a plan that is neither refused nor held for the upgrade, the nodes it
-// moves to the file's version and those it leaves behind.
+// Lines name the nodes that were not checked, and those an allowed plan moves to the file's version or leaves behind.
 func (f Facts) Lines() []string {
 	if f.Machines.NewCluster {
 		return nil

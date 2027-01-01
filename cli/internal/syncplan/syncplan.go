@@ -35,8 +35,7 @@ type Plan struct {
 	steps []Step
 }
 
-// New is the plan of the steps, each in its middleware, in the order given wherever their needs allow it. It refuses two steps
-// with one ID, and needs that go round in a circle.
+// New orders the steps by their needs, else as given, each in its middleware; it refuses an ID used twice and a circle of needs.
 func New(steps []Step, around ...Middleware) (Plan, error) {
 	ids := map[string]bool{}
 	for _, s := range steps {
