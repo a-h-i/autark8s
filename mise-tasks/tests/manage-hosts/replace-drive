@@ -186,14 +186,15 @@ PY
   refused "/proc/self/mountinfo: it is empty"
 }
 
-# The second reading is the real run's own, after the one that was shown; the third is made under the lock.
+# The look reads the host twice. The third reading is the real run's own, and the fourth is made under the lock.
 @test "a name that moves to another drive after it was shown stops the run before any write" {
-  for reading in 2 3; do
+  for reading in 2 3 4; do
     rm -rf "$host" && python3 -I "$repo/ansible/ansible_collections/autark8s/host/tests/unit/plugins/replace_drive_host.py" "$host" >/dev/null
     echo "mv sys/block/vdb sys/block/vdc; mkdir -p sys/block/vdb; ln -sfn ../../vdc dev/disk/by-id/$s2" >"$host/before-$reading"
     replace --old "$s2" --apply
     [ "$status" -ne 0 ]
     says "$s2 is no longer the drive that was shown"
+    [[ $output != *"The run was cut off"* ]]
     untouched
   done
 }
@@ -203,6 +204,17 @@ PY
   MIRROR_LIMIT=1 replace --old "$s2" --apply
   [ "$status" -ne 0 ]
   says "m does not answer" "switch the server off, have that drive taken out and kept, and give the same command again"
+  untouched
+}
+
+@test "scenario 9: a host that is lost while --old takes the drive out says to give the same command again" {
+  sed -i "s#^ansible_connection: .*#ansible_connection: \"{{ 'ssh' if lookup('fileglob', '$host/lost') else 'local' }}\"#" ansible/inventory/host_vars/m.yml
+  sed -i '2i [ ! -e "$HOST/lost" ] || { echo "ssh: connect to host 192.0.2.7 port 22: No route to host" >\&2; exit 255; }' "$bin/ssh"
+  echo "touch lost" >"$host/before-3"
+  replace --old "$s2" --apply
+  [ "$status" -ne 0 ]
+  says "UNREACHABLE" "The run was cut off. Once m answers, give the same command again: it goes on where it was, and takes out only what is still in an array."
+  [[ $output != *"Have swapped:"* ]]
   untouched
 }
 

@@ -212,12 +212,19 @@ func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Sessio
 		if err := unchanged(); err != nil {
 			return err
 		}
-		vars["replace_drive_shown"] = plan.TakeOut
-		if _, err := r.play(ctx, false, vars); err != nil {
+		if err := r.takeOutShown(ctx, *plan.TakeOut, vars); err != nil {
 			return err
 		}
 	}
 	return r.sayWhatToSwap(ctx, *plan.TakeOut)
+}
+
+// takeOutShown takes the drive out of its arrays, as it was shown.
+func (r *driveReplacement) takeOutShown(ctx context.Context, shown driveTakeOut, vars map[string]any) error {
+	vars["replace_drive_shown"] = shown
+	_, err := r.play(ctx, false, vars)
+	r.sayIfCutOff(ctx, err, "takes out only what is still in an array")
+	return err
 }
 
 // fill shows what filling the new drive does, does it on the person's yes, and stays until the system is copied.
@@ -318,11 +325,16 @@ func (r *driveReplacement) fillRounds(ctx context.Context, shown driveFill, proo
 	if err == nil && plan.Fill == nil {
 		err = errors.New("the playbook did not say what is left")
 	}
+	r.sayIfCutOff(ctx, err, "erases nothing that was copied")
+	return plan, err
+}
+
+// sayIfCutOff says that the same command goes on, when err is from an interrupted run or a lost host and not from a step that failed.
+func (r *driveReplacement) sayIfCutOff(ctx context.Context, err error, again string) {
 	var exit *exec.ExitError
 	if ctx.Err() != nil || errors.As(err, &exit) && exit.ExitCode() == unreachable {
-		fmt.Fprintf(r.errOut, "\nThe run was cut off. Once %s answers, give the same command again: it goes on where it was, and erases nothing that was copied.\n", r.host.Name)
+		fmt.Fprintf(r.errOut, "\nThe run was cut off. Once %s answers, give the same command again: it goes on where it was, and %s.\n", r.host.Name, again)
 	}
-	return plan, err
 }
 
 // sayWhatToSwap asks the proof once more, and only then names the drive to have swapped.
