@@ -112,6 +112,17 @@ findings() {
   [[ $output == *"| \`example.org/app:1.2.0\` | 1 | 0 | 1.4.1 |"* ]]
 }
 
+@test "a version renovate.json rules out by a negated pattern is passed over, and the others are not" {
+  findings app:1.2.0 CVE-1:CRITICAL:9
+  findings app:1.4.1
+  findings app:1.5.0 CVE-1:CRITICAL:9
+  printf '%s\n' 1.2.0 1.4.1 1.5.0 >"$TAGS"
+  printf '%s\n' '{"packageRules": [{"matchDepNames": ["example.org/app"], "allowedVersions": "!/^1\\.5\\.0$/"}]}' >"$BATS_TEST_TMPDIR/renovate.json"
+  run "$scan" example.org/app:1.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"example.org/app:1.2.0: 1.4.1 clears CVE-1"* ]]
+}
+
 # A repository with a fixture that has no cluster, the bridge, and the drivers in DRIVERS; oras lists the tags in $TAGS_<driver>.
 listing_repo() {
   local d

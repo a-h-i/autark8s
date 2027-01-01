@@ -169,7 +169,7 @@ newest() {
   [[ $tag =~ ^([^0-9]*)([0-9]+(\.[0-9]+)+)(.*)$ ]] || return 0
   prefix=${BASH_REMATCH[1]} version=${BASH_REMATCH[2]} suffix=${BASH_REMATCH[4]}
   allowed=$(jq -r --arg name "${repository#docker.io/}" '
-    [.packageRules[]? | select(.allowedVersions and (.matchDepNames // [] | index($name))) | .allowedVersions | ltrimstr("/") | rtrimstr("/")][0] // ""' \
+    [.packageRules[]? | select(.allowedVersions and (.matchDepNames // [] | index($name))) | .allowedVersions][0] // ""' \
     "$repo/renovate.json")
   # Docker Hub's short names.
   [[ $repository == */* ]] || repository=library/$repository
@@ -177,7 +177,9 @@ newest() {
   tags=$(retry oras repo tags "$repository" 2>"$work/oras.$BASHPID") || {
     tail -n 1 "$work/oras.$BASHPID" >&2; return 1
   }
-  tags=$(jq -Rr --arg allowed "$allowed" 'select(test($allowed))' <<<"$tags")
+  # A pattern with ! before it names the versions that are not allowed.
+  tags=$(jq -Rr --arg allowed "$allowed" '
+    select(test($allowed | ltrimstr("!") | ltrimstr("/") | rtrimstr("/")) != ($allowed | startswith("!")))' <<<"$tags")
   while IFS= read -r tag; do
     [[ $tag =~ ^([^0-9]*)([0-9]+(\.[0-9]+)+)(.*)$ ]] || continue
     [[ ${BASH_REMATCH[1]} == "$prefix" && ${BASH_REMATCH[4]} == "$suffix" && ${BASH_REMATCH[2]%%.*} == "${version%%.*}" ]] || continue
