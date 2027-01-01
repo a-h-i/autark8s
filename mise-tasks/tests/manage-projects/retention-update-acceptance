@@ -19,9 +19,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The acceptance tests of scenario 8 of design/plans/observability-from-the-project/iterations/10-retention-scenarios.md: the update
+# The acceptance tests of retention stated in the project, as the maintainer approved its scenarios: the update
 # keeps every period in force. The other scenarios are in cli/tests/ingest/retention_acceptance_test.go.
-# Whoever builds the iteration does not change this file.
 
 setup_file() {
   local repo fixture overlay

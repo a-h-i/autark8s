@@ -25,9 +25,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 )
 
-// The acceptance tests of scenarios 2, 4, 5 and 13, and of what `cluster add` writes in scenario 1, of
-// design/plans/observability-from-the-project/iterations/1-alloy-follows-the-ingest-scenarios.md.
-// Whoever builds the iteration does not change this file.
+// The acceptance tests of a cluster's Alloy following the project's ingest, as the maintainer approved its scenarios.
 
 const (
 	ingestZone     = "infra.example.com"

@@ -19,9 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 )
 
-// The acceptance tests of scenarios 1, 2, 3, 5 and 8 of
-// design/plans/observability-from-the-project/iterations/2-signals-by-command-scenarios.md.
-// Whoever builds the iteration does not change this file.
+// The acceptance tests of `autark8s cluster signal`, as the maintainer approved its scenarios.
 
 // ownTracesFilter is the folder of a cluster's own drop rules for its traces.
 const ownTracesFilter = "alloy-traces-drop"

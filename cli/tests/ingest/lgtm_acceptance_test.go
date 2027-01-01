@@ -15,11 +15,9 @@ import (
 	"testing"
 )
 
-// The acceptance tests of scenarios 1 to 7 of
-// design/plans/observability-from-the-project/iterations/11-lgtm-with-the-ingest-scenarios.md, approved on 2026-12-31. Scenario 8, the
-// update, is in mise-tasks/tests/manage-projects/lgtm-update-acceptance.
+// The acceptance tests of LGTM coming to the ingest's cluster, as the maintainer approved its scenarios. The update's are in
+// mise-tasks/tests/manage-projects/lgtm-update-acceptance.
 // They read what the commands say, the project's files and what kustomize builds of them.
-// Whoever builds the iteration does not change this file.
 
 // What the stack waits for, each by the name its line has.
 const (

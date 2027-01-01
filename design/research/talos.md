@@ -122,6 +122,16 @@ Checked 2026-12-29 with Talos v1.15.0, containerd v2.3.9 and Kubernetes v1.37.4 
 - **On by default from Kubernetes v1.33,** user namespaces and `procMount` both. V (code): Kubernetes `pkg/features/kube_features.go`
 - **The kernel has no `binfmt_misc`.** `docker/setup-qemu-action` in a pod fails with `cannot mount binfmt_misc filesystem ... no such device`, in a user namespace or not. V (tried)
 
+## Kubernetes on Talos in rootless podman
+
+Seen on 2026-12-26 on `images/talos-test-node` with Talos's default network (flannel and kube-proxy), in the spike of the Kubernetes upgrade plan: its lead's summary of the worker's report, not run again.
+
+- **A full Kubernetes runs:** three control planes and a worker, all nodes Ready and all pods Running about 70 seconds after the containers start. It passed three of three runs on a GitHub `ubuntu-24.04` runner. V (tried)
+- **Ordinary pods reach Ready,** and pod to pod across nodes and service DNS from another node work. V (tried)
+- **A pod can't reach a Service whose backend is on its own node:** the host has no `br_netfilter`, and a rootless container can't load it. Seen on a workstation, not on the runner. V (tried)
+- **A run costs** about 4.2 GiB of volumes, a 249 MB node image and about 46 image pulls with nothing cached. The nodes must reach `registry.k8s.io` and `ghcr.io`. V (tried)
+- **Cilium can't run there,** so no cluster with the platform's controllers layer becomes Ready in it: see [Cilium in a rootless container](cilium.md#in-a-rootless-container). Flux's controllers, a HelmRelease and a DaemonSet that reads the node's paths were not tried.
+
 ## A private root on a node
 
 Checked 2026-12-17 and 2026-12-18. Tried with Talos v1.14.7 and Kubernetes v1.37.3 in Docker (`talosctl cluster create docker`), a throwaway root, and an HTTPS issuer with a certificate from it, named by the authenticator the platform's Talos patch renders, with no `certificateAuthority`. **L.** Not tried: a node in a VM; a control plane of three, one replaced at a time; whether the `talos_machine` resource's apply restarts anything.
