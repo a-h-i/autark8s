@@ -4,11 +4,11 @@
 
 ### They write only what is stated
 
-- **Decided (the maintainer, 2027-01-01):** such a command changes the topology or `autark8s.yaml` alone. Before it asks, it shows what a sync would then do, in the same view and with the same warnings. Only a sync writes the generated files.
-- **The preview is no condition.** Where the command can't look, it says so and still writes what was stated.
-- **Proposed (the line lead, 2027-01-01):** the preview looks at the project alone, so it works before a cluster exists. It shows the files and their warnings, and says that a sync also compares the DNS, the machines and the versions.
+- **Decided (the maintainer, 2027-01-01):** such a command changes the topology or `autark8s.yaml` alone. It shows that change, asks, and names the sync to run next. Only a sync writes the generated files.
+- **It still refuses a change that can't work,** such as an issuer that nobody declared, before it writes.
 - **Why:** there is then one way to get a generated file. `autark8s check` already fails on a stale one, so a sync that was forgotten is found.
 - **Rejected:** that it writes the generated files too, through the shared strategy. It saves a command, and leaves two ways to the same files.
+- **Rejected (the maintainer, 2027-01-01):** that it previews what a sync would do. Gathering the facts can be slow, and the sync shows the same and asks before it changes anything.
 
 ### `cluster add` also makes what can be made only once
 
