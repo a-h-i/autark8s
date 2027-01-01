@@ -14,6 +14,12 @@
 
 - **Decided (the maintainer, 2027-01-01):** it states the cluster, and makes its keys, its Talos secrets and its state passphrase, which no sync can work out again. What follows from the topology comes from the sync. Starter files that the adopter edits count as stated.
 
+### What a command makes is a plan as well
+
+- **Decided (the maintainer, 2027-01-01):** `cluster add`, `cluster component add` and `autark8s update` make files too. Those are strategies with steps, as in a sync: the starter files, the keys, the change of the topology. So they have the same view, messages, `--verbose` and `--trace`.
+- **Two kinds of file stay apart.** What is made once, such as a key or a starter file, comes from a strategy that refuses to make it again. What follows from the topology comes from the files strategy of the sync, which writes it on every run.
+- **Rejected:** code of its own for what each command makes, which is how the commands came to differ.
+
 ### A secret that a person gives is stated too
 
 - **Decided (the maintainer, 2027-01-01):** the topology entails everything but a few secrets. A command can ask for one, or take it from a file or from stdin, and a sync finds one that is missing, a key in an encrypted file too.
