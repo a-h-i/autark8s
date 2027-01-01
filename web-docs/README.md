@@ -11,7 +11,7 @@ The `web-docs` check keeps it true. It runs with `mise run check` (or `mise run 
 - Pages are Markdown files under `docs/` and `design/`.
 - A page that exists only on the website goes under `web-docs/`. It follows the same rules as a page in `docs/`, though `web-docs` and `docs-fences` currently scan only `docs/` and `design/`.
 - A page's default label is its first `#` heading.
-- The release notes in `docs/releases/` are not pages: `nav.yaml` excludes them. Each is its GitHub release's description, and the website's releases page links to those.
+- The release notes in `docs/releases/` are not pages: `nav.yaml` excludes them. They are read on GitHub: the website's releases page links to each GitHub release, whose description links to or holds its notes.
 
 ## `nav.yaml`
 

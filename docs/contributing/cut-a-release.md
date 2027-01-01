@@ -1,6 +1,6 @@
 # Cutting a release
 
-- **The goal:** a tag `vX.Y.Z` marks a release, and `docs/releases/vX.Y.Z.md` says what changed in it and which versions an adopter runs moved.
+- **The goal:** a tag `vX.Y.Z` marks a release, and `docs/releases/vX.Y.Z.md`, its update guide, says what to do, what changed and which versions an adopter runs moved.
 - **Triggered by:** you decide that what is on `main` is ready to publish, or that the fixes on a release branch are ready to ship as a patch.
 
 Every release is tagged on its line's branch, `release/vX.Y`, once the branch's CI is green. [The release flow](release-flow.md#7-release-branches) says why.
@@ -35,6 +35,13 @@ scripts/prepare-release vX.Y.Z
 It writes `docs/releases/vX.Y.Z.md`: changie builds it from the note files, by heading and area, and adds a [`## Versions` section](release-flow.md#the-versions-section) for what an adopter runs that moved since the highest published full release below the version. It first moves the note files from `docs/releases/unreleased/` into `docs/releases/vX.Y.Z/`, which stays in the repo, and the [update journey's](update-journey.md#4-a-releases-manual-steps) scripts from `tests/update-journey/unreleased/` into `tests/update-journey/vX.Y.Z/`. It refuses a version that is not `vX.Y.Z`, a version already tagged `vX.Y.Z` (a `-rc.N` tag is fine), and uncommitted changes outside `docs/releases/` and those two folders of the journey.
 
 Read `vX.Y.Z.md`, the `Versions` tables included. If a note is unclear, edit its file in `docs/releases/vX.Y.Z/` (or in `unreleased/`, for one not yet moved) and run the script again, with no commit between: it rebuilds the whole file, so an edit to `vX.Y.Z.md` itself is lost.
+
+**A minor release has two files you write,** in `docs/releases/vX.Y.Z/` ([what each holds](release-flow.md#the-announcement-and-the-steps)):
+
+- `announcement.md`, the release's description. `vX.Y.0` is refused without it; a candidate can go without.
+- `steps.md`, the steps someone updating takes. Check it against the notes with an action, which the script lists, and run the script again after writing it.
+
+To see the description a tag would get, from a checkout of its commit: `scripts/release-description <tag>`.
 
 Commit the output with the `git add` and `git commit` the script prints, and merge it to `main`. The tag it prints comes later, in section 4.
 

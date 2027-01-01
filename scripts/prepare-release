@@ -7,7 +7,8 @@
 #
 # Moves the note files of docs/releases/unreleased/ into docs/releases/vX.Y.Z/, builds
 # docs/releases/vX.Y.Z.md from that folder with changie (.changie.yaml), adds a Versions section, and
-# formats the file with Prettier. Versions lists what an adopter runs that was added, removed or changed
+# formats the file with Prettier. A steps.md in that folder goes under the title as it is written, and for
+# a vX.Y.0 it lists the notes that have an Action, for the writer to check the steps against. Versions lists what an adopter runs that was added, removed or changed
 # since the highest published full release below the version (scripts/last-release --before), in groups
 # by where it runs, with a link to the comparison of the two tags. It is left out when nothing an
 # adopter runs changed, or there is no earlier release. The pins are those Renovate tracked in each
@@ -132,6 +133,16 @@ elif [[ -s $tmp/versions.md ]]; then
 else
   printf '# %s\n' "$version" >"$root/$target"
 fi
+if [[ -f $root/docs/releases/$version/steps.md ]]; then
+  {
+    head -n 1 "$root/$target"
+    printf '\n'
+    cat "$root/docs/releases/$version/steps.md"
+    printf '\n'
+    tail -n +2 "$root/$target"
+  } >"$tmp/guide.md"
+  cp "$tmp/guide.md" "$root/$target"
+fi
 (cd "$root" && prettier --write --log-level warn "$target") || die "prepare-release: prettier could not format $target"
 
 scripts=("$root/$journey"/unreleased/*)
@@ -149,6 +160,15 @@ paths="docs/releases ':!docs/releases/adi'"
 
 rc=$(git -C "$root" tag -l "$version-rc.*" | sed -n -E 's/.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -1)
 next_tag=$version-rc.$((${rc:-0} + 1))
+
+if [[ $version == *.0 ]]; then
+  note_files=("$root/docs/releases/$version"/*.yaml)
+  if ((${#note_files[@]})); then
+    actions=$(cd "$root" && yq -N 'select((.custom.Action // "") != "") | "  " + filename + " (" + .kind + "): " + .custom.Title' \
+      "${note_files[@]#"$root/"}") || die "prepare-release: yq could not read the notes of $version"
+    [[ -z $actions ]] || printf 'Notes with an action, to check docs/releases/%s/steps.md against:\n%s\n' "$version" "$actions"
+  fi
+fi
 
 cat <<MSG
 Wrote $target. Review it, then:

@@ -539,3 +539,78 @@ tree() { (cd "$co" && find . -path ./.git -prune -o -type f -print | sort); }
 @test "fails with gh's message when the last release cannot be found" {
   LAST_FAIL=1 want="gh: HTTP 401" refused v0.2.0
 }
+
+# steps <version>: write the version's steps.md, with braces that a template engine would take.
+steps() {
+  mkdir -p "$co/docs/releases/$1"
+  # shellcheck disable=SC2016 # the braces are literal
+  printf '## Before you update\n\n1. Set `{{ inventory_hostname }}` for {{.Version}}.\n' >"$co/docs/releases/$1/steps.md"
+}
+
+@test "puts the version's steps under the title, as written, and a second run gives the same file" {
+  steps v0.2.0
+  cp "$co/docs/releases/v0.2.0/steps.md" "$BATS_TEST_TMPDIR/steps.md"
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  # shellcheck disable=SC2016 # the braces are literal
+  [ "$(sed -n '1,/^## Versions/p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+# v0.2.0
+
+## Before you update
+
+1. Set `{{ inventory_hostname }}` for {{.Version}}.
+
+## Added
+
+### CLI
+
+- **A feature.**
+
+## Fixed
+
+### Hosts
+
+- **A fix.**
+
+## Versions
+MD
+  )" ]
+  cp "$co/docs/releases/v0.2.0.md" "$BATS_TEST_TMPDIR/first.md"
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  cmp "$BATS_TEST_TMPDIR/first.md" "$co/docs/releases/v0.2.0.md"
+  cmp "$BATS_TEST_TMPDIR/steps.md" "$co/docs/releases/v0.2.0/steps.md"
+}
+
+@test "puts the steps under the title of a version with no notes" {
+  rm "$co"/docs/releases/unreleased/*
+  commit && git -C "$co" tag v0.1.1
+  steps v0.2.0
+  LAST_TAG=v0.1.1 run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  # shellcheck disable=SC2016 # the braces are literal
+  [ "$(cat "$co/docs/releases/v0.2.0.md")" = "$(printf '# v0.2.0\n\n## Before you update\n\n1. Set `{{ inventory_hostname }}` for {{.Version}}.')" ]
+}
+
+# listed: the lines of $output that list the notes with an action.
+listed() { sed -n '/^Notes with an action/,/^Wrote /{/^Wrote /!p;}' <<<"$output"; }
+
+@test "a minor release lists its notes that have an action, with file, area and title" {
+  note renamed Breaking cli "Commands are renamed." "" "rename them."
+  note rebooted Changed host "Hosts reboot." "" "plan a window."
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ "$(listed)" = "$(cat <<'OUT'
+Notes with an action, to check docs/releases/v0.2.0/steps.md against:
+  docs/releases/v0.2.0/rebooted.yaml (host): Hosts reboot.
+  docs/releases/v0.2.0/renamed.yaml (cli): Commands are renamed.
+OUT
+  )" ]
+}
+
+@test "a patch release lists no actions" {
+  note renamed Fixed cli "A fix with a step." "" "run it again."
+  run prepare v0.1.1
+  [ "$status" -eq 0 ]
+  [ -z "$(listed)" ]
+}

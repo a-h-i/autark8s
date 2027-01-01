@@ -88,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
-      - name: The tag is a version and its notes exist
+      - name: The tag is a version, its notes exist and its description can be made
         run: |
           if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
             echo "::error::$TAG is not vX.Y.Z or vX.Y.Z-rc.N"
@@ -99,6 +99,7 @@ jobs:
             echo "::error::the release notes $notes are missing"
             exit 1
           fi
+          scripts/release-description "$TAG" >/dev/null
   build:
     needs: notes
     runs-on: ubuntu-latest
@@ -240,8 +241,9 @@ jobs:
           flags=()
           [[ $TAG != *-rc.* ]] || flags+=(--prerelease)
           [[ -z $LATEST ]] || flags+=("$LATEST")
+          scripts/release-description "$TAG" >"$RUNNER_TEMP/description.md"
           gh release create "$TAG" --draft --verify-tag --title "$TAG" \
-            --notes-file "docs/releases/${TAG%%-rc.*}.md" "${flags[@]}" "$RUNNER_TEMP"/assets/*
+            --notes-file "$RUNNER_TEMP/description.md" "${flags[@]}" "$RUNNER_TEMP"/assets/*
       - name: Push the OCI artifacts under the commit, and sign them as this workflow
         id: oci
         if: env.PUBLISH == 'true'
