@@ -240,6 +240,7 @@ Sync marks each record it writes or adopts with a TXT record beside it, and chan
 - **A record it didn't make** with the values sync wants becomes the cluster's. With other values, sync stops before anything changes: change or delete it at the provider, or stop stating what needs it.
 - **A name another cluster marked** stops it too, even when the record is gone: delete that `_autark8s-…` TXT marker to hand the name back.
 - **A record the cluster no longer wants** is deleted. A zone never is, nor the delegation of an app zone or of your domain's zone, and no grant is revoked.
+- **One that someone turned into an alias or the like** at the provider stays, and only its marker is deleted. Delete the record there if nothing uses it.
 - **OpenTofu:** sync refuses a plan that deletes a DNS resource. Apply one you mean with `autark8s cluster tofu <cluster> -- apply`.
 
 A `dns.tf` in a cluster's OpenTofu root can't be used with `dns.infra.provider`: sync refuses before it changes anything.

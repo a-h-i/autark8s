@@ -354,8 +354,9 @@ func diff(zone, provider string, w owned, listed []*adiv1.RecordSet) (*setChange
 	return &c, nil
 }
 
-// addDeletes deletes the cluster's own marked sets in a zone that it no longer wants, with their markers. Only the cluster's
-// own records can replace one, so each delete waits until they are written and their zone is delegated.
+// addDeletes deletes the cluster's own marked sets in a zone that it no longer wants, with their markers. A set without
+// values stays, since no driver can delete it. Only the cluster's own records can replace a set, so each delete waits until
+// they are written and their zone is delegated.
 func (p *planner) addDeletes(at place) {
 	replaced := slices.Concat(p.writes, nearest(p.own, p.delegates))
 	listed := p.lists.sets[at]
@@ -369,12 +370,16 @@ func (p *planner) addDeletes(at place) {
 		}
 		c := setChange{Change: Change{Kind: DeleteRecord, Zone: at.zone, Provider: at.provider, Record: Record{Name: name, Type: kind}}}
 		have := find(listed, name, kind)
-		if have != nil {
+		switch {
+		case have == nil:
+			c.line = fmt.Sprintf("delete the marker of %s %s, which is gone, from %s at %s", printable.Text(name), printable.Text(kind), at.zone, at.provider)
+		case len(have.Values) == 0:
+			c.HeldWithoutValues = true
+			c.line = fmt.Sprintf("delete the marker of %s %s at %s. The record stays: it is an alias or the like, so delete it there if nothing uses it", printable.Text(name), printable.Text(kind), at.provider)
+		default:
 			c.Held = have.Values
 			c.calls = append(c.calls, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: have}})
 			c.line = fmt.Sprintf("delete %s %s %s from %s at %s", printable.Text(name), printable.Text(kind), held(have), at.zone, at.provider)
-		} else {
-			c.line = fmt.Sprintf("delete the marker of %s %s, which is gone, from %s at %s", printable.Text(name), printable.Text(kind), at.zone, at.provider)
 		}
 		c.calls = append(c.calls, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 		a := c.action(p.drivers[at.provider])

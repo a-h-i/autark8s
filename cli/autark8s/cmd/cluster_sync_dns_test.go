@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
@@ -67,6 +68,41 @@ func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 	out, err = p.sync(t, noTerminal(), "--verbose")
 	if err != nil || strings.Contains(out, "dns: would") {
 		t.Errorf("a second run would change DNS: %v\n%s", err, out)
+	}
+}
+
+func TestARecordThatBecameAnAliasStaysWhenOnlyItsMarkerIsDeleted(t *testing.T) {
+	const zone, old = "ci.infra.example.com", "old.ci.infra.example.com"
+	p, fake := newDNSProject(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	made := fake.Sets(t, zone)
+	fake.Put(t, zone, &adiv1.RecordSet{Name: "_autark8s-a-" + old, Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}})
+	fake.Put(t, zone, &adiv1.RecordSet{Name: old, Type: "A", Ttl: 300})
+
+	var atTheQuestion []string
+	yes := &editing{func() { atTheQuestion = fake.Sets(t, zone) }, strings.NewReader("y\n")}
+	out, err := p.sync(t, interact.AsTerminal(yes))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	list, _, asked := strings.Cut(out, "[y/N]")
+	if !asked {
+		t.Fatalf("no question:\n%s", out)
+	}
+	contains(t, list, " 1. DNS\n", "      delete the marker of "+old+" A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it\n")
+	if !slices.Contains(atTheQuestion, "_autark8s-a-"+old+" TXT heritage=autark8s,cluster=ci") {
+		t.Errorf("the marker went before the yes: %q", atTheQuestion)
+	}
+	if got, want := fake.Sets(t, zone), append(made, old+" A "); !slices.Equal(got, want) {
+		t.Errorf("the zone holds %q, want %q", got, want)
+	}
+
+	out, err = p.sync(t, noTerminal())
+	if err != nil || strings.Contains(out, "DNS:") || strings.Contains(out, dryRunMessage) {
+		t.Errorf("the next sync has something to change: %v\n%s", err, out)
 	}
 }
 

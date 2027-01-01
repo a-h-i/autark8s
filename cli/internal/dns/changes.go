@@ -17,7 +17,7 @@ const (
 	GrantZone ChangeKind = "grant a zone"
 	// ChangeAddresses gives the API's record other addresses.
 	ChangeAddresses ChangeKind = "change addresses"
-	// DeleteRecord deletes a record and its marker, or the marker alone of a record that is gone.
+	// DeleteRecord deletes a record and its marker, or the marker alone of a record that is gone or HeldWithoutValues.
 	DeleteRecord ChangeKind = "delete a record"
 )
 
@@ -30,6 +30,8 @@ type Change struct {
 	Record Record
 	// Held are the values the provider holds for the record now.
 	Held []string
+	// HeldWithoutValues is whether the record of a DeleteRecord is there and holds no plain values: an alias or the like.
+	HeldWithoutValues bool
 	// Writer is the principal that a GrantZone is for.
 	Writer string
 	// App is whether the zone is one of the cluster's app zones, and not the infra zone or the domain's.

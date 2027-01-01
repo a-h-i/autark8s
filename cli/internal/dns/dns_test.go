@@ -744,6 +744,18 @@ func TestSyncNamesTheMarkerItDeletesWhenItsRecordIsGone(t *testing.T) {
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
+func TestSyncDeletesOnlyTheMarkerOfARecordThatBecameAnAlias(t *testing.T) {
+	w := newWorld(t)
+	w.mustSync(t, true)
+	before := w.fake.Sets(t, "infra.example.com")
+	w.putMarked(t, "infra.example.com", "old.ci.infra.example.com")
+	const says = "delete the marker of old.ci.infra.example.com A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it\n"
+	wantIn(t, w.mustSync(t, false), "dns: would "+says)
+	wantIn(t, w.mustSync(t, true), "dns: done: "+says)
+	wantLines(t, w.fake.Sets(t, "infra.example.com"), append(before, "old.ci.infra.example.com A ")...)
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+}
+
 func TestSyncRefusesACNAMEAtTheAPIName(t *testing.T) {
 	w := newWorld(t)
 	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "CNAME", Ttl: 60, Values: []string{"elsewhere.example.net"}})

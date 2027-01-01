@@ -35,6 +35,8 @@ func printed(c dns.Change) string {
 		return "make the zone " + c.Zone + " at " + c.Provider
 	case c.Kind == dns.GrantZone:
 		return "grant " + c.Writer + " the right to write " + c.Zone
+	case c.HeldWithoutValues:
+		return "delete the marker of " + c.Record.Name + " " + c.Record.Type + " at " + c.Provider + ". The record stays: it is an alias or the like, so delete it there if nothing uses it"
 	case c.Kind == dns.DeleteRecord && values == "":
 		return "delete the marker of " + c.Record.Name + " " + c.Record.Type + ", which is gone, from " + c.Zone + " at " + c.Provider
 	case c.Kind == dns.DeleteRecord:
@@ -142,6 +144,9 @@ func TestChangesAreThoseOfThePlan(t *testing.T) {
 		}, []dns.Change{
 			{Kind: dns.DeleteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: "old." + zone, Type: "A"}, Held: []string{"198.51.100.7"}},
 			{Kind: dns.DeleteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: "gone." + zone, Type: "A"}},
+		}},
+		"a record no longer wanted that is an alias": {true, func(t *testing.T, w *world) { w.putMarked(t, zone, "old."+zone) }, []dns.Change{
+			{Kind: dns.DeleteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: "old." + zone, Type: "A"}, HeldWithoutValues: true},
 		}},
 		"nothing": {true, func(*testing.T, *world) {}, nil},
 	} {
