@@ -201,8 +201,19 @@ func tag(image string) string {
 // volumesLimit is how long the cluster has for each answer about its volumes.
 const volumesLimit = 20 * time.Second
 
-// GatherVolumes lists the cluster's TopoLVM volumes, each with its node.
-func GatherVolumes(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string) ([]string, error) {
+// Volumes are the TopoLVM volumes that a cluster holds, each with its node, or why they can't be listed.
+type Volumes struct {
+	Held []string
+	Err  error
+}
+
+// GatherVolumes lists the cluster's TopoLVM volumes.
+func GatherVolumes(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string) Volumes {
+	held, err := topoLVMVolumes(ctx, env, cluster, dir)
+	return Volumes{held, err}
+}
+
+func topoLVMVolumes(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string) ([]string, error) {
 	kubeconfig, err := access.Kubeconfig(ctx, env, cluster, dir, access.Once(volumesLimit))
 	if err != nil {
 		return nil, err

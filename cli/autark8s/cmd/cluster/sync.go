@@ -8,11 +8,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -204,11 +202,10 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
 	if files.RemovesTopoLVM {
-		nameRemoval(cmd.OutOrStdout(), cluster)
-		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
+		printLines(cmd, append(effects.TopoLVMRemoved(cluster), "  "+effects.VolumesWarning))
 	}
-	nameTrustRoots(cmd.OutOrStdout(), cluster, files.TrustRoots)
-	nameSnapshots(cmd, cluster, files.Snapshots, true)
+	printLines(cmd, effects.TrustRoots(cluster, files.TrustRoots))
+	printLines(cmd, effects.Snapshots(cluster, files.Snapshots, true))
 	nameTenants(cmd, files)
 }
 
@@ -228,43 +225,23 @@ func nameTenants(cmd *cobra.Command, files entail.Plan) {
 
 // nameRetention says which periods become shorter, before anything else a command says.
 func nameRetention(cmd *cobra.Command, files entail.Plan) {
-	for _, line := range effects.Retention(files.Retention) {
-		fmt.Fprintln(cmd.OutOrStdout(), line)
-	}
+	printLines(cmd, effects.Retention(files.Retention))
 }
 
-// nameUnwritten names each DNS provider that lacks its writer file, and any opted-in ACME issuer waiting on a cluster with no DNS provider.
+// nameUnwritten names each DNS provider that lacks its writer file, and the ACME issuers that wait for a provider.
 func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
-	what := "external-dns"
-	if files.HasACMEIssuers {
-		what = "external-dns or DNS-01 solver"
-	}
-	for _, p := range files.Unwritten {
-		fmt.Fprintf(cmd.OutOrStdout(), "dns: no %s for %s: run `autark8s cluster dns writer add %s %s`\n", what, p, cluster, p)
-	}
-	if len(files.WaitingACMEIssuers) > 0 {
-		fmt.Fprintf(cmd.OutOrStdout(), "dns: no DNS-01 solver for %s: no DNS provider covers %s yet (configure dns.infra.provider or dns.app_zones and its writer file)\n", strings.Join(files.WaitingACMEIssuers, ", "), cluster)
-	}
+	printLines(cmd, effects.Unwritten(cluster, files))
 }
 
-// nameUnstated names the command that states an identity, for each writer the cluster has that sync could grant its zones to.
+// nameUnstated names the command that states an identity, for each writer without one.
 func nameUnstated(cmd *cobra.Command, cluster string, files entail.Plan, unstated []string) {
-	for _, p := range unstated {
-		if slices.Contains(files.Unwritten, p) {
-			continue
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "info: dns.writers.%s is unset; grant zones automatically with `autark8s cluster dns writer add %s %s --writer <principal>` (leave unset if the writer already has its rights)\n", p, cluster, p)
-	}
+	printLines(cmd, effects.Unstated(cluster, files, unstated))
 }
 
 // nameAlloy says what keeps the cluster from the Alloy the project's ingest would give it, and what goes with one it loses.
 func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
-	if files.Alloy.Removed {
-		rules := "its alert rules are"
-		if files.Alloy.RemovedHostRules {
-			rules = "its alert rules and the hosts' are"
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "this removes Alloy from %s: it sends nothing, and %s no longer synced\n", cluster, rules)
+	if line := effects.AlloyRemoved(cluster, files.Alloy); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 	for _, line := range effects.Alloy(cluster, files.Alloy) {
 		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
@@ -277,32 +254,8 @@ func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
 	}
 }
 
-// bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
-const bundleWarning = "the ConfigMap and the Secret autark8s-trust-roots leave every namespace: a pod of yours that mounts either without optional: true won't start again, and a Postgres object store of yours that names the Secret as its endpointCA needs it taken out first"
-
-// volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
-const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"
-
-// nameRemoval says that the files take TopoLVM out of the cluster.
-func nameRemoval(out io.Writer, cluster string) {
-	fmt.Fprintf(out, "this removes TopoLVM from %s: its storage classes and its node pods\n", cluster)
-	fmt.Fprintln(out, "  remove your own patches of its storage classes too, such as the one that makes a class the default")
-}
-
-// nameTrustRoots says that the files add the trusted roots' part to the cluster, or take it out.
-func nameTrustRoots(out io.Writer, cluster string, action entail.Action) {
-	switch action {
-	case entail.Create:
-		fmt.Fprintf(out, "this adds trust-manager to %s, with a bundle of the public roots and the project's in every namespace\n", cluster)
-	case entail.Remove:
-		fmt.Fprintf(out, "this removes trust-manager and its bundle from %s, and the platform's patches that read it from the controllers and apps layers\n", cluster)
-		fmt.Fprintln(out, "  "+bundleWarning)
-	}
-}
-
-// nameSnapshots says that the files add the etcd snapshots' schedule to the cluster, take it out, or change who can open one.
-func nameSnapshots(cmd *cobra.Command, cluster string, snapshots entail.Snapshots, filesOnly bool) {
-	for _, line := range effects.Snapshots(cluster, snapshots, filesOnly) {
+func printLines(cmd *cobra.Command, lines []string) {
+	for _, line := range lines {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 }
@@ -340,7 +293,12 @@ type gathered struct {
 
 func (s *sync) run() error {
 	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
-	s.nameNotices()
+	if s.verbose {
+		s.nameFiles(s.files.Changes)
+	}
+	if err := s.tell(clustersync.FileNotes(s.cluster, s.files, s.dns.Unstated())); err != nil {
+		return err
+	}
 	s.trace.Files(s.files.Changes)
 	found, remove, err := s.gather(ctx)
 	defer remove()
@@ -353,14 +311,17 @@ func (s *sync) run() error {
 		return err
 	}
 	s.trace.Read(facts)
-	for _, line := range facts.Lines() {
-		fmt.Fprintln(errOut, line)
+	if err := s.tell(clustersync.VersionNotes(facts)); err != nil {
+		return err
 	}
 	if err := facts.Refusal(); err != nil {
 		return err
 	}
-	warnings, err := s.warnings(ctx, found.private, found.machines)
-	if err != nil {
+	var volumes clustersync.Volumes
+	if s.files.RemovesTopoLVM {
+		volumes = clustersync.GatherVolumes(ctx, s.env, s.topology, found.private)
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	var kubernetes clustersync.Kubernetes
@@ -376,7 +337,7 @@ func (s *sync) run() error {
 		kubernetes.Checked = s.trace.Checked
 	}
 	plan, err := syncplan.New(clustersync.Sync(facts, clustersync.Changes{
-		Kubernetes: kubernetes, DNS: found.dns, Files: s.files,
+		Kubernetes: kubernetes, DNS: found.dns, Files: s.files, Volumes: volumes,
 		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) },
 		VMs:        found.root, Machines: found.machines, PlanFile: found.planFile, Out: out, ErrOut: errOut, Upgraded: s.trace.Upgraded,
 	}))
@@ -393,24 +354,17 @@ func (s *sync) run() error {
 	}
 	return planrun.Run{
 		Plan: plan, Subject: s.cluster, Nothing: fmt.Sprintf("%s matches its topology: %s", s.cluster, found.nothing),
-		Warnings: warnings, Question: question, Unchanged: unchanged, Closing: s.closing, Trace: s.trace,
+		Question: question, Unchanged: unchanged, Closing: s.closing, Trace: s.trace,
 	}.Do(s.cmd)
 }
 
-// nameNotices says what the files leave to the operator.
-func (s *sync) nameNotices() {
-	if s.verbose {
-		s.nameFiles(s.files.Changes)
+// tell shows what a strategy says as soon as it is known, since what is read next is slow and can end the sync.
+func (s sync) tell(notes syncplan.Part) error {
+	plan, err := syncplan.New(notes)
+	if err != nil {
+		return err
 	}
-	nameUnwritten(s.cmd, s.cluster, s.files)
-	nameUnstated(s.cmd, s.cluster, s.files, s.dns.Unstated())
-	nameStack(s.cmd, s.files)
-	nameAlloy(s.cmd, s.cluster, s.files)
-	nameTenants(s.cmd, s.files)
-	// This run needs an admin's key, so a list it does not open is worth a line.
-	if p := s.files.Passwords; len(p.Made) == 0 && len(p.Unopened) > 0 && (p.NoList || slices.Contains(p.Unopened, p.List)) {
-		fmt.Fprintln(s.cmd.OutOrStdout(), "alloy: "+effects.NotCompared(p))
-	}
+	return planrun.Run{Plan: plan}.Do(s.cmd)
 }
 
 // gather reads the DNS, the Kubernetes CA, which it adds to the files, and OpenTofu's plan, and says what each leaves to the
@@ -422,7 +376,12 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 		return found, remove, before.DNSErr
 	}
 	found.dns = before.DNS
-	s.nameDNS(found.dns)
+	if err := s.tell(clustersync.DNSNotes(found.dns)); err != nil {
+		return found, remove, err
+	}
+	if s.verbose {
+		found.dns.PrintChanges(out)
+	}
 	if before.CAErr != nil {
 		return found, remove, before.CAErr
 	}
@@ -434,7 +393,9 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 	if s.verbose {
 		s.nameFiles(s.files.Changes[named:])
 	}
-	nameSnapshots(s.cmd, s.cluster, s.files.Snapshots, false)
+	if err := s.tell(clustersync.SnapshotNotes(s.cluster, s.files.Snapshots)); err != nil {
+		return found, remove, err
+	}
 
 	fmt.Fprintf(errOut, "waiting for OpenTofu's plan of %s\n", s.cluster)
 	if found.root, err = tofu.OpenCluster(ctx, s.env, s.cluster); err != nil {
@@ -446,7 +407,9 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 	}
 	found.nothing = "nothing changed"
 	if lockChanged {
-		fmt.Fprintf(out, "changed %s: commit it\n", found.root.LockFile())
+		if err := s.tell(clustersync.LockNotes(found.root.LockFile())); err != nil {
+			return found, remove, err
+		}
 		found.nothing = "nothing else changed"
 	}
 	private, remove, err := runtimedir.Private(ctx, s.env, s.cluster)
@@ -477,64 +440,6 @@ func (s sync) nameFiles(changes []entail.Change) {
 	}
 }
 
-// nameDNS prints what the DNS leaves to the operator, and with --verbose each change, which the list sums up.
-func (s sync) nameDNS(plan dns.Plan) {
-	var printed strings.Builder
-	plan.Print(&printed)
-	for line := range strings.Lines(printed.String()) {
-		if s.verbose || !strings.HasPrefix(line, "dns: would ") {
-			fmt.Fprint(s.cmd.OutOrStdout(), line)
-		}
-	}
-}
-
-// warnings are what the plan can cost: telemetry, what a component takes with it, and volumes.
-func (s sync) warnings(ctx context.Context, private string, plan tofu.Plan) (string, error) {
-	var lines strings.Builder
-	for _, line := range effects.Retention(s.files.Retention) {
-		fmt.Fprintln(&lines, line)
-	}
-	if s.files.RemovesTopoLVM {
-		nameRemoval(&lines, s.cluster)
-		s.nameVolumes(ctx, &lines, private)
-	}
-	nameTrustRoots(&lines, s.cluster, s.files.TrustRoots)
-	s.nameDeleted(&lines, plan.DeletedVolumes())
-	return lines.String(), ctx.Err()
-}
-
-// nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.
-func (s sync) nameDeleted(out io.Writer, deleted []tofu.DeletedVolume) {
-	for _, group := range []struct {
-		replaced       bool
-		title, warning string
-	}{
-		{false, "this deletes volumes of " + s.cluster + ":", "make sure no valuable data is left on these disks before you apply"},
-		{true, "this replaces volumes of " + s.cluster + ":", "the data does not move to the new volume"},
-	} {
-		titled, disks := false, false
-		for _, v := range deleted {
-			if v.Replaced != group.replaced {
-				continue
-			}
-			if !titled {
-				fmt.Fprintln(out, group.title)
-				titled = true
-			}
-			fmt.Fprintln(out, "    "+v.Name)
-			disks = disks || !v.ISO
-		}
-		if disks {
-			fmt.Fprintln(out, "  "+group.warning)
-		}
-	}
-	for _, v := range deleted {
-		if v.ControlPlane != "" {
-			fmt.Fprintf(out, "%s is a control plane: its etcd member is lost and is not removed for you; this can break quorum\n", v.ControlPlane)
-		}
-	}
-}
-
 // withoutPlan is the error of a run that ends before it has a plan; it names the files and says how to write them all the same.
 func (s sync) withoutPlan(err error) error {
 	if len(s.files.Changes) > 0 && s.cmd.Context().Err() == nil {
@@ -544,16 +449,4 @@ func (s sync) withoutPlan(err error) error {
 		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu\n", s.cluster)
 	}
 	return err
-}
-
-// nameVolumes lists the cluster's TopoLVM volumes with a warning, or says why it can't.
-func (s sync) nameVolumes(ctx context.Context, out io.Writer, private string) {
-	volumes, err := clustersync.GatherVolumes(ctx, s.env, s.topology, private)
-	switch {
-	case ctx.Err() != nil:
-	case err != nil:
-		fmt.Fprintf(out, "  could not list %s's TopoLVM volumes: %v\n  %s\n", s.cluster, err, volumesWarning)
-	case len(volumes) > 0:
-		fmt.Fprintf(out, "  %s holds TopoLVM volumes:\n    %s\n  %s\n", s.cluster, strings.Join(volumes, "\n    "), volumesWarning)
-	}
 }

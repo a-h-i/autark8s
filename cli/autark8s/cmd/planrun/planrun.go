@@ -22,8 +22,6 @@ type Run struct {
 	Subject string
 	// Nothing is said of a plan without a change, after its messages; it may be empty.
 	Nothing string
-	// Warnings stand below the list, before the messages, each line with its newline.
-	Warnings string
 	// Question is the whole question, and Unchanged says what a no leaves.
 	Question, Unchanged string
 	// Closing is what to say once the steps have ended, well or not, in order; nil says nothing.
@@ -53,7 +51,6 @@ func (r Run) Do(cmd *cobra.Command) error {
 		trace = noTrace{}
 	}
 	if r.Plan.Len() == 0 {
-		fmt.Fprint(out, r.Warnings)
 		show(cmd, r.Plan.Messages())
 		if r.Nothing != "" {
 			fmt.Fprintln(out, r.Nothing)
@@ -86,7 +83,6 @@ func (r Run) list(cmd *cobra.Command) {
 	if r.Plan.Len() > 1 {
 		fmt.Fprint(out, "If a step fails, those after it are not started.\n\n")
 	}
-	fmt.Fprint(out, r.Warnings)
 	show(cmd, r.Plan.Messages())
 }
 
