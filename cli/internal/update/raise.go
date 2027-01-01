@@ -82,7 +82,7 @@ func inYAML(find func(doc []byte, docs []*yaml.Node) []finding) func([]byte) ([]
 }
 
 // raiseVersions raises, and never lowers, the versions the platform's core files in a project pin: the Ansible
-// collections, which it moves from Galaxy to GitHub, and Mimir's yq image. It says what it leaves.
+// collections, which it moves from Galaxy to GitHub, and Mimir's yq image. It also sets the OpenTofu providers (moveProviders). It says what it leaves.
 type raiseVersions struct{ st *state }
 
 // Apply edits only the values that are behind, in files git tracks or the update already changed, and records each file before writing it.
@@ -107,7 +107,8 @@ func (r raiseVersions) Apply(env Env) ([]string, error) {
 			}
 		}
 	}
-	return changed, nil
+	moved, err := r.moveProviders(env)
+	return append(changed, moved...), err
 }
 
 // raise raises the values of the file at rel, and says whether it wrote it. It writes only what find can read again.
@@ -132,28 +133,40 @@ func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, 
 	if edited == nil {
 		return false, nil
 	}
-	tracked, err := gitFiles(env.Root, "ls-files", "--cached", "--", rel)
+	ours, err := r.mayWrite(env.Root, rel)
 	if err != nil {
 		return false, err
 	}
-	if !slices.Contains(tracked, rel) && !slices.Contains(r.st.Pending.Changed, rel) {
+	if !ours {
 		leave("the versions", "git does not track it; raise "+strings.Join(behind, ", ")+" yourself")
 		return false, nil
 	}
-	owned := slices.Contains(r.st.Pending.Changed, rel)
-	r.st.Pending.Changed = unionOf(r.st.Pending.Changed, []string{rel})
-	if err := r.st.save(env.Root); err != nil {
-		return false, err
-	}
-	if err := atomicfile.Write(path, edited, info.Mode().Perm()); err != nil {
-		// The file is as it was, so --abort must not take it for one this step changed.
-		if !owned {
-			r.st.Pending.Changed = slices.DeleteFunc(r.st.Pending.Changed, func(f string) bool { return f == rel })
-			err = errors.Join(err, r.st.save(env.Root))
-		}
+	if err := r.write(env.Root, rel, edited, info.Mode().Perm()); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// mayWrite says whether git tracks the file at rel, or the update already changed it.
+func (r raiseVersions) mayWrite(root, rel string) (bool, error) {
+	tracked, err := gitFiles(root, "ls-files", "--cached", "--", rel)
+	return slices.Contains(tracked, rel) || slices.Contains(r.st.Pending.Changed, rel), err
+}
+
+// write records the file at rel as the update's, then writes it.
+func (r raiseVersions) write(root, rel string, text []byte, perm os.FileMode) error {
+	owned := slices.Contains(r.st.Pending.Changed, rel)
+	r.st.Pending.Changed = unionOf(r.st.Pending.Changed, []string{rel})
+	if err := r.st.save(root); err != nil {
+		return err
+	}
+	err := atomicfile.Write(filepath.Join(root, filepath.FromSlash(rel)), text, perm)
+	// The file is as it was, so --abort must not take it for one this step changed.
+	if err != nil && !owned {
+		r.st.Pending.Changed = slices.DeleteFunc(r.st.Pending.Changed, func(f string) bool { return f == rel })
+		err = errors.Join(err, r.st.save(root))
+	}
+	return err
 }
 
 // sayLeft says what of the file at rel stays as it is, and why.

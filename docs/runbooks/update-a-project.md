@@ -79,8 +79,12 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    - **The versions of the platform's core parts in your files:** the last commit, the target's, also raises the ones older than a new project's. They are the Ansible collections in `ansible/requirements.yml` and the `mikefarah/yq` image (tag, and digest when one is set) in each cluster's `apps/lgtm/alertmanager-patch.yaml`. Only where the starter has them: in that second file, the `render-configs` container. A container you added or renamed is yours, and so is the version of every app you deploy, Forgejo too, and every database's ([how we ship apps](../../design/apps.md)).
    - **The Ansible collections come from GitHub,** so that an install needs no Ansible Galaxy. An entry from Galaxy with one exact version, not newer than a new project's, becomes its GitHub repository at the commit of a release, with the version in a comment beside it. Your comments and the order stay. When it moves one, it also adds `community.library_inventory_filtering_v1`, which `community.general` depends on. Later updates compare that version, and change the commit and the comment together.
    - **The `ansible-deps` task gets `--no-deps`,** without which `ansible-galaxy` still asks Galaxy, when its command is the one `autark8s init` wrote, every collection of a new project comes from GitHub, and the list has none of your own. Otherwise `update` leaves the task and says what to change. With `--no-deps`, a collection you add needs its dependencies in the list too.
+   - **The OpenTofu providers of the platform's modules** (talos, libvirt and sops): the last commit also sets them, in `versions.tf` and `.terraform.lock.hcl` of each cluster whose modules come from a release, to the versions those modules need. It changes them in either direction, since the modules take one exact version of each. Your other providers, their checksums, the backend and your comments stay as they are.
+     - **A root with no lock file** gets a new project's when it needs no provider but these. Otherwise `update` names the providers to lock: run the `tofu init` it prints, and commit the file.
+     - **It leaves a root, and says what to do,** when it can't change both files: one is a link or is used by another root, git does not track it, a file can't be read, or the versions are in another file or not written as plain values.
+     - **Your own Renovate** should leave these three providers alone: a version the modules don't take stops `tofu init`.
    - **Your own Renovate** doesn't raise a collection pinned by a commit unless you give it a rule for that: `update` does.
-   - It never lowers a version, and adds no other collection and no file. To stay on an older version, set it back after each update.
+   - It never lowers the version of a collection or of the `yq` image, and adds no other collection. To stay on an older version, set it back after each update.
    - It leaves, and names in its output, what it can't compare or what is yours: a range or a branch, a collection from another source, newer than a new project's on Galaxy, or with no version of its own or beside its commit, an image from another registry or name, and a file git does not track, unless the update already changed it for the release's pins.
 6. **A version deployed on its own ends the update.** The merge moves the clusters straight to the branch's last version, skipping those between. A release that can't be skipped says so in its notes. `update` commits it and stops there, even when the target is later, and says why. Then:
    1. Merge the branch ([section 3](#3-merging-and-what-moves-when)).
@@ -138,12 +142,12 @@ git commit -m "chore: sync <cluster>"
 - **Merge only after a sync that applied its plan,** or that said the cluster `matches its topology`. A sync you answered no to ends without an error too, and applied none of the plan. An applied sync may leave nothing to commit.
 - **Until the merge, nobody syncs that cluster from `main`:** that puts back what `main` holds, and undoes your sync. To give the update up after it, do exactly that.
 
-| What                               | Moves when                                                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Every cluster's Kubernetes release | The branch is merged to the branch Flux follows (`main`): Flux fetches the new artifact on its next interval |
-| Each cluster's OpenTofu modules    | At `autark8s cluster sync <cluster>`: after the merge, unless the notes say before                           |
-| The hosts' collection              | `mise run ansible-deps` installs it; the hosts follow at their next `autark8s host` run                      |
-| The tools                          | `mise install` installs them                                                                                 |
+| What                                                | Moves when                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Every cluster's Kubernetes release                  | The branch is merged to the branch Flux follows (`main`): Flux fetches the new artifact on its next interval |
+| Each cluster's OpenTofu modules and their providers | At `autark8s cluster sync <cluster>`: after the merge, unless the notes say before                           |
+| The hosts' collection                               | `mise run ansible-deps` installs it; the hosts follow at their next `autark8s host` run                      |
+| The tools                                           | `mise install` installs them                                                                                 |
 
 Check: `mise run check`, then the release notes' own steps for each version.
 

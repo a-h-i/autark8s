@@ -23,6 +23,9 @@ var tofuStarter embed.FS
 //go:embed tofu/.terraform.lock.hcl
 var providerLock []byte
 
+// ProviderLock returns the lock file of a new cluster's root.
+func ProviderLock() []byte { return bytes.Clone(providerLock) }
+
 var tofuTemplates = template.Must(template.ParseFS(tofuStarter, "tofu/*.tmpl"))
 
 // TofuRoot is what a cluster's OpenTofu root is written from.
