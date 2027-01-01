@@ -1,8 +1,10 @@
 # Give it a name
 
-Your wiki runs, but the only way in is a tunnel from your own machine. Now it gets a name, such as `wiki.demo.example.com`, and a certificate your browser trusts. You will see how a name reaches an app.
+Your wiki runs, but the only way in is a tunnel from your own machine. Now it gets a name, such as `wiki.demo.example.com`, and a certificate your browser trusts, and you see how a name reaches an app. Steps 1 and 2 prepare the cluster, once for all its apps. Step 3 is the wiki's own.
 
-You need the cluster from [Your app runs](your-app-runs.md), made with the dev platform [on your own machine](../runbooks/try-on-your-own-machine.md), which stands in for your provider here too. Run everything in your project's folder, and connect to the cluster first:
+You need the cluster from [Your app runs](your-app-runs.md), made with the dev platform [on your own machine](../runbooks/try-on-your-own-machine.md), which stands in for your provider here too. On Debian or Ubuntu, first [have your browser trust your sites](../runbooks/try-on-your-own-machine.md#on-debian-and-ubuntu-have-your-browser-trust-your-sites).
+
+If the tunnel still runs, stop it with Ctrl-C. Run everything in your project's folder, and connect to the cluster first:
 
 ```sh
 eval "$(autark8s cluster kubeconfig demo)"
@@ -10,7 +12,7 @@ eval "$(autark8s cluster kubeconfig demo)"
 
 ## 1. Give the cluster an address
 
-A name leads to an address, and your cluster has none for its apps yet: the server's own address only lets in what runs the server and the cluster. Providers sell extra addresses, and bring them to your servers over a private network, a vSwitch. Have the dev platform make one, and connect the server to it:
+A name leads to an address, and your cluster has none for its apps yet. Providers sell extra addresses, and route them to your servers over a vSwitch, a network between them. Have the dev platform make one, and connect the server to it:
 
 ```sh
 autark8s-dev vswitch create -n try --name public --vlan 4000 --gateway 198.51.100.33/28
@@ -30,7 +32,7 @@ Something has to answer at that address. Add the Gateway, the cluster's one fron
 autark8s cluster component add demo infra:envoy-gateway
 ```
 
-Last, connect the server itself. This takes about six minutes, and asks halfway. It warns that it keeps the old network, because your machines are still on it:
+Last, connect the server itself. This takes about six minutes. Halfway it shows what will change on the server, and asks. It warns that it keeps the old network, which the cluster's machines still use:
 
 ```sh
 autark8s host configure host-1
@@ -38,7 +40,7 @@ autark8s host configure host-1
 
 ## 2. Let the cluster make names and certificates
 
-The cluster writes its own DNS records, so it needs a key to your DNS provider. This hands the dev platform's key to your project, encrypted, without showing it:
+Two things write to your DNS: `autark8s`, for the cluster's own address, and the cluster, for the names of its apps. Each needs a key. This gives your project the dev platform's key, encrypted, without showing it:
 
 ```sh
 autark8s-dev service show dns -n try --json |
@@ -46,15 +48,15 @@ autark8s-dev service show dns -n try --json |
   autark8s dns provider add dev --driver rfc2136 --setting server=198.51.100.17 --set-infra --credentials - --apply
 ```
 
-`dev` is your name for the provider, and `rfc2136` is the driver: the small program that speaks to its kind of DNS server. Now give the cluster a key too. It asks before it writes:
+`dev` is your name for the provider, and `rfc2136` a standard way to change DNS records. `198.51.100.17` is the DNS server you set in `autark8s.yaml` when you made the project, and `yq` is one of the project's tools. Now the cluster's key. This asks before it writes:
 
 ```sh
 autark8s cluster dns writer add demo dev --same-credentials
 ```
 
-Here both use the same key. In production, make the cluster a key of its own that can change less.
+Here it is a copy of the same key. In production, give the cluster one that can only change its own names.
 
-Certificates normally come from Let's Encrypt, which can't see names that exist only on your machine. The dev platform has a stand-in. Save the root certificate it signs with, and print its address:
+Certificates normally come from Let's Encrypt, which can't see names that exist only on your machine. The dev platform has a stand-in. Save its root certificate, which the cluster has to trust, and print its address:
 
 ```sh
 mkdir -p trust
@@ -74,7 +76,7 @@ certificates:
         # leave the other lines as they are
 ```
 
-Now have autark8s write what follows from all this, and move the machines to the new network. It shows its plan and asks. The plan counts two things to destroy: the tasks that write the machines' settings, which then run again. The machines keep their disks, and the cluster is away for a few minutes while they restart:
+Now put these settings into the cluster's files, and move its machines to the new network. The sync shows its plan and asks. The two things to destroy are again the tasks that write the machines' settings, and the disks stay. The cluster is away for a few minutes while the machines restart:
 
 ```sh
 autark8s cluster sync demo
@@ -82,7 +84,9 @@ autark8s cluster sync demo
 
 ## 3. Lead the name to the wiki
 
-Write `kubernetes/demo/apps/wiki-name.yaml`:
+DNS leads the name to the Gateway. There the ListenerSet answers, with the Certificate, and the HTTPRoute passes the request to the Service, which finds the wiki. The NetworkPolicy lets it in.
+
+Write `kubernetes/demo/apps/wiki-name.yaml`. The cluster fills in each `${...}`, so the name becomes `wiki.demo.<your domain>`:
 
 ```yaml
 apiVersion: cert-manager.io/v1
@@ -129,7 +133,7 @@ spec:
   rules:
     - backendRefs:
         - name: wiki-web
-          port: 80
+          port: 3000
 ---
 apiVersion: v1
 kind: Service
@@ -141,8 +145,7 @@ spec:
     app: wiki
     autark8s.org/gateway-backend: "true"
   ports:
-    - port: 80
-      targetPort: 3000
+    - port: 3000
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -153,25 +156,29 @@ spec:
   podSelector:
     matchLabels:
       app: wiki
+      autark8s.org/gateway-backend: "true"
   policyTypes: [Ingress]
   ingress:
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: envoy
+              app.kubernetes.io/component: proxy
+              app.kubernetes.io/managed-by: envoy-gateway
       ports:
         - port: 3000
 ```
 
-The cluster fills in `${CLUSTER_NAME}`, `${DNS_DOMAIN}` and `${CLUSTER_ISSUER}`, so the name becomes `wiki.demo.` and your domain. From the top, this is the way from the name to the wiki:
+- **The Certificate** keeps the certificate in the Secret `wiki-tls`, and renews it before it expires.
+- **The ListenerSet** has the Gateway answer for the name.
+- **The HTTPRoute** also makes the DNS record: external-dns, which the sync added, writes one for each route.
+- **The Service** finds the wiki by two labels. The second, which you add below, marks a pod the Gateway may reach.
+- **The NetworkPolicy** opens the wiki to the Gateway's proxies, the pods that carry its traffic, in a namespace of their own.
 
-- **The Certificate** asks for a certificate for the name, and keeps it in the Secret `wiki-tls`. The cluster renews it in time.
-- **The ListenerSet** tells the Gateway to answer for the name, with that certificate.
-- **The HTTPRoute** says where requests for the name go: to the Service. For each route the cluster also writes the DNS record, which leads the name to the Gateway's address.
-- **The Service** is a fixed address inside the cluster for a pod that comes and goes. It finds the wiki by its labels.
-- **The NetworkPolicy** lets the Gateway reach the wiki, which until now took traffic from its own namespace only.
-
-The cluster has two locks of its own, so that no app is opened by accident, and you open them with two labels. In `wiki-database.yaml`, let the namespace use the Gateway:
+Nothing is opened by accident: the namespace and the pod each need a label. In `wiki-database.yaml`, let the namespace use the Gateway:
 
 ```yaml
 kind: Namespace
@@ -198,7 +205,7 @@ git add -A && git commit -m "Give the wiki a name" && git push
 kubectl -n wiki get certificate --watch
 ```
 
-The cluster first installs the Gateway and what writes the records, so the list stays empty for a few minutes, and the wiki restarts with its new label. When `wiki-tls` says `True` under `READY`, press Ctrl-C.
+The cluster first installs the Gateway and external-dns, so the list stays empty for a few minutes, and the wiki restarts with its new label. When `wiki-tls` says `True` under `READY`, press Ctrl-C.
 
 ## 4. Open it by its name
 
@@ -208,11 +215,9 @@ Print the address, and open it in your browser. If the browser can't find it yet
 echo "https://$(kubectl -n wiki get certificate wiki-tls -o jsonpath='{.spec.dnsNames[0]}')"
 ```
 
-On Debian and Ubuntu, a browser warns until it knows the dev platform's root: [add it](../runbooks/try-on-your-own-machine.md#on-debian-and-ubuntu-have-your-browser-trust-your-sites) once.
+There is your wiki, with the page you wrote, and no tunnel. Before it signed the certificate, the authority wanted proof that the name is yours, so the cluster used its key to write a temporary record in DNS. The record that leads to the Gateway is another one.
 
-There is your wiki, with the page you wrote, and no tunnel. The browser shows the connection as secure: the cluster proved to the certificate authority that it controls the name, by writing a record in DNS that only the holder of the key can write.
-
-You made no record and no certificate by hand. Another app needs a file like `wiki-name.yaml` and the two labels, and the cluster does the rest. With a real provider and domain, only steps 1 and 2 differ, and you set them up once.
+Another app needs a file like `wiki-name.yaml` and the two labels. With a real provider and domain, only steps 1 and 2 differ.
 
 ## Where to go next
 
