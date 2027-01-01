@@ -36,21 +36,35 @@ func TestTheDriveThatIsCopiedFromIsNeverTheOneLeftOutOfTheProof(t *testing.T) {
 	}
 }
 
-func TestCtrlCWhileTheDriveIsFilledSaysThatTheSameCommandGoesOn(t *testing.T) {
+func TestCtrlCDuringAChangeSaysThatTheSameCommandGoesOn(t *testing.T) {
 	env, err := tool.For(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var errOut bytes.Buffer
-	replacement := driveReplacement{env: env, host: topology.Host{Name: "m"}, out: io.Discard, errOut: &errOut}
 	ctx, interrupt := context.WithCancel(t.Context())
 	interrupt()
-	_, err = replacement.fillRounds(ctx, driveFill{}, prove.Stays{}, map[string]any{})
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("got %v, want %v", err, context.Canceled)
-	}
-	want := "\nThe run was cut off. Once m answers, give the same command again: it goes on where it was, and erases nothing that was copied.\n"
-	if got := errOut.String(); got != want {
-		t.Errorf("got %q, want %q", got, want)
+	for name, c := range map[string]struct {
+		change func(*driveReplacement) error
+		goesOn string
+	}{
+		"--old": {func(r *driveReplacement) error {
+			return r.takeOutShown(ctx, driveTakeOut{}, map[string]any{})
+		}, "takes out only what is still in an array"},
+		"--new": {func(r *driveReplacement) error {
+			_, err := r.fillRounds(ctx, driveFill{}, prove.Stays{}, map[string]any{})
+			return err
+		}, "erases nothing that was copied"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var errOut bytes.Buffer
+			err := c.change(&driveReplacement{env: env, host: topology.Host{Name: "m"}, out: io.Discard, errOut: &errOut})
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("got %v, want %v", err, context.Canceled)
+			}
+			want := "\nThe run was cut off. Once m answers, give the same command again: it goes on where it was, and " + c.goesOn + ".\n"
+			if got := errOut.String(); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
 	}
 }
