@@ -14,19 +14,20 @@ Release versions are decoupled from GitHub milestones. Milestones track outcomes
 
 ## 1. What a release publishes
 
-| Part                    | Where it goes                                                                                                                              | Built by                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
-| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release                                                                              | `scripts/build-release`   |
-| Project tool pins       | Inside the CLI: the starter's `mise/autark8s.toml`, which `autark8s init` and `autark8s update` write to a project's `.mise/autark8s.toml` | `scripts/build-release`   |
-| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                                                                                     | `scripts/build-release`   |
-| The checksums           | `SHA256SUMS` on the GitHub release                                                                                                         | `scripts/build-release`   |
-| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/`, its links to `docs/latest/` pointed at the tag's minor        | `scripts/publish-oci`     |
-| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`                                                                 | `scripts/publish-oci`     |
-| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`                                                                           | `scripts/prepare-release` |
+| Part                    | Where it goes                                                                                                                              | Built by                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release                                                                              | `scripts/build-release`       |
+| Project tool pins       | Inside the CLI: the starter's `mise/autark8s.toml`, which `autark8s init` and `autark8s update` write to a project's `.mise/autark8s.toml` | `scripts/build-release`       |
+| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                                                                                     | `scripts/build-release`       |
+| The checksums           | `SHA256SUMS` on the GitHub release                                                                                                         | `scripts/build-release`       |
+| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/`, its links to `docs/latest/` pointed at the tag's minor        | `scripts/publish-oci`         |
+| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`                                                                 | `scripts/publish-oci`         |
+| The update guide        | `docs/releases/vX.Y.Z.md` at the tag: the steps to take and every note                                                                     | `scripts/prepare-release`     |
+| The description         | The GitHub release's description ([what it holds](#the-releases-description))                                                              | `scripts/release-description` |
 
 ## 2. The notes, and `scripts/prepare-release`
 
-**Release notes are for adopters only:** people who run hosts and clusters with the platform. A note says what an adopter must know or do to take the release. Nothing about developing autark8s goes in them: tests, fixtures and CI, refactors, contributor docs, the dev platform, the tooling of this repository, or a fix to something no release has shipped. Adopters read the notes on the GitHub release, and the notes are not a history of changes: git holds that.
+**Release notes are for adopters only:** people who run hosts and clusters with the platform. A note says what an adopter must know or do to take the release. Nothing about developing autark8s goes in them: tests, fixtures and CI, refactors, contributor docs, the dev platform, the tooling of this repository, or a fix to something no release has shipped. Adopters read the notes in the update guide, which the GitHub release links, and the notes are not a history of changes: git holds that.
 
 - **A change gets a note when** an adopter must do something to take the release, or their project, hosts or clusters behave differently once they have.
 - **A change gets no note when** an adopter would never meet it. The adopter test is: what would they do with the note? If the answer is nothing, leave it out.
@@ -78,12 +79,37 @@ custom:
 scripts/prepare-release vX.Y.Z
 ```
 
-- **What it does:** it moves the note files of `docs/releases/unreleased/` into `docs/releases/vX.Y.Z/`, which stays in the repo, and writes `docs/releases/vX.Y.Z.md`, built by changie from that folder and formatted with Prettier: the headings in the order Breaking, Added, Changed, Fixed, Notes, each with its areas, and a [Versions section](#the-versions-section). With no note files at all, the file holds the title and Versions. It also moves the update journey's scripts from `tests/update-journey/unreleased/` to `tests/update-journey/vX.Y.Z/` ([update-journey.md](update-journey.md#4-a-releases-manual-steps)).
+- **What it does:** it moves the note files of `docs/releases/unreleased/` into `docs/releases/vX.Y.Z/`, which stays in the repo, and writes `docs/releases/vX.Y.Z.md`, built by changie from that folder and formatted with Prettier: the headings in the order Breaking, Added, Changed, Fixed, Notes, each with its areas, and a [Versions section](#the-versions-section). With no note files at all, the file holds the title and Versions. A [`steps.md`](#the-announcement-and-the-steps) of the version goes under the title. It also moves the update journey's scripts from `tests/update-journey/unreleased/` to `tests/update-journey/vX.Y.Z/` ([update-journey.md](update-journey.md#4-a-releases-manual-steps)).
 - **Run again for the same version,** it moves the notes written since and rebuilds the whole file from the folder, so the notes written between two candidates reach it, and `unreleased/` is empty after each run. To change a note's text before the tag, edit its file in `docs/releases/vX.Y.Z/` and run again, never the built file: the next run replaces it. A run with nothing new changes nothing.
 - **What it refuses:** a version that is not `vX.Y.Z`, a version that is already tagged, and uncommitted changes outside `docs/releases/` and those two folders of the journey, so a note can be edited and the script run again without a commit between.
+- **What it lists:** for a `vX.Y.0`, each of the version's notes that has an `Action`, with its file, area and title, to check `steps.md` against. It compares nothing itself.
 - **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed: the next candidate's number, or the version itself for the release.
 
 The commit goes to `main` like any other. `release/vX.Y` is then created at it or moved up to it ([section 7](#7-release-branches)), and the tag waits: [Cutting a release](cut-a-release.md#4-tag-it) puts it on the commit of `release/vX.Y` once its CI is green; the workflow reads the notes from the tag's commit.
+
+### The announcement and the steps
+
+A minor release has two readers: someone new reads an announcement of about one screen, and someone updating reads the update guide. Two files written by hand in `docs/releases/vX.Y.Z/` serve them, and `prepare-release` needs neither:
+
+| File              | What it holds                                              | Where it shows                                                 |
+| ----------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| `announcement.md` | What the release brings, for someone new. About one screen | The GitHub release's description                               |
+| `steps.md`        | What someone updating must do, in order                    | The top of the update guide, under its title, as it is written |
+
+Edit `steps.md` and run `prepare-release` again to rebuild the guide. A link in `announcement.md` is a full URL: the description is not a file in the repository.
+
+### The release's description
+
+`scripts/release-description <tag>` prints it:
+
+| The tag's version has            | The description                                              |
+| -------------------------------- | ------------------------------------------------------------ |
+| An `announcement.md`             | A link to the update guide at the tag, then the announcement |
+| None, and the tag is a candidate | One line that links to the notes at the tag                  |
+| None, and the tag is a patch     | The notes file                                               |
+| None, and the tag is `vX.Y.0`    | Refused: the release needs its announcement                  |
+
+An empty `announcement.md` counts as none. It also refuses a tag that is not a version, one whose `docs/releases/vX.Y.Z.md` is missing, and a description over 125,000 characters, the most GitHub takes.
 
 ### The Versions section
 
@@ -160,18 +186,18 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 
 `.github/workflows/release.yaml` starts when a tag `v*` is pushed. Its jobs run in this order, and each needs the one before it:
 
-| Job                | What it does                                                                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `commit-ci`        | The gate of section 3.                                                                                                                                                                                                          |
-| `script-tests`     | Every script test and the [update journey](update-journey.md), with no stored result: the gate accepts a `check` that may hold replayed passes.                                                                                 |
-| `host-vm`          | The upgrade test from the highest published full release below the tag to the tag. With no full release yet, it runs nothing.                                                                                                   |
-| `notes`            | Fails if the tag is not a version, or `docs/releases/vX.Y.Z.md` is missing.                                                                                                                                                     |
-| `build`            | Builds the release's archives and checksums from the tag.                                                                                                                                                                       |
-| `smoke`            | Uses what was built as an adopter would: the CLI initializing a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                      |
-| `release`          | Attests the archives, creates a draft GitHub release with them, pushes the two OCI artifacts under `sha-<commit>` and signs each digest with cosign as this workflow. Then it gives them the version and publishes the release. |
-| `website`          | Tells the website's repository that a release was published.                                                                                                                                                                    |
-| `notes-to-main`    | For a published release whose notes `main` doesn't have, a patch of cherry-picks: opens a pull request into `main` that adds the notes and the patch's update-journey scripts.                                                  |
-| `reference-update` | For a published release or candidate not below the highest published full release: opens a pull request into `main` that moves `examples/reference` to it with its own `autark8s update`.                                       |
+| Job                | What it does                                                                                                                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commit-ci`        | The gate of section 3.                                                                                                                                                                                                                              |
+| `script-tests`     | Every script test and the [update journey](update-journey.md), with no stored result: the gate accepts a `check` that may hold replayed passes.                                                                                                     |
+| `host-vm`          | The upgrade test from the highest published full release below the tag to the tag. With no full release yet, it runs nothing.                                                                                                                       |
+| `notes`            | Fails if the tag is not a version, `docs/releases/vX.Y.Z.md` is missing, or [the release's description](#the-releases-description) is refused.                                                                                                      |
+| `build`            | Builds the release's archives and checksums from the tag.                                                                                                                                                                                           |
+| `smoke`            | Uses what was built as an adopter would: the CLI initializing a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                                          |
+| `release`          | Attests the archives, creates a draft GitHub release with them and its description, pushes the two OCI artifacts under `sha-<commit>` and signs each digest with cosign as this workflow. Then it gives them the version and publishes the release. |
+| `website`          | Tells the website's repository that a release was published.                                                                                                                                                                                        |
+| `notes-to-main`    | For a published release whose notes `main` doesn't have, a patch of cherry-picks: opens a pull request into `main` that adds the notes and the patch's update-journey scripts.                                                                      |
+| `reference-update` | For a published release or candidate not below the highest published full release: opens a pull request into `main` that moves `examples/reference` to it with its own `autark8s update`.                                                           |
 
 - **The Latest marker stays on the highest release.** A tag below the highest published full release is created and published with `--latest=false` ([scripts/release-latest](../../scripts/release-latest)), so a patch to an older line doesn't take the marker from a newer one.
 - **`notes-to-main` never merges.** [scripts/notes-to-main](../../scripts/notes-to-main) pushes a branch `release-notes/vX.Y.Z` from `main`'s tip, with one commit that adds `docs/releases/vX.Y.Z.md` as it is at the tag and adds the note files in `docs/releases/vX.Y.Z/` and the update journey's scripts in `tests/update-journey/vX.Y.Z/` as they are at the tag, and opens the pull request. When no newer line has a `release/vX.Y` branch, the commit also deletes from `docs/releases/unreleased/` the files of the same names, and from `tests/update-journey/unreleased/` the scripts that `main` hasn't changed since. It opens none for a candidate, or when `main` already has the file: a minor's notes, and those of a patch by fast-forward, are prepared there. When the branch exists it pushes nothing, and opens its pull request if it has none, so a rerun of a job that failed after the push repairs it. The pull request goes through `main`'s ruleset like any other.

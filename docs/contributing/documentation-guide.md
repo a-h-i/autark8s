@@ -48,7 +48,7 @@ Three tests settle most pages:
 - `design/research/`: notes on tools and providers, with their sources.
 - `design/assets/`: images and diagrams the pages use.
 - `design/plans/`: plans for what is not built yet.
-- `docs/releases/**`: each is its GitHub release's description (see [web-docs/README.md](../../web-docs/README.md#where-pages-come-from)).
+- `docs/releases/**`: the releases' update guides, notes and announcements, read on GitHub (see [web-docs/README.md](../../web-docs/README.md#where-pages-come-from)).
 
 A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. The website builds only from published full release tags, never from `main`, and puts each release's tag in its place. The CLI's reference has it from `cli/gendocs`, which builds the command with the marker as its version.
 

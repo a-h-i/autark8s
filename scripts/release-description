@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/release-description <tag>
+#
+# Prints the description of the GitHub release of <tag> (vX.Y.Z or vX.Y.Z-rc.N), from docs/releases/ as
+# checked out. With a docs/releases/vX.Y.Z/announcement.md it is a link to the update guide
+# (docs/releases/vX.Y.Z.md) at the tag, then the announcement. Without one, a candidate's is a link to the
+# notes at the tag, a patch release's is the notes file, and a vX.Y.0 is refused; an empty announcement
+# counts as none. It also refuses a tag whose notes file is missing and a description over the 125000
+# characters GitHub takes, and prints nothing when it refuses.
+set -euo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/lib.sh"
+
+here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(dirname -- "$here")
+
+(($# == 1)) || die "usage: scripts/release-description <tag>"
+tag=$1
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "release-description: $tag is not vX.Y.Z or vX.Y.Z-rc.N"
+
+version=${tag%%-*}
+notes=docs/releases/$version.md
+announcement=docs/releases/$version/announcement.md
+url=https://github.com/a-h-i/autark8s/blob/$tag/$notes
+[[ -f $root/$notes ]] || die "release-description: the release notes $notes are missing"
+
+tmp=$(mktemp)
+trap 'rm -f -- "$tmp"' EXIT
+if [[ -s $root/$announcement ]]; then
+  printf '[Update guide](%s): the steps to take and every note.\n\n' "$url" >"$tmp"
+  cat "$root/$announcement" >>"$tmp"
+elif [[ $tag == *-rc.* ]]; then
+  printf '[The notes of %s](%s)\n' "$version" "$url" >"$tmp"
+elif [[ $version == *.0 ]]; then
+  die "release-description: $announcement is missing or empty: a minor release needs it"
+else
+  cat "$root/$notes" >"$tmp"
+fi
+
+# jq counts characters in any locale.
+length=$(jq -Rs length "$tmp")
+((length <= 125000)) \
+  || die "release-description: the description of $tag is $length characters, and GitHub takes at most 125000"
+cat "$tmp"

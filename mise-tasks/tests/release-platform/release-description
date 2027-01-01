@@ -1,0 +1,116 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/release-description"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "scripts/release-description",
+#MISE   "autark8s.yaml",
+#MISE ]
+#MISE outputs=[".cache/test-notes/release-platform-release-description"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/release-description, on a copy of it in a folder with the release's files.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  co=$BATS_TEST_TMPDIR/checkout
+  mkdir -p "$co/scripts/lib" "$co/docs/releases"
+  cp "$repo/scripts/release-description" "$co/scripts/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
+  url=https://github.com/a-h-i/autark8s/blob
+}
+
+# notes <version>: write the version's built notes file.
+notes() { printf '# %s\n\n## Added\n\n- **A feature.**\n' "$1" >"$co/docs/releases/$1.md"; }
+
+# announce <version>: write the version's announcement.
+announce() {
+  mkdir -p "$co/docs/releases/$1"
+  printf 'autark8s can now do more.\n\n- A highlight.\n' >"$co/docs/releases/$1/announcement.md"
+}
+
+describe() { "$co/scripts/release-description" "$@" >"$BATS_TEST_TMPDIR/out"; }
+
+# printed <line>...: the description is exactly these lines.
+printed() { diff <(printf '%s\n' "$@") "$BATS_TEST_TMPDIR/out"; }
+
+# refused <tag> <message>: the run fails with exactly this message and prints no description.
+refused() {
+  run --separate-stderr "$co/scripts/release-description" "$1"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  # shellcheck disable=SC2154 # run --separate-stderr sets it
+  [ "$stderr" = "$2" ] || {
+    echo "$stderr"; return 1
+  }
+}
+
+bats_require_minimum_version 1.5.0
+
+@test "with an announcement, links the update guide at the tag and then gives the announcement" {
+  notes v0.4.0
+  announce v0.4.0
+  describe v0.4.0
+  printed "[Update guide]($url/v0.4.0/docs/releases/v0.4.0.md): the steps to take and every note." "" \
+    "autark8s can now do more." "" "- A highlight."
+}
+
+@test "a patch candidate with an announcement links the update guide at its own tag" {
+  notes v0.4.1
+  announce v0.4.1
+  describe v0.4.1-rc.2
+  printed "[Update guide]($url/v0.4.1-rc.2/docs/releases/v0.4.1.md): the steps to take and every note." "" \
+    "autark8s can now do more." "" "- A highlight."
+}
+
+@test "a candidate without an announcement is one line that links the notes at its tag" {
+  notes v0.4.0
+  describe v0.4.0-rc.1
+  printed "[The notes of v0.4.0]($url/v0.4.0-rc.1/docs/releases/v0.4.0.md)"
+}
+
+@test "a patch release without an announcement is its notes file, byte for byte" {
+  notes v0.4.1
+  describe v0.4.1
+  cmp "$co/docs/releases/v0.4.1.md" "$BATS_TEST_TMPDIR/out"
+}
+
+@test "refuses a minor release without an announcement, naming the file" {
+  notes v0.4.0
+  refused v0.4.0 "release-description: docs/releases/v0.4.0/announcement.md is missing or empty: a minor release needs it"
+}
+
+@test "an empty announcement does not let a minor release out" {
+  notes v0.4.0
+  announce v0.4.0
+  : >"$co/docs/releases/v0.4.0/announcement.md"
+  refused v0.4.0 "release-description: docs/releases/v0.4.0/announcement.md is missing or empty: a minor release needs it"
+}
+
+@test "refuses a release without its notes file, naming it" {
+  announce v0.4.0
+  refused v0.4.0 "release-description: the release notes docs/releases/v0.4.0.md are missing"
+}
+
+# long <characters>: write v0.4.1's notes with that many characters, each of two bytes.
+long() { jq -rn --argjson n "$1" '"é" * $n' | tr -d '\n' >"$co/docs/releases/v0.4.1.md"; }
+
+@test "takes 125000 characters, whatever their bytes" {
+  long 125000
+  describe v0.4.1
+  cmp "$co/docs/releases/v0.4.1.md" "$BATS_TEST_TMPDIR/out"
+}
+
+@test "refuses a description over 125000 characters, with its length" {
+  long 125001
+  refused v0.4.1 "release-description: the description of v0.4.1 is 125001 characters, and GitHub takes at most 125000"
+}
+
+@test "refuses a tag that is not a release's" {
+  refused 0.4.0 "release-description: 0.4.0 is not vX.Y.Z or vX.Y.Z-rc.N"
+}
