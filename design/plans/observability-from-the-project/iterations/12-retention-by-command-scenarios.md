@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2027-01-01
 
 # Retention by command: scenarios
 
@@ -107,7 +107,7 @@ Iteration 12 of [the plan](../design.md#12-retention-by-command). ★ marks the 
 
 ## Choices
 
-The design leaves these open. Each has a recommendation, for the maintainer to decide. The tests hold 1 to 4; 5 to 10 have no test, and get one in the scenario named if the answer should be held.
+The design left these open. The maintainer took every recommendation on 2027-01-01. The tests hold 1 to 4; 5 to 10 have no test, and get one in the scenario named if the answer should be held.
 
 1. **What the files get beside the setting.** Recommended: the derived files of each LGTM, and nothing else a sync would bring, such as a password.
 2. **A period that `cluster sync` would refuse beside a person's own patch.** Recommended: refused before the setting is written. Otherwise the project is left with a period that stops every later sync.
