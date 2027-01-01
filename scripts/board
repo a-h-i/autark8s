@@ -7,7 +7,8 @@
 
   scripts/board work <board> <scope>
   scripts/board record <board> <scope> --run <url> [--seen <n|commit>...] [--part <name>]
-                       [--read <what>] [--waiting <n>=<on what>...] [--stopped <why>]
+                       [--read <what>] [--waiting <n>=<on what>...] [--next-run <n>=<on what>...]
+                       [--stopped <why>]
 
 A board is a prompt: what it looks for and what it may change. A scope is what
 one run reads. The boards and their scopes are in .agents/review-boards/boards.json.
@@ -38,7 +39,9 @@ which is its name unless the file gives one, decides what it gets:
   authored scope's author; those are not in the other two lists.
 - authored: the open pull requests of the scope's `author`. The ones that carry
   a label in its `without` are only named, under `held`, also when they wait.
-  The others on the Waiting table are under `waiting`, with what they wait on.
+  Of the others on the Waiting table, one that waits for the next run stays with
+  the open ones, with what it waits `on` and `since` when; the rest are under
+  `waiting`, with what they wait on.
 - branches: the branches on GitHub that match the scope's `pattern`.
 
 An open issue, or an open or merged pull request, by an account that
@@ -61,6 +64,9 @@ open before it reaches its limit of open ones.
 - --waiting names a pull request or an issue that waits, and on what. It stays
   on the dashboard, across runs and scopes, until it is closed or a run gives it
   with nothing after the `=`.
+- --next-run is a --waiting for what the scope's next run can settle itself, such
+  as a proof or a rebase, on an open pull request of an authored scope. From its second
+  night on, every `record` of that scope prints that the maintainer is to be told.
 
 The dashboard's body is written by this script only. Its state is the JSON in
 the comment at its end, which only an account that may edit the issue can change.
@@ -100,6 +106,7 @@ ACCOUNTS = BOARDS.parent.parent / "trusted-accounts.json"
 STATE = re.compile(r"<!-- board-state\n(.*?)\n-->", re.S)
 MOST = 1000
 REST = "everything else"
+NIGHTS = 2
 
 
 def output_of(command, *args):
@@ -173,12 +180,23 @@ def authored_prs(scope):
 
 
 def authored(scope, waiting):
-    """The author's open pull requests that do not wait, the numbers of the ones a label holds back, and the ones that wait."""
+    """The author's open pull requests for a run to take, the numbers of the ones a label holds back, and the ones that wait.
+
+    One that waits for the next run is among the first, with what it waits on and since when.
+    """
     found = authored_prs(scope)
     held = [item for item in found if {label["name"] for label in item["labels"]} & set(scope.get("without", []))]
     rest = [item for item in found if item not in held]
-    waits = entries(waiting, {item["number"] for item in rest})
-    return [item for item in rest if str(item["number"]) not in waiting], [item["number"] for item in held], waits
+    take, others = [], set()
+    for item in rest:
+        wait = waiting.get(str(item["number"]))
+        if not wait:
+            take.append(item)
+        elif "since" in wait:
+            take.append({**item, "on": wait["on"], "since": wait["since"]})
+        else:
+            others.add(item["number"])
+    return take, [item["number"] for item in held], entries(waiting, others)
 
 
 def branches(scope):
@@ -324,11 +342,50 @@ def looked_up(number):
 def still_waiting(waiting, named):
     """What waited before and what this run names, without what a run cleared and what is closed."""
     kept = {}
-    for number, on in {**{number: item["on"] for number, item in waiting.items()}, **named}.items():
+    for number, item in {**waiting, **named}.items():
         state, title = looked_up(number)
-        if on and state == "open":
-            kept[number] = {"on": on, "title": title}
+        if item["on"] and state == "open":
+            kept[number] = {**item, "title": title}
     return kept
+
+
+def check_next_run(args, name, scope):
+    """Refuses a wait for the next run on what is not the scope's, or that also waits for a person."""
+    if scope.get("kind", name) != "authored":
+        sys.exit(f"board: --next-run is for a scope of one author's pull requests, not {name!r}")
+    opened = {str(item["number"]) for item in authored_prs(scope)}
+    for_someone = {pair.split("=", 1)[0] for pair in args.waiting}
+    for pair in args.next_run:
+        number = pair.split("=", 1)[0]
+        if number not in opened:
+            sys.exit(f"board: --next-run takes an open pull request of {scope['author']}, not #{number}")
+        if number in for_someone:
+            sys.exit(f"board: #{number} is given to both --waiting and --next-run")
+
+
+def named_waits(args, waiting):
+    """What this run names as waiting. One for the next run keeps the day it began to wait for one."""
+    named = {}
+    for pair in args.waiting:
+        number, on = pair.split("=", 1)
+        named[number] = {"on": on}
+    for pair in args.next_run:
+        number, on = pair.split("=", 1)
+        since = waiting.get(number, {}).get("since", datetime.date.today().isoformat())
+        named[number] = {"on": on, "since": since}
+    return named
+
+
+def tell_of_long_waits(pull_requests):
+    for item in pull_requests:
+        if "since" not in item:
+            continue
+        nights = (datetime.date.today() - datetime.date.fromisoformat(item["since"])).days + 1
+        if nights >= NIGHTS:
+            print(
+                f"board: #{item['number']} has waited {nights} nights:"
+                f" tell the maintainer in the home chat, and why: {item['on']}"
+            )
 
 
 def render(board, state):
@@ -355,7 +412,8 @@ def render(board, state):
     if state["waiting"]:
         lines += ["| | Waits on |", "| --- | --- |"]
         for number, item in sorted(state["waiting"].items(), key=lambda pair: int(pair[0])):
-            lines.append(f"| #{number} {item['title']} | {item['on']} |")
+            on = f"the next run, since {item['since']}: {item['on']}" if "since" in item else item["on"]
+            lines.append(f"| #{number} {item['title']} | {on} |")
     else:
         lines.append("Nothing.")
     stopped = [f"- `{name}`: {run['stopped']}" for name, run in runs.items() if run["stopped"]]
@@ -394,10 +452,12 @@ def work(board, name, scope, _):
 
 def record(board, name, scope, args):
     kind = scope.get("kind", name)
+    if args.next_run:
+        check_next_run(args, name, scope)
     run = {"run": args.run, "date": datetime.date.today().isoformat(), "stopped": args.stopped}
     run["read"], run["queued"] = args.read or "", ""
     state = read_state(board)
-    state["waiting"] = still_waiting(state["waiting"], dict(pair.split("=", 1) for pair in args.waiting))
+    state["waiting"] = still_waiting(state["waiting"], named_waits(args, state["waiting"]))
     if kind == "merged":
         bookmark = state.get("bookmark", {})
         take, _, queued, commits = unread(board, scope, bookmark)
@@ -430,6 +490,8 @@ def record(board, name, scope, args):
         body.write(render(board, state))
         body.flush()
         gh("issue", "edit", str(board["dashboard"]), "--body-file", body.name)
+    if kind == "authored":
+        tell_of_long_waits(pull_requests)
 
 
 def main():
@@ -443,6 +505,7 @@ def main():
     parser.add_argument("--part")
     parser.add_argument("--read")
     parser.add_argument("--waiting", action="append", default=[], metavar="N=ON")
+    parser.add_argument("--next-run", action="append", default=[], metavar="N=ON")
     parser.add_argument("--stopped")
     args = parser.parse_args()
     boards = json.loads(pathlib.Path(os.environ.get("BOARDS_FILE", BOARDS)).read_text())
@@ -457,8 +520,8 @@ def main():
         scope = {**shared, **scope, "parts": shared["parts"]}
     if args.command == "record" and not args.run:
         sys.exit("board: record needs --run, the link to the run's comment on the dashboard")
-    if not all(re.match(r"\d+=", pair) for pair in args.waiting):
-        sys.exit("board: --waiting takes <number>=<on what>, the number without a #")
+    if not all(re.match(r"\d+=", pair) for pair in args.waiting + args.next_run):
+        sys.exit("board: --waiting and --next-run take <number>=<on what>, the number without a #")
     {"work": work, "record": record}[args.command](board, args.scope, scope, args)
 
 

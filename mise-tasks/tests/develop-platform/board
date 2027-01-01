@@ -417,6 +417,70 @@ titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.
   grep -q '^| `bumps` | \[.*\](https://example.test/1) | #21 | 2 pull requests, 0 waiting |$' "$GH/body.md"
 }
 
+# began <number> <days ago>: the dashboard holds a wait of the next run on that pull request, begun that long ago.
+began() {
+  printf '<!-- board-state\n{"scopes": {}, "waiting": {"%s": {"on": "its proof", "title": "t", "since": "%s"}}}\n-->\n' \
+    "$1" "$(date -d "$2 days ago" +%F)" >"$GH/body.md"
+}
+
+@test "an authored scope gives what waits for the next run as work of that run, and what waits for a person under waiting" {
+  echo '[{"number":21,"title":"a","labels":[]},{"number":22,"title":"b","labels":[]}]' >"$GH/authored.json"
+  board record test-board bumps --run https://example.test/1 --next-run '21=its proof' --waiting '22=the maintainer'
+  grep -qF "| #21 title 21 | the next run, since $(date +%F): its proof |" "$GH/body.md"
+  board work test-board bumps
+  [ "$(field pull_requests)" = "[{\"number\": 21, \"title\": \"a\", \"labels\": [], \"on\": \"its proof\", \"since\": \"$(date +%F)\"}]" ]
+  [ "$(numbers waiting)" = 22 ]
+}
+
+@test "an authored scope gives no work for a held pull request that waits for the next run, and does not count its nights" {
+  echo '[{"number":21,"title":"a","labels":[{"name":"DO NOT MERGE"}]}]' >"$GH/authored.json"
+  began 21 5
+  board work test-board bumps
+  [ "$(field pull_requests) $(field held) $(field waiting)" = '[] [21] []' ]
+  board record test-board bumps --run https://example.test/1
+  [ "$output" = "" ]
+}
+
+@test "record says to tell the maintainer from the second night a pull request waits for the next run, named again or not" {
+  echo '[{"number":21,"title":"a","labels":[]}]' >"$GH/authored.json"
+  board record test-board bumps --run https://example.test/1 --next-run '21=its proof'
+  [ "$output" = "" ]
+  began 21 1
+  board record test-board bumps --run https://example.test/2 --next-run '21=its proof: no free memory'
+  [ "$output" = "board: #21 has waited 2 nights: tell the maintainer in the home chat, and why: its proof: no free memory" ]
+  began 21 2
+  board record test-board bumps --run https://example.test/3
+  [ "$output" = "board: #21 has waited 3 nights: tell the maintainer in the home chat, and why: its proof" ]
+}
+
+@test "a wait for the next run ends when a run names it as waiting for a person" {
+  echo '[{"number":21,"title":"a","labels":[]}]' >"$GH/authored.json"
+  began 21 3
+  board record test-board bumps --run https://example.test/1 --waiting '21=the maintainer'
+  [ "$output" = "" ]
+  board work test-board bumps
+  [ "$(field pull_requests)" = '[]' ]
+  [ "$(field waiting)" = '[{"number": 21, "title": "title 21", "on": "the maintainer"}]' ]
+}
+
+@test "refuses a wait for the next run in a scope that would not give it back, and writes nothing" {
+  run "$repo/scripts/board" record test-board open --run https://example.test/1 --next-run '5=CI'
+  [ "$status" -eq 1 ]
+  [ "$output" = "board: --next-run is for a scope of one author's pull requests, not 'open'" ]
+  [ "$(cat "$GH/body.md")" = 'An older body.' ]
+}
+
+@test "refuses a wait for the next run on a pull request that is not the author's, or that also waits for a person, and writes nothing" {
+  echo '[{"number":21,"title":"a","labels":[]}]' >"$GH/authored.json"
+  board record test-board bumps --run https://example.test/1 --next-run '21=CI' --next-run '50=CI'
+  [ "$status" -eq 1 ]
+  [ "$output" = "board: --next-run takes an open pull request of app/bot, not #50" ]
+  board record test-board bumps --run https://example.test/1 --next-run '21=CI' --waiting '21=the maintainer'
+  [ "$status" -eq 1 ]
+  [ "$output" = "board: #21 is given to both --waiting and --next-run" ]
+  [ "$(cat "$GH/body.md")" = 'An older body.' ]
+}
+
 @test "a branches scope gives the branches that match its pattern" {
   printf '%s\n' main release/v0.2 feat/x release/v0.1 >"$GH/branches"
   board work test-board lines
@@ -541,7 +605,7 @@ titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.
   for item in '#11=the maintainer' 11; do
     board record test-board merged --run https://example.test/1 --seen 1 --waiting "$item"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"--waiting takes <number>=<on what>"* ]]
+    [[ "$output" == *"--waiting and --next-run take <number>=<on what>"* ]]
   done
   [ ! -e "$GH/calls" ]
 }
