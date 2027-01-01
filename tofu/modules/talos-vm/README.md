@@ -38,7 +38,7 @@ One libvirt VM for a Talos node, with its disks and its config ISO.
 
 libvirt removes a logical volume and leaves what it held on the drive, where the next volume could read it. So the destroy step of each system and data volume in a volume group runs `virsh vol-wipe` on the host first, which writes zeros from start to end, over the [connection of the config ISO](#how-the-host-is-reached).
 
-- **Only a `raw` volume,** in a volume group. The blocks of a qcow2 file, and of the config ISO, go back to the host's file system, which gives them out as zeros.
+- **Only a `raw` volume,** in a volume group. The blocks of a qcow2 file, and of the config ISO, go back to the host's file system, which gives them out as zeros to new files. Their old bytes, including the cluster's CA keys in a control plane's config ISO, remain on the underlying drive until every drive is wiped (`autark8s host wipe <host> --apply`, see [retire-a-host.md](../../../docs/runbooks/retire-a-host.md)).
 - **OpenTofu skips the step in two cases,** and deletes the volume without an overwrite or a message:
   - the volume is tainted: never run `tofu taint` on a disk's volume;
   - its module block is no longer in the configuration: never take the `host` module out of a cluster's root while it has VMs. Take the VMs out of the topology and sync first.
