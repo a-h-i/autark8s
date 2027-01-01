@@ -14,8 +14,7 @@ import (
 	"testing"
 )
 
-// The acceptance tests of the scenarios of
-// design/plans/observability-from-the-project/iterations/12-retention-by-command-scenarios.md.
+// The acceptance tests of `autark8s observability retention`, as the maintainer approved its scenarios.
 // They read the periods in force, what the project states and what the commands say.
 // Whoever builds the iteration does not change this file.
 
