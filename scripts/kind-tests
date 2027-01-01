@@ -9,7 +9,7 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 # Three of a cluster of 2.5 GiB leave a 16 GB runner room for a heavier one.
 side_by_side=3
-tasks=$(mise tasks ls --json | jq 'map(select(.name | startswith("kind:")))')
+tasks=$(mise tasks ls --hidden --json | jq 'map(select(.name | startswith("kind:")))')
 together=$(jq -r '.[] | select(.tags | index("alone") | not) | .name' <<<"$tasks")
 alone=$(jq -r '.[] | select(.tags | index("alone")) | .name' <<<"$tasks")
 [[ -n $together$alone ]] || {
