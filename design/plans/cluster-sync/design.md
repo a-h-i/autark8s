@@ -65,12 +65,12 @@ One part decides at each moment:
 package syncplan
 
 type Step struct {
-	ID, Title string
-	Needs     []string
-	Preview   func(context.Context) error // before the question
-	Guard     func(context.Context) error // observes, then asks the guards
-	Run       func(context.Context) error
-	Verify    func(context.Context) (State, error)
+  ID, Title string
+  Needs     []string
+  Preview   func(context.Context) error // before the question
+  Guard     func(context.Context) error // observes, then asks the guards
+  Run       func(context.Context) error
+  Verify    func(context.Context) (State, error)
 }
 ```
 
