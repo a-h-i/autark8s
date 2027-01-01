@@ -34,12 +34,12 @@ func Command() *cobra.Command {
 		Use:   "zone",
 		Short: "Say which zones the project's apps get names in, and what serves them",
 	}
-	zone.AddCommand(zoneAddCommand(), zoneRemoveCommand())
+	zone.AddCommand(zoneAddCommand(), zoneRemoveCommand(), zoneListCommand())
 	provider := &cobra.Command{
 		Use:   "provider",
 		Short: "Say which DNS providers the project uses, and with which credentials",
 	}
-	provider.AddCommand(providerAddCommand())
+	provider.AddCommand(providerAddCommand(), providerListCommand())
 	cmd.AddCommand(infra, provider, zone)
 	return cmd
 }

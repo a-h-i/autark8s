@@ -47,41 +47,31 @@ func (s *Settings) SetProvider(name string, p project.DNSProvider) (ProviderChan
 		Credentials string         `yaml:"credentials"`
 		Image       string         `yaml:"image,omitempty"`
 	}{p.Driver, p.Settings, p.Credentials, p.Image}, "providers", name)
-	if _, err := s.DNS(); err != nil {
+	after, err := s.DNS()
+	if err != nil {
 		return change, err
 	}
-	change.Users, err = s.project.providerUsers(name)
+	change.Users, err = s.project.providerUsers(after, name)
 	return change, err
 }
 
 // providerUsers are the clusters that write zones at the provider.
-func (p *Project) providerUsers(provider string) ([]ProviderUser, error) {
+func (p *Project) providerUsers(dns project.DNS, provider string) ([]ProviderUser, error) {
 	names, err := p.Clusters()
 	if err != nil {
 		return nil, err
 	}
 	var users []ProviderUser
 	for _, name := range names {
-		c, err := p.Cluster(name)
+		c, err := p.clusterUse(dns, name)
 		if err != nil {
 			return nil, err
 		}
-		written, err := c.WrittenProviders()
-		if err != nil {
-			return nil, err
+		for _, w := range c.Writers {
+			if w.Provider == provider && len(w.Zones) > 0 {
+				users = append(users, ProviderUser{Cluster: name, AppZones: c.AppZones, Writer: w.StatedWriter})
+			}
 		}
-		if !slices.Contains(written, provider) {
-			continue
-		}
-		stated, err := c.Read("dns")
-		if err != nil {
-			return nil, err
-		}
-		writer, err := c.Writer(provider)
-		if err != nil {
-			return nil, err
-		}
-		users = append(users, ProviderUser{Cluster: name, AppZones: stated.DNS.AppZones, Writer: writer})
 	}
 	return users, nil
 }

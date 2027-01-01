@@ -140,23 +140,17 @@ func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
 	}
 	var uses []string
 	for _, name := range clusters {
-		c, err := p.Cluster(name)
+		c, err := p.clusterUse(dns, name)
 		if err != nil {
 			return nil, err
 		}
-		stated, err := c.Read("dns")
-		if err != nil {
-			return nil, err
-		}
-		if slices.Contains(stated.DNS.AppZones, zone) {
+		if slices.Contains(c.AppZones, zone) {
 			shown := topology.Printable(name)
 			uses = append(uses, fmt.Sprintf("%s names it in dns.app_zones: `autark8s cluster dns remove %s %s`", shown, shown, zone))
 		}
 	}
-	for _, child := range slices.Sorted(maps.Keys(dns.Zones)) {
-		if dns.Zones[child].Parent == zone {
-			uses = append(uses, fmt.Sprintf("%s has it as its parent: `autark8s dns zone remove %s`", child, child))
-		}
+	for _, child := range childZones(dns, zone) {
+		uses = append(uses, fmt.Sprintf("%s has it as its parent: `autark8s dns zone remove %s`", child, child))
 	}
 	if dns.Infra.Parent == zone {
 		uses = append(uses, fmt.Sprintf("dns.infra.parent names it: if `cluster sync` should no longer manage that delegation, take the line dns.infra.parent out of %s; "+
