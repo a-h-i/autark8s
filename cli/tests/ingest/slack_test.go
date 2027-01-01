@@ -27,6 +27,7 @@ func (w *whenAsked) Read(p []byte) (int, error) {
 }
 
 func TestSlackKeepsAWebhookFilledInWhileItAsks(t *testing.T) {
+	t.Parallel()
 	p := newSlackProject(t, "prod")
 	in := interact.AsTerminal(&whenAsked{answer: strings.NewReader("yes\n"), do: func() { p.set(t, slackOfMon, `["stringData"]["mon"]`, hookOf("mon")) }})
 	out, err := p.slack(t, in, "add", "mon", "hosts")
@@ -38,6 +39,7 @@ func TestSlackKeepsAWebhookFilledInWhileItAsks(t *testing.T) {
 }
 
 func TestSlackRemoveFinishesOneThatWasCutShort(t *testing.T) {
+	t.Parallel()
 	p := newSlackProject(t, "prod", "hosts")
 	config := lgtmOfMon + "generated/alertmanager/prod.yaml"
 	sending := p.text(t, config)
@@ -48,6 +50,7 @@ func TestSlackRemoveFinishesOneThatWasCutShort(t *testing.T) {
 }
 
 func TestSlackLeavesAShorterPeriodToTheSync(t *testing.T) {
+	t.Parallel()
 	p := newSlackProject(t, "prod", "hosts")
 	periods := lgtmOfMon + "generated/retention-patch.yaml"
 	before := p.text(t, periods)
@@ -61,6 +64,7 @@ func TestSlackLeavesAShorterPeriodToTheSync(t *testing.T) {
 }
 
 func TestTheWayOutForAStrayWebhookWorksAsPrinted(t *testing.T) {
+	t.Parallel()
 	p := newSlackProject(t, "prod")
 	p.set(t, slackOfMon, `["stringData"]["-old"]`, hookOf("old"))
 	names(t, p.mustSlack(t, "list"), `slack remove -- -old`)
@@ -72,6 +76,7 @@ func TestTheWayOutForAStrayWebhookWorksAsPrinted(t *testing.T) {
 }
 
 func TestSlackListRefusesANameItDoesNotHave(t *testing.T) {
+	t.Parallel()
 	p := newSlackProject(t)
 	out, err := p.slack(t, noTerminal(), "list", "prdo")
 	if err == nil {
@@ -81,6 +86,7 @@ func TestSlackListRefusesANameItDoesNotHave(t *testing.T) {
 }
 
 func TestTheSyncThatBringsLGTMNamesOnlyTenantsThatCanGetSlack(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "prod")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "prod")
 	writeFile(t, p.path(ownOfProd), configOfMyOwn)

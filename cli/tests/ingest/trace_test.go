@@ -13,6 +13,7 @@ import (
 
 // The operator sees the user that a credential file holds, which can be a password in the wrong field; the trace does not have it.
 func TestATraceHasNoValueOfADecryptedFile(t *testing.T) {
+	t.Parallel()
 	const secret = "s3cret-in-the-wrong-field"
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasCredential(t, "ci", secret, "")

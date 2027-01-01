@@ -133,6 +133,7 @@ func (n neverAsked) Read([]byte) (int, error) {
 
 // Scenario 1: I stop sending a signal.
 func TestClusterSignalAcceptanceStopSendingASignal(t *testing.T) {
+	t.Parallel()
 	p := newSendingProject(t)
 	args := []string{"cluster", "signal", "remove", "ci", "audit"}
 	for answer, in := range map[string]io.Reader{"no": interact.AsTerminal(strings.NewReader("n\n")), "no terminal and no --apply": noTerminal()} {
@@ -157,6 +158,7 @@ func TestClusterSignalAcceptanceStopSendingASignal(t *testing.T) {
 
 // Scenario 2: I start sending signals. Its row with a name that is no signal is in the test of scenario 5.
 func TestClusterSignalAcceptanceStartSendingSignals(t *testing.T) {
+	t.Parallel()
 	project := newSendingProject(t)
 	for name, c := range map[string]struct {
 		given func(*testing.T, ingestProject)
@@ -177,6 +179,7 @@ func TestClusterSignalAcceptanceStartSendingSignals(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
 			p.changesOnly(t, "ci", func() {
@@ -190,6 +193,7 @@ func TestClusterSignalAcceptanceStartSendingSignals(t *testing.T) {
 		})
 	}
 	t.Run("one it sends already", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.unchanged(t, func() {
 			out, err := p.says(t, noTerminal(), "cluster", "signal", "add", "ci", "metrics", "--apply")
@@ -203,6 +207,7 @@ func TestClusterSignalAcceptanceStartSendingSignals(t *testing.T) {
 
 // Scenario 3: I take the last signal out.
 func TestClusterSignalAcceptanceTakeTheLastSignalOut(t *testing.T) {
+	t.Parallel()
 	project := newSendingProject(t)
 	signals := []string{"metrics", "logs", "audit"}
 	for name, c := range map[string]struct {
@@ -214,6 +219,7 @@ func TestClusterSignalAcceptanceTakeTheLastSignalOut(t *testing.T) {
 		"of the cluster that is the ingest's": {"mon", localAlloy, []string{`(?i)\balloy\b`, `(?i)\bhosts?\b.*\brules?\b|\brules?\b.*\bhosts?\b`}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			if c.cluster == "mon" {
 				p.hasLGTM(t, "mon")
@@ -259,6 +265,7 @@ func TestClusterSignalAcceptanceTakeTheLastSignalOut(t *testing.T) {
 
 // Scenario 5: the command stops where it would break something, or do nothing.
 func TestClusterSignalAcceptanceRefusals(t *testing.T) {
+	t.Parallel()
 	project := newSendingProject(t)
 	nothing := func(*testing.T, ingestProject) {}
 	byHand := func(t *testing.T, p ingestProject) {
@@ -305,6 +312,7 @@ func TestClusterSignalAcceptanceRefusals(t *testing.T) {
 		"no such signal, and remove":               {nothing, "cluster signal remove ci profiles", noSignal},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
 			p.unchanged(t, func() {
@@ -320,6 +328,7 @@ func TestClusterSignalAcceptanceRefusals(t *testing.T) {
 
 // Scenario 8: my file stays mine.
 func TestClusterSignalAcceptanceMyFileStaysMine(t *testing.T) {
+	t.Parallel()
 	project := newSendingProject(t)
 	head, tail := handWritten(t, project, "ci")
 	for name, c := range map[string]struct {
@@ -348,6 +357,7 @@ func TestClusterSignalAcceptanceMyFileStaysMine(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			writeFile(t, p.path(topology("ci")), head+c.list+tail)
 			p.must(t, "cluster", "sync", "ci", "--files-only")
@@ -361,6 +371,7 @@ func TestClusterSignalAcceptanceMyFileStaysMine(t *testing.T) {
 		})
 	}
 	t.Run("add to a file without the list", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		writeFile(t, p.path(topology("ci")), head+tail)
 		p.must(t, "cluster", "sync", "ci", "--files-only")

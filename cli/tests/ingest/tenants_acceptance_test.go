@@ -302,6 +302,7 @@ func (p ingestProject) isBehind(t *testing.T, pattern string) {
 
 // Scenario 1: a cluster added later is known to the ingest without an edit there.
 func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
+	t.Parallel()
 	isAdded := func(t *testing.T, p ingestProject, args ...string) {
 		t.Helper()
 		before := p.knows(t, "mon")
@@ -320,6 +321,7 @@ func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
 		p.unchanged(t, func() { p.must(t, "cluster", "sync", "mon", "--files-only") })
 	}
 	t.Run("cluster add", func(t *testing.T) {
+		t.Parallel()
 		p := newTenantsProject(t, []string{"mon"})
 		isAdded(t, p, ingestClusterArgs("ci")...)
 	})
@@ -334,6 +336,7 @@ func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
 		"observability set, stated again": {true, []string{"observability", "set", "--cluster", "mon", "--apply"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			if c.byHand {
 				p.sendsByHand(t, "ci")
@@ -345,6 +348,7 @@ func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
 
 // Scenario 2: LGTM may come last, and until then its cluster runs no Alloy.
 func TestTenantsAcceptanceLGTMComesLast(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "ci")
 	names(t, p.must(t, "cluster", "sync", "mon", "--files-only"), `(?i)\balloy\b`, regexp.QuoteMeta(theStoresKey))
@@ -362,6 +366,7 @@ func TestTenantsAcceptanceLGTMComesLast(t *testing.T) {
 
 // Scenario 3: a tenant without a destination has a config that sends nowhere.
 func TestTenantsAcceptanceNoDestination(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon", "ci")
 	p.hasLGTM(t, "mon")
@@ -378,6 +383,7 @@ func TestTenantsAcceptanceNoDestination(t *testing.T) {
 
 // Scenario 4: a tenant sends to Slack once its key is filled.
 func TestTenantsAcceptanceSlack(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon", "ci")
 	p.hasLGTM(t, "mon")
@@ -443,6 +449,7 @@ const slackConfigOfCI = "\n" +
 
 // Scenario 5: a config of its own wins over the derived one.
 func TestTenantsAcceptanceAConfigOfItsOwn(t *testing.T) {
+	t.Parallel()
 	const mine = lgtmOfMon + "alertmanager/ci.yaml"
 	p := newTenantsProject(t, []string{"mon", "ci"})
 	p.set(t, slackOfMon, `["stringData"]["ci"]`, "https://hooks.example/ci")
@@ -483,6 +490,7 @@ func TestTenantsAcceptanceAConfigOfItsOwn(t *testing.T) {
 
 // Scenario 6: a writer from another project is a tenant through its config.
 func TestTenantsAcceptanceAWriterOfAnotherProject(t *testing.T) {
+	t.Parallel()
 	p := newTenantsProject(t, []string{"mon", "ci"})
 	before := p.knows(t, "mon", "ci")
 	writeFile(t, p.path(lgtmOfMon+"alertmanager/partner.yaml"), configOfMyOwn)
@@ -519,6 +527,7 @@ func (p ingestProject) removes(t *testing.T, cluster string) (back func()) {
 
 // Scenario 7: a cluster that is removed or stops sending leaves the lists.
 func TestTenantsAcceptanceAClusterThatGoes(t *testing.T) {
+	t.Parallel()
 	project := newTenantsProject(t, []string{"mon", "ci", "prod"})
 	syncProd := []string{"cluster", "sync", "prod", "--files-only"}
 	for name, c := range map[string]struct {
@@ -533,6 +542,7 @@ func TestTenantsAcceptanceAClusterThatGoes(t *testing.T) {
 		"its files are removed, and another cluster is synced": {true, syncProd, syncProd},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			before := p.knows(t, "mon", "ci", "prod")
 			derived, _ := p.filesOfMon(t)
@@ -553,6 +563,7 @@ func TestTenantsAcceptanceAClusterThatGoes(t *testing.T) {
 		})
 	}
 	t.Run("one that is removed and has a config of its own stays until that goes", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		mine := p.path(lgtmOfMon + "alertmanager/ci.yaml")
 		writeFile(t, mine, configOfMyOwn)
@@ -602,6 +613,7 @@ func TestTenantsAcceptanceNoKeyAndNoWrite(t *testing.T) {
 
 // Scenario 9: without an ingest of its own, a project gets no derived tenants.
 func TestTenantsAcceptanceNoIngestOfItsOwn(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasCredential(t, "ci", "ci", ciByHand)
 	for name, c := range map[string]struct {
@@ -612,6 +624,7 @@ func TestTenantsAcceptanceNoIngestOfItsOwn(t *testing.T) {
 		"none":              {nil, noAlloy},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			if c.ingest != nil {
 				p.hasIngest(t, c.ingest)
@@ -628,6 +641,7 @@ func TestTenantsAcceptanceNoIngestOfItsOwn(t *testing.T) {
 		})
 	}
 	t.Run("the ingest moves away from a cluster that runs LGTM", func(t *testing.T) {
+		t.Parallel()
 		p := newTenantsProject(t, []string{"mon", "ci"})
 		before := p.knows(t, "mon", "ci")
 		derived, _ := p.filesOfMon(t)
@@ -648,6 +662,7 @@ func TestTenantsAcceptanceNoIngestOfItsOwn(t *testing.T) {
 
 // Scenario 12: a project that has not run the update is pointed to it.
 func TestTenantsAcceptanceAProjectThatHasNotMoved(t *testing.T) {
+	t.Parallel()
 	const lgtm = "kubernetes/observability/apps/lgtm"
 	project := newPasswordProject(t, "observability", "ci")
 	project.hasIngest(t, map[string]any{"cluster": "observability"})
@@ -680,6 +695,7 @@ func TestTenantsAcceptanceAProjectThatHasNotMoved(t *testing.T) {
 		ingestClusterArgs("later"),
 	} {
 		t.Run(strings.Join(args[:min(len(args), 4)], " "), func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.unchanged(t, func() {
 				out, err := "", error(nil)

@@ -94,6 +94,7 @@ func (p ingestProject) changesItsSetting(t *testing.T, scope string, do func()) 
 
 // Scenario 1: a period is in force for whom I set it.
 func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
+	t.Parallel()
 	clusters := []string{"mon", "prod", "dev"}
 	project := newRetentionProject(t, clusters...)
 	for name, c := range map[string]struct {
@@ -106,6 +107,7 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 		"one cluster":  {"dev", []string{"logs=48h"}, kept{"logs": "48h"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			const comment = "# Ask ada before you change this project."
 			writeFile(t, p.path("autark8s.yaml"), comment+"\n"+p.text(t, "autark8s.yaml"))
@@ -134,6 +136,7 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 		})
 	}
 	t.Run("one signal after another", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.mustRetention(t, "set", "dev", "logs=60d", "traces=30d", "--apply")
 		p.mustRetention(t, "set", "dev", "logs=90d", "--apply")
@@ -141,6 +144,7 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 		p.inForce(t).keep(t, clusters, map[string]kept{"dev": {"logs": "90d", "traces": "30d"}})
 	})
 	t.Run("the period the cluster has anyway", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.mustRetention(t, "set", "prod", "logs=30d", "--apply")
 		p.statesPeriods(t, "prod", kept{"logs": "30d"})
@@ -148,6 +152,7 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 		p.inForce(t).keep(t, clusters, map[string]kept{"clusters": {"logs": "60d"}, "prod": {"logs": "30d"}})
 	})
 	t.Run("an LGTM that is not the ingest", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.must(t, "observability", "set", "--cluster", "prod", "--apply")
 		p.mustRetention(t, "set", "dev", "logs=60d", "--apply")
@@ -157,6 +162,7 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 
 // Scenario 2: a period I take out falls back to the next one.
 func TestRetentionCommandAcceptanceUnsetFallsBack(t *testing.T) {
+	t.Parallel()
 	clusters := []string{"mon", "prod", "dev"}
 	p := newRetentionProject(t, clusters...)
 	p.retains(t, "clusters", map[string]any{"logs": "60d"})
@@ -182,6 +188,7 @@ func TestRetentionCommandAcceptanceUnsetFallsBack(t *testing.T) {
 
 // Scenario 3: a period that becomes shorter gets its line, and is not refused.
 func TestRetentionCommandAcceptanceAShorterPeriod(t *testing.T) {
+	t.Parallel()
 	clusters := []string{"mon", "prod", "dev"}
 	project := newRetentionProject(t, clusters...)
 	project.retains(t, "dev", map[string]any{"logs": "60d"})
@@ -212,11 +219,13 @@ func TestRetentionCommandAcceptanceAShorterPeriod(t *testing.T) {
 				})
 			})
 			t.Run("with --apply", func(t *testing.T) {
+				t.Parallel()
 				p := project.copied(t)
 				informs(t, p.mustRetention(t, append(slices.Clone(c.args), "--apply")...), "logs", c.from, c.to, c.tenants, c.kept...)
 				p.inForce(t).keep(t, clusters, c.after)
 			})
 			t.Run("at a terminal", func(t *testing.T) {
+				t.Parallel()
 				p := project.copied(t)
 				all, err := p.retention(t, saysYes(), c.args...)
 				if err != nil {
@@ -235,6 +244,7 @@ func TestRetentionCommandAcceptanceAShorterPeriod(t *testing.T) {
 
 // Scenario 4: nothing is written without a yes.
 func TestRetentionCommandAcceptanceNothingWithoutAYes(t *testing.T) {
+	t.Parallel()
 	project := newRetentionProject(t, "mon", "prod")
 	project.retains(t, "clusters", map[string]any{"logs": "60d"})
 	project.retains(t, "prod", map[string]any{"logs": "90d"})
@@ -265,6 +275,7 @@ func TestRetentionCommandAcceptanceNothingWithoutAYes(t *testing.T) {
 
 // Scenario 5: what can't be is refused whole.
 func TestRetentionCommandAcceptanceRefusals(t *testing.T) {
+	t.Parallel()
 	project := newRetentionProject(t, "mon", "dev")
 	scopes := []string{`\bprdo\b`, `\bclusters\b`, `\bhosts\b`, `\bmon\b`, `\bdev\b`}
 	signals := []string{`\bprofiles\b`, `\bmetrics\b`, `\blogs\b`, `\btraces\b`, `\baudit\b`}
@@ -353,6 +364,7 @@ func inDays(t *testing.T, period string) string {
 
 // Scenario 6: the list shows every tenant's periods, and who states each.
 func TestRetentionCommandAcceptanceList(t *testing.T) {
+	t.Parallel()
 	p := newRetentionProject(t, "mon", "prod", "dev")
 	p.retains(t, "clusters", map[string]any{"metrics": "60d"})
 	p.retains(t, "hosts", map[string]any{"logs": "90d"})
@@ -398,6 +410,7 @@ func TestRetentionCommandAcceptanceList(t *testing.T) {
 
 // Scenario 7: where no cluster runs LGTM the period is stated, and the command says it has no effect yet.
 func TestRetentionCommandAcceptanceNoLGTM(t *testing.T) {
+	t.Parallel()
 	for name, project := range map[string]func(*testing.T) ingestProject{
 		"no ingest": func(t *testing.T) ingestProject { return newPasswordProject(t, "mon", "prod") },
 		"an ingest outside the project": func(t *testing.T) ingestProject {
@@ -408,9 +421,11 @@ func TestRetentionCommandAcceptanceNoLGTM(t *testing.T) {
 		"LGTM does not run yet": newWaitingProject,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			start := project(t)
 			for _, scope := range []string{"clusters", "prod"} {
 				t.Run(scope, func(t *testing.T) {
+					t.Parallel()
 					p := start.copied(t)
 					file, _ := settingOf(scope)
 					before := projectTree(t, p.root)

@@ -25,6 +25,7 @@ func saysAll(t *testing.T, out string, wants ...string) {
 }
 
 func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.unchanged(t, func() {
 		out := p.must(t, "observability", "set", "--url", ingestOutside)
@@ -69,6 +70,7 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 }
 
 func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.hostsHavePassword(t, hostsByHand)
 	const configure = "configure the hosts, which send there from then on: autark8s host configure host-1"
@@ -106,6 +108,7 @@ func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
 }
 
 func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci", "prod"}, "mon", "ci")
 	const replace = "if the new one uses another"
 	for _, c := range []struct {
@@ -136,6 +139,7 @@ func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
 }
 
 func TestSyncSaysWhatKeepsAClusterFromItsAlloy(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"})
 	p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
 
@@ -174,6 +178,7 @@ func (p ingestProject) writtenFiles(t *testing.T) map[string]string {
 }
 
 func TestAnIngestWithoutAnAddressCanBeGivenOne(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, nil)
 	p.edit(t, "autark8s.yaml", func(project map[string]any) {
 		project["observability"] = map[string]any{"ingest": map[string]any{"cluster": "mon"}}
@@ -184,6 +189,7 @@ func TestAnIngestWithoutAnAddressCanBeGivenOne(t *testing.T) {
 }
 
 func TestAClusterThatStatesNoSignalsIsNamed(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.edit(t, "topology/clusters/ci.yaml", func(c map[string]any) { delete(c, "telemetry") })
 	saysAll(t, p.must(t, "observability", "set", "--url", ingestOutside, "--apply"), "ci runs no Alloy: it states no signals", "topology/clusters/ci.yaml")
@@ -196,6 +202,7 @@ func TestAClusterThatStatesNoSignalsIsNamed(t *testing.T) {
 }
 
 func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
+	t.Parallel()
 	byHand := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	byHand.hostsHavePassword(t, hostsByHand)
 	command := byHand.copied(t)
@@ -240,6 +247,7 @@ func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
 }
 
 func TestObservabilityUnsetSaysNothingOfHostsWhereThereAreNone(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, nil)
 	p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
 	if err := os.Remove(p.path("topology/hosts/host-1.yaml")); err != nil {
@@ -252,6 +260,7 @@ func TestObservabilityUnsetSaysNothingOfHostsWhereThereAreNone(t *testing.T) {
 
 // The file alone is enough: with no cluster, the two commands read nothing else.
 func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
+	t.Parallel()
 	const (
 		zone    = "dns: { infra: { zone: infra.example.com } }\n"
 		grammar = "\" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
@@ -284,6 +293,7 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 		"a bad url in the file": {"{ ingest: { cluster: 1ci, url: http://x.example.com } }", []string{"unset"}, "", badURL},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			root := project(t, c.observability)
 			before := projectTree(t, root)
 			out, err := run(t, append([]string{"--project", root, "observability"}, c.args...)...)
@@ -312,6 +322,7 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 }
 
 func TestTheIngestComesAndGoesWithoutThePeriods(t *testing.T) {
+	t.Parallel()
 	const retention = "  retention:\n    # a quarter\n    clusters:\n      metrics: 90d\n"
 	root := t.TempDir()
 	file := filepath.Join(root, "autark8s.yaml")

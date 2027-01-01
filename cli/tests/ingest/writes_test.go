@@ -27,6 +27,7 @@ func (p ingestProject) linked(t *testing.T, ci, other, text string) {
 }
 
 func TestObservabilityRefusesTwoClustersWhoseFilesAreOneBeforeItsFirstChange(t *testing.T) {
+	t.Parallel()
 	const ciVars, monVars = "kubernetes/ci/cluster-vars.yaml", "kubernetes/mon/cluster-vars.yaml"
 	sending := newSendingProject(t)
 	sending.linked(t, ciVars, monVars, "stale\n")
@@ -56,6 +57,7 @@ func TestObservabilityRefusesTwoClustersWhoseFilesAreOneBeforeItsFirstChange(t *
 }
 
 func TestAWriteTheDiskRefusesNamesWhatWasWritten(t *testing.T) {
+	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("root writes in read-only folders")
 	}
@@ -64,6 +66,7 @@ func TestAWriteTheDiskRefusesNamesWhatWasWritten(t *testing.T) {
 		"observability unset": {[]string{"observability", "unset", "--apply"}, []string{"changed autark8s.yaml", "created kubernetes/ci/lb-pools.yaml"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := newSendingProject(t)
 			if err := os.Remove(p.path("kubernetes/ci/lb-pools.yaml")); err != nil {
 				t.Fatal(err)
@@ -109,6 +112,7 @@ func (p ingestProject) refusesOneFile(t *testing.T, one, other string, args ...s
 }
 
 func TestSignalAddRefusesAGeneratedFileThatIsACredentialBeforeItsFirstChange(t *testing.T) {
+	t.Parallel()
 	const vars = "kubernetes/ci/cluster-vars.yaml"
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasIngest(t, map[string]any{"cluster": "mon"})
@@ -119,6 +123,7 @@ func TestSignalAddRefusesAGeneratedFileThatIsACredentialBeforeItsFirstChange(t *
 }
 
 func TestTheIngestsSyncRefusesAGeneratedFileThatIsTheIngestsListBeforeItsFirstChange(t *testing.T) {
+	t.Parallel()
 	const vars = "kubernetes/mon/cluster-vars.yaml"
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, nil)

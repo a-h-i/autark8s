@@ -73,6 +73,7 @@ func TestPasswordsAcceptanceTheHostsGetTheirPassword(t *testing.T) {
 	}
 
 	t.Run("host add", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		add := func(name, address string) string {
 			return p.must(t, "host", "add", name, "--address", address, "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536")

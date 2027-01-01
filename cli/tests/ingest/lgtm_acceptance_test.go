@@ -297,6 +297,7 @@ func newLGTMProject(t *testing.T) ingestProject {
 
 // Scenario 1: stating the ingest brings its stack.
 func TestLGTMAcceptanceStatingTheIngestBringsIt(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("flux-operator"); err != nil {
 		t.Skip("flux-operator is not installed")
 	}
@@ -334,7 +335,9 @@ func TestLGTMAcceptanceStatingTheIngestBringsIt(t *testing.T) {
 
 // Scenario 1, choice 7: a cluster that adds to its own Alloy can be the ingest once its stack can be listed.
 func TestLGTMAcceptanceAnAdditionToAlloy(t *testing.T) {
+	t.Parallel()
 	t.Run("before the folder is filled in", func(t *testing.T) {
+		t.Parallel()
 		p := newPasswordProject(t, "mon", "prod")
 		p.hasGateway(t, "mon")
 		p.hasIngest(t, map[string]any{"cluster": "prod"}, "mon")
@@ -349,6 +352,7 @@ func TestLGTMAcceptanceAnAdditionToAlloy(t *testing.T) {
 		})
 	})
 	t.Run("once it is filled in", func(t *testing.T) {
+		t.Parallel()
 		p := newWaitingProject(t)
 		p.hasOwnFilter(t, "mon")
 		p.syncs(t, "mon")
@@ -417,6 +421,7 @@ func TestLGTMAcceptanceAWaitingStack(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
 			var out string
@@ -482,6 +487,7 @@ func TestLGTMAcceptanceAWaitingStack(t *testing.T) {
 
 // Scenario 2, and its table of what the stack waits for: what does not hold it back.
 func TestLGTMAcceptanceWhatIsNotWaitedFor(t *testing.T) {
+	t.Parallel()
 	project := newWaitingProject(t)
 	for name, given := range map[string]func(*testing.T, ingestProject){
 		"the switch, taken out of my list": func(t *testing.T, p ingestProject) {
@@ -501,6 +507,7 @@ func TestLGTMAcceptanceWhatIsNotWaitedFor(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			given(t, p)
 			asks(t, "the sync", p.syncs(t, "mon"))
@@ -508,6 +515,7 @@ func TestLGTMAcceptanceWhatIsNotWaitedFor(t *testing.T) {
 		})
 	}
 	t.Run("the sign-in's values and the switch's host, which are named", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.deletes(t, lgtmOfMon+theSwitch)
 		names(t, p.syncs(t, "mon"), `operator-oidc-vars\.yaml`, `alertmanager-egress\.yaml`)
@@ -516,6 +524,7 @@ func TestLGTMAcceptanceWhatIsNotWaitedFor(t *testing.T) {
 
 // Scenario 3: the commands write the folder, and never over a file of mine.
 func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
+	t.Parallel()
 	// The files of both clusters are in line, but for the folder.
 	project := newPasswordProject(t, "mon", "prod")
 	project.hasGateway(t, "mon")
@@ -532,6 +541,7 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 		{"observability", "set", "--cluster", "mon"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.unchanged(t, func() {
 				if out, err := p.says(t, saysNo(), args...); err != nil {
@@ -547,10 +557,12 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 		})
 	}
 	t.Run("cluster sync mon --files-only", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.hasFolder(t, "mon", p.syncs(t, "mon"))
 	})
 	t.Run("cluster add mon, the ingest stated first", func(t *testing.T) {
+		t.Parallel()
 		p := newPasswordProject(t, "prod")
 		p.hasIngest(t, map[string]any{"cluster": "mon"})
 		p.hasFolder(t, "mon", p.must(t, ingestClusterArgs("mon")...))
@@ -563,6 +575,7 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 		"autark8s check": ingestProject.check,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.unchanged(t, func() {
 				out, err := run(p)
@@ -574,6 +587,7 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 		})
 	}
 	t.Run("a secret made beforehand", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.makes(t, lgtmOfMon+theStoresKey, storeSecret, "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 		secret := p.text(t, lgtmOfMon+theStoresKey)
@@ -588,6 +602,7 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 
 // Scenario 3: the commands for another cluster neither write mon's folder nor list its stack, and none writes over a file of mine.
 func TestLGTMAcceptanceTheFolderIsMine(t *testing.T) {
+	t.Parallel()
 	project := newWaitingProject(t)
 	ofProd := [][]string{
 		{"cluster", "sync", "prod", "--files-only"},
@@ -597,6 +612,7 @@ func TestLGTMAcceptanceTheFolderIsMine(t *testing.T) {
 	}
 	for _, args := range ofProd {
 		t.Run(strings.Join(args[:3], " "), func(t *testing.T) {
+			t.Parallel()
 			filled := project.copied(t)
 			filled.must(t, args...)
 			filled.hasLines(t, "mon", 0, 0)
@@ -612,6 +628,7 @@ func TestLGTMAcceptanceTheFolderIsMine(t *testing.T) {
 		})
 	}
 	t.Run("a file I changed, one I took out, and one that is gone", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.deletes(t, lgtmOfMon+"mimir-from-radar.yaml")
 		p.edit(t, lgtmOfMon+"kustomization.yaml", func(k map[string]any) { takesOut(k, "resources", "mimir-from-radar.yaml") })
@@ -633,6 +650,7 @@ func TestLGTMAcceptanceTheFolderIsMine(t *testing.T) {
 
 // Scenario 4: one stack at a time after the ingest moves.
 func TestLGTMAcceptanceTheIngestMoves(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("flux-operator"); err != nil {
 		t.Skip("flux-operator is not installed")
 	}
@@ -682,6 +700,7 @@ func TestLGTMAcceptanceTheIngestMoves(t *testing.T) {
 
 // Scenario 5: a project that runs the stack sees no change.
 func TestLGTMAcceptanceARunningStackIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	project := newLGTMProject(t)
 	for name, c := range map[string]struct {
 		given        func(*testing.T, ingestProject)
@@ -700,6 +719,7 @@ func TestLGTMAcceptanceARunningStackIsLeftAlone(t *testing.T) {
 		}, 1, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
 			p.unchanged(t, func() {
@@ -716,6 +736,7 @@ func TestLGTMAcceptanceARunningStackIsLeftAlone(t *testing.T) {
 	}
 
 	t.Run("in a folder of my own, without the platform's", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		if err := os.RemoveAll(p.path(derivedOfMon)); err != nil {
 			t.Fatal(err)
@@ -749,6 +770,7 @@ func (p ingestProject) reachesLGTMThroughMine(t *testing.T) {
 // Scenario 6: the line I take out comes back while the ingest names the cluster. That `unset` refuses while the line is there is
 // scenario 5 of observability_acceptance_test.go.
 func TestLGTMAcceptanceALineITakeOut(t *testing.T) {
+	t.Parallel()
 	p := newLGTMProject(t)
 	_, mine := p.filesOfMon(t)
 	apps := p.builtApps(t, "mon")
@@ -760,6 +782,7 @@ func TestLGTMAcceptanceALineITakeOut(t *testing.T) {
 		}
 	}
 	t.Run("check", func(t *testing.T) {
+		t.Parallel()
 		p := p.copied(t)
 		p.unchanged(t, func() {
 			out, err := p.check()
@@ -770,6 +793,7 @@ func TestLGTMAcceptanceALineITakeOut(t *testing.T) {
 		})
 	})
 	t.Run("sync", func(t *testing.T) {
+		t.Parallel()
 		p := p.copied(t)
 		p.syncs(t, "mon")
 		p.hasLines(t, "mon", 1, 1)
@@ -784,6 +808,7 @@ func TestLGTMAcceptanceALineITakeOut(t *testing.T) {
 		"an ingest outside": {"observability", "set", "--url", ingestOutside, "--apply"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := p.copied(t)
 			p.must(t, args...)
 			p.syncs(t, "mon")
@@ -795,6 +820,7 @@ func TestLGTMAcceptanceALineITakeOut(t *testing.T) {
 
 // Scenario 7: `component add` points to the ingest, and Radar can still be added.
 func TestLGTMAcceptanceComponentAdd(t *testing.T) {
+	t.Parallel()
 	lgtm := []string{"cluster", "component", "add", "mon", "app:lgtm"}
 	radar := []string{"cluster", "component", "add", "mon", "app:radar"}
 	refused := func(t *testing.T, p ingestProject, args []string, patterns ...string) {
@@ -816,19 +842,23 @@ func TestLGTMAcceptanceComponentAdd(t *testing.T) {
 	}
 	const setMon = `autark8s observability set --cluster mon`
 	t.Run("no ingest", func(t *testing.T) {
+		t.Parallel()
 		refused(t, newPasswordProject(t, "mon"), lgtm, setMon)
 	})
 	t.Run("an ingest without a folder", func(t *testing.T) {
+		t.Parallel()
 		p := newPasswordProject(t, "mon")
 		p.hasIngest(t, map[string]any{"cluster": "mon"})
 		refused(t, p, lgtm, setMon)
 	})
 	t.Run("a stack that waits", func(t *testing.T) {
+		t.Parallel()
 		p := newWaitingProject(t)
 		refused(t, p, lgtm, setMon)
 		refused(t, p, radar, `(?i)\bradar\b`, syncMon)
 	})
 	t.Run("a stack that is listed", func(t *testing.T) {
+		t.Parallel()
 		p := newLGTMProject(t)
 		refused(t, p, lgtm, setMon)
 		mine := p.copied(t)

@@ -211,6 +211,7 @@ func TestSlackAcceptanceATenantGetsIt(t *testing.T) {
 
 // Scenario 2: a second tenant gets Slack, and the first keeps its own.
 func TestSlackAcceptanceASecondTenant(t *testing.T) {
+	t.Parallel()
 	project := newSlackProject(t, "prod")
 	for how, in := range map[string]func() io.Reader{"a no": saysNo, "no terminal and no --apply": noTerminal} {
 		t.Run(how, func(t *testing.T) {
@@ -225,6 +226,7 @@ func TestSlackAcceptanceASecondTenant(t *testing.T) {
 		})
 	}
 	t.Run("a yes", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		if out, err := p.slack(t, saysYes(), "add", "mon", "hosts"); err != nil {
 			t.Fatal(out)
@@ -278,6 +280,7 @@ var withoutSlack = map[string]struct {
 
 // Scenario 3: `slack add` refuses what would do nothing.
 func TestSlackAcceptanceAddRefuses(t *testing.T) {
+	t.Parallel()
 	for name, c := range withoutSlack {
 		t.Run(name, func(t *testing.T) {
 			c.project(t).refusesSlack(t, []string{"add", "prod"}, c.why...)
@@ -285,6 +288,7 @@ func TestSlackAcceptanceAddRefuses(t *testing.T) {
 	}
 	project := newSlackProject(t)
 	t.Run("a config of its own", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		writeFile(t, p.path(ownOfProd), configOfMyOwn)
 		p.syncs(t, "mon")
@@ -300,12 +304,14 @@ func TestSlackAcceptanceAddRefuses(t *testing.T) {
 
 // Scenario 4: a Slack secret written by hand in v0.2 keeps working.
 func TestSlackAcceptanceASecretWrittenByHand(t *testing.T) {
+	t.Parallel()
 	project := newSlackProject(t)
 	for block, written := range map[string]func(string) string{
 		"stringData": func(s string) string { return s },
 		"data":       func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
 	} {
 		t.Run(block, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			writeFile(t, p.path(slackOfMon), "apiVersion: v1\nkind: Secret\nmetadata:\n  name: alertmanager-slack\n  namespace: lgtm\n"+
 				block+":\n  mon: "+written(hookOf("mon"))+"\n  hosts: "+written(hookOf("hosts"))+"\n")
@@ -365,6 +371,7 @@ func TestSlackAcceptanceATenantLeaves(t *testing.T) {
 		})
 	})
 	t.Run("all at once", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.mustSlack(t, "remove", "prod", "hosts", "--apply")
 		if p.appliedSlack(t) != nil || p.there(slackOfMon) {
@@ -378,6 +385,7 @@ func TestSlackAcceptanceATenantLeaves(t *testing.T) {
 		})
 	})
 	t.Run("a cluster that has left", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.removes(t, "prod")
 		p.syncs(t, "mon")
@@ -391,6 +399,7 @@ func TestSlackAcceptanceATenantLeaves(t *testing.T) {
 		"a config of its own that reads the webhook": strings.ReplaceAll(slackConfigOfCI, "ci", "prod"),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			writeFile(t, p.path(ownOfProd), config)
 			p.syncs(t, "mon")

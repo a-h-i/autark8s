@@ -40,6 +40,7 @@ func credentialsNamed(out string, files []string) []string {
 
 // Scenario 11: a move, or an ingest stated again, names every credential that would go to the new address before it asks.
 func TestPasswordsAcceptanceAMoveNamesThePasswords(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasCredential(t, "mon", "mon", "the-password-of-mon-made-by-hand")
 	project.hasCredential(t, "ci", "ci", ciByHand)
@@ -60,6 +61,7 @@ func TestPasswordsAcceptanceAMoveNamesThePasswords(t *testing.T) {
 		"dropped, then stated again":          {[]string{"--url", ingestOutside}, true, []string{"--url", movedTo}, everyone},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			set := func(to []string) []string { return append([]string{"observability", "set"}, to...) }
 			p.must(t, append(set(c.from), "--apply")...)
@@ -86,6 +88,7 @@ func TestPasswordsAcceptanceAMoveNamesThePasswords(t *testing.T) {
 
 // Scenario 12: the first sync after the address was edited by hand names the same credentials.
 func TestPasswordsAcceptanceASyncNoticesAnAddressEditedByHand(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasCredential(t, "mon", "mon", "the-password-of-mon-made-by-hand")
 	project.hasCredential(t, "ci", "ci", ciByHand)
@@ -99,6 +102,7 @@ func TestPasswordsAcceptanceASyncNoticesAnAddressEditedByHand(t *testing.T) {
 	want := slices.Sorted(slices.Values(files))
 
 	t.Run("before it asks", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.keepsSecrets(t, func() {
 			_, before := p.agree(t, question, "cluster", "sync", "ci")
@@ -112,6 +116,7 @@ func TestPasswordsAcceptanceASyncNoticesAnAddressEditedByHand(t *testing.T) {
 		}
 	})
 	t.Run("--files-only", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		out := p.must(t, "cluster", "sync", "ci", "--files-only")
 		if got := credentialsNamed(out, files); !slices.Equal(got, want) {

@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -57,28 +58,13 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cli := builtCLI(t)
+	p := ingestProject{t.TempDir(), builtCLI(t)}
 	name := strings.Join(clusters, " ") + "|" + strings.Join(withCredential, " ")
-	start, made := startingProjects[name]
-	if !made {
-		key, err := age.GenerateX25519Identity()
-		if err != nil {
-			t.Fatal(err)
-		}
-		start.key = key
-	}
-	key := start.key
-	t.Setenv("SOPS_AGE_KEY", key.String())
-	t.Setenv("PATH", filepath.Dir(cli)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("AUTARK8S_PLATFORM", filepath.Join(repo, "kubernetes"))
-	if os.Getenv("KUBECONFORM_CACHE") == "" {
-		t.Setenv("KUBECONFORM_CACHE", filepath.Join(repo, ".cache", "kubeconform"))
-	}
-	// No test here reaches a cluster or its state.
-	stubTool(t, "tofu", "#!/bin/sh\n[ \"$1\" = fmt ] && exit 0\nexit 1\n")
-
-	p := ingestProject{t.TempDir(), cli}
-	if made {
+	entry, _ := startingProjects.LoadOrStore(name, &startingProject{})
+	start := entry.(*startingProject)
+	start.making.Lock()
+	defer start.making.Unlock()
+	if start.files != nil {
 		if err := os.CopyFS(p.root, start.files); err != nil {
 			t.Fatal(err)
 		}
@@ -97,6 +83,10 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 		t.Fatal(err)
 	}
 	writeFile(t, p.path("topology/hosts/host-1.yaml"), strings.ReplaceAll(string(host), "ryzen-8700", "host-1"))
+	key, err := age.ParseX25519Identity(os.Getenv("SOPS_AGE_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	p.must(t, "admin", "add", "ada", "--age", key.Recipient().String())
 	for _, cluster := range clusters {
 		p.must(t, ingestClusterArgs(cluster)...)
@@ -110,15 +100,16 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 		p.fill(t, p.credential(cluster), `["stringData"]["username"]`, `["stringData"]["password"]`)
 	}
 	start.files = inMemory(t, p.root)
-	startingProjects[name] = start
 	return p
 }
 
 // startingProjects are the projects newIngestProject has made, by their clusters: each is made once, and every later test gets a copy.
-var startingProjects = map[string]struct {
-	key   *age.X25519Identity
-	files fstest.MapFS
-}{}
+var startingProjects sync.Map
+
+type startingProject struct {
+	making sync.Mutex
+	files  fstest.MapFS
+}
 
 // inMemory is the folder's files, which outlive the test that made them.
 func inMemory(t *testing.T, root string) fstest.MapFS {
@@ -411,6 +402,7 @@ func (p ingestProject) listsAlloy(t *testing.T, cluster string) {
 
 // Scenario 1, the file: a new cluster lists the signals it sends once the project has an ingest.
 func TestObservabilityAcceptanceANewClusterListsItsSignals(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, nil)
 	p.must(t, ingestClusterArgs("demo")...)
 	got := readYAML(t, p.path(topology("demo")))["telemetry"]
@@ -421,6 +413,7 @@ func TestObservabilityAcceptanceANewClusterListsItsSignals(t *testing.T) {
 
 // Scenario 2: I state the project's ingest.
 func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
+	t.Parallel()
 	project := newIngestProject(t, []string{"mon", "ci", "quiet"}, "ci", "quiet")
 	project.statesNoSignals(t, "quiet")
 	const quietStatesNone = `(?i)\bquiet\b.*\bsignals?\b|\bsignals?\b.*\bquiet\b`
@@ -447,6 +440,7 @@ func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			args := append([]string{"observability", "set"}, c.args...)
 			for answer, in := range map[string]io.Reader{"no": interact.AsTerminal(strings.NewReader("n\n")), "no terminal and no --apply": noTerminal()} {
@@ -475,6 +469,7 @@ func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
 
 // Scenario 4: I drop the ingest.
 func TestObservabilityAcceptanceDropTheIngest(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	set := []string{"observability", "set", "--cluster", "mon", "--apply"}
 	p.must(t, set...)
@@ -503,6 +498,7 @@ func TestObservabilityAcceptanceDropTheIngest(t *testing.T) {
 
 // Scenario 5: what needs Alloy, or the ingest, is not broken by dropping it.
 func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
+	t.Parallel()
 	project := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	project.must(t, "observability", "set", "--cluster", "mon", "--apply")
 	unset := []string{"observability", "unset", "--apply"}
@@ -549,6 +545,7 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
 			p.unchanged(t, func() {
@@ -564,6 +561,7 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 
 // Scenario 13: a project that has not moved is stopped, and nothing of it changes.
 func TestObservabilityAcceptanceAProjectThatHasNotMoved(t *testing.T) {
+	t.Parallel()
 	project := newIngestProject(t, []string{"ci"}, "ci")
 	project.listsNoAlloy(t, "ci")
 	project.statesNoSignals(t, "ci")
@@ -610,6 +608,7 @@ func TestObservabilityAcceptanceAProjectThatHasNotMoved(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			given := project.copied(t)
 			c.given(t, given)
 			for _, args := range [][]string{

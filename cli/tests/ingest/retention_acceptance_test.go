@@ -332,6 +332,7 @@ func newRetentionProject(t *testing.T, clusters ...string) ingestProject {
 
 // Scenario 1: a project that states nothing keeps today's periods.
 func TestRetentionAcceptanceNothingStated(t *testing.T) {
+	t.Parallel()
 	// The platform names no cluster, so one called ci is like any other.
 	clusters := []string{"mon", "ci"}
 	p := newRetentionProject(t, clusters...)
@@ -353,11 +354,13 @@ func TestRetentionAcceptanceNothingStated(t *testing.T) {
 
 // Scenario 2: a stated period is in force for whom it is stated.
 func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
+	t.Parallel()
 	clusters := []string{"mon", "prod", "dev"}
 	project := newRetentionProject(t, clusters...)
 	metricsFor60 := map[string]any{"metrics": "60d"}
 
 	t.Run("metrics for the clusters", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "clusters", metricsFor60)
 		p.syncs(t, "dev")
@@ -365,12 +368,14 @@ func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
 		p.passesCheck(t)
 	})
 	t.Run("logs for the hosts", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "hosts", map[string]any{"logs": "90d"})
 		p.syncs(t, "mon")
 		p.inForce(t).keep(t, clusters, map[string]kept{"hosts": {"logs": "90d"}})
 	})
 	t.Run("traces and logs for a cluster, beside the project's metrics", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		metrics := p.inForce(t).makesMetrics("dev")
 		if len(metrics) == 0 {
@@ -386,6 +391,7 @@ func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
 		}
 	})
 	t.Run("a signal the cluster does not send", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.edit(t, topology("dev"), func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{"metrics"}} })
 		p.retains(t, "dev", map[string]any{"traces": "3d"})
@@ -394,6 +400,7 @@ func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
 		p.passesCheck(t)
 	})
 	t.Run("retention and no signals", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.statesNoSignals(t, "dev")
 		p.retains(t, "dev", map[string]any{"traces": "3d"})
@@ -410,6 +417,7 @@ func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
 		}
 	})
 	t.Run("a period in hours stays in hours", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "dev", map[string]any{"logs": "48h"})
 		p.syncs(t, "dev")
@@ -420,6 +428,7 @@ func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
 		}
 	})
 	t.Run("weeks of traces for the clusters", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "clusters", map[string]any{"traces": "4w"})
 		p.syncs(t, "dev")
@@ -430,6 +439,7 @@ func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
 		}
 	})
 	t.Run("a change without a sync", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "clusters", metricsFor60)
 		p.syncs(t, "mon")
@@ -441,9 +451,11 @@ func TestRetentionAcceptanceAStatedPeriod(t *testing.T) {
 
 // Scenario 3: audit has its own period.
 func TestRetentionAcceptanceAudit(t *testing.T) {
+	t.Parallel()
 	clusters := []string{"mon", "prod", "dev"}
 	project := newRetentionProject(t, clusters...)
 	t.Run("a shorter period for logs", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		for _, whom := range []string{"clusters", "hosts", "dev"} {
 			p.retains(t, whom, map[string]any{"logs": "7d"})
@@ -452,6 +464,7 @@ func TestRetentionAcceptanceAudit(t *testing.T) {
 		p.inForce(t).keep(t, clusters, map[string]kept{"clusters": {"logs": "7d"}, "hosts": {"logs": "7d"}})
 	})
 	t.Run("a period for audit", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "clusters", map[string]any{"audit": "90d"})
 		p.retains(t, "prod", map[string]any{"audit": "2y"})
@@ -473,6 +486,7 @@ func refuses(t *testing.T, out, file string, key ...string) {
 
 // Scenario 4: a period that can't be is refused.
 func TestRetentionAcceptanceRefusals(t *testing.T) {
+	t.Parallel()
 	project := newRetentionProject(t, "mon", "dev")
 	for name, c := range map[string]struct {
 		whom, signal string
@@ -490,6 +504,7 @@ func TestRetentionAcceptanceRefusals(t *testing.T) {
 		"traces for the hosts":         {"hosts", "traces", "30d"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.retains(t, c.whom, map[string]any{c.signal: c.period})
 			file, key := "autark8s.yaml", []string{"retention", c.whom, c.signal}
@@ -544,6 +559,7 @@ func informs(t *testing.T, out, signal string, from, to int, tenants []string, o
 
 // Scenario 5: a period that becomes shorter gets an info line, and stops nothing.
 func TestRetentionAcceptanceAShorterPeriod(t *testing.T) {
+	t.Parallel()
 	const asks = "make these changes to prod? [y/N]"
 	clusters := []string{"mon", "prod", "dev"}
 	project := newRetentionProject(t, clusters...)
@@ -553,12 +569,14 @@ func TestRetentionAcceptanceAShorterPeriod(t *testing.T) {
 	project.inForce(t).keep(t, clusters, map[string]kept{"dev": dev})
 
 	t.Run("for a cluster, without a prompt", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "prod", map[string]any{"logs": "7d"})
 		informs(t, p.syncs(t, "prod"), "logs", 30, 7, []string{"prod"}, "dev")
 		p.inForce(t).keep(t, clusters, map[string]kept{"dev": dev, "prod": {"logs": "7d"}})
 	})
 	t.Run("for a cluster, at a terminal", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "prod", map[string]any{"logs": "7d"})
 		all, before := p.agree(t, asks, "cluster", "sync", "prod")
@@ -570,12 +588,14 @@ func TestRetentionAcceptanceAShorterPeriod(t *testing.T) {
 		p.inForce(t).keep(t, clusters, map[string]kept{"dev": dev, "prod": {"logs": "7d"}})
 	})
 	t.Run("for the project", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "clusters", map[string]any{"logs": "7d"})
 		informs(t, p.syncs(t, "prod"), "logs", 30, 7, []string{"mon", "prod"}, "dev")
 		p.inForce(t).keep(t, clusters, map[string]kept{"clusters": {"logs": "7d"}, "dev": dev})
 	})
 	t.Run("of a cluster that is gone", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.retains(t, "prod", map[string]any{"logs": "90d"})
 		p.syncs(t, "prod")
@@ -589,6 +609,7 @@ func TestRetentionAcceptanceAShorterPeriod(t *testing.T) {
 		"the same one in another unit": {"2d", "48h"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			if c.from != "" {
 				p.retains(t, "prod", map[string]any{"logs": c.from})
@@ -605,6 +626,7 @@ func TestRetentionAcceptanceAShorterPeriod(t *testing.T) {
 
 // Scenario 6: LGTM on a cluster that is not the ingest keeps its periods.
 func TestRetentionAcceptanceLGTMThatIsNotTheIngest(t *testing.T) {
+	t.Parallel()
 	clusters := []string{"mon", "prod", "dev"}
 	project := newRetentionProject(t, clusters...)
 	project.retains(t, "prod", map[string]any{"logs": "90d"})
@@ -614,6 +636,7 @@ func TestRetentionAcceptanceLGTMThatIsNotTheIngest(t *testing.T) {
 		"the ingest is outside":         {"--url", ingestOutside},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.must(t, append([]string{"observability", "set", "--apply"}, ingest...)...)
 			p.inForce(t).keep(t, clusters, map[string]kept{"prod": {"logs": "90d"}})
@@ -643,6 +666,7 @@ func (p ingestProject) patched(t *testing.T, file, release string, patch any) {
 
 // Scenario 7: a person's own patch wins, and one that a stated period would switch off is named.
 func TestRetentionAcceptanceAPatchOfMyOwn(t *testing.T) {
+	t.Parallel()
 	type values = map[string]any
 	clusters := []string{"mon", "prod"}
 	project := newRetentionProject(t, clusters...)
@@ -670,6 +694,7 @@ func TestRetentionAcceptanceAPatchOfMyOwn(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.patched(t, "mimir-of-mine.yaml", "mimir", c.mimir)
 			p.patched(t, "loki-of-mine.yaml", "loki", c.loki)
@@ -679,6 +704,7 @@ func TestRetentionAcceptanceAPatchOfMyOwn(t *testing.T) {
 		})
 	}
 	t.Run("the stores' default periods", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.patched(t, "mimir-of-mine.yaml", "mimir", values{"mimir": values{"structuredConfig": values{"limits": mimirOf}}})
 		p.patched(t, "loki-of-mine.yaml", "loki", values{"loki": values{"limits_config": lokiOf}})

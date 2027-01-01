@@ -13,6 +13,7 @@ import (
 const nameGrammar = "lower-case letters, digits and dashes, starting with a letter"
 
 func TestSignalListShowsAWrongNameAsABrokenRow(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci", "prod"})
 	p.replaceFile(t, "topology/clusters/prod.yaml", "name: prod", "name: other")
 	writeFile(t, p.path("topology/clusters/Ci.yaml"), "name: Ci\n")
@@ -39,6 +40,7 @@ func TestSignalListShowsAWrongNameAsABrokenRow(t *testing.T) {
 
 // Every cluster's file is read, and every reason to stop is listed.
 func TestObservabilitySetListsAWrongNameBesideTheOtherReasons(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci", "mon"})
 	p.replaceFile(t, "topology/clusters/ci.yaml", "name: ci", "name: other")
 	p.replaceFile(t, "topology/clusters/mon.yaml", "name: mon", "name: mon\nmax_pods: 0")
@@ -52,6 +54,7 @@ func TestObservabilitySetListsAWrongNameBesideTheOtherReasons(t *testing.T) {
 }
 
 func TestObservabilityRefusesAnUnknownSectionAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	p := newSendingProject(t)
 	p.edit(t, "autark8s.yaml", func(c map[string]any) { c["admns"] = map[string]any{} })
 	for _, args := range [][]string{{"unset"}, {"set", "--url", ingestOutside}} {
@@ -66,6 +69,7 @@ func TestObservabilityRefusesAnUnknownSectionAndChangesNothing(t *testing.T) {
 
 // The driver is not installed, so asking it is an error of its own.
 func TestObservabilityJudgesEveryClusterBeforeItAsksADNSDriver(t *testing.T) {
+	t.Parallel()
 	p := newSendingProject(t)
 	p.edit(t, "autark8s.yaml", func(c map[string]any) {
 		dns := c["dns"].(map[string]any)
@@ -86,6 +90,7 @@ func TestObservabilityJudgesEveryClusterBeforeItAsksADNSDriver(t *testing.T) {
 }
 
 func TestTheIngestsSyncRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci", "mon"})
 	p.hasIngest(t, map[string]any{"cluster": "mon"})
 	p.replaceFile(t, "topology/clusters/ci.yaml", "name: ci", "name: other")
