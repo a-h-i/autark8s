@@ -462,6 +462,7 @@ Say how a cluster writes its DNS
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster dns add](#autark8s-cluster-dns-add)	 - Give a cluster's apps names in a zone
+* [autark8s cluster dns remove](#autark8s-cluster-dns-remove)	 - Stop a cluster writing a zone
 * [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
 
 ## autark8s cluster dns add
@@ -515,6 +516,45 @@ autark8s cluster dns add <cluster> <zone> [flags]
 
 * [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
 
+## autark8s cluster dns remove
+
+Stop a cluster writing a zone
+
+**Synopsis**
+
+Takes `<zone>` out of `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. When the cluster then writes no zone at the zone's provider, its `dns.writers` entry there goes too, and its external-dns; the writer's credentials stay, and `autark8s cluster dns writer remove` takes them out. The zone stays in `autark8s.yaml`, and `autark8s dns zone remove` takes it out. Comments and layout of the topology file may change.
+
+It deletes nothing at the provider: it names the zone, the records and the grant that stay there. A zone the cluster does not name is said and left.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s cluster dns remove <cluster> <zone> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster dns remove ci apps.example.com
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
+
 ## autark8s cluster dns writer
 
 Give a cluster what it writes its zones with
@@ -535,6 +575,7 @@ Give a cluster what it writes its zones with
 
 * [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
 * [autark8s cluster dns writer add](#autark8s-cluster-dns-writer-add)	 - Give a cluster its DNS writer at a provider, or replace its credentials
+* [autark8s cluster dns writer remove](#autark8s-cluster-dns-writer-remove)	 - Take a cluster's DNS writer at a provider out
 
 ## autark8s cluster dns writer add
 
@@ -573,6 +614,47 @@ autark8s cluster dns writer add <cluster> [<provider>] [flags]
   -h, --help                 help for add
       --same-credentials     copy the project's own credentials for the provider
       --writer string        the identity that sync grants the cluster's zones to, in the form the driver takes
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
+
+## autark8s cluster dns writer remove
+
+Take a cluster's DNS writer at a provider out
+
+**Synopsis**
+
+Removes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, its line in that folder's `kustomization.yaml` and the cluster's `dns.writers` entry for the provider, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. Comments and layout of the changed files may change.
+
+A cluster that still writes zones at the provider keeps them in `dns.app_zones`, and its external-dns and its certificates for them stop: the command names them before it asks. `autark8s cluster dns writer add` gives it a writer again, also one with another identity or none.
+
+It deletes nothing at the provider: revoke the credentials and grants there. It does not ask the provider anything.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s cluster dns writer remove <cluster> <provider> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster dns writer remove ci main
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for remove
 ```
 
 **Options inherited from parent commands**
@@ -1452,6 +1534,7 @@ Say which zones the project's apps get names in, and what serves them
 
 * [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
 * [autark8s dns zone add](#autark8s-dns-zone-add)	 - Add a zone that clusters can name their apps in
+* [autark8s dns zone remove](#autark8s-dns-zone-remove)	 - Take a zone out of the project
 
 ## autark8s dns zone add
 
@@ -1485,6 +1568,45 @@ autark8s dns zone add <zone> [flags]
   -h, --help              help for add
       --parent string     the zone above it that sync delegates it from, such as example.com
       --provider string   the entry of dns.providers that serves the zone; needed when the project has several
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
+
+## autark8s dns zone remove
+
+Take a zone out of the project
+
+**Synopsis**
+
+Takes `<zone>` out of `dns.zones` in `autark8s.yaml`. It refuses a zone that a cluster names in `dns.app_zones`, that another zone has as its `parent` or that `dns.infra.parent` names, and says who uses it and how to free it. A zone the project does not state is said and left.
+
+It deletes nothing at the provider: the zone, its delegation, records and grants stay there.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns zone remove <zone> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns zone remove apps.example.com
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for remove
 ```
 
 **Options inherited from parent commands**

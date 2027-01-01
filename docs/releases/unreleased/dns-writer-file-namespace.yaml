@@ -1,0 +1,7 @@
+component: Fixed
+kind: cluster
+body: |-
+  A cluster with no DNS provider left, whose `controllers/kustomization.yaml` still lists a writer file, lost the `external-dns` namespace that the file's Secret is in, so Flux could not apply it. `cluster sync` now keeps the namespace while a writer file is listed.
+custom:
+  Title: |-
+    A listed DNS writer file keeps its namespace.

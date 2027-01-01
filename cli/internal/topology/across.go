@@ -54,14 +54,21 @@ func CheckOctets(path string, c Cluster) []error {
 	return faults
 }
 
-// CheckHostAddresses gives a fault for each host that has the address of one before it.
+// SharedAddress is the fault of a host that has the address of the host Other.
+type SharedAddress struct{ Host, Other, Address string }
+
+func (s *SharedAddress) Error() string {
+	path := filepath.ToSlash(HostFile("", s.Host))
+	return fmt.Sprintf("%s: address %s is also that of the host %s", path, s.Address, s.Other)
+}
+
+// CheckHostAddresses gives a *SharedAddress for each host that has the address of one before it.
 func CheckHostAddresses(hosts []Host) []error {
 	var faults []error
 	first := map[string]string{}
 	for _, h := range hosts {
 		if other, taken := first[h.Address]; taken {
-			path := filepath.ToSlash(HostFile("", h.Name))
-			faults = append(faults, fmt.Errorf("%s: address %s is also that of the host %s", path, h.Address, other))
+			faults = append(faults, &SharedAddress{Host: h.Name, Other: other, Address: h.Address})
 			continue
 		}
 		first[h.Address] = h.Name

@@ -27,7 +27,6 @@ Read at `124b6c4d`, and the section on the CLI again at `31039047`. Tried with m
 - **`dns` imports `model`, and `entail` too,** so a rule in `model` can't ask a driver.
 - **`entail` refuses a driver that reports the version `dev`** once its writer file exists (`cli/internal/entail/dns.go:543`).
 - **`dns.For` refuses a `dns.writers` entry with no zone, and `entail` a listed writer file that is gone** (`cli/internal/dns/want.go`, `cli/internal/entail/dns.go:623`).
-- **With no provider left, `entail` keeps the `external-dns` namespace only while the TSIG file is listed** (`cli/internal/entail/dns.go:464`, `:573`), not while a writer file is. Read, not run: Flux would then have a Secret with no namespace.
 - **`Files.Save` writes new files before changed ones** (`cli/internal/model/files.go:190`), so a writer file can land before its identity.
 - **`Settings.Save` writes `autark8s.yaml` in place.** That is the facade's accepted limit, and this plan does not change it.
 - **The names of the built-in drivers** are in one list, for their images (`cli/internal/entail/dns.go:69`).

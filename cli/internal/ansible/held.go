@@ -29,12 +29,12 @@ type Held struct {
 	root    string
 }
 
-// Hold reads what plays on the selected hosts use.
-func Hold(env tool.Env, p *model.Project, selected []string) (Held, error) {
+// Hold reads what plays on the selected hosts use; writesPeers says the play writes the addresses of their API peers to them.
+func Hold(env tool.Env, p *model.Project, selected []string, writesPeers bool) (Held, error) {
 	if env.Get("ANSIBLE_INVENTORY") != "" {
 		return Held{}, nil
 	}
-	raw, err := inventory(p, selected)
+	raw, err := inventory(p, selected, writesPeers)
 	if err != nil {
 		return Held{}, fmt.Errorf("inventory: %w", err)
 	}

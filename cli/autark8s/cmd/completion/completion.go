@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -56,6 +57,9 @@ var SlackRemovable = slackNames(func(s entail.Slack, name string) bool { return 
 
 // SlackListed is the kind of a tenant, or of a name that has a Slack webhook.
 var SlackListed = slackNames(func(entail.Slack, string) bool { return true })
+
+// DNSZone is the kind of the name of a zone of dns.zones.
+var DNSZone Kind = dnsZones
 
 // Root is the kind of an OpenTofu root, by its path under tofu/.
 var Root Kind = tofu.Roots
@@ -149,6 +153,19 @@ func Unused(flag string, complete cobra.CompletionFunc) cobra.CompletionFunc {
 		given := cmd.Flags().Lookup(flag).Value.(pflag.SliceValue).GetSlice()
 		return slices.DeleteFunc(offers, func(offer string) bool { return slices.Contains(given, offer) }), directive
 	}
+}
+
+// AppZones completes a command's cluster, then the zones in its dns.app_zones.
+func AppZones(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	switch {
+	case afterDash(cmd):
+		return nil, cobra.ShellCompDirectiveDefault
+	case len(args) == 0:
+		return offer(cmd, Cluster)
+	case len(args) == 1:
+		return ofCluster(cmd, args, func(c topology.Cluster) []string { return c.DNS.AppZones })
+	}
+	return nil, cobra.ShellCompDirectiveNoFileComp
 }
 
 // Pool completes a flag's value with the node pools of the cluster that is the command's first argument.
@@ -424,6 +441,18 @@ func slackNames(fits func(s entail.Slack, name string) bool) Kind {
 		}
 		return slices.DeleteFunc(s.Names(), func(name string) bool { return !fits(s, name) }), nil
 	}
+}
+
+func dnsZones(root string) ([]string, error) {
+	if err := plain(filepath.Join(root, project.File)); err != nil {
+		return nil, err
+	}
+	settings, err := model.Open(root).Settings()
+	if err != nil {
+		return nil, err
+	}
+	dns, err := settings.DNS()
+	return slices.Sorted(maps.Keys(dns.Zones)), err
 }
 
 // switches is the kind of a vSwitch whose file is valid and that check does not refuse.
