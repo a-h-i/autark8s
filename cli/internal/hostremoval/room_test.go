@@ -5,10 +5,16 @@
 package hostremoval
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/capacity"
+	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func TestAMoveNeedsRoomOnItsNewHost(t *testing.T) {
@@ -95,5 +101,45 @@ func TestAHostWhereAnotherClusterIsPinnedHasNoRoomForAnExclusiveVM(t *testing.T)
 		if c.refused != (err != nil) || (err != nil && !strings.Contains(err.Error(), want)) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestAMoveThatWouldPinTwoClustersOnOneHostIsRefused(t *testing.T) {
+	t.Parallel()
+	seen, root := seenOfAtlas(t)
+	// castor has cores to spare for both, and obs pins some of them already.
+	for rel, change := range map[string][2]string{
+		topology.HostFile("", "castor"): {"exclusive: [0, 1]", "exclusive: [0, 1, 6, 7]"},
+		topology.ClusterFile("", "obs"): {"obs-cp-1: { host: castor, vcpu: 2, cpu_pool: shared", "obs-cp-1: { host: castor, vcpu: 2, cpu_pool: exclusive"},
+	} {
+		path := filepath.Join(root, rel)
+		raw, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(raw), change[0]) {
+			t.Fatalf("%s does not hold %q: %v", rel, change[0], err)
+		}
+		if err := os.WriteFile(path, []byte(strings.Replace(string(raw), change[0], change[1], 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen.Project = model.Open(root)
+	held, err := seen.Project.Cluster("obs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed, err := held.Placed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen.Clusters[1] = Cluster{Name: "obs", Topology: placed, held: held}
+	plan, err := seen.Decide([]Choice{moveOf("ci", "cp-1", "castor"), dropOf("ci", "worker-1"), dropOf("obs", "worker-1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = plan.CheckRoom(context.Background(), tool.Plain(root))
+
+	want := "there is no room for these moves:\n  castor: no room for the exclusive VM ci/cp-1, as the cluster obs has exclusive VMs there; cpu_pool: shared is the other way\nmove a VM elsewhere, "
+	if err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }
