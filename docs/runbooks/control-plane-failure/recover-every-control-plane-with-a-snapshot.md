@@ -146,4 +146,4 @@ Every volume claim made before the snapshot is `Bound`; read a file you know in 
 kubectl get pvc -A
 ```
 
-Only after all three checks, delete the snapshot when it is no longer needed. If you recovered by hand, delete the plain one now.
+After all three checks, [take a new snapshot](../../procedures/take-an-etcd-snapshot.md), also when the cluster has a schedule: the next scheduled one can be a day away. Only then delete the old one, when it is no longer needed. If you recovered by hand, delete the plain one now.
