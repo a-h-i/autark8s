@@ -141,7 +141,9 @@ The server waits for that passphrase whenever it starts. Unlock it:
 autark8s host unlock host-1
 ```
 
-Then set it up to run virtual machines. It works for a minute or two before it asks, and takes about five in all. If it can't connect, the server is still starting: try again in a minute.
+The command ends once the server answers again, about a minute after it accepts the passphrase.
+
+Then set the server up to run virtual machines. It works for a minute or two before it asks, and takes about five in all.
 
 ```sh
 autark8s host configure host-1

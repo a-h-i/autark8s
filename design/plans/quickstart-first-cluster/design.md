@@ -37,6 +37,5 @@ The [outline](outline.md) says what is wanted. The page is fixed first, because 
 Each changes what adopters run, so each comes after v0.2.0 with its own scope and proof. None holds the iterations above.
 
 - **`host add` generates the hosts' `alloy_ingest_password`** when the project has none, once the project states an ingest.
-- **`host unlock` waits** until the system's own SSH answers, as `host reboot` does.
 - **`host install` and `host add --read-hardware` warn** when the server reports no hardware virtualization. It never refuses: Linux hides `vmx` when the BIOS left it unlocked and the kernel was built without KVM for Intel (`arch/x86/kernel/cpu/feat_ctl.c`, 6.12), as a rescue system's may be. `--apply` answers it, like the install's other warnings.
 - **The ingest learns the generated passwords.** Open: a project names the cluster of the ingest freely and the CLI doesn't track where starter apps such as `app:lgtm` are; the ingest may not be on a cluster of autark8s; `ingest-htpasswd` may hold writers outside the project. A new writer also needs its alerts and its place in Grafana's tenant list.
