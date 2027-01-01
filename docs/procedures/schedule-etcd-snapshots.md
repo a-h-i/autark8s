@@ -4,7 +4,8 @@ Gives a cluster a job that takes an etcd snapshot, encrypts it and uploads it to
 
 - **Needs:**
   - a running cluster with a worker that has no taint: the job runs only there;
-  - a bucket outside the cluster's own hosts, at an `https` endpoint that takes path-style addresses (`<endpoint>/<bucket>`), and a key that may write, list and read there, and not delete: a restore has to read the snapshots, and they are encrypted. Whoever takes over the cluster has that key.
+  - a bucket outside the cluster's own hosts, at an `https` endpoint that takes path-style addresses (`<endpoint>/<bucket>`), and a key that may write to it and not delete. Whoever takes over the cluster has that key;
+  - a way of your own to list and read the bucket, such as the provider's console: a restore starts there.
 - **Leaves:** snapshots named `etcd/<cluster>-<time>.snap.zst.age` in the bucket, with the time in UTC, and the alert `EtcdSnapshotMissing`.
 
 **The alert reaches someone only if** the cluster sends its metrics to an ingest that has alerts set up ([Observability](../capabilities/observability.md)). Without that, nobody is told when the snapshots stop: look in the bucket yourself.
