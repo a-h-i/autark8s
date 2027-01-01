@@ -31,8 +31,12 @@ type Play struct {
 	Check bool
 	// Yes answers the warnings of the collection a project has pinned, which can be older than this command.
 	Yes bool
-	// Args go to ansible-playbook as they are.
-	Args []string
+	// Diff also shows what changes in each file.
+	Diff bool
+	// Log is the file Ansible adds its log to, with each step and how it reached the host; empty keeps none.
+	Log string
+	// Vars are extra variables, each as ansible-playbook's -e takes it. They outrank those of the inventory.
+	Vars []string
 	// BeforeRun writes host and group variables after inventory preflight.
 	BeforeRun func() error
 }
@@ -114,6 +118,9 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 		}
 	}
 	env = env.With("AUTARK8S_PROJECT", root)
+	if p.Log != "" {
+		env = env.With("ANSIBLE_LOG_PATH", p.Log).With("ANSIBLE_LOG_VERBOSITY", "3")
+	}
 
 	args := []string{"autark8s.host." + p.Playbook, "--limit", strings.Join(p.Hosts, ",")}
 	if p.Yes {
@@ -122,8 +129,14 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 	if p.Check {
 		args = append(args, "--check")
 	}
-	cmd := env.Command(ctx, "ansible-playbook", append(args, p.Args...)...)
-	// Paths in Args are relative to the caller's folder.
+	if p.Diff {
+		args = append(args, "--diff")
+	}
+	for _, vars := range p.Vars {
+		args = append(args, "-e", vars)
+	}
+	cmd := env.Command(ctx, "ansible-playbook", args...)
+	// Paths in Ansible's own variables are relative to the caller's folder.
 	cmd.Dir, cmd.Stdout, cmd.Stderr = "", terminal.Raw(stdout), terminal.Raw(stderr)
 	if err := ctx.Err(); err != nil {
 		return err

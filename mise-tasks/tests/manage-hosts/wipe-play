@@ -152,7 +152,7 @@ unseen_is_refused() {
   [ "$status" -ne 0 ]
   [ -e "$STUB_SERVER/jumped" ]
   [ ! -e "$STUB_SERVER/off" ]
-  [[ "$output" == *"host-1 is not wiped:"*"$second was not erased: [Errno 5] Input/output error"*"Erased: $first."*"The server stays on"*"install_accept_new_host_key=true"* ]]
+  [[ "$output" == *"host-1 is not wiped:"*"$second was not erased: [Errno 5] Input/output error"*"Erased: $first."*"The server stays on"*"autark8s host wipe host-1 --accept-changed-host-key"* ]]
   [[ "$output" != *"Every drive that host-1 showed was erased"* ]]
 }
 

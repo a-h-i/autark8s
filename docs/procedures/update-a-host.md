@@ -8,9 +8,9 @@ Updates every package on a host with the `update` playbook. What it and the `reb
 With LGTM, an alert says when a host is due ([host-updates.md](../troubleshooting/host-updates.md)). Do it when the host's clusters are least used: the reboot stops every VM on the host until it is back and unlocked.
 
 ```sh
-autark8s host update <host> -- --diff -vvv   # shows which packages would be updated, and to what
-autark8s host update <host> --apply          # updates them
-autark8s host reboot <host> --apply          # reboots the host, waits for it and unlocks it
+autark8s host update <host>           # shows which packages would be updated, from what and to what
+autark8s host update <host> --apply   # updates them
+autark8s host reboot <host> --apply   # reboots the host, waits for it and unlocks it
 ```
 
 On a host that starts with BIOS and with UEFI, the update also brings both boot loaders to the new packages, on each system drive. It fails, and names the drive, when it can't write one ([what to do then](../troubleshooting/host-boot-and-unlock.md#autark8s-boot-loadersservice-has-failed)). After a plain `dnf update` the next boot does it.

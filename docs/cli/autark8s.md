@@ -2522,25 +2522,29 @@ Installs each host's packages, makes its drives match its `storage` block, and s
 
 Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`.
+
+`--trace <file>` records the run in a new file that only you can read: Ansible's own log, with each step and the commands that reached the host. Ansible leaves out what the steps mark as secret.
 
 ```text
-autark8s host configure <host>... [-- <ansible-playbook args>] [flags]
+autark8s host configure <host>... [flags]
 ```
 
 **Examples**
 
 ```text
   autark8s host configure host-1 host-2
-  autark8s host configure host-1 -- --diff
+  autark8s host configure host-1 --verbose
   autark8s host configure host-1 --apply
 ```
 
 **Options**
 
 ```text
-      --apply   make the change without asking; outside a terminal the change is made only with it
-  -h, --help    help for configure
+      --apply          make the change without asking; outside a terminal the change is made only with it
+  -h, --help           help for configure
+      --trace string   record the run in this new file: Ansible's own log, with each step and how it reached the host
+      --verbose        also show what changes in each file, line by line
 ```
 
 **Options inherited from parent commands**
@@ -2565,10 +2569,12 @@ The dry run prints, per host, the kickstart, the drives it would erase and what 
 
 Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`.
+
+`--trace <file>` records the run in a new file that only you can read: Ansible's own log, with each step and the commands that reached the host. Ansible leaves out what the steps mark as secret.
 
 ```text
-autark8s host install <host>... [-- <ansible-playbook args>] [flags]
+autark8s host install <host>... [flags]
 ```
 
 **Examples**
@@ -2581,8 +2587,10 @@ autark8s host install <host>... [-- <ansible-playbook args>] [flags]
 **Options**
 
 ```text
-      --apply   make the change without asking; outside a terminal the change is made only with it
-  -h, --help    help for install
+      --accept-changed-host-key   for this run, trust the SSH key the server answers with, even when known_hosts holds another; a server with no key there is trusted without this
+      --apply                     make the change without asking; outside a terminal the change is made only with it
+  -h, --help                      help for install
+      --trace string              record the run in this new file: Ansible's own log, with each step and how it reached the host
 ```
 
 **Options inherited from parent commands**
@@ -2738,10 +2746,12 @@ Reboots each host, unlocks it with `autark8s host unlock` when its system is enc
 
 The dry run lists, per host, the VMs that will stop. In a terminal it then asks; outside one it reboots only with `--apply`.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`.
+
+`--trace <file>` records the run in a new file that only you can read: Ansible's own log, with each step and the commands that reached the host. Ansible leaves out what the steps mark as secret.
 
 ```text
-autark8s host reboot <host>... [-- <ansible-playbook args>] [flags]
+autark8s host reboot <host>... [flags]
 ```
 
 **Examples**
@@ -2754,8 +2764,9 @@ autark8s host reboot <host>... [-- <ansible-playbook args>] [flags]
 **Options**
 
 ```text
-      --apply   make the change without asking; outside a terminal the change is made only with it
-  -h, --help    help for reboot
+      --apply          make the change without asking; outside a terminal the change is made only with it
+  -h, --help           help for reboot
+      --trace string   record the run in this new file: Ansible's own log, with each step and how it reached the host
 ```
 
 **Options inherited from parent commands**
@@ -2911,12 +2922,14 @@ Update every package of hosts
 
 **Synopsis**
 
-Updates every package on each host to the newest its repositories have, and Alloy to the version the release names. An Alloy that runs is restarted when its version changed; one that is off stays off. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.
+Updates every package on each host to the newest its repositories have, and Alloy to the version the release names. An Alloy that runs is restarted when its version changed; one that is off stays off. The dry run lists each package it would install or remove; in a terminal it then asks, outside one it updates only with `--apply`.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`.
+
+`--trace <file>` records the run in a new file that only you can read: Ansible's own log, with each step and the commands that reached the host. Ansible leaves out what the steps mark as secret.
 
 ```text
-autark8s host update <host>... [-- <ansible-playbook args>] [flags]
+autark8s host update <host>... [flags]
 ```
 
 **Examples**
@@ -2929,8 +2942,10 @@ autark8s host update <host>... [-- <ansible-playbook args>] [flags]
 **Options**
 
 ```text
-      --apply   make the change without asking; outside a terminal the change is made only with it
-  -h, --help    help for update
+      --apply          make the change without asking; outside a terminal the change is made only with it
+  -h, --help           help for update
+      --trace string   record the run in this new file: Ansible's own log, with each step and how it reached the host
+      --verbose        also show what changes in each file, line by line
 ```
 
 **Options inherited from parent commands**
@@ -2955,14 +2970,16 @@ Erases every drive of each host, from whatever Linux it runs, its installed syst
 
 Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk.
 
-It checks the server's SSH key only against the entry in your `~/.ssh/known_hosts` for the host file's address (`<ip>`, or `[<ip>]:<port>` on another port than 22), and refuses a server that answers with another key. It does not check against `/etc/ssh/ssh_known_hosts`, the files or host names your `~/.ssh/config` sets, or `@cert-authority` lines. **With no such entry, it trusts the first key the server presents, for that run only,** as it does with `-- -e install_accept_new_host_key=true` even when the entry holds another key. The key is not saved, so the run with `--apply` trusts whatever answers then: before it, check the fingerprint at the provider and put the server's key in `~/.ssh/known_hosts` under that address.
+It checks the server's SSH key only against the entry in your `~/.ssh/known_hosts` for the host file's address (`<ip>`, or `[<ip>]:<port>` on another port than 22), and refuses a server that answers with another key. It does not check against `/etc/ssh/ssh_known_hosts`, the files or host names your `~/.ssh/config` sets, or `@cert-authority` lines. **With no such entry, it trusts the first key the server presents, for that run only,** as it does with `--accept-changed-host-key` even when the entry holds another key. The key is not saved, so the run with `--apply` trusts whatever answers then: before it, check the fingerprint at the provider and put the server's key in `~/.ssh/known_hosts` under that address.
 
 It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. A host with a drive that could not be erased, or that the installer doesn't show, stays on, and the command fails and names the drive. A drive that only the host file names is a warning.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`.
+
+`--trace <file>` records the run in a new file that only you can read: Ansible's own log, with each step and the commands that reached the host. Ansible leaves out what the steps mark as secret.
 
 ```text
-autark8s host wipe <host>... [-- <ansible-playbook args>] [flags]
+autark8s host wipe <host>... [flags]
 ```
 
 **Examples**
@@ -2975,8 +2992,10 @@ autark8s host wipe <host>... [-- <ansible-playbook args>] [flags]
 **Options**
 
 ```text
-      --apply   make the change, without asking; without it nothing is changed
-  -h, --help    help for wipe
+      --accept-changed-host-key   for this run, trust the SSH key the server answers with, even when known_hosts holds another; a server with no key there is trusted without this
+      --apply                     make the change, without asking; without it nothing is changed
+  -h, --help                      help for wipe
+      --trace string              record the run in this new file: Ansible's own log, with each step and how it reached the host
 ```
 
 **Options inherited from parent commands**

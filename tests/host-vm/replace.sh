@@ -4,7 +4,6 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/host-vm/install and wipe, after vm.sh and tree.sh: a drive of the running host's mirror is taken out.
-#   vm_with_ssh <command...>  runs one command with an ssh first on PATH that reaches the VM, for those that call ssh themselves
 #   replace_old <tree>   scenarios 1 to 3 of `autark8s host replace-drive`: a look changes nothing, a good drive without its boot
 #                        loader is refused until the procedure's step put it back, and the old drive is taken out, once while it
 #                        is there and once after it was pulled from the running host. Leaves the old drive out of every array.
@@ -14,20 +13,6 @@
 #                        The power is cut while the root is copied, and the same command ends it, also with a write error noted.
 #                        Leaves both drives whole, so that vm_boot_alone (vm.sh) then shows that the repaired and the new boot
 #                        loader start the host.
-
-vm_with_ssh() {
-  local options bin=$HOST_VM_STATE/bin
-  mapfile -t options < <(vm_ssh_options)
-  mkdir -p "$bin"
-  {
-    echo '#!/bin/sh'
-    printf 'exec %q' "$(command -v ssh)"
-    printf ' %q' "${options[@]}" -o StrictHostKeyChecking=yes
-    echo ' "$@"'
-  } >"$bin/ssh"
-  chmod +x "$bin/ssh"
-  PATH=$bin:$PATH "$@"
-}
 
 # replace_run <passes|refused> <text> [args]: the command, whose end and output must be these. Its log is replace-drive.log.
 replace_run() {

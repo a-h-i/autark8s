@@ -208,11 +208,11 @@ A storage run sends the passphrase over SSH's input, never as a file. To see it 
 
 ```sh
 (
-  log="$(mktemp)" || exit
-  trap 'rm -f "$log"' EXIT
-  autark8s host configure <host> --apply -- -vvv > "$log" 2>&1
-  grep -c 'AnsiballZ_' "$log"
+  folder="$(mktemp -d)" || exit
+  trap 'rm -rf "$folder"' EXIT
+  autark8s host configure <host> --apply --trace "$folder/trace"
+  grep -c 'AnsiballZ_' "$folder/trace"
 )
 ```
 
-The count is `0`. A `PUT … AnsiballZ_` line means a module went to the host as a file, with its arguments: tell an admin. When the count is `0` and `no_log` held on the tasks that handle the passphrase, the log holds no secret; `mktemp` keeps the file private while it exists in case verbose output ever leaks one.
+The count is `0`. A `PUT … AnsiballZ_` line means a module went to the host as a file, with its arguments: tell an admin. When the count is `0` and `no_log` held on the tasks that handle the passphrase, the trace holds no secret; only you can read the file while it exists, in case one ever leaks.

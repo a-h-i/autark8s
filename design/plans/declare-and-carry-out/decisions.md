@@ -44,7 +44,7 @@
 
 - **Decided (the maintainer, 2027-01-01):** the arguments after `--` go, such as those of `host install` to Ansible. The command has settings and switches of its own for what they were needed for.
 - **Why:** an argument to `ansible-playbook` can override any variable, past what the plan showed. It also ties an adopter to the tool we use today.
-- **What the pages use them for today:** `--diff`, `-vvv`, and a jump host for the install.
+- **The host commands do so already** ([the project model](../../the-project-model.md)).
 - **Proposed (the line lead, 2027-01-01):** `cluster tofu` and `tofu` stay. They are the way to repair a state by hand, and for roots of an adopter's own.
 
 ### A strategy may be made of others

@@ -48,7 +48,7 @@ Clear Robot settings do not establish that the disks can boot. Settings can chan
 
 ## Its host key
 
-A rescue system can have a different SSH key from the installed system. Verify the current fingerprint independently through the provider's console. Hardware discovery uses your SSH client's configured known hosts; with `--hetzner --read-hardware`, it also enforces strict noninteractive host-key checking, so it will not prompt to trust a new rescue key. The [install](../procedures/install-a-host.md#1-a-system-to-start-from) looks specifically in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` otherwise. With the verified rescue key there, install normally. Setting `install_accept_new_host_key=true` bypasses that lookup and trusts the first key presented for the run.
+A rescue system can have a different SSH key from the installed system. Verify the current fingerprint independently through the provider's console. Hardware discovery uses your SSH client's configured known hosts; with `--hetzner --read-hardware`, it also enforces strict noninteractive host-key checking, so it will not prompt to trust a new rescue key. The [install](../procedures/install-a-host.md#1-a-system-to-start-from) looks specifically in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` otherwise. With the verified rescue key there, install normally. `--accept-changed-host-key` skips that lookup and trusts the first key presented, for that run.
 
 ## Where to go next
 
