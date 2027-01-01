@@ -8,19 +8,29 @@ Status: approved 2027-01-01
   - **The other kind carries out.** It chooses strategies, such as `cluster sync`, `cluster upgrade`, `cluster bootstrap`, `host configure` and `host install`. The plan, its warnings, `--verbose` and `--trace` are the same everywhere, since they come from the strategies.
   - **One command brings the whole project in line,** its hosts and its clusters ([#443](https://github.com/a-h-i/autark8s/issues/443)).
 - **How we'll know:** no command prints a warning of its own about a change that a strategy makes, and a new warning reaches every command without an edit to one. Nobody has to read which commands also write files.
-- **Demo moment:** `autark8s observability set` shows what a sync would then do to each cluster, its warnings included, and writes `autark8s.yaml` alone. One sync of the project does it.
-- **First version:** the certificate issuers of a cluster, by command ([#1676](https://github.com/a-h-i/autark8s/issues/1676)). It is about one cluster, so it needs no sync of the whole project.
+- **Demo moment:** `autark8s cluster signal add` shows which files a sync would then write, with its warnings, and changes the topology alone. The next sync does it.
+- **First version:** `cluster signal`. It is about one cluster, and a sync writes its files already.
 - **Not doing:**
   - A state of the project-wide sync. It reads everything again, and running it again goes on.
   - Commands that state no result, such as restoring a snapshot, as part of a sync.
 - **Costly choices:** commands that write generated files today stop doing so, which every adopter has to know. The reasons are in [decisions.md](decisions.md).
 - **Assuming:** the project-wide sync takes one cluster after the other.
 
+## What v0.3.0 holds
+
+Every command a newcomer runs works its final way in v0.3.0: those of the quickstart and the tutorials, of observability, and of a cluster's certificate issuers. The rest can follow in patches. The list is closed: something new gets in only when a newcomer meets it, and fixing it later would change how a command behaves.
+
+| In v0.3.0                                                                                                                                     | Later                                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [`cluster sync`](../cluster-sync/README.md), its iterations 3 to 7                                                                            | The sync of the whole project ([#443](https://github.com/a-h-i/autark8s/issues/443)) |
+| `cluster signal`, `cluster dns`, `cluster component`, `cluster add`, `host add`, `observability set` and `unset`, and `repo set` declare only | `host install` in the shared plan                                                    |
+| The certificate issuers by command ([#1676](https://github.com/a-h-i/autark8s/issues/1676))                                                   | Rare jobs, such as replacing a drive                                                 |
+| The host commands have switches of their own, and pass no arguments to Ansible                                                                |                                                                                      |
+
 ## The order
 
-1. **The host commands get switches of their own,** and stop passing arguments to Ansible. This waits for nothing.
-2. **The certificate issuers by command,** for a v0.3 patch. It waits until the strategies return their warnings.
-3. **The project-wide sync and the `observability` commands,** once `cluster sync` has the hosts and the bootstrap as steps.
-4. **The other commands that write generated files:** `cluster signal`, `cluster component`, `cluster dns`, `cluster add`, `repo` and `host add`.
-
-v0.3.0 waits for none of them.
+1. **The host commands' switches.** They wait for nothing.
+2. **The preview:** one call that gives a command that declares what a sync would then do. It waits until the steps of a sync carry their warnings.
+3. **`cluster signal`** tries the call.
+4. **`cluster dns`, `cluster component`, `host add`, `cluster add`, `observability`** and the certificate issuers. In a project of several clusters, `observability set` ends with the syncs to run.
+5. **`repo set`, last:** the sync first has to write `repo-vars.yaml`, and to bring new Git host keys to a cluster.
