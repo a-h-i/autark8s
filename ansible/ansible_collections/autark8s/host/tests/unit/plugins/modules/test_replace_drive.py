@@ -76,9 +76,9 @@ def test_scenario_8_looking_and_taking_out_never_wait_for_udev(fake):
     server, asked = host(fake), []
     run = server.run
     server.run = lambda argv, **more: asked.append(argv) or run(argv, **more)
-    server.read_for_new(OLD)
+    replace_drive.look(server, None)
     replace_drive.take_drive_out(server, plan(fake), 5)
-    assert asked and ["udevadm", "settle"] not in asked
+    assert asked and not [argv for argv in asked if argv[:2] == ["udevadm", "settle"]]
 
 
 def test_the_members_of_a_drive_that_is_gone_are_forgotten(fake):

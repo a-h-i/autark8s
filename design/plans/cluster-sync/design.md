@@ -297,12 +297,13 @@ The DNS strategy makes a sub-plan for each action, and gives each its own order:
 | Write the API's record, or change its addresses              | its zone, and Hosts before                                                      |
 | Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                                          |
 
-- **An app zone that fails holds only what is below it.** Today it stops the machines too.
+- **An app zone that fails holds only what is below it.** Today it stops the machines too. One case stays: where the cluster's own domain is below an app zone that is still to delegate, the API's name does not resolve before that, so the machines wait for it.
+- **Each zone is a part of its own, and each delete is apart from its zone.** Zones can wait for each other in either direction, so bigger parts could make a cycle.
 - **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
 - **external-dns makes the apps' records,** not sync.
 - **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3.
 
-- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. A need for a part that is not in this plan is met.
+- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. A part with nothing to do keeps its place in it, and a name that no part has is refused.
 - **While the machines are held, so is the push.** Flux would apply the files before the nodes they need exist. The commit stays local, and the next sync pushes it.
 
 ## What the operator sees
@@ -371,5 +372,5 @@ An annotation on a node records intent: who is changing it, and towards which ve
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node, their branches, and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
-7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps.
+7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps. The quickstart then has one sync for `host configure`, `cluster sync`, `cluster bootstrap` and the pushes between them. Installing and unlocking the host, committing its passphrase and adding the deploy key at the Git host stay before it, and the restart that tries the host comes after it.
 8. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.

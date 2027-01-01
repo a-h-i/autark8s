@@ -4,10 +4,26 @@
 
 ### They write only what is stated
 
-- **Decided (the maintainer, 2027-01-01):** such a command changes the topology or `autark8s.yaml` alone. Before it asks, it shows what a sync would then do, in the same view and with the same warnings. Only a sync writes the generated files.
-- **The preview is no condition.** Where the command can't look, such as before a cluster exists, it says so and still writes what was stated.
+- **Decided (the maintainer, 2027-01-01):** such a command changes the topology or `autark8s.yaml` alone. It shows that change, asks, and names the sync to run next. Only a sync writes the generated files.
+- **It still refuses a change that can't work,** such as an issuer that nobody declared, before it writes.
 - **Why:** there is then one way to get a generated file. `autark8s check` already fails on a stale one, so a sync that was forgotten is found.
 - **Rejected:** that it writes the generated files too, through the shared strategy. It saves a command, and leaves two ways to the same files.
+- **Rejected (the maintainer, 2027-01-01):** that it previews what a sync would do. Gathering the facts can be slow, and the sync shows the same and asks before it changes anything.
+
+### The observability commands declare only, all six
+
+- **Decided (the maintainer, 2027-01-01):** `set` and `unset`, `retention set` and `unset`, and `slack add` and `remove` change only what the project states. This replaces that `retention set` and `unset` write the files in the same run.
+- **To solve with it:** `slack remove` writes the tenant's config in the same run [for a reason](../../observability/observability.md). A push before the next sync would leave a config that reads a webhook that is gone, and the tenant without an Alertmanager.
+
+### `cluster add` also makes what can be made only once
+
+- **Decided (the maintainer, 2027-01-01):** it states the cluster, and makes its keys, its Talos secrets and its state passphrase, which no sync can work out again. What follows from the topology comes from the sync. Starter files that the adopter edits count as stated.
+
+### What a command makes is a plan as well
+
+- **Decided (the maintainer, 2027-01-01):** `cluster add`, `cluster component add` and `autark8s update` make files too. Those are strategies with steps, as in a sync: the starter files, the keys, the change of the topology. So they have the same view, messages, `--verbose` and `--trace`.
+- **Two kinds of file stay apart.** What is made once, such as a key or a starter file, comes from a strategy that refuses to make it again. What follows from the topology comes from the files strategy of the sync, which writes it on every run.
+- **Rejected:** code of its own for what each command makes, which is how the commands came to differ.
 
 ### A secret that a person gives is stated too
 
@@ -28,7 +44,7 @@
 
 - **Decided (the maintainer, 2027-01-01):** the arguments after `--` go, such as those of `host install` to Ansible. The command has settings and switches of its own for what they were needed for.
 - **Why:** an argument to `ansible-playbook` can override any variable, past what the plan showed. It also ties an adopter to the tool we use today.
-- **What the pages use them for today:** `--diff`, `-vvv`, and a jump host for the install.
+- **The host commands do so already** ([the project model](../../the-project-model.md)).
 - **Proposed (the line lead, 2027-01-01):** `cluster tofu` and `tofu` stay. They are the way to repair a state by hand, and for roots of an adopter's own.
 
 ### A strategy may be made of others

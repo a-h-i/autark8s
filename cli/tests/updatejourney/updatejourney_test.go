@@ -761,3 +761,21 @@ func TestALineEndingNeitherHidesADifferenceNorIsLost(t *testing.T) {
 		t.Errorf("put back as %q", raw)
 	}
 }
+
+func TestTheProvidersGoToAnEarlierVersionBesideAnAdoptersComments(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	versions, lock := "terraform {\n  required_providers {\n", ""
+	for _, source := range []string{"siderolabs/talos", "dmacvicar/libvirt", "carlpett/sops"} {
+		versions += "    p = {\n      source  = \"" + source + "\"\n      # Ours: a \"word\".\n      version = \"1.2.3\"\n    }\n"
+		lock += "provider \"registry.opentofu.org/" + source + "\" {\n  version = \"1.2.3\"\n}\n"
+	}
+	writeAll(t, root, map[string]string{"tofu/clusters/a/versions.tf": versions, "tofu/clusters/a/.terraform.lock.hcl": lock})
+	if err := onEarlierProviders(root); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "tofu/clusters/a/versions.tf"))
+	if want := strings.ReplaceAll(versions, "1.2.3", earlier); err != nil || string(got) != want {
+		t.Errorf("%v, got:\n%s\nwant:\n%s", err, got, want)
+	}
+}

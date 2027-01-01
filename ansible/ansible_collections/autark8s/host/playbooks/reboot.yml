@@ -9,12 +9,8 @@
   vars:
     # A command on the host then runs to its end when the connection to it is lost.
     ansible_ssh_use_tty: false
-    # Extra ssh options for the unlock, such as a jump host.
-    reboot_ssh_args: []
     # The command that reboots the host.
     reboot_command: systemctl reboot
-    # How many seconds a host may take to stop its VMs, go down and answer again, in its initramfs or its system.
-    reboot_timeout: 1200
     reboot_unlocks: "{{ ((storage | default({})).system | default({})).encrypted | default(false) is true }}"
   tasks:
     - name: List the VMs that run
@@ -40,7 +36,8 @@
         - name: Reboot the host, and wait until it answers from another boot
           ansible.builtin.reboot:
             reboot_command: "{{ reboot_command }}"
-            reboot_timeout: "{{ reboot_timeout | int }}"
+            # reboot_timeout: how many seconds the host may take to stop its VMs, go down and answer again, in its initramfs or its system.
+            reboot_timeout: "{{ reboot_timeout | default(1200) | int }}"
             connect_timeout: 10
             test_command: "true"
           register: reboot_result
@@ -66,9 +63,13 @@
 
         - name: Unlock the encrypted root
           ansible.builtin.command:
-            argv: >-
-              {{ ['autark8s', '--project', lookup('ansible.builtin.env', 'AUTARK8S_PROJECT') | default('.', true), 'host', 'unlock', inventory_hostname]
-                 + (['--'] + reboot_ssh_args if reboot_ssh_args else []) }}
+            argv:
+              - autark8s
+              - --project
+              - "{{ lookup('ansible.builtin.env', 'AUTARK8S_PROJECT') | default('.', true) }}"
+              - host
+              - unlock
+              - "{{ inventory_hostname }}"
           delegate_to: localhost
           changed_when: true
           when: reboot_unlocks | bool

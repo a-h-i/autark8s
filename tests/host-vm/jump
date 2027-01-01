@@ -117,14 +117,14 @@ jump_from() {
   fi
   # Debian's stand-in has no mkfs; the installer it jumps to is the same one.
   if [[ $system == alma ]]; then
-    named=(-e "{\"install_installer_args\": \"console=ttyS0,115200 inst.dd=$named_disk\"}")
+    named=("install_installer_args: console=ttyS0,115200 inst.dd=$named_disk")
     standin_ssh mkfs.ext4 -q -F -L OEMDRV "/dev/disk/by-id/$(vm_drive_id VMDATA0002)" || vm_fail "could not label a data drive"
   fi
   before=$(standin_ssh cat /proc/sys/kernel/random/boot_id)
   vm_say "running the install playbook until the installer answers"
   started=$SECONDS
   # The play fails here by design: it is given no time to wait for the install.
-  if install_play "$log" --apply -- -e install_accept_new_host_key=true -e install_installer_wait=300 -e install_install_wait=0 "${named[@]}"; then
+  if install_play "$log" --apply --accept-changed-host-key -- "install_installer_wait: 300" "install_install_wait: 0" "${named[@]}"; then
     vm_die "the play waited for the install ($log)"
   fi
   if ! grep -q 'The install had not ended after 0 seconds, and the server stays in the installer' "$log"; then

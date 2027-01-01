@@ -28,6 +28,8 @@ The seed picks a file for each of these, among those that are not the same in ev
 
 The new project gets the same changes, and the two are compared as for any other file. A file the update did not rewrite is as the variation wrote it. In one it rewrote, the data and comments count, not the spacing, blank lines, line ends or quoting. A refusal or a stop of the update fails the journey, which names the files written another way.
 
+Before a leg your checkout runs, the journey also puts the platform's three OpenTofu providers of every root on version 0.0.1, in `versions.tf` and the lock file, and commits that. The new project has the versions and the lock file `cluster add` writes, so the run fails unless `update` moves both files.
+
 The missing file and the CRLF line ends are made only before a leg your checkout runs, since a released CLI lacks the fix for them: that update says it wrote the missing file anew, and names each CRLF file it rewrote, which has LF then.
 
 - **It runs in CI** as the part `journey` of `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
@@ -64,7 +66,7 @@ Each line of the report starts with the file. The projects stay on disk, in the 
 | An edit was lost                                        | The step overwrote what an adopter wrote: narrow it                                                                              |
 | Something asked for a host the journey does not reach   | A download from a new place: add its host. A provider: the script or command must stay on the files, such as with `--files-only` |
 
-The Ansible collections and the `yq` image need no step: `update` raises them to what the starters pin.
+The Ansible collections, the `yq` image and the providers of the OpenTofu modules need no step: `update` sets them to what the starters pin.
 
 ## 4. A release's manual steps
 

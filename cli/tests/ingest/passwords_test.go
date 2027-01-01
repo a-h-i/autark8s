@@ -708,27 +708,6 @@ func TestAFileOfTwoSecretsIsRefused(t *testing.T) {
 	}
 }
 
-func TestACheckAskedOfAnsibleIsADryRun(t *testing.T) {
-	p := newPasswordProject(t, "mon")
-	p.hasReceiver(t, nil)
-	for _, verb := range []string{"configure", "install"} {
-		for _, flag := range []string{"--check", "--che", "-C", "-Cv", "-vDC", "-bCe{}", "--list-tasks", "--syntax-check"} {
-			runs := stubPlaybook(t)
-			p.unchanged(t, func() { p.must(t, "host", verb, "host-1", "--apply", "--", flag) })
-			if raw, err := os.ReadFile(runs); err != nil || string(raw) != "dry without\n" {
-				t.Errorf("%s %s runs %q (%v)", verb, flag, raw, err)
-			}
-		}
-	}
-	for _, args := range [][]string{{"-vv"}, {"-tCh"}, {"-e", "Ch=1"}, {"-lC"}, {"--connection", "ssh"}} {
-		p, runs := p.copied(t), stubPlaybook(t)
-		p.must(t, append([]string{"host", "configure", "host-1", "--apply", "--"}, args...)...)
-		if raw, err := os.ReadFile(runs); err != nil || string(raw) != "real with\n" {
-			t.Errorf("%v runs %q (%v)", args, raw, err)
-		}
-	}
-}
-
 func TestSecretsWrittenAsDataAreRead(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, nil)

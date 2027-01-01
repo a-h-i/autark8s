@@ -491,7 +491,7 @@ refused_for_key() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"answered with a host key other than the one $HOME/.ssh/known_hosts holds for ${2:-$addr1}"* ]]
   [[ "$output" == *"Nothing was sent to it."*"verify the current fingerprint independently through the provider console"*"replace the entry for ${2:-$addr1}"*"retry normally"* ]]
-  [[ "$output" == *"something else may be answering in its place"*"-- -e install_accept_new_host_key=true bypasses the saved key check and trusts the first key presented"* ]]
+  [[ "$output" == *"something else may be answering in its place"*"With --accept-changed-host-key the command skips the saved key check and trusts the first key presented, for this run"* ]]
   [[ "$output" != *"Observe the server, read only"* ]]
   [ "$(cat "$HOME/.ssh/known_hosts")" = "$1" ]
   [ ! -e "$STUB_SERVER/ks.cfg" ]

@@ -83,6 +83,20 @@ project() {
   yq -i '.dns.infra.zone = "infra.example.com"' autark8s.yaml
   autark8s admin add ada --age "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >/dev/null
   autark8s host add host-1 --address 192.0.2.1 --region home --cpus 4 --memory-mib 65536 >/dev/null
+  mkdir -p ansible/inventory/host_vars
+  cat >ansible/inventory/host_vars/host-1.yaml <<VARS
+ansible_host: 127.0.0.1
+ansible_port: $host_port
+ansible_user: root
+ansible_ssh_private_key_file: $BATS_TEST_TMPDIR/key
+ansible_python_interpreter: /usr/bin/python3
+ansible_ssh_common_args: -F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes
+VARS
+}
+
+# takes_alloy <version>: the hosts take that version of Alloy from here on, and without one the version the role names.
+takes_alloy() {
+  version=$1 yq -i '.alloy_version = strenv(version) | del(select(.alloy_version == "") | .alloy_version)' ansible/inventory/host_vars/host-1.yaml
 }
 
 # has_password: the project gets a password for its hosts, of a known value.
@@ -91,7 +105,7 @@ has_password() {
   sops set "$password_file" '["alloy_ingest_password"]' '"sentinel-of-the-hosts"'
 }
 
-# on_host <verb> [arguments for ansible-playbook]: `autark8s host <verb> host-1` for real, which must pass.
+# on_host <verb> [switches]: `autark8s host <verb> host-1` for real, which must pass.
 on_host() {
   try_on_host "$1" --apply "${@:2}"
   [ "$status" -eq 0 ] || {
@@ -99,13 +113,11 @@ on_host() {
   }
 }
 
-# try_on_host <verb> <--apply|--dry-run> [arguments for ansible-playbook]: the same, on the container.
+# try_on_host <verb> <--apply|--dry-run> [switches]: the same, on the container.
 try_on_host() {
   local apply=()
   [ "$2" != --apply ] || apply=(--apply)
-  run autark8s host "$1" host-1 "${apply[@]}" -- -e ansible_host=127.0.0.1 -e "ansible_port=$host_port" -e ansible_user=root \
-    -e "ansible_ssh_private_key_file=$BATS_TEST_TMPDIR/key" -e ansible_python_interpreter=/usr/bin/python3 \
-    -e '{"ansible_ssh_common_args": "-F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes"}' "${@:3}"
+  run autark8s host "$1" host-1 "${apply[@]}" "${@:3}"
 }
 
 # alloy_is <"off"|"on">: Alloy is installed, and its service is neither running nor enabled, or both.
@@ -194,16 +206,20 @@ alloy_version() { inside rpm -q --qf '%{VERSION}' alloy; }
   local before
   autark8s observability set --url https://telemetry.example.net --apply >/dev/null
   has_password
-  on_host configure -e "alloy_version=$old_version"
+  takes_alloy "$old_version"
+  on_host configure
   alloy_is on
   [ "$(alloy_version)" = "$old_version" ]
   before=$(inside systemctl show -P MainPID alloy)
+  takes_alloy ""
   on_host update
   alloy_is on
   [ "$(alloy_version)" != "$old_version" ]
   [ "$(inside systemctl show -P MainPID alloy)" != "$before" ]
 
-  on_host update -e "alloy_version=$old_version"
+  takes_alloy "$old_version"
+  on_host update
+  takes_alloy ""
   inside systemctl disable --now alloy
   before=$(starts)
   [ "$before" -gt 0 ]
@@ -211,6 +227,17 @@ alloy_version() { inside rpm -q --qf '%{VERSION}' alloy; }
   [ "$(alloy_version)" != "$old_version" ]
   alloy_is off
   [ "$(starts)" = "$before" ]
+}
+
+@test "host configure --verbose --trace shows the files and records the run, and neither holds the password" {
+  has_password
+  autark8s observability set --url https://telemetry.example.net --apply >/dev/null
+  on_host configure --verbose --trace "$BATS_TEST_TMPDIR/trace"
+  inside grep -rqF sentinel-of-the-hosts /etc
+  [[ "$output" == *"+++ after"* && "$output" != *"SSH: EXEC"* ]]
+  grep -q 'SSH: EXEC' "$BATS_TEST_TMPDIR/trace"
+  [[ "$output" != *sentinel-of-the-hosts* ]]
+  ! grep -F sentinel-of-the-hosts "$BATS_TEST_TMPDIR/trace" || return 1
 }
 
 @test "scenario 7: the hosts' own address in the password's file has no effect" {

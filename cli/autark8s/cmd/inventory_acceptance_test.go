@@ -125,7 +125,7 @@ func TestInventoryAcceptanceCustom(t *testing.T) {
 			t.Setenv("ANSIBLE_INVENTORY", custom)
 			t.Setenv("ANSIBLE_INVENTORY_ENABLED", plugins)
 			writeFile(t, filepath.Join(f.root, "autark8s.yaml"), "trust: {roots: [missing.pem]}\n")
-			if _, err := f.run(t, "update", "a", "--apply", "--", "--diff"); err != nil {
+			if _, err := f.run(t, "update", "a", "--apply", "--verbose"); err != nil {
 				t.Fatal(err)
 			}
 			f.check(t, "autark8s.host.update --limit a --diff", cmp.Or(plugins, "script"))
@@ -152,10 +152,10 @@ func TestInventoryAcceptanceGenerated(t *testing.T) {
 					})
 				}
 			}
-			if _, err := f.run(t, "configure", "ab", "--", "-e", "x=1"); err != nil {
+			if _, err := f.run(t, "configure", "ab"); err != nil {
 				t.Fatal(err)
 			}
-			f.check(t, "autark8s.host.host --limit ab --check -e x=1", cmp.Or(plugins, "yaml"))
+			f.check(t, "autark8s.host.host --limit ab --check", cmp.Or(plugins, "yaml"))
 			f.compare(t, "hosts:\n"+
 				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 				"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+

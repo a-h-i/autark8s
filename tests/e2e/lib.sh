@@ -541,6 +541,10 @@ e2e_host_project() {
     openssl req -x509 -newkey ed25519 -nodes -subj /CN=e2e-other-root -days 1 -keyout "$E2E_WORK/other-root.key" -out "$p/$E2E_ROOT_FILE" 2>/dev/null \
       || e2e_fail setup "openssl could not make another root"
   fi
+  # The installer's and the systems' boots show on the serial port.
+  mkdir -p "$p/ansible/inventory/group_vars"
+  printf '%s\n' 'install_installer_args: console=ttyS0,115200n8' 'install_system_args: console=tty0 console=ttyS0,115200n8' \
+    >"$p/ansible/inventory/group_vars/hosts.yaml"
   git -C "$p" add -A
 }
 
@@ -759,10 +763,9 @@ e2e_install_host() {
   local shared=$E2E_HOME
   e2e_adopter_home "-$1"
   cp "$shared/.ssh/known_hosts" "$E2E_HOME/.ssh/known_hosts"
-  e2e_host_command install install --apply -- \
-    -e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
+  e2e_host_command install install --apply
   e2e_host_command unlock unlock
-  e2e_wait 300 e2e_installed_answers || e2e_fail install "the installed system does not answer on SSH after the unlock"
+  e2e_installed_answers || e2e_fail install "the installed system does not answer on SSH after the unlock"
   e2e_judge_install
   printf '%s ssh-ed25519 %s\n' "$E2E_HOST_ADDRESS" "$(e2e_recorded_key)" >"$E2E_WORK/$1.known_hosts"
   e2e_host_command configure configure --apply

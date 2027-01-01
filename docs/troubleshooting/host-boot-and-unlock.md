@@ -7,7 +7,7 @@
 A host with an encrypted root boots in two stages ([an encrypted root, and its unlock](../concepts/encrypted-root.md)):
 
 1. About two minutes after the reboot, the initramfs answers on port 22 with the installed system's host key, and asks for the root's passphrase, and for no other volume.
-2. `autark8s host unlock <host>` prints `<ip>: passphrase accepted`. Port 22 then refuses connections for about a minute, until the system's own SSH answers. The other encrypted volume groups open by their keyfiles.
+2. `autark8s host unlock <host>` prints `<ip>: passphrase accepted`. Port 22 then refuses connections for about a minute, until the system's own SSH answers. The command waits for that, and prints `<ip>: the system answers over SSH`. The other encrypted volume groups open by their keyfiles.
 
 A host whose system is on a mirror (`storage.system.on` names an array) boots the same way:
 
@@ -73,6 +73,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - **A mirrored host assembles arrays other than the root's and `/boot`'s in the initramfs, or asks for their volumes:** the command line has no `rd.md.uuid`. `autark8s host configure <host> --apply` sets it, beside `rd.luks.uuid`.
 - **`autark8s host unlock` says the host asked for no passphrase:** nothing was sent. The host is already unlocked, still rebooting, or not reachable. Or it stayed in the initramfs for four minutes and never asked (not seen live): check it as in [In the initramfs](#in-the-initramfs).
 - **`autark8s host unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message. Every real `autark8s host install` replaces the passphrase, so a host installed from another checkout, or whose install's file was never committed, may want the one before it. The error prints how to read it from an earlier commit of the file, run from the project's root: `git log --oneline -- <file>`, then `git show <commit>:./<file> | sops decrypt --input-type yaml --output-type yaml --extract '["luks_passphrase"]' /dev/stdin`.
+- **`autark8s host unlock` says the host's system did not answer over SSH:** the passphrase was accepted, and for ten minutes the installed system did not answer. The error's `the last try` is what the last connection ended on. `the initramfs still answers` means that the boot stopped after the root was opened. A refused or timed-out connection means that the system is still starting, hangs, or has no network: look at the provider's console, then [Which stage is it in](#which-stage-is-it-in). A refused login or host key means that the system answers, but not to this `ssh`: try `ssh root@<ip>` with the same options.
 - **SSH refuses the host key:** after an install by hand, or a restored `known_hosts`, the address still has the old key. `ssh-keygen -F <ip>` lists what your `known_hosts` holds for it.
 - **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. [Write it again from a rescue system](#write-the-boot-loader-from-a-rescue-system). To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
 - **The initramfs never answers, and the host's hardware changed since its last boot:** no card has the host's address in the initramfs. The command line names a card that isn't there.
@@ -106,7 +107,7 @@ The kernel's command line, the host's network profile, the firewall and the host
 
    Expected: `KEPT`.
 
-3. **Unlock it:** `autark8s host unlock <host>`. The system answers SSH about a minute later. When it doesn't, the network wasn't kept: power cycle the host, and start at step 1 with step 2.
+3. **Unlock it:** `autark8s host unlock <host>`. It ends once the system answers SSH, about a minute later. When it fails, read [its last try](#causes-seen) first. Only with the network confirmed lost, power cycle the host, and start at step 1 with step 2.
 4. **Put the new card in the host file:** `autark8s host pull <host>`. It prints the new `mac`.
 5. **Repair the host:** look at `autark8s host configure <host>`, which says which profile gets the new MAC, then answer yes, or run it with `--apply`. It changes the profile and switches the host to it, then changes every kernel's command line, takes out `rd.bootif=0`, and changes the firewall. Until then the API ports, the nodes' way out and the vSwitch are closed on this host.
    - **It stops and names the saved profiles:** none has the host's address, or more than one has. Do what the message says, then run it again.
@@ -123,7 +124,7 @@ The kernel's command line, the host's network profile, the firewall and the host
 
 What you can do depends on what the provider gives besides SSH.
 
-- **SSH to the initramfs, with an encrypted root only:** a host that reaches stage 1 is reachable as root before its root is open. The command below holds the boot there, and `autark8s host unlock` then opens the root. The root's files are under `/sysroot`, read-only until `mount -o remount,rw /sysroot`. `rm /run/hold` lets the boot go on. The initramfs of a root that isn't encrypted answers no SSH: use a rescue system.
+- **SSH to the initramfs, with an encrypted root only:** a host that reaches stage 1 is reachable as root before its root is open. The command below holds the boot there, and `autark8s host unlock` then opens the root. It goes on to wait for the system, which the held boot never starts: once it has printed `passphrase accepted`, stop it with Ctrl-C. The root's files are under `/sysroot`, read-only until `mount -o remount,rw /sysroot`. `rm /run/hold` lets the boot go on. The initramfs of a root that isn't encrypted answers no SSH: use a rescue system.
 
   ```sh
   ssh root@<ip> 'd=/run/systemd/system/initrd-cleanup.service.d

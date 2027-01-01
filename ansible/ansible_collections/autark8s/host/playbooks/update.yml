@@ -14,6 +14,11 @@
         update_only: true
         # Fresh metadata: a cached list misses a kernel published since.
         update_cache: true
+      register: update_packages
+
+    - name: Show each package that is installed or removed
+      ansible.builtin.debug:
+        msg: "{{ update_packages.results | select('match', '(Installed|Removed): ') | sort or 'No package has an update.' }}"
 
     - name: Bring the boot loaders to the installed packages
       ansible.builtin.include_role:

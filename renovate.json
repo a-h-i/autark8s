@@ -275,6 +275,13 @@
   ],
   "packageRules": [
     {
+      "description": "The reference project's OpenTofu providers move with its modules, which are a release's: `autark8s update` moves both (scripts/update-reference)",
+      "matchManagers": ["terraform"],
+      "matchFileNames": ["examples/reference/tofu/**"],
+      "matchDepNames": ["libvirt", "sops", "talos"],
+      "enabled": false
+    },
+    {
       "description": "protoc-gen-go-grpc's releases in grpc/grpc-go are tagged cmd/protoc-gen-go-grpc/vX.Y.Z; the vX.Y.Z tags there are grpc-go's own",
       "matchDepNames": ["protoc-gen-go-grpc"],
       "extractVersion": "^cmd/protoc-gen-go-grpc/v(?<version>.+)$"

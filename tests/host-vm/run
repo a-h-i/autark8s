@@ -502,7 +502,6 @@ else
   repo_build head
 fi
 vm_unlock "$HOST_VM_STATE/tree-head"
-vm_wait_ssh 180
 
 if [[ $scenario == fresh ]]; then
   first="the first run, on a host that was just installed"

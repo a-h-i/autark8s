@@ -12,10 +12,10 @@
 #   install_standin <alma|debian>  starts the VM in that system, run from memory as a rescue system is, and waits for its SSH:
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
 #   install_host <alma|debian>  starts the VM in that system, runs the install playbook against it with
-#                               install_accept_new_host_key, and opens the installed system's root with `autark8s host unlock`
-#   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through `autark8s host install`,
-#                               with those options, against whatever system the VM runs now
-#   install_wipe <log> [options...]  the wipe playbook through `autark8s host wipe`, in the same way
+#                               --accept-changed-host-key, and opens the installed system's root with `autark8s host unlock`
+#   install_play <log> [switches...] [-- variables...]  the install playbook through `autark8s host install`,
+#                               with those switches and lines of host variables, against whatever system the VM runs now
+#   install_wipe <log> [switches...]  the wipe playbook through `autark8s host wipe`, in the same way
 #   install_evidence <log>      keeps, beside that log of the install playbook and named after it, what tells how a mirror lost a
 #                               member: <log>-arrays.log (/proc/mdstat and each member's record) and Anaconda's own
 #                               <log>-program.log and <log>-storage.log, without the lines that hold the passphrase;
@@ -143,15 +143,18 @@ install_play() { install_run_playbook install "$@"; }
 install_wipe() { install_run_playbook wipe "$@"; }
 
 install_run_playbook() {
-  local playbook=$1 log=$2 state=$HOST_VM_STATE options=() packages
+  local playbook=$1 log=$2 state=$HOST_VM_STATE tree=$HOST_VM_STATE/tree-head switches=()
   shift 2
   while (($#)) && [[ $1 != -- ]]; do
-    options+=("$1")
+    switches+=("$1")
     shift
   done
   (($# == 0)) || shift
-  mapfile -t packages < <(repo_use head)
-  cat >"$state/install-connection.yml" <<VARS
+  printf '%s\n' "$@" | tree_give_vars "$tree" run_own
+  {
+    tree_vars "$tree"
+    repo_use head
+    cat <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $state/id_ed25519
 install_ssh_args: -F /dev/null -o HostName=127.0.0.1 -o IdentitiesOnly=yes -o IdentityAgent=none
@@ -161,8 +164,8 @@ install_tree: $installer_tree
 install_installer_args: console=ttyS0,115200
 install_system_args: console=ttyS0,115200 plymouth.enable=0
 VARS
-  tree_exec "$state/tree-head" ansible "$playbook" "$HOST_VM_NAME" "${options[@]}" -- \
-    -e "@$(tree_vars "$state/tree-head")" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
+  } | tree_give_vars "$tree"
+  tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "${switches[@]}" >"$log" 2>&1
 }
 
 install_standin() {
@@ -197,7 +200,7 @@ install_host() {
   ) &
   vm_say "running the install playbook"
   started=$SECONDS
-  if ! install_play "$state/install.log" --apply -- -e install_accept_new_host_key=true; then
+  if ! install_play "$state/install.log" --apply --accept-changed-host-key; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     install_evidence "$state/install.log"
@@ -210,7 +213,6 @@ install_host() {
   vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
     cat "$state/unlock.log" >&2; exit 1
   }
-  vm_wait_ssh 300
   install_evidence "$state/install.log"
 }
 

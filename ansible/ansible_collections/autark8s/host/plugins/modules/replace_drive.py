@@ -96,6 +96,8 @@ RAID_MEMBER = "linux_raid_member"
 IDENTITY = ("name", "size", "diskseq", "serial")
 # Between two copies md is idle for a moment.
 IDLE_LIMIT = 10
+# Seconds that a look waits for udev: a small part of the playbook's limit for a reading.
+UDEV_LIMIT = 30
 TOOLS = ("dmsetup", "mdadm", "wipefs", "sfdisk", "sgdisk")
 
 
@@ -782,10 +784,13 @@ def settle(host):
         raise Stop(f"udevadm settle failed: {err.strip() or rc}")
 
 
-def look(host, look_at):
-    """Returns the reading that the plan needs: all of it only when a new drive is named."""
+def look(host, look_at, filled=False):
+    """Returns the reading that the plan needs: all of it only when a new drive is named. It waits for udev unless that drive was just filled."""
     if look_at is None:
         return host.read()
+    # Past the limit the drive is shown as it is: fill_drive waits again, and refuses one that is no longer what was shown.
+    if not filled:
+        host.run(["udevadm", "settle", f"--timeout={UDEV_LIMIT}"])
     new = look_at["new"]
     reading = host.read_for_new(new)
     good = None if reading["problems"] else drive_steps.good_drive(reading, look_at["drives"], new)
@@ -828,7 +833,7 @@ def main():
         except Stop as stop:
             module.fail_json(msg=f"{stop}.")
         result["changed"] = bool(result["done"])
-    module.exit_json(reading=look(host, module.params["look_at"]), **result)
+    module.exit_json(reading=look(host, module.params["look_at"], filled=fill is not None), **result)
 
 
 if __name__ == "__main__":

@@ -12,8 +12,10 @@
 #   vm_prepare <qcow2...>      the VM's drives: those system drives and two blank data drives
 #   vm_launch [qemu args...]   starts QEMU in the background, its SSH on VM_PORT and its 6443 on VM_API_PORT
 #   vm_boot_image <image dir> [qemu args...]  a copy-on-write copy of a built image, launched
-#   vm_unlock <tree>           opens the encrypted root over SSH with that tree's `autark8s host unlock`
+#   vm_unlock <tree>           opens the encrypted root over SSH with that tree's `autark8s host unlock`, after which one SSH
+#                              connection to the installed system must succeed
 #   vm_wait_ssh <seconds>      waits for the installed system's SSH server
+#   vm_with_ssh <command...>  runs one command with an ssh first on PATH that reaches the VM, for those that call ssh themselves
 #   vm_reboot <tree>           reboots the installed system with that tree's `autark8s host reboot`, which opens its root again,
 #                              and waits until its boot has ended well
 #   vm_new_hardware <tree>     shuts the installed system down and starts it with one more drive and a second card, both
@@ -176,6 +178,20 @@ vm_ssh() {
   ssh "${options[@]}" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=5 root@127.0.0.1 "$@"
 }
 
+vm_with_ssh() {
+  local options bin=$HOST_VM_STATE/bin
+  mapfile -t options < <(vm_ssh_options)
+  mkdir -p "$bin"
+  {
+    echo '#!/bin/sh'
+    printf 'exec %q' "$(command -v ssh)"
+    printf ' %q' "${options[@]}" -o StrictHostKeyChecking=yes
+    echo ' "$@"'
+  } >"$bin/ssh"
+  chmod +x "$bin/ssh"
+  PATH=$bin:$PATH "$@"
+}
+
 vm_unlock() {
   local tree=$1 options deadline=$((SECONDS + 180))
   mapfile -t options < <(vm_ssh_options)
@@ -185,6 +201,7 @@ vm_unlock() {
   done
   SOPS_AGE_KEY_FILE=$HOST_VM_STATE/age.key tree_exec "$tree" unlock "$HOST_VM_NAME" -- "${options[@]}" >&2 \
     || vm_fail "autark8s host unlock did not open the VM's root"
+  vm_ssh test ! -e /etc/initrd-release || vm_fail "autark8s host unlock ended before the VM's system answered SSH"
 }
 
 vm_repo_files() {
@@ -220,17 +237,14 @@ vm_booted() {
 }
 
 vm_reboot() {
-  local tree=$1 options before after
+  local tree=$1 before after
   vm_say "rebooting the host with autark8s host reboot"
-  mapfile -t options < <(vm_ssh_options)
-  tree_connection
-  python3 -c 'import json, sys; print(json.dumps({"reboot_ssh_args": sys.argv[1:]}))' "${options[@]}" >"$HOST_VM_STATE/reboot.json"
+  tree_connection | tree_give_vars "$tree"
   before=$(vm_ssh cat /proc/sys/kernel/random/boot_id) || vm_die "can't read the host's boot ID"
-  tree_exec "$tree" ansible reboot "$HOST_VM_NAME" --apply -- -e "@$(tree_vars "$tree")" \
-    -e "@$HOST_VM_STATE/connection.yml" -e "@$HOST_VM_STATE/reboot.json" >"$HOST_VM_STATE/reboot.log" 2>&1 || {
-      tail -n 40 "$HOST_VM_STATE/reboot.log" >&2
-      vm_fail "autark8s host reboot failed ($HOST_VM_STATE/reboot.log)"
-    }
+  vm_with_ssh tree_exec "$tree" ansible reboot "$HOST_VM_NAME" --apply >"$HOST_VM_STATE/reboot.log" 2>&1 || {
+    tail -n 40 "$HOST_VM_STATE/reboot.log" >&2
+    vm_fail "autark8s host reboot failed ($HOST_VM_STATE/reboot.log)"
+  }
   after=$(vm_ssh 'test ! -e /etc/initrd-release && cat /proc/sys/kernel/random/boot_id') || vm_die "autark8s host reboot ended before the host's system answered"
   [[ $after != "$before" ]] || vm_die "autark8s host reboot ended, and the host has not rebooted"
   vm_booted
