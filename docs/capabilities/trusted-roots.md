@@ -15,17 +15,17 @@ Let your clusters reach services whose certificates come from your own CA: a com
 
 ## What trusts the root
 
-| What                                                      | How                                                                                                                          |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Every host: Alloy's sending included                      | its trust store, from the next `autark8s host configure` ([hosts](../project/hosts.md#host-configure))                       |
-| Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                                           |
-| Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                                         |
-| OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                                                  |
-| The etcd snapshot job, uploading to its object store      | The upload reads the bundle                                                                                                  |
-| Postgres backups: WAL and base backups                    | An object store with the trusted roots' label names the bundle's Secret as its endpoint CA (not yet tried on a live cluster) |
-| Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                                              |
+| What                                                      | How                                                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Every host: Alloy's sending included                      | its trust store, from the next `autark8s host configure` ([hosts](../project/hosts.md#host-configure)) |
+| Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
+| Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                   |
+| OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                            |
+| The etcd snapshot job, uploading to its object store      | The upload reads the bundle                                                                            |
+| Postgres backups: WAL and base backups                    | An object store with the trusted roots' label names the bundle's Secret as its endpoint CA             |
+| Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                        |
 
-Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux's artifact and image controllers (`source-controller`, and `image-reflector-controller` and `image-automation-controller` when enabled), and Zot's pull-through registry sync. Each keeps its own roots, so it cannot reach a party behind your root. (Node image pulls themselves trust the root through Talos.)
+Nothing else the platform runs trusts it yet: for example the sign-in of Grafana, Radar, Forgejo and OpenBao, Alloy on a cluster, Flux's controllers, and Zot's sync from upstream registries. Each keeps its own roots, so it cannot reach a party behind your root.
 
 ## How it works
 
