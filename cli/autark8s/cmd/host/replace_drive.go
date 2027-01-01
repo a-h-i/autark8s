@@ -150,6 +150,14 @@ func (f driveFill) question(host string) string {
 	return fmt.Sprintf("go on filling %s on %s from %s? Nothing is erased", f.New.ID, host, f.Good.ID)
 }
 
+// replaced is the drive of the host file that is not copied from.
+func (f driveFill) replaced() string {
+	if f.Drives[0] == f.Good.ID {
+		return f.Drives[1]
+	}
+	return f.Drives[0]
+}
+
 type driveTakeOut struct {
 	Good  shownDrive        `json:"good"`
 	Old   shownDrive        `json:"old"`
@@ -256,11 +264,7 @@ func (r *driveReplacement) fill(ctx context.Context, session *interact.Session, 
 
 // proveGood asks whether the drive that is copied from can start the host.
 func (r *driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.Stays, error) {
-	other := fill.Drives[0]
-	if other == fill.Good.ID {
-		other = fill.Drives[1]
-	}
-	proof, err := prove.MirrorFills(ctx, r.env, r.host, other)
+	proof, err := prove.MirrorFills(ctx, r.env, r.host, fill.replaced())
 	if err != nil || proof.Passed {
 		return proof, err
 	}

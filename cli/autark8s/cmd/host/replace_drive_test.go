@@ -4,7 +4,17 @@
 
 package host
 
-import "testing"
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/prove"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
 
 func TestTheQuestionSaysEraseOnlyWhenSomethingIsErased(t *testing.T) {
 	fill := driveFill{Good: shownDrive{ID: "good"}, New: shownDrive{ID: "new"}, Erases: true}
@@ -13,6 +23,34 @@ func TestTheQuestionSaysEraseOnlyWhenSomethingIsErased(t *testing.T) {
 	}
 	fill.Erases = false
 	if got, want := fill.question("m"), "go on filling new on m from good? Nothing is erased"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTheDriveThatIsCopiedFromIsNeverTheOneLeftOutOfTheProof(t *testing.T) {
+	for good, replaced := range map[string]string{"first": "second", "second": "first"} {
+		fill := driveFill{Good: shownDrive{ID: good}, Drives: []string{"first", "second"}}
+		if got := fill.replaced(); got != replaced {
+			t.Errorf("copied from %s: the proof leaves out %s, want %s", good, got, replaced)
+		}
+	}
+}
+
+func TestCtrlCWhileTheDriveIsFilledSaysThatTheSameCommandGoesOn(t *testing.T) {
+	env, err := tool.For(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	replacement := driveReplacement{env: env, host: topology.Host{Name: "m"}, out: io.Discard, errOut: &errOut}
+	ctx, interrupt := context.WithCancel(t.Context())
+	interrupt()
+	_, err = replacement.fillRounds(ctx, driveFill{}, prove.Stays{}, map[string]any{})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want %v", err, context.Canceled)
+	}
+	want := "\nThe run was cut off. Once m answers, give the same command again: it goes on where it was, and erases nothing that was copied.\n"
+	if got := errOut.String(); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
