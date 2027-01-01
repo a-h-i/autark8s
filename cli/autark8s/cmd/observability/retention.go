@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -104,10 +105,10 @@ func givenPeriods(args []string) (topology.Retention, error) {
 	for _, arg := range args {
 		signal, period, both := strings.Cut(arg, "=")
 		if !both {
-			return nil, fmt.Errorf("%s is no period: give <signal>=<period>, such as logs=30d", topology.Printable(arg))
+			return nil, fmt.Errorf("%s is no period: give <signal>=<period>, such as logs=30d", printable.Name(arg))
 		}
 		if _, twice := periods[signal]; twice {
-			return nil, fmt.Errorf("%s has two periods: give one", topology.Printable(signal))
+			return nil, fmt.Errorf("%s has two periods: give one", printable.Name(signal))
 		}
 		periods[signal] = period
 	}

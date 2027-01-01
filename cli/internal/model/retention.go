@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -107,7 +108,7 @@ func (p *Project) CheckRetentionScope(scope string) error {
 	if scope == topology.AllClusters || scope == topology.HostsTenant || slices.Contains(clusters, scope) {
 		return nil
 	}
-	return fmt.Errorf("%s has no periods: give %s, %s or a cluster of the project, which has %s", topology.Printable(scope),
+	return fmt.Errorf("%s has no periods: give %s, %s or a cluster of the project, which has %s", printable.Name(scope),
 		topology.AllClusters, topology.HostsTenant, strings.Join(clusters, ", "))
 }
 
