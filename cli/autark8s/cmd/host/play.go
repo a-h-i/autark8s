@@ -21,6 +21,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
@@ -224,7 +225,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		}
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
-	for _, line := range report.Passwords(password.Passwords) {
+	for _, line := range effects.Passwords(password.Passwords) {
 		fmt.Fprintln(out, line)
 	}
 	makesPassword := len(password.Changes) > 0

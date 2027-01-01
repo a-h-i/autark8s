@@ -26,6 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/clustersync"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
@@ -177,7 +178,7 @@ func checkFiles(cluster string, files entail.Plan) error {
 	}
 	var stale strings.Builder
 	if files.Snapshots.Rekeyed {
-		stale.WriteString("\n  its etcd snapshots still go to the old age keys, not to those of " + report.SnapshotKeys(files.Snapshots))
+		stale.WriteString("\n  its etcd snapshots still go to the old age keys, not to those of " + effects.SnapshotKeys(files.Snapshots))
 	}
 	for _, c := range files.Changes {
 		fmt.Fprintf(&stale, "\n  would %s %s", c.Action, c.Path)
@@ -213,21 +214,21 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 
 // nameStack says what the LGTM of the ingest's cluster waits for, or that the files add it.
 func nameStack(cmd *cobra.Command, files entail.Plan) {
-	for _, line := range report.Stack(files.Stack, files.Tenants) {
+	for _, line := range effects.Stack(files.Stack, files.Tenants) {
 		fmt.Fprintln(cmd.OutOrStdout(), "lgtm: "+line)
 	}
 }
 
 // nameTenants says which tenants leave the ingest, and what its Slack file leaves to do.
 func nameTenants(cmd *cobra.Command, files entail.Plan) {
-	for _, line := range report.Tenants(files.Tenants) {
+	for _, line := range effects.Tenants(files.Tenants) {
 		fmt.Fprintln(cmd.OutOrStdout(), "tenants: "+line)
 	}
 }
 
 // nameRetention says which periods become shorter, before anything else a command says.
 func nameRetention(cmd *cobra.Command, files entail.Plan) {
-	for _, line := range report.Retention(files.Retention) {
+	for _, line := range effects.Retention(files.Retention) {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 }
@@ -265,13 +266,13 @@ func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "this removes Alloy from %s: it sends nothing, and %s no longer synced\n", cluster, rules)
 	}
-	for _, line := range report.Alloy(cluster, files.Alloy) {
+	for _, line := range effects.Alloy(cluster, files.Alloy) {
 		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}
-	if line := report.Resent(files.Resent); line != "" {
+	if line := effects.Resent(files.Resent); line != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
-	for _, line := range report.Passwords(files.Passwords) {
+	for _, line := range effects.Passwords(files.Passwords) {
 		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}
 }
@@ -301,7 +302,7 @@ func nameTrustRoots(out io.Writer, cluster string, action entail.Action) {
 
 // nameSnapshots says that the files add the etcd snapshots' schedule to the cluster, take it out, or change who can open one.
 func nameSnapshots(cmd *cobra.Command, cluster string, snapshots entail.Snapshots, filesOnly bool) {
-	for _, line := range report.Snapshots(cluster, snapshots, filesOnly) {
+	for _, line := range effects.Snapshots(cluster, snapshots, filesOnly) {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 }
@@ -408,7 +409,7 @@ func (s *sync) nameNotices() {
 	nameTenants(s.cmd, s.files)
 	// This run needs an admin's key, so a list it does not open is worth a line.
 	if p := s.files.Passwords; len(p.Made) == 0 && len(p.Unopened) > 0 && (p.NoList || slices.Contains(p.Unopened, p.List)) {
-		fmt.Fprintln(s.cmd.OutOrStdout(), "alloy: "+report.NotCompared(p))
+		fmt.Fprintln(s.cmd.OutOrStdout(), "alloy: "+effects.NotCompared(p))
 	}
 }
 
@@ -490,7 +491,7 @@ func (s sync) nameDNS(plan dns.Plan) {
 // warnings are what the plan can cost: telemetry, what a component takes with it, and volumes.
 func (s sync) warnings(ctx context.Context, private string, plan tofu.Plan) (string, error) {
 	var lines strings.Builder
-	for _, line := range report.Retention(s.files.Retention) {
+	for _, line := range effects.Retention(s.files.Retention) {
 		fmt.Fprintln(&lines, line)
 	}
 	if s.files.RemovesTopoLVM {

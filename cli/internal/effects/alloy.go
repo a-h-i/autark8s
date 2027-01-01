@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package report
+// Package effects words what the files that follow from the topology do, and what they leave to the operator.
+package effects
 
 import (
 	"fmt"

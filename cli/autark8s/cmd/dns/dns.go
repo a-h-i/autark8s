@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -138,7 +139,7 @@ func showInfra(cmd *cobra.Command, change model.InfraChange) {
 	if change.ZoneWasProvider != "" {
 		show(cmd, "dns.zones."+change.Zone+".provider", change.ZoneWasProvider, change.Provider)
 	}
-	if line := report.Resent(change.Resent); line != "" {
+	if line := effects.Resent(change.Resent); line != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 }
