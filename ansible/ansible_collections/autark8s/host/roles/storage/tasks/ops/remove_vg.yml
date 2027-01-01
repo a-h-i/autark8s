@@ -15,6 +15,21 @@
   ansible.builtin.command: vgchange --activate n --select vg_uuid={{ storage_action.vg_uuid }}
   changed_when: true
 
+- name: "Destroy the keys of each LUKS volume under it, while the volume group exists: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: destroy_keyslots.yml
+  vars:
+    storage_pf_below: [crypt]
+  loop: "{{ storage_action.luks }}"
+  loop_control:
+    loop_var: storage_luks
+    label: "{{ storage_luks.target }}"
+
+- name: "Overwrite what its logical volumes hold elsewhere, while the volume group exists: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: overwrite_volumes.yml
+  loop: "{{ storage_action.overwrite }}"
+  loop_control:
+    loop_var: storage_ref
+
 - name: Remove the volume group {{ storage_action.vg }}
   ansible.builtin.command: vgremove --force --select vg_uuid={{ storage_action.vg_uuid }}
   changed_when: true

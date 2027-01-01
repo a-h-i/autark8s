@@ -76,7 +76,7 @@ EOF
 }
 
 # The disk tools the ops call, which answer, and the ones they must never call, which only record and fail.
-tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm)
+tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm sync)
 tripwires=(dd parted dmsetup)
 # What Ansible and the stubs run besides.
 basics=(sh bash env cat cp mv rm mkdir chmod id uname sleep python3)
@@ -138,6 +138,7 @@ EOF
   cat >>"$stub/bin/blkdiscard" <<'EOF'
 [[ $1 == --zeroout && $2 == --offset && $4 == --length ]] || { echo "stub blkdiscard: unexpected arguments: $*" >&2; exit 2; }
 [[ ${@: -1} == /dev/* ]] || { echo "blkdiscard: cannot open ${@: -1}: No such file or directory" >&2; exit 1; }
+[[ $* != "${STUB_ZERO_FAILS:-}" ]] || { echo "blkdiscard: ${@: -1}: BLKZEROOUT ioctl failed: Input/output error" >&2; exit 1; }
 EOF
   cat >>"$stub/bin/wipefs" <<'EOF'
 case "$*" in
@@ -203,10 +204,13 @@ EOF
 [[ $* == "--json /dev/disk/by-id/"* ]] || { echo "stub sfdisk: unexpected arguments: $*" >&2; exit 2; }
 cat "$STUB/sfdisk.json"
 EOF
-  # pvs: the device number LVM has for a physical volume (STUB_PV_AT), and where one starts and ends (STUB_PV_SIZE).
+  # pvs: the device number LVM has for a physical volume (STUB_PV_AT), where one starts and ends (STUB_PV_SIZE), and its
+  # segments (STUB_SEGMENTS), one free one when unset.
   cat >>"$stub/bin/pvs" <<'EOF'
 case "$*" in
   "--noheadings -o pv_major,pv_minor --select pv_uuid="*) printf '%b' "${STUB_PV_AT-  259 5\n}" ;;
+  "--noheadings --segments --units b --nosuffix --separator , -o pe_start,vg_extent_size,pvseg_start,pvseg_size,lv_name /dev/"*)
+    printf '%b' "${STUB_SEGMENTS-  1048576,4194304,0,255,\n}" ;;
   "--noheadings --units b --nosuffix -o pe_start,pv_size /dev/"*) printf '%b' "${STUB_PV_SIZE-  1048576 1069547520\n}" ;;
   *) echo "stub pvs: unexpected arguments: $*" >&2; exit 2 ;;
 esac
@@ -441,11 +445,67 @@ delete_partition() {
   only_the_drive_written
 }
 
-# remove_vg: removes the volume group vms, whose physical volume is partition 5.
+# remove_vg: removes the unencrypted volume group vms, whose physical volume is partition 5.
 remove_vg() {
+  local at="{$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}"
   holds /dev/nvme0n1p5 LVM2_member "$pv"
   op ops/remove_vg "{\"action\": \"remove_vg\", \"target\": \"vms\", \"vg\": \"vms\", \"vg_uuid\": \"vg-1\",
-    \"pvs\": [{$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}]}"
+    \"pvs\": [$at], \"luks\": [], \"overwrite\": [$at]}"
+}
+
+# order <pattern>...: the recorded commands that match any of them are one for each pattern, in that order.
+order() {
+  local IFS='|' got
+  got=$(grep -E -- "$*" "$stub/calls")
+  [ "$(wc -l <<<"$got")" -eq $# ] || {
+    echo "$got"; return 1
+  }
+  while read -r line && [ $# -gt 0 ]; do
+    [[ $line =~ $1 ]] || {
+      echo "not $1: $got"; return 1
+    }
+    shift
+  done <<<"$got"
+}
+
+@test "the extents of a group's volumes are overwritten while the group still exists, and the free ones are not" {
+  export STUB_SEGMENTS='  1048576,4194304,0,50,c-cp-1-system\n  1048576,4194304,50,10,\n  1048576,4194304,60,2,[pool_tdata]\n'
+  remove_vg
+  passes
+  order '^vgchange --activate n ' \
+    '^blkdiscard --zeroout --offset 1048576 --length 209715200 /dev/nvme0n1p5$' \
+    '^blkdiscard --zeroout --offset 252706816 --length 8388608 /dev/nvme0n1p5$' \
+    '^sync /dev/nvme0n1p5$' \
+    '^vgremove '
+  only_devices_scrubbed 4
+  only_the_drive_written
+}
+
+@test "a group whose overwrite fails, or whose extents can't be read, is not removed" {
+  export STUB_SEGMENTS='  1048576,4194304,0,50,a\n  1048576,4194304,50,10,b\n'
+  STUB_ZERO_FAILS='--zeroout --offset 1048576 --length 209715200 /dev/nvme0n1p5' remove_vg
+  stops "BLKZEROOUT ioctl failed"
+  [ "$(calls '^(vgremove|pvremove|wipefs --all) ')" -eq 0 ]
+  only_devices_scrubbed 1
+  STUB_SEGMENTS='' remove_vg
+  stops "pvs doesn't say which extents are in use"
+  [ "$(calls '^(vgremove|pvremove|wipefs --all|blkdiscard) ')" -eq 0 ]
+}
+
+@test "an encrypted group's keys are destroyed while the group still exists, and nothing is overwritten" {
+  export STUB_LUKS=$luks
+  local mapper="{\"name\": \"/dev/mapper/luks-$luks\", \"maj:min\": \"253:5\", \"type\": \"crypt\", \"start\": null}"
+  local on="{$at5, \"holds\": {\"type\": \"crypto_LUKS\", \"uuid\": \"$luks\"}}"
+  host_has "$(with_child 5 2048 "$mapper")" "$part6"
+  holds /dev/nvme0n1p5 crypto_LUKS "$luks"
+  holds "/dev/mapper/luks-$luks" LVM2_member "$pv"
+  STUB_PV_AT='  253 5\n' op ops/remove_vg "{\"action\": \"remove_vg\", \"target\": \"vms\", \"vg\": \"vms\", \"vg_uuid\": \"vg-1\",
+    \"pvs\": [{\"mapper\": \"luks-$luks\", \"on\": $on, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}],
+    \"luks\": [{\"target\": \"/dev/nvme0n1p5\", \"at\": $on, \"uuid\": \"$luks\"}], \"overwrite\": []}"
+  passes
+  order '^vgchange --activate n ' '^cryptsetup erase --batch-mode /dev/nvme0n1p5$' '^vgremove '
+  scrubbed "/dev/mapper/luks-$luks"
+  only_devices_scrubbed 2
 }
 
 @test "removing a volume group blanks the device of its physical volume" {
