@@ -136,6 +136,7 @@ func (a *providerAdd) run() error {
 	if err != nil {
 		return err
 	}
+	driver.Chosen = installed.Pinned != ""
 	values, files, err := a.askWhatItTakes(driver, settings)
 	if err != nil {
 		return err

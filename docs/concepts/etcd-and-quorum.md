@@ -36,7 +36,7 @@ flowchart LR
 - **Two are worse than one.** Losing either stops etcd, and there are two to lose. Run one control plane or three.
 - **A lost voter still counts** until it is removed from etcd.
 
-**During a move, etcd has one voter more.** A cluster with one control plane has two for a while, so losing either stops it. A cluster with three has four, and can still lose one.
+**When moving a control plane to another host, etcd has one voter more.** A cluster with one control plane has two for a while, so losing either stops it. A cluster with three has four, and can still lose one.
 
 ## When quorum is lost
 

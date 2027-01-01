@@ -30,7 +30,26 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
   - those Alloy holds when it restarts, with its node or host for example;
   - those that are gone from the node or host before Alloy gets to them, such as a busy pod's when its log file is rotated twice in the outage;
   - those the ingest refuses, for a wrong password for example. They are not sent again.
-- **A tenant over its limit of active log streams stops the logs of whole nodes.** Loki takes 5,000 streams per tenant by default, and refuses new ones past it. A node or host that sends one waits, with all its logs but the audit log, until the tenant is under the limit. The first lines of a new stream can be lost, as Loki sometimes accepts them and then discards them. `AlloyLogsStopped` is the alert for it.
+- **A tenant over its limit of active log streams stops the logs of whole nodes.** Loki takes 5,000 streams per tenant by default, and refuses new ones past it. A node or host that sends one waits, with all its logs but the audit log, until the tenant is under the limit. The first lines of a new stream can be lost, as Loki sometimes accepts them and then discards them.
+  - **What counts:** a stream is one set of labels, such as those of a pod's container or of a host's systemd unit. A container that restarts writes a new log file, which is a new stream. A stream counts until it has had no line for about 30 minutes. A cluster whose pods come and go, such as CI runners, adds some with each pod, and all hosts share one tenant.
+  - **The alerts:** `LokiTenantNearStreamLimit` warns after 15 minutes above 80%, and names the tenant. A tenant that fills up faster reaches the limit first. `AlloyLogsStopped` tells of a writer that has stopped.
+  - **To raise one tenant's limit,** add a patch of Loki's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
+
+    ```yaml
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: loki
+      namespace: lgtm
+    spec:
+      values:
+        loki:
+          runtimeConfig:
+            overrides:
+              <tenant>:
+                max_global_streams_per_user: 10000
+    ```
+
 - **The audit log has a queue of its own,** the API server's on a control plane and SELinux's on a host, so it goes on while other logs wait. It still stops in two cases, and what is rotated away meanwhile is lost:
   - while the ingest is down, as all logs do;
   - while the tenant is over its limit, if the audit log is itself a new stream to Loki: that of a new control plane or host, or one that sent nothing for about half an hour.
@@ -193,6 +212,6 @@ autark8s host configure <host>...
 
 Each command ends with what is left for you, such as the hosts to configure.
 
-## 7. Dashboards
+## Where to go next
 
-Grafana shows the dashboards of a repository's `dashboards/` folder. [The Project dashboards page](../project/dashboards.md) explains how dashboards follow the project's release and how Grafana syncs them from your project repository.
+- [Dashboards](../project/dashboards.md): how dashboards in a repository's `dashboards/` folder follow the project's release and how Grafana syncs them from your project repository.

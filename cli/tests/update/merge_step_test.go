@@ -58,7 +58,7 @@ func TestAReleaseALaterMergeHasABaseForBringsThatFileItself(t *testing.T) {
 				commitFiles(t, root, map[string]string{file: merge.Bases[from]})
 
 				for _, s := range update.Registered()[to].Steps {
-					if _, err := s.Apply(update.Env{Root: root, From: from, Version: to, Out: io.Discard}); err != nil {
+					if _, err := s.Apply(update.Env{Root: root, From: from, Version: to, Digests: moduleMirrorDigests{}, Out: io.Discard}); err != nil {
 						t.Fatalf("%s's steps: %v", to, err)
 					}
 				}

@@ -11,7 +11,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-func TestAProjectUpdatedToV030HasANewProjectsAlloyLogsStoppedAndKeepsItsOwnAlert(t *testing.T) {
+func TestAProjectUpdatedToV030HasANewProjectsAlertsAndKeepsItsOwn(t *testing.T) {
 	t.Parallel()
 	const last = "v0.2.6"
 	root := newProject(t, last, "a")
@@ -21,6 +21,7 @@ func TestAProjectUpdatedToV030HasANewProjectsAlloyLogsStoppedAndKeepsItsOwnAlert
 	own := map[string]string{
 		"kubernetes/a/configs/platform-monitoring/lgtm/hosts/alloy.yaml":                     "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n",
 		"kubernetes/a/configs/platform-monitoring/arc-runners/alloy-logs-stopped-patch.yaml": "",
+		"kubernetes/a/configs/platform-monitoring/lgtm/mimir.yaml":                           "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n",
 	}
 	want, old, steps := map[string]string{}, map[string]string{}, []update.Step{}
 	for _, step := range update.Registered()["v0.3.0"].Steps {
@@ -28,12 +29,16 @@ func TestAProjectUpdatedToV030HasANewProjectsAlloyLogsStoppedAndKeepsItsOwnAlert
 		file := strings.ReplaceAll(m.Path, "<cluster>", "a")
 		if _, ours := own[file]; ours {
 			want[file] = read(t, root, file) + own[file]
-			old[file] = m.Bases["v0.0.1"] + own[file]
+			base := m.Bases["v0.1.0"]
+			if base == "" {
+				base = m.Bases["v0.0.1"]
+			}
+			old[file] = base + own[file]
 			steps = append(steps, step)
 		}
 	}
 	if len(steps) != len(own) {
-		t.Fatalf("v0.3.0 merges %d of the %d files with AlloyLogsStopped", len(steps), len(own))
+		t.Fatalf("v0.3.0 merges %d of the %d files whose alerts it changes", len(steps), len(own))
 	}
 	commitFiles(t, root, old)
 

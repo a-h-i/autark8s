@@ -6,7 +6,7 @@ name: check
 # line coverage and minimum. The LCOV files of the unit tests and of the integration tests are stored as one artifact:
 # `coverage` on a pull request, for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
 # update journey runs here too, replayed the same way. The parts run side by side, each in a job with a task cache of its
-# own (scripts/check-part), and so do the suites of the CLI's integration tests.
+# own (scripts/check-part), and so do the suites of the CLI's integration tests and the components' kind tests.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
@@ -214,6 +214,50 @@ jobs:
           include-hidden-files: true
           overwrite: true
           retention-days: 1
+      - name: Every pass is stored
+        if: always() && env.UNCACHED != 'true'
+        run: scripts/check-stored "$RUNNER_TEMP/run.log"
+      - uses: ./.github/actions/save-dependencies
+        if: always() && env.UNCACHED != 'true'
+  # Every component's kind test, by scripts/kind-tests.
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      # A folder of its own, as each part of the check job has.
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-kind
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # As in the check job.
+      - name: The tasks this pull request adds or changes, to trace
+        id: changed
+        if: github.event_name == 'pull_request'
+        run: echo "tasks=$(scripts/changed-tasks HEAD^1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.18
+          cache: false
+          install_args: --locked
+      # For the traced run at night, and a pull request's traced tasks.
+      - uses: ./.github/actions/strace
+      - uses: ./.github/actions/cache-dependencies
+        if: env.UNCACHED != 'true'
+      # Several kubelets on one kernel run out of the runner's inotify limits.
+      - name: Raise the inotify limits
+        run: sudo sysctl fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
+      - name: The kind tests
+        env:
+          MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
+          TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+          TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
+        run: |
+          set -o pipefail
+          scripts/kind-tests 2>&1 | tee "$RUNNER_TEMP/run.log"
       - name: Every pass is stored
         if: always() && env.UNCACHED != 'true'
         run: scripts/check-stored "$RUNNER_TEMP/run.log"

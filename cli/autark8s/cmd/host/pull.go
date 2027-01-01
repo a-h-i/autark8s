@@ -41,7 +41,7 @@ func pullCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			stated, err := host.Read("address", "cpus")
+			stated, err := host.ReadToReach("address", "cpus")
 			if err != nil {
 				return err
 			}

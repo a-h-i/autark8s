@@ -1,0 +1,26 @@
+# Every pod of a kind test reserves next to nothing, so that one node holds a component as a cluster sizes it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: { name: kind-test-requests }
+spec:
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods] }
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{spec: Object.spec{
+            containers: object.spec.containers.filter(c, has(c.resources) && has(c.resources.requests)).map(c,
+              Object.spec.containers{name: c.name, resources: Object.spec.containers.resources{requests: {"cpu": "1m", "memory": "1Mi"}}}),
+            initContainers: object.spec.?initContainers.orValue([]).filter(c, has(c.resources) && has(c.resources.requests)).map(c,
+              Object.spec.initContainers{name: c.name, resources: Object.spec.initContainers.resources{requests: {"cpu": "1m", "memory": "1Mi"}}})
+          }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: { name: kind-test-requests }
+spec:
+  policyName: kind-test-requests

@@ -1,0 +1,20 @@
+# The few Loki metrics its alert reads: each tenant's active streams and its limit of them.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: loki
+  namespace: lgtm
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+      app.kubernetes.io/instance: loki
+      app.kubernetes.io/component: single-binary
+  podMetricsEndpoints:
+    - port: http-metrics
+      interval: 60s
+      metricRelabelings:
+        # The overrides exporter shows a tenant's limit only when an override sets it, and the default once.
+        - sourceLabels: [__name__, limit_name]
+          regex: loki_ingester_memory_streams;|loki_overrides(_defaults)?;max_global_streams_per_user
+          action: keep

@@ -1,5 +1,5 @@
 # Mimir itself: samples it drops, tenants near their series limit, rules that fail, alerts not delivered,
-# and blocks not uploaded or compacted.
+# and blocks not uploaded or compacted. And Loki: tenants near their limit of active streams.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -7,6 +7,29 @@ metadata:
   namespace: monitoring
 spec:
   groups:
+    - name: loki
+      rules:
+        - alert: LokiTenantNearStreamLimit
+          # A tenant's active streams against its limit: its override, else the default. A limit of 0 is none.
+          # Loki counts a stream until it has had no line for 30 minutes.
+          expr: |
+            max by (tenant) (loki_ingester_memory_streams)
+            / on (tenant)
+            (
+              (
+                max by (tenant) (label_replace(loki_overrides{limit_name="max_global_streams_per_user"}, "tenant", "$1", "user", "(.+)"))
+                or on (tenant)
+                max by (tenant) (loki_ingester_memory_streams) * 0
+                  + scalar(max(loki_overrides_defaults{limit_name="max_global_streams_per_user"}))
+              ) > 0
+            )
+            > 0.8
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A tenant is close to its limit of active log streams; past it, Loki refuses its new streams.
+            description: "Tenant {{ $labels.tenant }} holds {{ $value | humanizePercentage }} of its limit of active log streams. Past it, a new stream holds back all logs that share its writer on that node or host."
     - name: mimir
       rules:
         - alert: MimirDroppingSamples

@@ -495,6 +495,17 @@ func TestAProviderTheClusterNoLongerWritesToLosesItsExternalDNS(t *testing.T) {
 	}
 }
 
+func TestAClusterWithNoProviderKeepsTheNamespaceOfAWriterFileItStillLists(t *testing.T) {
+	root := dnsProject(t, "main")
+	setIssuers(t, root, "")
+	syncDNS(t, root, twoProviders[:1])
+	syncDNS(t, root, nil)
+	out := build(t, root, "kubernetes/t/controllers")
+	if !strings.Contains(out, "kind: Namespace\n") || !strings.Contains(out, "  name: external-dns\n") {
+		t.Errorf("the writer's Secret has no namespace:\n%s", out)
+	}
+}
+
 func TestDNSRefusesAWriterFileTheClusterListsThatIsGone(t *testing.T) {
 	root := dnsProject(t, "main", "aws")
 	syncDNS(t, root, twoProviders)

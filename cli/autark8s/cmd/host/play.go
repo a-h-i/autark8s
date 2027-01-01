@@ -36,6 +36,8 @@ type playVerb struct {
 	// needsPassword makes the hosts' missing password for an ingest of the project's own, and refuses without one for an ingest
 	// outside it.
 	needsPassword bool
+	// writesPeers writes the addresses of each host's API peers to it.
+	writesPeers bool
 	// neverAsks makes a run without --apply end after the dry run.
 	neverAsks bool
 }
@@ -52,7 +54,7 @@ var playVerbs = []playVerb{
 		example: "  autark8s host install host-1\n  autark8s host install host-1 host-2 --apply",
 	},
 	{
-		name: "configure", playbook: "host", needsPassword: true,
+		name: "configure", playbook: "host", needsPassword: true, writesPeers: true,
 		short: "Set up hosts as their files describe them, their drives included",
 		long: "Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. " +
 			"Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. " +
@@ -152,7 +154,7 @@ func checkHosts(root string, hosts []string) error {
 func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, p *model.Project, hosts, extra []string) error {
 	root := env.Root()
 	out := cmd.OutOrStdout()
-	held, err := ansible.Hold(env, p, hosts)
+	held, err := ansible.Hold(env, p, hosts, v.writesPeers)
 	if err != nil {
 		return err
 	}

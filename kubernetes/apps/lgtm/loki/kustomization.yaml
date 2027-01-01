@@ -5,3 +5,4 @@ resources:
   - helmrelease.yaml
   - networkpolicy.yaml
   - from-alloy-rules.yaml
+  - podmonitor.yaml
