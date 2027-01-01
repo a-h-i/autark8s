@@ -4,6 +4,7 @@
   autark8s.host.wipe_follow:
     ssh: "{{ install_ssh }}"
     drives: "{{ install_declared.hardware_drives }}"
+    disks: "{{ install_verdict.disks }}"
     wait: "{{ install_wipe_wait }}"
     poll: "{{ install_jump_poll }}"
   delegate_to: localhost
@@ -18,10 +19,23 @@
       {{ inventory_hostname }} is not wiped:
       {{ install_wipe_end.problems | join('\n') }}
       Erased: {{ install_wipe_end.erased | join(', ') or 'no drive that is known' }}.
-      The server stays on, in the installer, in memory: its old system is gone. Look at it with ssh root@{{ ansible_host }}, or run
-      autark8s host wipe {{ inventory_hostname }} --apply -- -e install_accept_new_host_key=true
-      again, which trusts the key it shows.
+      The server stays on, in the installer, in memory. Look at it with ssh root@{{ ansible_host }}.
+      Another run starts from the installer and erases only the disks that shows. Preview it first, which trusts the key it shows:
+      autark8s host wipe {{ inventory_hostname }} -- -e install_accept_new_host_key=true
+      Add --apply only when the preview lists each of these disks, with its size:
+      {% for disk in install_verdict.targets %}
+      - {{ disk.id }}, {{ disk.gib }} GiB
+      {% endfor %}
+      A name such as /dev/sda can be another disk there: go by the size and what you know of the server.
+      For one it doesn't list, start a rescue system that shows it and wipe the server from there, or have your provider erase or destroy it.
     quiet: true
+
+- name: Word the warning of a drive that only the host file names
+  ansible.builtin.set_fact:
+    install_wipe_absent: >-
+      {{ 'Warning: the host file names ' ~ install_wipe_end.absent | join(', ') ~ ', and the server did not show it, so it was not erased. '
+      ~ 'If it is still in the server, it may hold data: have your provider erase or destroy it before you cancel the server.'
+      if install_wipe_end.absent | length > 0 else '' }}
 
 # The connection can end before the command answers.
 - name: Power the server off
@@ -46,12 +60,17 @@
   ansible.builtin.assert:
     that: install_wipe_answers.rc == 255
     fail_msg: >-
-      Every drive of {{ inventory_hostname }} was erased, but the server still answers after it was told to power off.
-      Power it off through its provider.
+      Every drive that {{ inventory_hostname }} showed was erased, but the server still answers after it was told to power off.
+      Power it off through its provider. {{ install_wipe_absent }}
     quiet: true
 
 - name: Say what was erased
   ansible.builtin.debug:
-    msg:
-      - "Every drive of {{ inventory_hostname }} was erased. The server was told to power off and no longer answers. Check at the provider that it is off."
+    msg: "{{ install_wipe_said | select | list }}"
+  vars:
+    install_wipe_said:
+      - >-
+        Every drive that {{ inventory_hostname }} showed was erased. The server was told to power off and no longer answers.
+        Check at the provider that it is off.
       - "Overwritten from start to end: {{ install_wipe_end.erased | join(', ') }}."
+      - "{{ install_wipe_absent }}"

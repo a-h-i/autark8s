@@ -135,6 +135,17 @@ def test_a_disk_the_host_file_does_not_name_is_a_target_and_said():
     assert f"the disk {DEV_B} isn't in the host file: it is erased too" in verdict["notes"]
 
 
+def test_the_installers_disks_are_compared_with_every_name_and_the_size_of_each_disk():
+    unnamed = node("/dev/sdc", "disk", size=7)
+    links = f"wwn-2 {DEV_B}\n{A} {DEV_A}\n{B} {DEV_B}\n{B}-part1 {DEV_B}1\n"
+    disks = {"blockdevices": [DISK_A, DISK_B, unnamed]}
+    assert wipe_guard(observed(**{"by-id": links, "lsblk": disks}), declared())["disks"] == [
+        {"id": A, "ids": [A], "size": 512 * GIB},
+        {"id": B, "ids": ["wwn-2", B], "size": 512 * GIB},
+        {"id": "/dev/sdc", "ids": [], "size": 7},
+    ]
+
+
 def test_a_disk_that_shows_no_size_is_said_to_fail_the_wipe():
     empty, reader = node("/dev/sdc", "disk", size=0), node(DEV_B, "disk", size=0)
     verdict = wipe_guard(observed(lsblk={"blockdevices": [DISK_A, reader, empty]}), declared())
@@ -157,7 +168,9 @@ def test_a_host_with_a_dead_system_drive_can_be_wiped():
     verdict = wipe_guard(observed(**alive), declared())
     assert verdict["ok"], verdict["errors"]
     assert [t["id"] for t in verdict["targets"]] == [B]
-    assert f"the drive {A} isn't on the server: the others are erased, and the wipe then fails" in verdict["notes"]
+    assert any(
+        f"the host file names the drive {A}, and the server doesn't show it" in note for note in verdict["notes"]
+    )
 
 
 def test_only_what_no_luks_volume_holds_is_named_as_unencrypted():

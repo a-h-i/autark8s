@@ -71,7 +71,8 @@ var playVerbs = []playVerb{
 		long: "Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and tells it to power off. Nothing is installed. **Nothing on the drives can be recovered.**\n\n" +
 			"**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.\n\n" +
 			"Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key isn't the host's. " +
-			"A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.",
+			"A host with a drive that could not be erased, or that the installer doesn't show, stays on, and the command fails and names the drive. " +
+			"A drive that only the host file names is a warning.",
 		example: "  autark8s host wipe host-1\n  autark8s host wipe host-1 host-2 --apply",
 	},
 }
