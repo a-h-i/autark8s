@@ -61,4 +61,16 @@ func TestDNSUseIsWhatEachClusterWritesAndWhatHoldsEachZone(t *testing.T) {
 	if !reflect.DeepEqual(use.Zones, zones) {
 		t.Errorf("zones:\n%+v\nwant\n%+v", use.Zones, zones)
 	}
+
+	manual := `dns: { infra: { zone: infra.example.com },
+providers: { main: { driver: rfc2136, credentials: dns/main.sops.yaml } },
+zones: { example.com: { provider: main }, infra.example.com: { provider: main, parent: example.com } } }
+`
+	if use, err = Open(withClusters(t, manual, "")).DNSUse(); err != nil {
+		t.Fatal(err)
+	}
+	domain := ZoneUse{Name: "infra.example.com", Provider: "main", Parent: "example.com", Domain: true}
+	if !reflect.DeepEqual(use.Zones[0], domain) {
+		t.Errorf("the domain:\n%+v\nwant\n%+v", use.Zones[0], domain)
+	}
 }

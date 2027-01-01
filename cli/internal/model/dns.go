@@ -140,11 +140,15 @@ func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
 	}
 	var uses []string
 	for _, name := range clusters {
-		c, err := p.clusterUse(dns, name)
+		c, err := p.Cluster(name)
 		if err != nil {
 			return nil, err
 		}
-		if slices.Contains(c.AppZones, zone) {
+		stated, err := c.Read("dns")
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(stated.DNS.AppZones, zone) {
 			shown := topology.Printable(name)
 			uses = append(uses, fmt.Sprintf("%s names it in dns.app_zones: `autark8s cluster dns remove %s %s`", shown, shown, zone))
 		}

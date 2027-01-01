@@ -6,10 +6,13 @@ package cmd
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
@@ -67,12 +70,12 @@ ci       eu.example.org          app    gcp       kubernetes/ci/controllers/dns-
 prod     prod.infra.example.com  infra  main      kubernetes/prod/controllers/dns-main.sops.yaml (missing)  -
 prod     apps.example.com        app    main      kubernetes/prod/controllers/dns-main.sops.yaml (missing)  -
 `},
-		{[]string{"cluster", "dns", "writer", "list"}, `CLUSTER  PROVIDER  WRITER FILE                                                PRINCIPAL                           COVERS
+		{[]string{"cluster", "dns", "writer", "list"}, `CLUSTER  PROVIDER  WRITER FILE                                                PRINCIPAL                           WRITES
 ci       main      present                                                    autark8s-ci                         ci.infra.example.com, apps.example.com
 ci       gcp       present                                                    ci@example.iam.gserviceaccount.com  eu.example.org
 prod     main      missing (run ` + "`autark8s cluster dns writer add prod main`" + `)  -                                   prod.infra.example.com, apps.example.com
 `},
-		{[]string{"cluster", "dns", "writer", "list", "prod"}, `CLUSTER  PROVIDER  WRITER FILE                                                PRINCIPAL  COVERS
+		{[]string{"cluster", "dns", "writer", "list", "prod"}, `CLUSTER  PROVIDER  WRITER FILE                                                PRINCIPAL  WRITES
 prod     main      missing (run ` + "`autark8s cluster dns writer add prod main`" + `)  -          prod.infra.example.com, apps.example.com
 `},
 	} {
@@ -118,15 +121,56 @@ func TestDNSListsOfNothingNameWhatAddsTheFirst(t *testing.T) {
 	want(list("cluster", "dns", "writer", "list", "ci"), "ci writes no DNS zone: add one with `autark8s cluster dns add ci <zone>`")
 }
 
-func TestClusterDNSListSaysWhichClusterFileItLeftOut(t *testing.T) {
+func TestDNSListsFailOnAClusterFileTheyLeaveOut(t *testing.T) {
 	root := listProject(t)
 	writeFile(t, filepath.Join(root, "topology", "clusters", "old.yaml"), "name: other\n")
-	out, err := run(t, "--project", root, "cluster", "dns", "list")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	for args, row := range map[string]string{
+		"dns provider list":       "dns/main.sops.yaml",
+		"dns zone list":           "apps.example.com",
+		"cluster dns list":        "prod.infra.example.com",
+		"cluster dns writer list": "prod.infra.example.com",
+	} {
+		out, err := run(t, append([]string{"--project", root}, strings.Fields(args)...)...)
+		if err == nil || !strings.Contains(err.Error(), "broken clusters") {
+			t.Errorf("%s: got %v", args, err)
+		}
+		contains(t, out, row, "\nBroken clusters:\ntopology/clusters/old.yaml: name is other")
 	}
-	contains(t, out, "ci.infra.example.com", "prod.infra.example.com", "\nBroken clusters:\ntopology/clusters/old.yaml: name is other")
 	if _, err := run(t, "--project", root, "cluster", "dns", "list", "gone"); err == nil {
 		t.Error("an unknown cluster was accepted")
+	}
+}
+
+func TestDNSProviderListTellsTheDriverNotToInstall(t *testing.T) {
+	root := listProject(t)
+	seen := filepath.Join(t.TempDir(), "seen")
+	bin := t.TempDir()
+	// A stand-in for a mise shim, under the name of the driver that is not installed.
+	tooltest.WriteProgram(t, filepath.Join(bin, "autark8s-dns-absent"), "#!/bin/sh\necho \"$MISE_AUTO_INSTALL\" > '"+seen+"'\nexit 1\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("MISE_AUTO_INSTALL", "true")
+
+	if out, err := run(t, "--project", root, "dns", "provider", "list"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got, err := os.ReadFile(seen)
+	if err != nil || string(got) != "false\n" {
+		t.Errorf("the driver saw MISE_AUTO_INSTALL=%q, %v", got, err)
+	}
+	if after := os.Getenv("MISE_AUTO_INSTALL"); after != "true" {
+		t.Errorf("the process is left with MISE_AUTO_INSTALL=%q", after)
+	}
+}
+
+func TestDNSZoneRemoveOpensNoWriterFile(t *testing.T) {
+	root := listProject(t)
+	writer := filepath.Join(root, "kubernetes", "prod", "controllers", "dns-main.sops.yaml")
+	// A folder in the file's place can't be read, by any user.
+	if err := os.MkdirAll(writer, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := run(t, "--project", root, "dns", "zone", "remove", "apps.example.com")
+	if err == nil || !strings.Contains(err.Error(), "dns.zones.apps.example.com is used") {
+		t.Errorf("got %v", err)
 	}
 }

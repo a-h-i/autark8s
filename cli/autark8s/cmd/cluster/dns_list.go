@@ -35,14 +35,15 @@ func writerListCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list [cluster]",
 		Short: "Show the DNS writers of each cluster",
-		Long: "Shows, for every cluster or one cluster, each provider it writes a zone at: whether the writer's file is there, the identity that `dns.writers` states and the zones the writer covers. " +
+		Long: "Shows, for every cluster or one cluster, each provider it writes a zone at: whether the writer's file is there, the identity that `dns.writers` states and the zones the cluster writes with it. " +
+			"With a driver that can't make zones, the writer holds rights on the whole domain. " +
 			"For a missing file it names the command that makes it. A writer that is left at a provider where the cluster writes no zone is listed too. " +
 			"It reads the project's files, decrypts nothing, reaches no provider and changes nothing.",
 		Example:           "  autark8s cluster dns writer list\n  autark8s cluster dns writer list ci",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return listDNS(cmd, args, []string{"CLUSTER", "PROVIDER", "WRITER FILE", "PRINCIPAL", "COVERS"}, writerRows)
+			return listDNS(cmd, args, []string{"CLUSTER", "PROVIDER", "WRITER FILE", "PRINCIPAL", "WRITES"}, writerRows)
 		},
 	}
 }
@@ -79,8 +80,7 @@ func listDNS(cmd *cobra.Command, args, header []string, rowsOf func(model.Cluste
 	for _, line := range empty {
 		fmt.Fprintln(out, line)
 	}
-	report.Broken(out, use.Broken)
-	return nil
+	return report.Broken(out, use.Broken)
 }
 
 // noDNS says the cluster writes no zone, and names the command that adds its first.

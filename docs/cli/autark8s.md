@@ -669,7 +669,7 @@ Show the DNS writers of each cluster
 
 **Synopsis**
 
-Shows, for every cluster or one cluster, each provider it writes a zone at: whether the writer's file is there, the identity that `dns.writers` states and the zones the writer covers. For a missing file it names the command that makes it. A writer that is left at a provider where the cluster writes no zone is listed too. It reads the project's files, decrypts nothing, reaches no provider and changes nothing.
+Shows, for every cluster or one cluster, each provider it writes a zone at: whether the writer's file is there, the identity that `dns.writers` states and the zones the cluster writes with it. With a driver that can't make zones, the writer holds rights on the whole domain. For a missing file it names the command that makes it. A writer that is left at a provider where the cluster writes no zone is listed too. It reads the project's files, decrypts nothing, reaches no provider and changes nothing.
 
 ```text
 autark8s cluster dns writer list [cluster] [flags]

@@ -35,11 +35,20 @@ Scenario: which zones a cluster writes
 Scenario: which writer a cluster still lacks
   Given "prod" has no writer file for "main"
   When the adopter runs `autark8s cluster dns writer list`
-  Then each cluster shows, per provider, whether the writer file is there, the identity and the zones it covers,
+  Then each cluster shows, per provider, whether the writer file is there, the identity and the zones the cluster writes with it,
     and "prod" shows the `autark8s cluster dns writer add prod main` command that makes the missing one
 ```
 
 **For the adopter:** they can finish a cluster's DNS by copying one command.
+
+```text
+Scenario: a cluster file is broken
+  Given the file of one cluster says another name
+  When the adopter runs one of the four commands without naming a cluster
+  Then the rest is listed, then the broken cluster, and the command fails
+```
+
+**For the adopter:** a script never takes a partial answer for the whole one.
 
 ```text
 Scenario: nothing is there yet

@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,8 +59,7 @@ func zoneListCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			listZones(cmd, use)
-			return nil
+			return listZones(cmd, use)
 		},
 	}
 }
@@ -82,8 +82,7 @@ func listProviders(cmd *cobra.Command, use model.DNSUse) error {
 	out := cmd.OutOrStdout()
 	if len(use.DNS.Providers) == 0 {
 		fmt.Fprintln(out, "the project has no DNS provider: "+addFirstProvider)
-		report.Broken(out, use.Broken)
-		return nil
+		return report.Broken(out, use.Broken)
 	}
 	capabilities, err := capabilities(cmd, use.DNS.Providers)
 	if err != nil {
@@ -103,8 +102,7 @@ func listProviders(cmd *cobra.Command, use model.DNSUse) error {
 		rows = append(rows, []string{name, p.Driver, capabilities[name], infra, p.Credentials, strconv.Itoa(zones[name])})
 	}
 	report.Table(out, []string{"NAME", "DRIVER", "CAPS", "INFRA", "CREDENTIALS", "ZONES"}, rows)
-	report.Broken(out, use.Broken)
-	return nil
+	return report.Broken(out, use.Broken)
 }
 
 // capabilities asks each installed driver what it can do. A driver that can't be asked has no entry, and a warning says why.
@@ -115,8 +113,11 @@ func capabilities(cmd *cobra.Command, providers map[string]project.DNSProvider) 
 		fmt.Fprintf(warnings, "warning: no driver was asked what it can do: %v\n", err)
 		return nil, cmd.Context().Err()
 	}
-	// A mise shim would otherwise install the driver it stands for.
-	env = env.With("MISE_AUTO_INSTALL", "false")
+	restore, err := withoutAutoInstall()
+	if err != nil {
+		return nil, err
+	}
+	defer restore()
 	said := map[string]string{}
 	for _, name := range sorted(providers) {
 		driver, err := dns.Open(cmd.Context(), env, name, providers[name])
@@ -132,7 +133,21 @@ func capabilities(cmd *cobra.Command, providers map[string]project.DNSProvider) 
 	return said, nil
 }
 
-func listZones(cmd *cobra.Command, use model.DNSUse) {
+// withoutAutoInstall keeps a mise shim from installing the driver it stands for. A driver inherits this process's environment.
+func withoutAutoInstall() (restore func(), err error) {
+	const variable = "MISE_AUTO_INSTALL"
+	was, set := os.LookupEnv(variable)
+	restore = func() {
+		if set {
+			_ = os.Setenv(variable, was)
+		} else {
+			_ = os.Unsetenv(variable)
+		}
+	}
+	return restore, os.Setenv(variable, "false")
+}
+
+func listZones(cmd *cobra.Command, use model.DNSUse) error {
 	out := cmd.OutOrStdout()
 	switch {
 	case len(use.Zones) > 0:
@@ -146,7 +161,7 @@ func listZones(cmd *cobra.Command, use model.DNSUse) {
 	default:
 		fmt.Fprintln(out, "the project has no DNS zone: add one with `autark8s dns zone add <zone> --provider <name>`")
 	}
-	report.Broken(out, use.Broken)
+	return report.Broken(out, use.Broken)
 }
 
 // usedBy says what uses the zone, for a person.

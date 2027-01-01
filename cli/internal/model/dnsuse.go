@@ -5,6 +5,7 @@
 package model
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"slices"
@@ -149,7 +150,8 @@ func zonesUse(dns project.DNS, clusters []ClusterUse) []ZoneUse {
 			Domain: name == dns.Infra.Zone, DomainParent: name == dns.Infra.Parent, Children: childZones(dns, name),
 		}
 		if zone.Domain {
-			zone.Provider, zone.Parent = dns.Infra.Provider, dns.Infra.Parent
+			zone.Provider = cmp.Or(dns.Infra.Provider, zone.Provider)
+			zone.Parent = cmp.Or(dns.Infra.Parent, zone.Parent)
 		}
 		for _, c := range clusters {
 			if slices.Contains(c.AppZones, name) {

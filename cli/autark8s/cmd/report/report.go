@@ -125,9 +125,11 @@ func Table(w io.Writer, header []string, rows [][]string) {
 	_ = t.Flush()
 }
 
-// Broken prints why clusters were left out of a list, if any were.
-func Broken(w io.Writer, broken []error) {
-	if len(broken) > 0 {
-		fmt.Fprintf(w, "\nBroken clusters:\n%v\n", errors.Join(broken...))
+// Broken prints why clusters were left out of a list, and then fails, if any were.
+func Broken(w io.Writer, broken []error) error {
+	if len(broken) == 0 {
+		return nil
 	}
+	fmt.Fprintf(w, "\nBroken clusters:\n%v\n", errors.Join(broken...))
+	return errors.New("the list leaves out the broken clusters above")
 }
