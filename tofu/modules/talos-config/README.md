@@ -73,7 +73,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
   - `user_namespaces` checks a cluster with the field on one pool: every worker allows user namespaces, only that pool's have the containerd handler, and the control plane has neither. `render` checks that without the field no node has either, in a pool called `runners` too.
   - All run in `autark8s check`, as the `tofu-test` check.
 - **`tests/talos/validate.sh`,** as the `talos-validate` check:
-  - renders every cluster's real configs (`topology/clusters/*.yaml`) through `tofu/tests/render`, from a throwaway bundle per cluster;
+  - renders every cluster's real configs (`fixture-projects/forgejo/topology/clusters/*.yaml`) through `tofu/tests/render`, from a throwaway bundle per cluster;
   - runs `talosctl validate --mode metal --strict` on each;
   - checks that the OS CA, the Kubernetes CA and the secretbox key in the control-plane config are the bundle's;
   - runs kube-apiserver offline in a container (podman or docker) on every control-plane config with a JWT authenticator, to check it compiles the authentication config; without either tool it says it skipped this, and passes;
