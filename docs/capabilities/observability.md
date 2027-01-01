@@ -171,7 +171,7 @@ The ingest accepts one user per tenant, with the password that tenant's Alloy se
 
 ### The clusters
 
-Every other cluster sends with a credential, `controllers/alloy/alloy-ingest.sops.yaml` in its folder. `autark8s observability set`, `cluster add`, `cluster signal add` and `cluster sync` make it when it is missing or empty:
+Every other cluster sends with a credential, `controllers/alloy/alloy-ingest.sops.yaml` in its folder. `autark8s observability set`, `cluster add` and `cluster sync` make it when it is missing or empty:
 
 ```sh
 autark8s cluster sync <cluster>
@@ -188,7 +188,7 @@ autark8s cluster sync <cluster>
 
 - **`autark8s check` fails** on a cluster that sends to the project's own ingest and has no password.
 - **No cluster is named `hosts` or `clusters`,** two of the [reserved names](../project/topology.md): the one is the user of all hosts, the other every cluster in `autark8s observability retention`.
-- **What it sends** is what its topology file lists in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends). `autark8s cluster add` writes `metrics`, `logs` and `audit`; add `traces` for a cluster whose apps send them, with `autark8s cluster signal add <cluster> traces`. `autark8s cluster signal remove` takes a signal out, and `autark8s cluster signal list` shows what each cluster sends, or why it sends nothing.
+- **What it sends** is what its topology file lists in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends). `autark8s cluster add` writes `metrics`, `logs` and `audit`; add `traces` for a cluster whose apps send them, with `autark8s cluster signal add <cluster> traces`. `autark8s cluster signal remove` takes a signal out. Both change the topology file alone: run `autark8s cluster sync <cluster> --files-only` after them, then commit and push. `autark8s cluster signal list` shows what each cluster sends, or why it sends nothing.
 - **Without its last signal** a cluster runs no Alloy, its alert rules are no longer synced, and it is no tenant any more. On the ingest's own cluster that goes for the hosts' alert rules too.
 - **An addition of the cluster's own,** such as a `metrics-drop.alloy`, goes in its `controllers/kustomization.yaml` and applies over what sync writes. Take it out before you take the cluster's Alloy away, and a `traces-drop.alloy` before you remove `traces`: the commands stop and name it. They see a traces filter in a file of the cluster's own; `autark8s check` finds the rest, such as one in a patch.
 - **A cluster with a writer of its own** lists the platform's Alloy itself, `../../autark8s/controllers/alloy` and its components, in `controllers/kustomization.yaml`. Sync then writes none for it, and says so.

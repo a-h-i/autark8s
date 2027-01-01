@@ -233,8 +233,8 @@
 #     waits     after `observability set --url`, the sync names the credential the cluster lacks, and the cluster stays Ready without Alloy
 #     host-sends  host configure refuses the ingest without the hosts' password, and once it is made the host's Alloy runs with the address
 #     runs      once the credential's file is made, a sync gives the cluster an Alloy with the ingest and the credential
-#     fewer     after `cluster signal remove` of one signal, the Alloy on each node runs without it, and with the others
-#     none      after `cluster signal remove` of the last ones, Flux takes Alloy off the cluster and every layer is Ready
+#     fewer     after `cluster signal remove` of one signal and a sync, the Alloy on each node runs without it, and with the others
+#     none      after `cluster signal remove` of the last ones and a sync, Flux takes Alloy off the cluster and every layer is Ready
 #     host-stops  after `observability unset` and host configure, the host's Alloy is off and its VMs ran on
 #   full      brings up init's project with what a real one has (tests/e2e/full.sh): a public address, a data disk, a DNS writer, the shared Gateway
 #             and certificates of the namespace's ACME service. It runs the steps and judgements of cluster, then makes the cluster the project's ingest,

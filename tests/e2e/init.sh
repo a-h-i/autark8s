@@ -242,6 +242,7 @@ e2e_alloy_collects() {
 e2e_judge_fewer() {
   e2e_wait 120 e2e_alloy_collects metrics logs audit || e2e_fail fewer "Alloy does not collect the three signals before one is taken out"
   e2e_adopter autark8s cluster signal remove small audit --apply
+  e2e_adopter autark8s cluster sync small --files-only
   if ! e2e_broken init:fewer; then
     e2e_push "Stop sending the audit log"
   fi
@@ -255,6 +256,7 @@ e2e_judge_fewer() {
 # None: once the last signals are taken out by command, Flux takes Alloy off the cluster, and every layer is Ready.
 e2e_judge_none() {
   e2e_adopter autark8s cluster signal remove small metrics logs --apply
+  e2e_adopter autark8s cluster sync small --files-only
   yq -o json .telemetry "$E2E_PROJECT/topology/clusters/small.yaml" | jq -e '. == {"signals": []}' || e2e_fail none "the list of signals is not empty"
   [[ -f $E2E_PROJECT/$E2E_INGEST_FILE ]] || e2e_fail none "the credential's file is gone"
   if ! e2e_broken init:none; then

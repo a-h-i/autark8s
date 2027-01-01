@@ -104,19 +104,32 @@ telemetry:
 | `audit`   | The Kubernetes audit log                                      |
 | `traces`  | The OpenTelemetry traces your apps send to their node's Alloy |
 
-Change it by command, which writes the list and the cluster's files that follow, and shows both before it asks:
+Change it by command, which shows the change of the list, asks, and writes this file alone:
 
 ```sh
 autark8s cluster signal add <cluster> traces
 autark8s cluster signal remove <cluster> audit
+```
+
+Then write the cluster's files that follow, and commit and push them together with the topology file:
+
+```sh
+autark8s cluster sync <cluster> --files-only
+```
+
+See what each cluster's list states, or why a cluster sends nothing:
+
+```sh
 autark8s cluster signal list
 ```
+
+- **Until the sync** the cluster sends what it sent before, also when you push the topology file alone. `autark8s check` fails then and names the sync. `cluster signal list` shows what is stated already.
 
 - **`autark8s cluster add`** writes `[metrics, logs, audit]`.
 - **Without the key** a cluster sends nothing and runs no Alloy. In a project with an ingest, `autark8s cluster sync` and `autark8s observability set` name such a cluster.
 - **`signals: []`** does the same, and says that you mean it: no command names the cluster as one that states none. It is what is left when you remove the last signal.
 - **In a project with no ingest** the list changes nothing.
-- **After an edit by hand,** run `autark8s cluster sync <cluster>`. It does the same.
+- **An edit by hand** is the same: run the sync after it.
 - **The command writes the topology file anew:** its settings stay as they are, and its comments and layout may change.
 
 ### `telemetry.retention`: how long a cluster's signals are kept
