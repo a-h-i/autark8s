@@ -9,11 +9,11 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 
 A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, its few limits and how it is recorded.
 
-| Scope   | `scripts/board work renovate <scope>` gives                                           | The run does                   |
-| ------- | ------------------------------------------------------------------------------------- | ------------------------------ |
-| `bumps` | Renovate's open pull requests, without the held ones; those that wait under `waiting` | steps 1 to 7                   |
-| `lines` | The release branches                                                                  | step 1's dashboard, and step 8 |
-| `open`  | The round's own open pull requests and issues, and what waits                         | what closes each               |
+| Scope   | `scripts/board work renovate <scope>` gives                                                       | The run does                   |
+| ------- | ------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `bumps` | Renovate's open pull requests, without the held ones; those that wait for someone under `waiting` | steps 1 to 7                   |
+| `lines` | The release branches                                                                              | step 1's dashboard, and step 8 |
+| `open`  | The round's own open pull requests and issues, and what waits                                     | what closes each               |
 
 ## Rules
 
@@ -36,7 +36,7 @@ scripts/comments <n>
 gh pr view <n> --json statusCheckRollup
 ```
 
-`waiting` gives the ones the last runs left waiting, and on what. Check that first: a rebase may have finished, or the maintainer may have acted.
+One with a `since` is what an earlier run left to this one, and `on` says for what. `waiting` gives the ones that wait for someone, and for what: check first whether they acted.
 
 The dashboard holds the updates that have no pull request, so read it too, and decide on each by your own judgement:
 
@@ -64,12 +64,12 @@ The tick starts the `renovate` workflow (`.github/workflows/renovate.yaml`). Wai
 2. **Where the repo uses it:** search for the name and the old version. Sort it as CI-only or runtime, and name the published parts it reaches, if any.
 3. **What upstream says:** read the release notes and list what they break, as [One change](../../../docs/contributing/changes.md#one-change) says of a version bump. Note migrations and CVEs fixed too.
 4. **The checks:** green, red or pending. For red, first compare the branch's base with `origin/main`, then read the failing job's log:
-   - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it with its `rebase-branch` box (step 1), and mark the pull request **wait** until the next round.
+   - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it with its `rebase-branch` box (step 1), and mark the pull request **wait**.
    - **It fails again on the current base:** stop the run (`--stopped` when it is recorded), and file an issue for the flaky check as step 6 says.
    - Never re-run jobs on an old base.
    - **Otherwise** the bump caused it: find the cause.
 
-Then one verdict each:
+Then one verdict each, commented on the pull request with the head commit it read (`gh pr view <n> --json headRefOid`) and the versions.
 
 | Verdict   | When                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,15 @@ Then one verdict each:
 | **fix**   | checks red, or upstream needs a change the repo can make on the branch, or other places need to be updated in sync that renovate missed or split across PRs |
 | **prove** | runtime, checks green, nothing breaking upstream, no proof yet: do step 4, then **merge**                                                                   |
 | **hold**  | major, breaking, a migration an adopter must run, or a fix larger than the bump                                                                             |
-| **wait**  | checks pending, or another pull request must land first: say which                                                                                          |
+| **wait**  | checks pending, a rebase, a proof that could not run, or another pull request must land first: say which, and record it as step 9 says                      |
+
+**When the head is no longer the one an earlier verdict or proof names,** compare the two:
+
+```sh
+git fetch origin main <old> <new> && git range-diff origin/main <old> <new>
+```
+
+When no version changed, the notes and the proof still hold: read what the comparison shows, and comment the verdict again with the new head. When one did, assess it, and prove it, from the start.
 
 ## 3. Fix
 
@@ -92,15 +100,21 @@ Then assess the pull request again from its checks. A pull request the round com
 
 ## 4. Prove a runtime bump
 
-Run the proof `docs/contributing/live-proofs.md` names for what the dependency reaches: the host VM tests for host packages, a cluster on the dev platform for images, charts, Talos and Kubernetes, a throwaway project for the CLI. A Talos or TopoLVM bump runs `tests/e2e/run volumes`, not only `cluster`, because the `cluster` stage has no data disk. Comment the command and its result on the pull request.
+Run the proof `docs/contributing/live-proofs.md` names for what the dependency reaches: the host VM tests for host packages, a cluster on the dev platform for images, charts, Talos and Kubernetes, a throwaway project for the CLI. A Talos or TopoLVM bump runs `tests/e2e/run volumes`, not only `cluster`, because the `cluster` stage has no data disk. Comment the command, the commit it ran on and its result on the pull request.
 
-When no machine can run it, comment why and what would, and treat it as proven by its checks alone; the report says so.
+When no machine can run it, comment why and what would. Then:
+
+- **Renovate's Kubernetes patch** (the `kubernetes` group in `renovate.json`, which skips the 3-day wait) never merges without a cluster run that passed. Mark it **wait**: the next run tries again. Only a run that fails because of the patch itself makes it a **fix** or a **hold**.
+- **Any other bump** is treated as proven by its checks alone; the report says so.
 
 ## 5. Merge
 
-Only a pull request whose verdict is **merge**, as `docs/contributing/merging.md` says. A pending required check counts as a failing one.
+Only a pull request whose verdict is **merge**, as `docs/contributing/merging.md` says, with the commit its verdict names as `--match-head-commit`. A pending required check counts as a failing one.
 
-When GitHub refuses a merge, also read the branch's rules (`gh api repos/a-h-i/autark8s/rules/branches/main`). Mark it **wait**, with that reason, or "reason not found" and what was checked.
+- **Never turn on auto merge for a branch of Renovate's.** It stays on when Renovate force-pushes, and merges versions nobody read. Wait for the checks in the run, or mark it **wait**.
+- **When GitHub refuses because the head moved,** go back to step 2.
+
+When GitHub refuses for another reason, also read the branch's rules (`gh api repos/a-h-i/autark8s/rules/branches/main`). Mark it **wait**, with that reason, or "reason not found" and what was checked.
 
 ## 6. Hold
 
@@ -167,10 +181,11 @@ Comment and record as `.agents/review-boards/scopes.md` ("The record") says. The
 
 - `merged`, with the dependency and its versions;
 - `ready for the maintainer`, with the proof run or why there is none. Name it with `--waiting` too;
+- `waits`, and on what. Name it with `--next-run '<n>=<on what, and why>'` when a later run can settle it: a proof, checks, a rebase. Use `--waiting` when only a person can, as that starts no run;
 - `held`, with its issue;
 - `backport/vX.Y`, or `backport by hand`;
 - `into release/vX.Y`, for one the run opened into a line;
 - `left out`, with the dependency, the line and why, and for each update left unticked under Pending Approval, why;
 - `skipped`, for each one `work` lists under `held`: it carries `DO NOT MERGE`.
 
-`--read` names the pull requests or the lines the run went through.
+`--read` names the pull requests or the lines the run went through. When `record` prints that one has waited two nights or more, tell the maintainer in the home chat, with the reason.

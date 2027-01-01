@@ -36,9 +36,11 @@ Only the first is held by GitHub. The others are held by whoever merges, and by 
 - **A pull request is squash-merged,** with its title as the commit's subject and the first lines of its description as the body. The branch's commits don't land, so the description is what `git log` keeps.
 
   ```sh
-  gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
+  gh pr merge <n> --squash --match-head-commit <sha> --subject "<title> (#<n>)" --body-file <first lines of its description>
   ```
 
+- **`<sha>` is the commit that was reviewed, or that the verdict names.** GitHub then refuses a head that moved since, which nobody has read.
+- **Auto merge does not hold to that commit.** It stays on when someone with write access, or Renovate's App, pushes to the branch, and merges what they pushed. Turn it on only for a branch nobody else pushes to, and off before pushing to it again.
 - **When GitHub refuses a merge, record its reason as found,** not a guess: `gh pr view <n> --json mergeStateStatus,mergeable,reviewDecision`.
 
 ## Holding and reverting
