@@ -1,0 +1,7 @@
+component: Fixed
+kind: cluster
+body: |-
+  `AlloyComponentUnhealthy` fired for `alloy-rules` with an empty node in its text, and linked a procedure that restarts a node's Alloy. It now fires for a node's Alloy only, and the new `AlloyRulesComponentUnhealthy` tells of `alloy-rules` and names the command that shows which part is unhealthy.
+custom:
+  Title: |-
+    An unhealthy `alloy-rules` gets an alert of its own.

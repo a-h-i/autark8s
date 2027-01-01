@@ -43,7 +43,8 @@ spec:
             summary: Alloy rejected its latest config and runs on the previous one.
             description: "Alloy on {{ $labels.node }} failed to load its config."
         - alert: AlloyComponentUnhealthy
-          expr: alloy_component_controller_running_components{health_type="unhealthy"} > 0
+          # A node's Alloy labels its own metrics with the node; alloy-rules, a Deployment, has none.
+          expr: alloy_component_controller_running_components{health_type="unhealthy", node!=""} > 0
           for: 10m
           labels:
             severity: warning
@@ -51,6 +52,14 @@ spec:
             summary: Part of Alloy's pipeline is unhealthy, so some signal may be missing.
             description: "Alloy on {{ $labels.node }} has {{ $value }} unhealthy component(s)."
             runbook_url: https://autark8s.org/docs/latest/procedures/restore-alloy-monitor-scraping/
+        - alert: AlloyRulesComponentUnhealthy
+          expr: alloy_component_controller_running_components{health_type="unhealthy", node=""} > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Part of alloy-rules is unhealthy, so rules in Mimir or Loki may be stale.
+            description: "alloy-rules, which writes the cluster's rules to Mimir and Loki, has {{ $value }} unhealthy component(s). `kubectl -n alloy logs deploy/alloy-rules` names them."
         - alert: AlloyRuleSyncFailing
           # The periodic resync rewrites every rule, so only failures that keep coming leave rules stale.
           expr: sum by (component_id) (increase(mimir_rules_events_failed_total[15m]) or increase(loki_rules_events_failed_total[15m])) > 0
