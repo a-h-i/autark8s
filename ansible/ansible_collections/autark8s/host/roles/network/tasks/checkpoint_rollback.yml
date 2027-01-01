@@ -1,0 +1,17 @@
+---
+# For a rescue: asks NetworkManager to go back to the checkpoint of checkpoint_create.yml, and fails with what failed.
+- name: Roll back to the checkpoint
+  ansible.builtin.command: >-
+    busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
+    CheckpointRollback o {{ network_checkpoint }}
+  register: network_rollback
+  changed_when: true
+  failed_when: false
+
+- name: Fail after the rollback
+  ansible.builtin.fail:
+    msg: >-
+      Activation failed, and NetworkManager was asked to go back to the checkpoint
+      ({{ network_rollback.stdout | default('') }}{{ network_rollback.stderr | default('') }}).
+      Check the network with `nmcli connection show --active` on the host before running again.
+      What failed: {{ ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) }}

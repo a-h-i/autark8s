@@ -177,19 +177,33 @@ rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with d
   - **Not run:** real hardware, a mirrored system drive, and a host installed by Hetzner's `installimage`.
 - **There is no way back that works by itself.** Every entry gets the same line, GRUB changes entry only when a kernel doesn't load, and the rescue entry has no SSH server. That is why the host's own generator is asked first. The ways back by hand are in [host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md#the-way-back).
 
+### When the card is replaced
+
+A new card has a new MAC, so the initramfs gives no card the address. A person adds `rd.bootif=0` at a console or from a rescue system, which has the initramfs ignore the MAC. The rest needs no console ([the steps](../docs/troubleshooting/host-boot-and-unlock.md#after-a-replaced-card)):
+
+1. **The host answers after the unlock.** Its own profile names the old card, so it fits none. The initramfs's profile is still in `/run`, and `90-autark8s.conf` keeps NetworkManager from using it, by its origin. On a boot with `rd.bootif=0` alone, `autark8s-replaced-card.service` takes the origin `nm-initrd-generator` out of it before NetworkManager starts. SSH and the host's way out then work; the API ports, the nodes' way out and the vSwitch wait for the repair, as the firewall and the VLAN port go by the card's MAC and the saved profile.
+2. **`host pull` puts the new MAC in the host file.**
+3. **`host configure` repairs the profile, then the rest.** The `network` role finds the one saved profile with the host's address, puts the MAC in it and brings it up, inside a NetworkManager checkpoint: unless a new SSH session finds the uplink on it, with the address and the default route, NetworkManager is asked to go back to the initramfs's profile, and the run fails. Only then do the kernels' command lines lose `rd.bootif=0`, and the firewall gets the new card.
+
+- **The role does this only when the running kernel was started with `rd.bootif=0` and the uplink runs on a profile in `/run`,** or when its saved profile names another MAC. It stops before it changes the network when no saved profile has the address, when more than one has, or when the profile doesn't come up by itself at a boot.
+- **A run stopped at any point leaves a host that unlocks at the next boot and answers SSH,** and the next run finishes the repair. Stopped in VMs after the MAC, the switch, the end of the checkpoint, the command lines and the firewall's rule for the card. With a switch that wasn't confirmed, NetworkManager goes back to the initramfs's profile by itself when the checkpoint ends, after 80 seconds; in those runs it did.
+- **That holds while `rd.bootif=0` is in the boot entries.** Added at a console it counts for one boot, so a reboot before the command lines are changed needs the console again.
+- **The storage role writes the unit, and the install doesn't:** a host is configured before it holds anything, and a host without the unit needs one command more, in the initramfs.
+
 ### What it costs
 
-- **A replaced card ends the remote unlock,** as its MAC is new. That is accepted: the alternative is an initramfs that gives the host's address to whichever card is there.
+- **A replaced card ends the remote unlock until someone adds `rd.bootif=0`,** at a console or from a rescue system. That is accepted: the alternative is an initramfs that gives the host's address to whichever card is there.
 - **`BOOTIF` for a static address rests on NetworkManager's behaviour** ([research](research/networkmanager.md#in-the-initramfs)). dracut's manual describes it for a network boot. A later release could change it: the host VM test starts a host whose card has another name than at its install.
 
 ### Turned down
 
-| Option                                          | Why not                                                                                                                                                                                                             |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ifname=uplink0:<mac>` with `ip=…:uplink0:none` | It renames the card on every host in use. systemd matches the current MAC, so at each boot udev also tries to rename the VLAN on the card, and fails                                                                |
-| A `.link` file with `PermanentMACAddress=`      | The command line and every initramfs must agree, so a stop between the two leaves a host that can't be unlocked. It renames the card too. It is the one to use if a tool ever comes that can only take a saved name |
-| `ip=…:<mac>:none`                               | The host unlocks, but `systemd-network-generator` refuses the line and fails at every boot, which leaves the host `degraded`                                                                                        |
-| `ip=…:::none` alone                             | One card gets the address, and with two connected cards it can be the wrong one                                                                                                                                     |
+| Option                                                                           | Why not                                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ifname=uplink0:<mac>` with `ip=…:uplink0:none`                                  | It renames the card on every host in use. systemd matches the current MAC, so at each boot udev also tries to rename the VLAN on the card, and fails                                                                |
+| A `.link` file with `PermanentMACAddress=`                                       | The command line and every initramfs must agree, so a stop between the two leaves a host that can't be unlocked. It renames the card too. It is the one to use if a tool ever comes that can only take a saved name |
+| `ip=…:<mac>:none`                                                                | The host unlocks, but `systemd-network-generator` refuses the line and fails at every boot, which leaves the host `degraded`                                                                                        |
+| `ip=…:::none` alone                                                              | One card gets the address, and with two connected cards it can be the wrong one                                                                                                                                     |
+| No `allowed-connections` in `90-autark8s.conf`, so a replaced card needs no unit | Every normal boot then uses the initramfs's profile, without the saved one's IPv6 and DNS servers (tried in a VM)                                                                                                   |
 
 ## 8. When a host goes back to its provider
 
