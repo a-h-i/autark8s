@@ -56,6 +56,7 @@ And when the server takes changes again and I run sync again, then it lists 2, 4
 
 Given two new app zones, `shop.example.net` and `blog.example.net`, a new zone `eu.shop.example.net` below the first, and a new worker. When the provider refuses to make `shop.example.net`, then `eu.shop.example.net` is held, and `blog.example.net`, the files and the worker are made.
 
+- The machines do wait for an app zone above the cluster's own domain, since the API's name does not resolve before that zone is delegated.
 - An app zone is one line, though it is made in parts. Where a later part fails, the line says which were done: `made, but not delegated`.
 
 **Held by:** a command test.
