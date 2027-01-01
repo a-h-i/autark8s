@@ -5,3 +5,4 @@ plugins/modules/wipe_follow.py validate-modules:missing-gplv3-license # the repo
 roles/boot_loaders/files/boot-loaders-check.py shebang # the line makes the file a program on the host
 roles/boot_loaders/files/boot-loaders-repair.py shebang # the line makes the file a program on the host
 roles/nftables/templates/autark8s.nft.j2 shebang # the line makes the file the host installs a script for nft
+roles/host_updates/files/host-updates-check.py shebang # the line makes the file a program on the host

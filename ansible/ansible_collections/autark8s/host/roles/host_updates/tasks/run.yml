@@ -1,0 +1,14 @@
+---
+# Looks at once, on a host that has the check; `host configure` brings it.
+- name: Find the check of what the host is due for
+  ansible.builtin.stat:
+    path: /etc/systemd/system/autark8s-host-updates.service
+  register: host_updates_unit
+
+# A look that fails says so itself, and must not stop the run that just updated the host.
+- name: Look again what the host is due for
+  when: host_updates_unit.stat.exists and not ansible_check_mode
+  ansible.builtin.systemd_service:
+    name: autark8s-host-updates.service
+    state: started
+  failed_when: false
