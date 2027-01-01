@@ -53,17 +53,32 @@ func AwaitCancel(ctx context.Context) {
 	}
 }
 
+// Watch is told of each command as it starts, and ended how it ended: state is nil for one that could not start.
+type Watch func(name string, args []string) (ended func(state *os.ProcessState, err error))
+
+// run runs cmd with run, and tells w of it.
+func (w Watch) run(cmd *exec.Cmd, run func() error) error {
+	if w == nil {
+		return run()
+	}
+	ended := w(filepath.Base(cmd.Args[0]), cmd.Args[1:])
+	err := run()
+	ended(cmd.ProcessState, err)
+	return err
+}
+
 // Cmd is a tool's command: Running sees it run, and once it has failed, its context tells whether it was interrupted.
 type Cmd struct {
 	*exec.Cmd
 	// Name is what a person is told is waited for: never an argument that may hold a secret. Empty says nothing.
-	Name string
-	ctx  context.Context
+	Name  string
+	ctx   context.Context
+	watch Watch
 }
 
 // Attached is a tool that has the terminal's signals and ends by itself; after a signal it does not start.
 func Attached(name string, args ...string) Cmd {
-	cmd := Cmd{exec.CommandContext(process, name, args...), filepath.Base(name), process}
+	cmd := Cmd{exec.CommandContext(process, name, args...), filepath.Base(name), process, nil}
 	cmd.Cancel = func() error { return os.ErrProcessDone }
 	return cmd
 }
@@ -78,7 +93,7 @@ func (c Cmd) wait(run func() error) error {
 		i := slices.Index(running.names, c.Name)
 		running.names = slices.Delete(running.names, i, i+1)
 	}()
-	err := run()
+	err := c.watch.run(c.Cmd, run)
 	// exec.Cmd gives the context's error also for a tool that got its signal and still succeeded.
 	if err == c.ctx.Err() && c.ProcessState != nil && c.ProcessState.Success() {
 		return nil
@@ -109,11 +124,15 @@ type Env struct {
 	root, dir string
 	vars      []string
 	only      *[]string
+	watch     Watch
 }
 
 // For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when it has one and mise is on PATH.
-func For(root string) (Env, error) {
-	e := Env{root: root, dir: root, vars: os.Environ()}
+func For(root string) (Env, error) { return Watched(root, nil) }
+
+// Watched is For whose every command, the one that reads the environment included, watch is told of.
+func Watched(root string, watch Watch) (Env, error) {
+	e := Env{root: root, dir: root, vars: os.Environ(), watch: watch}
 	if !isFile(filepath.Join(root, "mise.toml")) {
 		return e, nil
 	}
@@ -126,6 +145,7 @@ func For(root string) (Env, error) {
 	}
 	var stdout, stderr bytes.Buffer
 	cmd := Attached(mise, "-C", root, "env", "--json")
+	cmd.watch = watch
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	var vars map[string]string
@@ -137,7 +157,7 @@ func For(root string) (Env, error) {
 	}
 	if err != nil {
 		if said := strings.TrimSpace(stderr.String()); said != "" {
-			return Env{}, fmt.Errorf("mise env in %s: %w\n%s", root, err, said)
+			return Env{}, fmt.Errorf("mise env in %s: %w", root, &Quoted{err.Error() + "\n" + said, err})
 		}
 		return Env{}, fmt.Errorf("mise env in %s: %w", root, err)
 	}
@@ -203,7 +223,7 @@ func (e Env) Path(name string) string {
 // Command is name with args, to run in the environment. Cancelling ctx leaves this command's tool to end by itself: Ctrl-C reaches it
 // from the terminal, and a second interrupt would make tofu quit without saving its state. A deadline on ctx kills the tool.
 func (e Env) Command(ctx context.Context, name string, args ...string) Cmd {
-	cmd := Cmd{exec.CommandContext(ctx, e.Path(name), args...), name, ctx}
+	cmd := Cmd{exec.CommandContext(ctx, e.Path(name), args...), name, ctx, e.watch}
 	cmd.Dir, cmd.Env = e.dir, e.Vars()
 	if e.only != nil {
 		cmd.Env = append([]string{}, *e.only...)
@@ -219,6 +239,9 @@ func (e Env) Command(ctx context.Context, name string, args ...string) Cmd {
 	}
 	return cmd
 }
+
+// Run runs a command that another package made, as it is; only what watches the environment is told of it.
+func (e Env) Run(cmd *exec.Cmd) error { return e.watch.run(cmd, cmd.Run) }
 
 // Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr. Cancelling ctx stops the tool with SIGTERM.
 func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -256,21 +279,21 @@ func output(ctx context.Context, cmd Cmd, stdin []byte) ([]byte, error) {
 			return nil, ctx.Err()
 		}
 		if text := strings.TrimSpace(stderr.String()); text != "" {
-			return nil, &outputError{name + ": " + text, err}
+			return nil, &Quoted{name + ": " + text, fmt.Errorf("%s: %w", name, err)}
 		}
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return stdout.Bytes(), nil
 }
 
-// outputError says what the tool wrote to stderr, and wraps how it ended.
-type outputError struct {
-	text string
-	err  error
+// Quoted is an error whose text holds what a tool printed or a decrypted file holds. It wraps the same error in words of ours alone.
+type Quoted struct {
+	Text string
+	Err  error
 }
 
-func (e *outputError) Error() string { return e.text }
-func (e *outputError) Unwrap() error { return e.err }
+func (e *Quoted) Error() string { return e.Text }
+func (e *Quoted) Unwrap() error { return e.Err }
 
 func isFile(path string) bool {
 	info, err := os.Stat(path)

@@ -58,7 +58,7 @@ func TestAStepIsDoneOnlyOnceItsCommandEndedWellAndIsVerified(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := &noted{fails: c.fails}
-			got := planOf(t, []Step{n.step("a"), n.step("b", "a")}).Execute(t.Context())
+			got := planOf(t, []Step{n.step("a"), n.step("b", "a")}).Execute(t.Context(), nil)
 			if !slices.Equal(got, c.want) {
 				t.Errorf("ended %v, want %v", got, c.want)
 			}
@@ -79,7 +79,7 @@ func TestStepsRunInTheOrderGivenWhereTheirNeedsAllowIt(t *testing.T) {
 	for i := range steps {
 		steps[i].Run = n.call(steps[i].ID)
 	}
-	if err := planOf(t, steps).Execute(t.Context()).Err(); err != nil {
+	if err := planOf(t, steps).Execute(t.Context(), nil).Err(); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"a", "b", "c", "d"}; !slices.Equal(n.calls, want) {
@@ -122,7 +122,7 @@ func TestNoStepStartsOnceTheRunIsCancelled(t *testing.T) {
 	n := &noted{}
 	a := n.step("a")
 	a.Verify = func(context.Context) error { cancel(); return nil }
-	got := planOf(t, []Step{a, n.step("b", "a")}).Execute(ctx)
+	got := planOf(t, []Step{a, n.step("b", "a")}).Execute(ctx, nil)
 	if want := (Results{{"a", Done, nil}, {"b", Held, context.Canceled}}); !slices.Equal(got, want) {
 		t.Errorf("ended %v, want %v", got, want)
 	}
@@ -144,11 +144,21 @@ func TestMiddlewareGoesAroundEveryPartOfEveryStep(t *testing.T) {
 		return s
 	}
 	plan := planOf(t, []Step{{ID: "a"}, {ID: "b", Run: n.call("run b")}}, around)
-	if err := errors.Join(plan.Preview(t.Context()), plan.Execute(t.Context()).Err()); err != nil {
+	if err := errors.Join(plan.Preview(t.Context()), plan.Execute(t.Context(), nil).Err()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"around a", "around b", "around a", "around a", "around a", "around b", "around b", "run b", "around b"}
 	if !slices.Equal(n.calls, want) {
 		t.Errorf("called %q, want %q", n.calls, want)
+	}
+}
+
+func TestEachStepIsToldAsItStartsAndAsItEnds(t *testing.T) {
+	n := &noted{fails: "run b"}
+	var told []Result
+	planOf(t, []Step{n.step("a"), n.step("b", "a"), n.step("c", "b")}).Execute(t.Context(), func(r Result) { told = append(told, r) })
+	want := []Result{{"a", Running, nil}, {"a", Done, nil}, {"b", Running, nil}, {"b", Failed, errBroken}, {"c", Held, nil}}
+	if !slices.Equal(told, want) {
+		t.Errorf("got %v, want %v", told, want)
 	}
 }

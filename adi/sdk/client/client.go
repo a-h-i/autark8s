@@ -26,7 +26,12 @@ import (
 )
 
 // Exec runs a driver's executable, once for each operation.
-func Exec(executable string) grpc.ClientConnInterface { return execConn{executable: executable} }
+func Exec(executable string) grpc.ClientConnInterface { return ExecBy((*exec.Cmd).Run, executable) }
+
+// ExecBy is Exec whose every process run runs, as (*exec.Cmd).Run does.
+func ExecBy(run func(*exec.Cmd) error, executable string) grpc.ClientConnInterface {
+	return execConn{run: run, executable: executable}
+}
 
 // Dial reaches a driver's gRPC Unix socket: a call started after the driver is seen to go waits for it, one already sent fails Unavailable.
 func Dial(socket string) (*grpc.ClientConn, error) {
@@ -82,6 +87,7 @@ func (noStreams) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.Ca
 // execConn carries the generated client's calls over the exec transport.
 type execConn struct {
 	noStreams
+	run        func(*exec.Cmd) error
 	executable string
 }
 
@@ -95,7 +101,7 @@ func (c execConn) Invoke(ctx context.Context, method string, request, reply any,
 	command := exec.CommandContext(ctx, c.executable, operation)
 	command.Stdin, command.Stdout, command.Stderr = bytes.NewReader(input), &stdout, &stderr
 	command.WaitDelay = time.Second
-	err = command.Run()
+	err = c.run(command)
 	if ctx.Err() != nil {
 		return sdk.AsError(ctx.Err())
 	}

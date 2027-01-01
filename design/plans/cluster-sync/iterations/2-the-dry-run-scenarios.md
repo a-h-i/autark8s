@@ -2,7 +2,7 @@
 
 Status: approved 2027-01-01, by the line lead under the mandate in [#2249](https://github.com/a-h-i/autark8s/issues/2249)
 
-Scenarios 1 to 5 are [built](../../../cluster-plans.md#the-list). 6 and 7, `--trace`, come in a pull request of their own.
+Built: [the list](../../../cluster-plans.md#the-list), and [the trace](../../../cluster-plans.md#the-trace).
 
 `cluster sync` shows one numbered list of what it will do, in the order it does it. The full output of OpenTofu and `talosctl` moves behind `--verbose`, and `--trace <file>` records the run.
 
@@ -41,7 +41,7 @@ upgrade ci to Kubernetes v1.37.4 and then make these changes? [y/N]
 4. **`--verbose` shows everything.** Given the same sync, when I add `--verbose`, then OpenTofu's whole plan, `talosctl`'s dry run, the name of each file and each DNS change come first, and the same list and question last.
 5. **A failure needs no second run.** Given an OpenTofu plan or a `talosctl` dry run that fails, when I run sync without `--verbose`, then I see what the tool said, and nothing is asked or changed.
 6. **`--trace` tells what happened.** Given a sync with `--trace sync.trace`, when it ends, fails or is killed, then the file has, in order and with times, what was read, the plan, how each step ended and why, and every command with its arguments, exit code and duration. Only I can read the file, and sync says that it names hosts, addresses and domains. A path that exists or can't be written is refused before anything is read.
-7. **A trace holds no secret.** Given a sync that decrypts files and uses DNS and state credentials, when I search its trace for any of those values, then none is there. It never has an environment, standard input or what a command printed, except the error that sync itself shows.
+7. **A trace holds no secret.** Given a sync that decrypts files and uses DNS and state credentials, when I search its trace for any of those values, then none is there. It never has an environment, standard input or what a command printed, except the error that sync itself shows, without what it quotes from a tool.
 
 ## What stays as it is
 

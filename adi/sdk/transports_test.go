@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -474,5 +475,26 @@ func TestACallThatIsStoppedCanBeTriedAgain(t *testing.T) {
 	var failure *sdk.Error
 	if !errors.As(err, &failure) || failure.Code != sdk.Unavailable || !failure.Retryable {
 		t.Errorf("got %v, want a retryable unavailable", err)
+	}
+}
+
+func TestExecByRunsEachProcessOfTheDriver(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "driver")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\ncat >/dev/null\necho '{\"code\":\"conflict\",\"message\":\"why\"}'\nexit 3\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	run := func(command *exec.Cmd) error {
+		err := command.Run()
+		ran = append(ran, strings.Join(command.Args, " ")+": "+command.ProcessState.String())
+		return err
+	}
+	_, err := adiv1.NewDriverClient(client.ExecBy(run, path)).Version(t.Context(), &adiv1.VersionRequest{})
+	var failure *sdk.Error
+	if !errors.As(err, &failure) || failure.Code != sdk.Conflict {
+		t.Errorf("got %v", err)
+	}
+	if want := []string{path + " version: exit status 3"}; !slices.Equal(ran, want) {
+		t.Errorf("ran %q, want %q", ran, want)
 	}
 }

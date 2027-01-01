@@ -9,7 +9,8 @@ import (
 	"slices"
 )
 
-var components = []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler", "kube-proxy", "kubelet"}
+// Components are those that an upgrade updates on a node, as talosctl names them.
+var Components = []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler", "kube-proxy", "kubelet"}
 
 var (
 	headingLine   = regexp.MustCompile(`^updating "?([a-z-]+)"? to version `)
@@ -83,7 +84,7 @@ func (p *Progress) read(line string) bool {
 	switch {
 	case message == "starting update":
 		p.step = Step{Kind: Component, Component: p.component, Node: node}
-		p.known = p.known || slices.Contains(components, p.component)
+		p.known = p.known || slices.Contains(Components, p.component)
 		return true
 	case message == "successfully updated":
 		if !slices.Contains(p.done[node], p.component) {

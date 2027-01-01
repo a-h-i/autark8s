@@ -222,7 +222,8 @@ func (r Root) Init(ctx context.Context) (lockChanged bool, err error) {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		return false, fmt.Errorf("tofu init: %w\n%s", err, bytes.TrimSpace(out))
+		err = fmt.Errorf("tofu init: %w", err)
+		return false, &tool.Quoted{Text: fmt.Sprintf("%v\n%s", err, bytes.TrimSpace(out)), Err: err}
 	}
 	after, _ := os.ReadFile(lock)
 	return !bytes.Equal(before, after), nil

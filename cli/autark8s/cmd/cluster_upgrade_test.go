@@ -258,7 +258,7 @@ func TestUpgradeShowsWhyTheDryRunFailedAndUpgradesNothing(t *testing.T) {
 				p := newUpgradeProject(t)
 				p.replay(t, "dry", name)
 				out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), args...)
-				if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said is above; no version changed" {
+				if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said was printed, and is not repeated here; no version changed" {
 					t.Errorf("got %v", err)
 				}
 				holds(t, out, reason)
@@ -422,7 +422,7 @@ func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {
 	p := newUpgradeProject(t)
 	p.replay(t, "upgrade", "interrupted-at-a-kubelet")
 	out, err := p.upgrade(t, noTerminal(), "--apply")
-	if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said is above" {
+	if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said was printed, and is not repeated here" {
 		t.Errorf("got %v", err)
 	}
 	contains(t, out,

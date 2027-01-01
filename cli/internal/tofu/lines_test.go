@@ -195,7 +195,7 @@ func TestNoChangeOfThePlatformsModulesIsHidden(t *testing.T) {
 // What a VM and a talos_cluster get is told from the values in the plan's JSON.
 func TestWhatStartsAndWhatUpgradesIsReadFromThePlan(t *testing.T) {
 	const vm, cluster = `module.host["h1"].module.vm["w-1"].libvirt_domain.this`, "module.cluster.module.talos_cluster.talos_cluster.this"
-	const starts, restarts = "START w-1 on h1, which is shut off", "RESTART w-1 on h1, to change its VM"
+	const starts, restarts = "START w-1 on h1, which is not running", "RESTART w-1 on h1, to change its VM"
 	const saves, upgrades = "save the cluster's addresses in OpenTofu's state", "ANSWER NO: OpenTofu would upgrade Kubernetes itself, which autark8s never means to do"
 	for name, tc := range map[string]struct{ address, before, after, want string }{
 		"a VM that is off":                       {vm, `{"running":false,"memory":4}`, `{"running":true,"memory":4}`, starts},

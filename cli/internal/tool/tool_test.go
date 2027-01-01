@@ -8,7 +8,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +154,40 @@ func TestAFetchThatIgnoresSIGTERMIsKilled(t *testing.T) {
 	}
 	if took := time.Since(begun); took > 10*time.Second {
 		t.Errorf("the tool ran on for %s", took)
+	}
+}
+
+func TestAWatchIsToldOfEveryCommandAsItStartsAndEnds(t *testing.T) {
+	root, bin := t.TempDir(), t.TempDir()
+	script(t, bin, "mise", `echo '{"PATH":"`+bin+":"+os.Getenv("PATH")+`"}'`)
+	script(t, bin, "thing", `exit "$1"`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(root, "mise.toml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var told []string
+	env, err := tool.Watched(root, func(name string, args []string) func(*os.ProcessState, error) {
+		told = append(told, name+" "+strings.Join(args, " "))
+		return func(state *os.ProcessState, err error) {
+			if state == nil {
+				told = append(told, "did not start")
+				return
+			}
+			told = append(told, state.String())
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	_ = env.Command(ctx, "thing", "0").Run()
+	_, _ = env.In(bin).With("A", "b").Output(ctx, nil, "thing", "3")
+	_, _ = env.OnlyVars(nil).Command(ctx, "thing", "4").CombinedOutput()
+	_ = env.Run(exec.Command(filepath.Join(bin, "thing"), "5"))
+	_ = env.Command(ctx, "absent").Run()
+	want := []string{"mise -C " + root + " env --json", "exit status 0", "thing 0", "exit status 0", "thing 3", "exit status 3", "thing 4", "exit status 4",
+		"thing 5", "exit status 5", "absent ", "did not start"}
+	if !slices.Equal(told, want) {
+		t.Errorf("got  %q\nwant %q", told, want)
 	}
 }

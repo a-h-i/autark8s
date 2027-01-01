@@ -6,6 +6,7 @@ How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they 
 | -------------------------- | ------------------------------------------------------------------------------------------ |
 | `cli/internal/syncplan`    | The step, the plan, its order, its list, what runs it, and middleware. It knows no cluster |
 | `cli/internal/clustersync` | The facts and what gathers them, the guards, how each change is made, and a command's plan |
+| `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                     |
 | `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the question, the exit                                |
 
 A sync goes through them in this order:
@@ -36,7 +37,7 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 - **Steps run one at a time, in the order given wherever their needs allow it.** A need for a step that is not in the plan is met. `syncplan.New` refuses needs that go round in a circle.
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
 - **Ctrl-C reads nothing more from the cluster.** Every read is under the run's context, so the list of what is done comes from what `talosctl` had shown.
-- **Middleware is a decorator around each step.** The one there is adds the facts as an upgrade leaves them, once it is done. Facts, guards and `Decide` are not decorated: behaviour in a wrapper is hidden from their tests.
+- **Middleware is a decorator around each step.** The one there is adds the facts as an upgrade leaves them, once it is done, and hands them to the trace. Facts, guards and `Decide` are not decorated: behaviour in a wrapper is hidden from their tests.
 
 ## The plan of `cluster sync`
 
@@ -73,12 +74,35 @@ If a step fails, those after it are not started.
 - **`after` names only the nearest steps,** and not those that they wait for.
 - **Files are counted.** `--verbose` names them, and so does a sync that ends before it has a plan, with `--files-only` as the way on.
 - **DNS:** what becomes of a zone is one line. Each record that is written or changed, and each that is deleted, has its own.
-- **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `START` a VM that is shut off and would run again, whatever else changes on it, `BOOTSTRAP` a new etcd, `CUT OFF` a host whose VMs lose their way out until they restart, and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
+- **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `START` a VM that is not running and would run again, whatever else changes on it, `BOOTSTRAP` a new etcd, `CUT OFF` a host whose VMs lose their way out until they restart, and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
 - **A change without words is named by its address in OpenTofu,** a resource of the project's own included, so none is hidden. What only keeps an order between the VMs, and an output that is saved, is named where there is nothing else.
 - **What can cost data follows the list, just above the question:** a period of telemetry that becomes shorter, TopoLVM or the trusted roots going away, each volume that is deleted or replaced, and a control plane whose etcd member is lost.
 - **A tool's own output is held back and shown where the tool fails,** and so is a dry run that shows no step the command knows. OpenTofu's warnings are always shown, read from the log it writes as JSON: it prints them in the middle of the plan.
 - **`--verbose` shows all of it first,** then the same list. `--check` and `--files-only` take no `--verbose`.
 - **Before a slow read,** a line on standard error says what sync waits for.
+
+## The trace
+
+`cluster sync --trace <file>` records the run, to find out later what happened or to send to someone who helps. In order, each with its time in UTC:
+
+- the files that would change, the facts, the list, and the question with its answer. The warnings above the question are not in it;
+- each step as it starts, and how it ended and why;
+- the health of etcd and the nodes, at each check of an upgrade, and what an upgrade that stopped had finished on each node;
+- each command as it starts, with its arguments, and its exit code and duration once it ends;
+- the facts after an upgrade, marked as worked out and not read again.
+
+How it is made:
+
+- **The file is made before anything is read,** new and readable by its owner alone. A path where something is, also a link, is refused. Each line is written as it happens, so a sync that is killed leaves what it had. One that crashes says so, without the crash's own text. A write that fails doesn't stop the sync, which says at its end that the trace is not whole.
+- **A process starts in two ways,** and the trace sees both through the `Watch` of `tool.Env`: a tool as a `tool.Cmd`, `mise env` included, and a DNS driver through `Env.Run`, which the ADI client is given to start it with (`client.ExecBy`). A new package that starts a process goes through one of them, or the trace misses it.
+- **What may enter is a list,** in `cli/internal/synctrace/letin.go`; the rest is replaced by `(not shown)` or a note that something was left out. An environment, standard input and output have no way in at all.
+  - **An argument** enters when it is a word that sync gives that tool, an address, a version, the name of a field sync reads, a path in the project, or a file sync makes in its private folder. An argument that is new in the code is not shown until it is on the list.
+  - **An error** enters in the words of the CLI. The text of an error type of another library is left out, and so is the message of a DNS driver's error. `tool.Quoted` has two texts, one for the operator and one without what it quotes: an error that repeats what a tool printed, or a value of a decrypted file, has to be one.
+  - **The health and what an upgrade finished** are read from what tools print. So a component enters by a list, a version and an address by their shape, and a node by the name in the cluster's file. Another node is not named.
+  - **It can't tell a secret in plain words.** An error made with `fmt.Errorf` or `errors.New` enters whole, in the CLI and in a library alike. So do the list and the question. Such an error can hold a path outside the project, a DNS record's value, or a driver's name. So sync asks the operator to read the file before sending it.
+- **It names hosts, addresses and domains,** and sync says so when it starts one.
+- **`--check` and `--files-only` take no `--trace`,** and nothing reads a trace back.
+- **Rejected:** taking known secrets out of what a tool said. A secret that a tool shortens, quotes or encodes would pass.
 
 ## The facts
 

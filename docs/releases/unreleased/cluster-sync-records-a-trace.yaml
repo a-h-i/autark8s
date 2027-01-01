@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  The new file tells what the sync read, the list it showed, your answer, how each step ended and why, and each command with its arguments, its exit code and how long it took. It is for finding out later what happened, and for sending to someone who helps: what a tool printed is left out, also where an error quotes it, so that it holds no secret. It does name hosts, addresses and domains, so read it before you send it. It is written as the sync goes, so one that is killed leaves what it had.
+custom:
+  Title: |-
+    `autark8s cluster sync --trace <file>` records a sync in a file.

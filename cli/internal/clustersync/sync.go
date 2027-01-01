@@ -59,6 +59,8 @@ type Changes struct {
 	Machines    tofu.Plan
 	PlanFile    string
 	Out, ErrOut io.Writer
+	// Upgraded, when not nil, gets the facts as the upgrade leaves them, once it is done.
+	Upgraded func(Facts)
 }
 
 // Sync is the plan of the steps that Decide gave for the facts. Each waits for all before it.
@@ -90,11 +92,11 @@ func Sync(f Facts, ids []string, c Changes) (syncplan.Plan, error) {
 		}
 		steps = append(steps, s)
 	}
-	return syncplan.New(steps, recording(facts, KubernetesStep, upgraded))
+	return syncplan.New(steps, recording(facts, KubernetesStep, upgraded, c.Upgraded))
 }
 
-// recording adds the facts as effect leaves them once the step with the ID is done.
-func recording(facts *timeline, id string, effect func(Facts) Facts) syncplan.Middleware {
+// recording adds the facts as effect leaves them once the step with the ID is done, and tells told of them when it is not nil.
+func recording(facts *timeline, id string, effect func(Facts) Facts, told func(Facts)) syncplan.Middleware {
 	return func(s syncplan.Step) syncplan.Step {
 		if s.ID != id {
 			return s
@@ -105,6 +107,9 @@ func recording(facts *timeline, id string, effect func(Facts) Facts) syncplan.Mi
 				return err
 			}
 			facts.add(effect(facts.newest()))
+			if told != nil {
+				told(facts.newest())
+			}
 			return nil
 		}
 		return s
