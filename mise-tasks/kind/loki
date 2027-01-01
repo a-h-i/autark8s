@@ -38,10 +38,21 @@ copy_project
 build_store loki
 
 mimir_stand_ins alertmanager:8080 gateway:80
+# v0.2 had the periods in the release's own values.
+had_values loki '.spec.values.loki.limits_config = {"retention_period": "720h"}
+  | .spec.values.loki.runtimeConfig.overrides = {"hosts": {"retention_period": "8760h"}}'
 install_store loki
 
 forward lgtm statefulset/loki http-metrics
 loki=$forwarded
+keeps() {
+  for tenant in ci hosts production; do
+    as "$tenant" "$loki/loki/api/v1/drilldown-limits" | jq -r --arg tenant "$tenant" '"\($tenant) \(.limits.retention_period)"'
+  done
+}
+keeps_the_stated_periods() { [[ $(keeps | tee /dev/stderr) == $'ci 2w\nhosts 1y\nproduction 30d' ]]; }
+eventually 60 "each tenant's logs are kept for the stated period after the update" keeps_the_stated_periods
+
 write_line() {
   as ci -H 'Content-Type: application/json' "$loki/loki/api/v1/push" --data-binary \
     '{"streams":[{"stream":{"app":"kind-test"},"values":[["'"$(date +%s)"'000000000","a line of ci"]]}]}'

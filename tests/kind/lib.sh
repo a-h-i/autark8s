@@ -307,6 +307,14 @@ install_store() {
   eventually 300 "every pod of $1 is ready" kubectl -n lgtm wait pod --all --for=condition=Ready --timeout=30s
 }
 
+# had_values <store> <yq expression>: the store's release as an older version of the platform left it, with the values the
+# expression sets. Suspended, so Flux installs none of it.
+had_values() {
+  step "the release of $1 has the values of an older version"
+  yq --expression "select(.kind == \"HelmRelease\") | .spec.suspend = true | $2" "$work/as-written.yaml" >"$work/older.yaml"
+  apply_file "$work/older.yaml"
+}
+
 # as <tenant> <curl arguments...>: a request in the tenant's name.
 as() {
   local tenant=$1
