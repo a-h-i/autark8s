@@ -321,6 +321,7 @@ report() {
   if [[ -s $work/last ]]; then
     echo "== its last output"
     tail -n 30 "$work/last"
+    echo
   fi
   [[ -s $KUBECONFIG ]] || return 0
   echo "== pods"
