@@ -22,6 +22,9 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_ACTIONS
   export GITHUB_REPOSITORY=org/autark8s SIGNED='' REGISTRY=published
+  # As oras prints what ghcr.io answers.
+  missing='failed to find "ghcr.io/org/autark8s/adi-bridge:0.1.0": ghcr.io/org/autark8s/adi-bridge:0.1.0: not found'
+  denied='denied: requested access to the resource is denied'
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat >"$BATS_TEST_TMPDIR/bin/oras" <<'STUB'
 #!/usr/bin/env bash
@@ -67,8 +70,9 @@ signed_by() {
   SIGNED="https://token.actions.githubusercontent.com https://github.com/org/autark8s/.github/workflows/$1@$2 $3 $4"
 }
 
+# published_image [--pushed]
 published_image() {
-  run --separate-stderr "$repo/scripts/adi-published-image" adi/bridge/v0.1.0 ghcr.io/org/autark8s/adi-bridge:0.1.0
+  run --separate-stderr "$repo/scripts/adi-published-image" "$@" adi/bridge/v0.1.0 ghcr.io/org/autark8s/adi-bridge:0.1.0
 }
 
 @test "an image this workflow signed on the tag prints its digest" {
@@ -102,18 +106,30 @@ published_image() {
 }
 
 @test "a version that is not published, or a package that does not exist yet, prints nothing" {
-  for REGISTRY in "0.1.0: not found" "name unknown: repository name not known" "denied: requested access is denied"; do
+  for REGISTRY in "$missing" "name unknown: repository name not known" "$denied" "denied: permission_denied: read_package"; do
     published_image
     [ "$status" -eq 0 ]
     [ -z "$output" ]
   done
 }
 
-@test "a registry that does not answer stops it, and is not read as nothing published" {
-  REGISTRY="503 Service Unavailable"
-  published_image
+@test "once the package was pushed to, a denial stops it, and a missing version still prints nothing" {
+  REGISTRY=$denied
+  published_image --pushed
   [ "$status" -eq 1 ]
-  [[ $stderr == *"can't tell whether ghcr.io/org/autark8s/adi-bridge:0.1.0 exists"*"503"* ]]
+  [[ $stderr == *"can't tell whether ghcr.io/org/autark8s/adi-bridge:0.1.0 exists"* ]]
+  REGISTRY=$missing
+  published_image --pushed
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "a registry that does not answer stops it, and is not read as nothing published" {
+  for REGISTRY in "503 Service Unavailable" "open config.json: permission denied" "ghcr.io: host not found"; do
+    published_image
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"can't tell whether ghcr.io/org/autark8s/adi-bridge:0.1.0 exists"*"$REGISTRY"* ]]
+  done
 }
 
 @test "a tag the repository lacks is refused" {

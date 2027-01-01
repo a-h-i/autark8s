@@ -164,7 +164,11 @@ jobs:
         if: env.PUBLISH == 'true' && steps.published.outputs.digest == ''
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: mise exec -- oras tag "$REF@$DIGEST" "$VERSION"
+        run: |
+          # The first lookup takes a denial for a package that doesn't exist yet; this one can't.
+          found=$(mise exec -- scripts/adi-published-image --pushed "$TAG" "$REF:$VERSION")
+          [[ -z $found ]] || { echo "::error::$REF:$VERSION was published as $found during this run; run it again"; exit 1; }
+          mise exec -- oras tag "$REF@$DIGEST" "$VERSION"
       - name: Build a driver's archives
         if: startsWith(env.PART, 'drivers/')
         run: mise exec -- scripts/build-adi-archives "$TAG" "$RUNNER_TEMP/archives"
