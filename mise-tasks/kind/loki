@@ -1,0 +1,158 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Loki in a kind cluster: each tenant's logs and the results of its rules"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/flux-policy.yaml",
+#MISE   "tests/kind/requests-policy.yaml",
+#MISE   "tests/kind/receiver.py",
+#MISE   "dev-platform/internal/engine/s3.go",
+#MISE   "kubernetes/configs/security/**",
+#MISE   "kubernetes/controllers/cilium/**",
+#MISE   "kubernetes/controllers/gateway-api-crds/**",
+#MISE   "kubernetes/controllers/prometheus-operator-crds/**",
+#MISE   "kubernetes/controllers/cert-manager/**",
+#MISE   "kubernetes/controllers/trust-roots/**",
+#MISE   "kubernetes/apps/lgtm/**",
+#MISE   "fixture-projects/forgejo/kubernetes/settings/**",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/cluster-vars.yaml",
+#MISE   "fixture-projects/forgejo/kubernetes/observability/apps/lgtm/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/kind/loki"]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+# shellcheck source=tests/kind/lib.sh
+source tests/kind/lib.sh
+start loki lgtm trust-manager cert-manager
+project_root
+object_store S3_BUCKET_LOKI
+outside_names "$s3_host=$s3_address"
+build_store loki
+
+# stand_in <component> <service port>: takes what Loki sends to that component of Mimir, under the name, labels and port
+# name that the network policies select by.
+stand_in() {
+  cat <<YAML
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mimir-$1
+  namespace: lgtm
+  labels: { app.kubernetes.io/name: mimir, app.kubernetes.io/instance: mimir, app.kubernetes.io/component: $1 }
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: receiver
+      image: $receiver_image
+      command: [python, -u, /receiver/receiver.py, "8080"]
+      ports: [{ name: http-metrics, containerPort: 8080 }]
+      volumeMounts: [{ name: receiver, mountPath: /receiver }]
+  volumes: [{ name: receiver, configMap: { name: receiver } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mimir-$1, namespace: lgtm }
+spec:
+  selector: { app.kubernetes.io/name: mimir, app.kubernetes.io/instance: mimir, app.kubernetes.io/component: $1 }
+  ports: [{ port: $2, targetPort: http-metrics }]
+YAML
+}
+step "a stand-in for Mimir runs"
+kubectl -n lgtm create configmap receiver --from-file=tests/kind/receiver.py >/dev/null
+{
+  stand_in alertmanager 8080
+  stand_in gateway 80
+} >"$work/stand-in.yaml"
+apply_file "$work/stand-in.yaml" >/dev/null
+install_store loki
+
+forward lgtm statefulset/loki http-metrics
+loki=$forwarded
+write_line() {
+  as ci -H 'Content-Type: application/json' "$loki/loki/api/v1/push" --data-binary \
+    '{"streams":[{"stream":{"app":"kind-test"},"values":[["'"$(date +%s)"'000000000","a line of ci"]]}]}'
+}
+query() { as "$1" --get --data-urlencode 'query={app="kind-test"}' "$loki/loki/api/v1/query_range"; }
+ci_reads_it() { query ci | jq -e '[.data.result[].values[][1]] | unique == ["a line of ci"]'; }
+production_answers() { query production >"$work/production" && jq -e '.status == "success"' "$work/production"; }
+production_found_nothing() {
+  jq -e '.data.result == []' "$work/production" >/dev/null && return 0
+  cat "$work/production"
+  return 1
+}
+eventually 120 "the tenant ci writes a log line" write_line
+eventually 120 "the tenant ci reads the same line back" ci_reads_it
+eventually 60 "the tenant production's query is answered" production_answers
+step "the tenant production finds nothing"
+production_found_nothing >"$work/last" || exit 1
+
+# The pod and the port that the platform's PodMonitor collects.
+monitored() { kubectl -n lgtm get podmonitor loki -o json | jq -er "$1"; }
+step "Loki's metrics are read where the platform collects them"
+selector=$(monitored '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")')
+port=$(monitored '.spec.podMetricsEndpoints[0].port')
+pod=$(kubectl -n lgtm get pod --selector "$selector" -o name)
+forward lgtm "$pod" "$port"
+# metric <pattern>: a metric whose value is above 0.
+metric() {
+  curl --fail --silent --show-error --max-time 20 "$forwarded/metrics" >"$work/metrics" || return 1
+  grep -E "^$1 [1-9]" "$work/metrics" && return 0
+  echo "no metric $1 above 0; the nearest:"
+  grep -E '^loki_(ingester_memory_streams|overrides)' "$work/metrics"
+  return 1
+}
+eventually 60 "they have ci's active streams" metric 'loki_ingester_memory_streams\{tenant="ci"\}'
+eventually 60 "they have the limit of active streams" metric 'loki_overrides_defaults\{limit_name="max_global_streams_per_user"\}'
+
+bucket_has_ci() { in_bucket '?list-type=2' | grep -o '<Key>ci/[^<]*'; }
+eventually 60 "Loki is told to write out what it holds" \
+  curl --fail --silent --show-error --max-time 20 -X POST "$loki/flush"
+eventually 60 "the bucket $bucket has the logs of ci" bucket_has_ci
+
+tenants=(ci production)
+write_rules() {
+  printf 'name: kind-test\ninterval: 5s\nrules:\n  - alert: KindTest_%s\n    expr: vector(1) > 0\n    labels: { severity: critical }\n  - record: kind_test_%s\n    expr: vector(1)\n' "$1" "$1" \
+    | as "$1" -H 'Content-Type: application/yaml' --data-binary @- "$loki/loki/api/v1/rules/kind-test"
+}
+for tenant in "${tenants[@]}"; do
+  eventually 60 "the tenant $tenant has a rule that fires and one that records" write_rules "$tenant"
+done
+# What reached the stand-in of the test's rules, one "<alert or metric> <address> <tenant>" a line.
+deliveries() {
+  local pod
+  for pod in mimir-alertmanager mimir-gateway; do
+    kubectl -n lgtm logs "$pod" >"$work/$pod" || return 1
+    jq -r '. as $post | .body | scan("KindTest_[a-z]+|kind_test_[a-z]+") | "\(.) \($post.host)\($post.path) \($post.tenant)"' "$work/$pod" || return 1
+  done | sort -u
+}
+expected() {
+  echo "KindTest_$1 mimir-alertmanager.lgtm.svc.cluster.local:8080/alertmanager/api/v2/alerts $1"
+  echo "kind_test_$1 mimir-gateway.lgtm.svc.cluster.local/api/v1/push $1"
+}
+reached() { deliveries | grep -xF "$1"; }
+each_as_its_own_tenant() {
+  local arrived strays
+  arrived=$(deliveries) || return 1
+  strays=$(awk '{ tenant = $1; sub(/.*_/, "", tenant) } tenant != $3' <<<"$arrived")
+  [[ -n $strays ]] || return 0
+  printf 'what arrived as another tenant:\n%s\n' "$strays"
+  return 1
+}
+for tenant in "${tenants[@]}"; do
+  while read -r delivery; do
+    eventually 180 "Mimir gets $delivery" reached "$delivery"
+  done < <(expected "$tenant")
+done
+step "nothing arrived as another tenant"
+each_as_its_own_tenant >"$work/last" || exit 1
+
+mkdir -p .cache/kind
+echo passed >.cache/kind/loki

@@ -201,6 +201,7 @@ A component's test is the file task `mise-tasks/kind/<its folder's name>` ([test
 - **Its sources** are every folder it reads, whole. A folder left out replays a pass the change broke.
 - **The job is what an adopter gets from the component,** not that its pods are ready.
 - **An outside service is a `container` beside the cluster,** under the name the sample project gives it. Secrets are made for the run.
+- **Another component that it sends to is a stand-in:** a pod with that component's name, labels and port names, so the real network policies apply, as Mimir's is in [mise-tasks/kind/loki](../../mise-tasks/kind/loki).
 - **A test that needs much of a 16 GB runner's memory,** or times out beside another, runs by itself: `#MISE tags=["alone"]` in its file.
 - **Take its line out** of [tests/kind/left-out](../../tests/kind/left-out).
 

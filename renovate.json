@@ -265,7 +265,7 @@
     {
       "customType": "regex",
       "description": "The images the kind tests and the ADI bridge's live test run",
-      "managerFilePatterns": ["/^adi/bridge/live/run$/", "/^tests/kind/lib\\.sh$/", "/^mise-tasks/kind/mimir$/"],
+      "managerFilePatterns": ["/^adi/bridge/live/run$/", "/^tests/kind/lib\\.sh$/"],
       "matchStrings": [
         "_image=(docker\\.io/)?(?<depName>[a-z0-9./-]+):(?<currentValue>v?[0-9.]+(-alpine)?)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],

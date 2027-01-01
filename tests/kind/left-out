@@ -4,7 +4,6 @@ apps/buildkit: #2237
 apps/forgejo: #2235
 apps/lgtm/grafana: #2221
 apps/lgtm/ingest: #2222
-apps/lgtm/loki: #2219
 apps/lgtm/retention: part of Mimir, Loki and Tempo, whose periods it renders
 apps/lgtm/tempo: #2220
 apps/radar: #2238
