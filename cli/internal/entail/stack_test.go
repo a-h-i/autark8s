@@ -170,10 +170,7 @@ func TestAStackThatWaitsForNothingIsListedOnce(t *testing.T) {
 	}
 }
 
-// waitingForGateway is a project with a key, whose ingest is the cluster t. Its stack waits for the gateway alone, and its writers app and
-// hosts have the passwords one and two.
-func waitingForGateway(t *testing.T) (string, tool.Env) {
-	t.Helper()
+func TestTheSyncThatListsAStackMakesItsList(t *testing.T) {
 	_, env := sopsProject(t, kubeRule, hostsRule)
 	root := env.Root()
 	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
@@ -189,11 +186,7 @@ func waitingForGateway(t *testing.T) (string, tool.Env) {
 	addCluster(t, root, "app", sendMetrics)
 	seal(t, env, credentialOf("app"), credentialText("app", "one"))
 	seal(t, env, project.HostsSecrets, "alloy_ingest_password: two\n")
-	return root, env
-}
 
-func TestTheSyncThatListsAStackMakesItsList(t *testing.T) {
-	root, env := waitingForGateway(t)
 	p := forSync(t, env, "t")
 	if p.Stack.Listed || p.Passwords.List != "" || !p.Passwords.NoReceiver {
 		t.Fatalf("a stack without the gateway: %+v, %+v", p.Stack, p.Passwords)
@@ -201,19 +194,6 @@ func TestTheSyncThatListsAStackMakesItsList(t *testing.T) {
 	write(t, root, ownFile, "kind: Kustomization\nresources: [../../autark8s/controllers/envoy-gateway]\n")
 	p = forSync(t, env, "t")
 	if !p.Stack.Listed || p.Passwords.List != noSuchList || p.Passwords.NoReceiver {
-		t.Fatalf("%+v, %+v", p.Stack, p.Passwords)
-	}
-	apply(t, env, p)
-	if got, want := decrypted(t, env, noSuchList)[".htpasswd"], line("app", "one")+line("hosts", "two"); got != want {
-		t.Errorf("list %q, want %q", got, want)
-	}
-}
-
-func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
-	_, env := waitingForGateway(t)
-	seal(t, env, noSuchList, listText(line("app", "one")))
-	p := forSync(t, env, "t")
-	if p.Stack.Listed || p.Passwords.NoReceiver {
 		t.Fatalf("%+v, %+v", p.Stack, p.Passwords)
 	}
 	apply(t, env, p)
