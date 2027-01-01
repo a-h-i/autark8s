@@ -3,33 +3,49 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/last-release [--before vX.Y.Z]
+# Usage: scripts/last-release [--prefix <prefix>] [--before vX.Y.Z]
 #
 # Prints the tag of the highest published full release of the repo it runs in, by
 # version, leaving out drafts and pre-releases, or nothing when there is none.
+# It counts the tags <prefix>vX.Y.Z, where <prefix> is empty unless given: adi/bridge/ for ADI's bridge.
 # With --before, the highest one below that version; vX.Y.Z-rc.N means below vX.Y.Z.
 # It needs `gh` signed in, or GH_TOKEN set. A `gh` failure ends it with status 1 and gh's message.
 set -euo pipefail
 
-before=
-if (($# == 2)) && [[ $1 == --before ]]; then
-  [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
-    echo "last-release: $2 is not of the form vX.Y.Z or vX.Y.Z-rc.N" >&2; exit 2
-  }
-  before=${2%%-*}
-elif (($# > 0)); then
-  echo "usage: scripts/last-release [--before vX.Y.Z]" >&2
+usage() {
+  echo "usage: scripts/last-release [--prefix <prefix>] [--before vX.Y.Z]" >&2
   exit 2
-fi
+}
+
+prefix=
+before=
+while (($#)); do
+  (($# >= 2)) || usage
+  case $1 in
+    --prefix) prefix=$2 ;;
+    --before)
+      [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
+        echo "last-release: $2 is not of the form vX.Y.Z or vX.Y.Z-rc.N" >&2
+        exit 2
+      }
+      before=${2%%-*}
+      ;;
+    *) usage ;;
+  esac
+  shift 2
+done
 
 tags=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+# The tags under the prefix, without it.
+tags=$(awk -v p="$prefix" 'index($0, p) == 1 { print substr($0, length(p) + 1) }' <<<"$tags")
 
 # sorted: the full-release tags on stdin, lowest version first.
 sorted() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1.2,1n -k2,2n -k3,3n || true; }
 
 if [[ -z $before ]]; then
-  sorted <<<"$tags" | tail -n 1
+  found=$(sorted <<<"$tags" | tail -n 1)
 else
   # The bound goes in with the tags: the tag sorted just before it is the highest below it.
-  printf '%s\n%s\n' "$tags" "$before" | sorted | awk -v b="$before" '$0 == b { if (prev != "") print prev; exit } { prev = $0 }'
+  found=$(printf '%s\n%s\n' "$tags" "$before" | sorted | awk -v b="$before" '$0 == b { if (prev != "") print prev; exit } { prev = $0 }')
 fi
+[[ -z $found ]] || printf '%s\n' "$prefix$found"

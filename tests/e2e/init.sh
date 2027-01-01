@@ -102,18 +102,22 @@ e2e_judge_host_stops() {
   [[ $(e2e_host_vms) == "$vms" ]] || e2e_fail host-stops "a VM of the host did not run on"
 }
 
-# e2e_newest_release <tag prefix>: the newest release tag on GitHub; a clone may hold one that is not pushed.
+# e2e_newest_release <tag prefix>: the highest release GitHub has published, by version; a tag is pushed before its release is published.
 e2e_newest_release() {
-  git ls-remote --tags --refs --sort=version:refname https://github.com/a-h-i/autark8s "$1v*" | sed 's#.*refs/tags/##' | rg "^$1v\d+\.\d+\.\d+\$" | tail -n 1
+  local release
+  release=$(GH_REPO=a-h-i/autark8s "$E2E_ROOT/scripts/last-release" --prefix "$1") \
+    || e2e_fail releases "could not ask GitHub for the releases"
+  [[ -n $release ]] || e2e_fail releases "GitHub names no published release ${1}vX.Y.Z"
+  e2e_say "the highest published release is $release"
+  echo "$release"
 }
 
 # The cluster of `cluster add`, with the bucket's credentials and the quickstart's worker.
 e2e_init_cluster() {
-  local p=$E2E_PROJECT release root=$E2E_PROJECT/tofu/clusters/small
-  release=$(e2e_newest_release '') || e2e_fail init-cluster "GitHub names no release of the platform"
+  local p=$E2E_PROJECT root=$E2E_PROJECT/tofu/clusters/small
   e2e_adopter autark8s cluster add small --host "$E2E_HOST_NAME" --api-hostname "api.small.$(e2e_init_suffix)" \
     --state-s3-bucket "$E2E_BUCKET" --state-s3-endpoint "$(e2e_s3 .endpoint)" --state-s3-region us-east-1 \
-    --modules "$E2E_ROOT/tofu/modules" --tag "$release" >"$E2E_WORK/cluster-add.log" 2>&1 \
+    --modules "$E2E_ROOT/tofu/modules" --tag "$E2E_RELEASE" >"$E2E_WORK/cluster-add.log" 2>&1 \
     || {
       cat "$E2E_WORK/cluster-add.log"
       e2e_fail init-cluster "autark8s cluster add failed"
@@ -269,6 +273,7 @@ e2e_init_stage() {
   local step
   e2e_select_host small-host
   export E2E_ON_KEEP=e2e_host_kept
+  E2E_RELEASE=$(e2e_newest_release '') || exit 1
   e2e_step repository "$E2E_WORK/repository.log" e2e_judge_repository
   e2e_host_home
   e2e_step host-project "$E2E_WORK/host-project.log" e2e_host_project

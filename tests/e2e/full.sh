@@ -51,9 +51,7 @@ e2e_full_fill() {
 
 # The DNS driver of the tree, under the version of its last release: the cluster runs that release's image.
 e2e_full_driver() {
-  local release
-  release=$(e2e_newest_release adi/drivers/rfc2136/) || e2e_fail full-cluster "GitHub names no release of the rfc2136 driver"
-  go build -C "$E2E_ROOT/adi/drivers/rfc2136" -ldflags "-X main.version=${release##*/v}" -o "$E2E_WORK/bin/autark8s-dns-rfc2136" ./cmd/autark8s-dns-rfc2136
+  go build -C "$E2E_ROOT/adi/drivers/rfc2136" -ldflags "-X main.version=${E2E_DRIVER_RELEASE##*/v}" -o "$E2E_WORK/bin/autark8s-dns-rfc2136" ./cmd/autark8s-dns-rfc2136
 }
 
 e2e_full_cluster() {
@@ -639,7 +637,7 @@ e2e_judge_full_tenants() {
 
   e2e_adopter autark8s cluster add "$F_LATE" --host "$E2E_HOST_NAME" --api-hostname "api.$F_LATE.$(e2e_init_suffix)" \
     --state-s3-bucket "$E2E_BUCKET" --state-s3-endpoint "$(e2e_s3 .endpoint)" --state-s3-region us-east-1 \
-    --modules "$E2E_ROOT/tofu/modules" --tag "$(e2e_newest_release '')"
+    --modules "$E2E_ROOT/tofu/modules" --tag "$E2E_RELEASE"
   hand=$(git -C "$p" status --porcelain --untracked-files=all -- "$F_LGTM" | rg -v "$F_LGTM/(generated/|ingest-htpasswd\.sops\.yaml)" || true)
   [[ -z $hand ]] || e2e_fail tenants "adding a cluster changed more at the ingest than what is derived: $hand"
   git -C "$p" status --short -- "$F_LGTM"
@@ -913,6 +911,8 @@ e2e_full_stage() {
   local step
   e2e_select_host small-host
   export E2E_ON_KEEP=e2e_host_kept
+  E2E_RELEASE=$(e2e_newest_release '') || exit 1
+  E2E_DRIVER_RELEASE=$(e2e_newest_release adi/drivers/rfc2136/) || exit 1
   e2e_step repository "$E2E_WORK/repository.log" e2e_judge_repository
   e2e_host_home
   e2e_step host-project "$E2E_WORK/host-project.log" e2e_host_project

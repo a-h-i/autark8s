@@ -2,6 +2,7 @@
 #MISE description="Tests for the end-to-end test's init stage"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/last-release",
 #MISE   "tests/e2e/**",
 #MISE   "tests/scripts/e2e_run.bash",
 #MISE   "!@gitignore",
@@ -51,6 +52,32 @@ load ../../../tests/scripts/e2e_run
   listing=(namespace/kube-system) silent=1
   run e2e_alloy_absent
   [ "$status" -ne 0 ]
+}
+
+@test "init takes the highest published release, not a newer tag, says which, and fails when GitHub gives none" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/init.sh"
+  E2E_ROOT=$repo
+  # v0.3.0 and the driver's v0.3.0 are tags whose releases are not published yet.
+  git() { printf 'sha\trefs/tags/%s\n' v0.2.0 v0.3.0 adi/drivers/rfc2136/v0.2.0 adi/drivers/rfc2136/v0.3.0; }
+  gh() {
+    [[ $GH_REPO == a-h-i/autark8s && -z ${down:-} ]] || return 1
+    printf '%s\n' $published
+  }
+  export -f gh
+  export down published='v0.1.9 v0.2.0 adi/drivers/rfc2136/v0.2.0'
+  [ "$(e2e_newest_release '' 2>/dev/null)" = v0.2.0 ]
+  [ "$(e2e_newest_release adi/drivers/rfc2136/ 2>/dev/null)" = adi/drivers/rfc2136/v0.2.0 ]
+  run e2e_newest_release ''
+  [[ $output == *"e2e: the highest published release is v0.2.0"* ]]
+  published='adi/bridge/v0.1.0'
+  run e2e_newest_release ''
+  [ "$status" -ne 0 ]
+  [[ $output == *"GitHub names no published release vX.Y.Z"* ]]
+  published=v0.2.0 down=1
+  run e2e_newest_release ''
+  [ "$status" -ne 0 ]
+  [[ $output == *"could not ask GitHub"* ]]
 }
 
 @test "init takes Alloy as running only with ready pods on both nodes, the stated ingest and the credential" {
