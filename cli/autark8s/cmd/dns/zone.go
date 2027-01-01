@@ -17,8 +17,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func zoneAddCommand() *cobra.Command {
@@ -63,7 +63,7 @@ func addZone(cmd *cobra.Command, name string, zone project.DNSZone) error {
 	}
 	session := interact.New(cmd)
 	if has := settings.DNSProviders(); zone.Provider == "" && len(has) > 1 {
-		list := topology.Printable(strings.Join(has, ", "))
+		list := printable.Text(strings.Join(has, ", "))
 		ask := interact.Flag(cmd, "provider", "provider ("+list+")")
 		if err := session.Fill([]interact.Value{ask}, nil); err != nil {
 			return fmt.Errorf("%w: the project has %s", err, list)
@@ -162,7 +162,7 @@ func removeZone(cmd *cobra.Command, name string) error {
 	report.Elsewhere(cmd.ErrOrStderr(), p)
 	out := cmd.OutOrStdout()
 	if !removed {
-		fmt.Fprintf(out, "%s does not state %s\nnothing changed\n", project.File, topology.Printable(name))
+		fmt.Fprintf(out, "%s does not state %s\nnothing changed\n", project.File, printable.Name(name))
 		return nil
 	}
 	fmt.Fprintf(out, "would remove dns.zones.%s from %s\n", name, project.File)

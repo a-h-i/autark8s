@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s check` now refuses these faults, which failed only at OpenTofu's plan or were found nowhere: a cluster with more exclusive vCPUs on a host than it has exclusive cores, a core that is both exclusive and shared, a VM's disk in a storage pool its host does not have, a cluster with VMs on two hosts and on no vSwitch, two hosts with one `libvirt_uri`, and two clusters with exclusive VMs on one host, which were pinned to the same cores. `cluster sync`, `cluster add` and the host commands that run a playbook refuse a fault in what they act on before they change anything, and give one warning line for another ([the rules](https://github.com/a-h-i/autark8s/blob/main/docs/project/topology.md#rules-on-where-the-vms-are)).
+custom:
+  Title: |-
+    `autark8s` refuses a fault in where the VMs are before OpenTofu does.
+  Action: |-
+    Run `autark8s check` before your next sync. Where two clusters have exclusive VMs on one host, set those of one cluster to `cpu_pool: shared`. Where two hosts have one `libvirt_uri`, give each its own.

@@ -48,7 +48,7 @@ autark8s host configure <host>...
 autark8s host configure <host> -- --diff     # a dry run that shows what each file would become
 ```
 
-- **The storage plan comes first** in the dry run, per host: `erases` lists every action that loses data (a drive wiped, LUKS erased, a volume group or a partition removed, or something replaced), `actions` everything it would erase, resize and create, and `refusals` why it won't. Read it before applying: making the drives match the `storage` block can erase them.
+- **The storage plan comes first** in the dry run, per host: `erases` lists every action that loses data (a drive wiped, LUKS erased, a volume group or a partition removed, or something replaced), `actions` everything it would erase, resize and create, and `refusals` why it won't. Read it before applying: making the drives match the `storage` block can erase them. An unencrypted volume group that still holds VMs' disks is overwritten first, which can take hours; its line says so ([Reading the plan](../troubleshooting/host-storage.md#reading-the-plan)).
 - An encrypted volume needs the host's `luks_passphrase`, in the project's `ansible/inventory/host_vars/<host>.sops.yaml`; `autark8s host add` makes it, every real `autark8s host install` replaces it, and `autark8s host passphrase <host>` prints it.
 
 - A second run reports `changed=0`.

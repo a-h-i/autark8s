@@ -162,12 +162,6 @@ e2e_move3_proxies_are() {
   done
 }
 
-e2e_move3_snapshot() {
-  e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $M_CLUSTER)\" &&
-  talosctl -n ${M_KEEP_IPS[0]} etcd snapshot \"\$folder/$M_SNAPSHOT\""
-  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $M_CLUSTER)\" && test -s \"\$folder/$M_SNAPSHOT\"" || e2e_fail snapshot "the snapshot is empty or missing"
-}
-
 e2e_move3_reset() {
   e2e_runbook "talosctl -n $M_OLD_IP reset --wait=false"
   e2e_wait 600 eval 'e2e_move3_members_are "${M_KEEP[@]}" "$M_NEW"' || e2e_fail reset "etcd must have three voting members, ${M_KEEP[*]} and $M_NEW, after the reset"
@@ -271,7 +265,7 @@ e2e_move3_stage() {
   e2e_step move-join "$E2E_WORK/move-join.log" e2e_move3_join
   rg '^e2e: finding' "$E2E_WORK/move-join.log" >&2 || true
   e2e_step move-joined "$E2E_WORK/move-joined.log" e2e_move3_joined
-  e2e_step move-snapshot "$E2E_WORK/move-snapshot.log" e2e_move3_snapshot
+  e2e_step move-snapshot "$E2E_WORK/move-snapshot.log" e2e_move_snapshot
   e2e_step move-reset "$E2E_WORK/move-reset.log" e2e_move3_reset
   e2e_step move-hazard "$E2E_WORK/move-hazard.log" e2e_move_hazard
   cat "$E2E_WORK/move-hazard.log" >&2

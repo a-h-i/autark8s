@@ -42,6 +42,8 @@ const clockSkew = time.Minute
 // Certificate is a Talos client certificate, in PEM, with its key and the CA that signed it.
 type Certificate struct {
 	CA, Cert, Key []byte
+	// limited ends the name of a talosconfig with other roles than the admin's.
+	limited string
 }
 
 // roles reads a comma-separated list of Talos roles.
@@ -90,7 +92,16 @@ func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (C
 		return Certificate{}, fmt.Errorf("make the Talos client certificate: %w", err)
 	}
 	signed := x509.NewCertificateAndKeyFromKeyPair(client)
-	return Certificate{CA: pair.Crt, Cert: signed.Crt, Key: signed.Key}, nil
+	return Certificate{CA: pair.Crt, Cert: signed.Crt, Key: signed.Key, limited: fileEnding(granted)}, nil
+}
+
+// fileEnding is what the name of a talosconfig with these roles ends with: nothing for the admin's.
+func fileEnding(roles []string) string {
+	if slices.Equal(roles, []string{AdminRole}) {
+		return ""
+	}
+	// A ":" would split the path where a tool takes a list of them.
+	return "-" + strings.NewReplacer("os:", "", ":", "-").Replace(strings.Join(roles, "+"))
 }
 
 // JSON is the certificate as the OpenTofu modules take it.
@@ -121,7 +132,7 @@ func (c Certificate) Talosconfig(cluster topology.Cluster, dir string) (string, 
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "talosconfig")
+	path := filepath.Join(dir, "talosconfig"+c.limited)
 	return path, atomicfile.Write(path, out, 0o600)
 }
 

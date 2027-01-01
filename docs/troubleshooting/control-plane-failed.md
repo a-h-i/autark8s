@@ -30,7 +30,7 @@ flowchart TB
   q2c -->|"one runs and says<br>no leader, the<br>others are gone"| restore
   q2c -->|"shut off"| stopped
   q2c -->|"its host is<br>gone for good"| dead
-  q2c -->|"one runs, and etcd has<br>no data or can't start"| q3a
+  q2c -->|"one runs, and etcd has<br>no data or can't start;<br>the others are gone"| q3a
   q2c -->|"all are gone"| q3b
   q2c -->|"anything else"| help
   q2b -->|"shut off"| stopped
@@ -124,8 +124,6 @@ autark8s cluster snapshot verify <cluster> <file>
   - **`none of your age keys opens` it:** it may be a good one. Ask another admin to run this.
   - **Nothing shows whose it is, it is a copy of etcd's own database file, or the command crashes (`panic`):** [there are no steps yet](#no-steps-for-your-case-yet).
   - **Anything else** says nothing about the snapshot, such as a full disk. Fix what it names, and run this again.
-
-A move's `etcd-before-move.snapshot` isn't tested, also when it passes: if it is all you have, keep it, and [there are no steps for it yet](#no-steps-for-your-case-yet).
 
 | Control planes   | A snapshot: you lose what changed after it                                                                                                                             | None anywhere                                                                                                                                                                                                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

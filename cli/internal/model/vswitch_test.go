@@ -90,7 +90,7 @@ func listed(t *testing.T, root, name string) map[string]string {
 
 // cluster is a cluster file that passes its schema.
 func cluster(name string) string {
-	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, host: a"
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: images, system_disk_gib: 10, host: a"
 	return "name: " + name + "\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\n" +
 		"extensions: []\napi_hostname: api.example.org\nhosts: [a]\nnode_pools:\n  first: {role: controlplane, nodes: {primary: {ip_last_octet: 10, " + node + "}}}\n"
 }

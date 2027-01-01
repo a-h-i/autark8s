@@ -23,6 +23,8 @@ type Host struct {
 	Name    string
 	Region  string
 	Address string
+	// LibvirtURI is where OpenTofu makes the host's VMs.
+	LibvirtURI string
 	// ServerNumber is the provider_id when it is a server's number, else 0.
 	ServerNumber int
 	CPUs         CPUs
@@ -134,7 +136,7 @@ func hostOf(path string, root *yamledit.Node, parts ...string) (Host, error) {
 			Type string `yaml:"type"`
 		} `yaml:"drives"`
 	}
-	fields := map[string]any{"name": &h.Name, "region": &h.Region, "address": &h.Address, "cpus": &h.CPUs, "storage": &h.Storage, "hardware": &hardware}
+	fields := map[string]any{"name": &h.Name, "region": &h.Region, "address": &h.Address, "libvirt_uri": &h.LibvirtURI, "cpus": &h.CPUs, "storage": &h.Storage, "hardware": &hardware}
 	for _, part := range parts {
 		into, read := fields[part]
 		if !read {

@@ -126,7 +126,7 @@ func (c *Cluster) start(spec project.Cluster) error {
 	if err != nil {
 		return err
 	}
-	others, err := c.others()
+	others, _, err := c.others()
 	if err != nil {
 		return err
 	}

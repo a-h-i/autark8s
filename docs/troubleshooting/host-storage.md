@@ -66,6 +66,11 @@ ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-par
 - On a mirrored system, `notes` says "the system array <name> isn't whole" when a drive is missing, blank or without a partition table, or an array is degraded or recovering; nothing on those drives changes ([A system on a mirror](#a-system-on-a-mirror)).
 - Partitions named after a volume group of the system array that aren't one mirror on every drive, such as one on one drive only, are deleted and made again only when nothing is on them. The note says so.
 - A closed LUKS volume the run doesn't keep is erased without being opened. A volume from an earlier install shows this way.
+- **`remove_vg <group> (first overwrites its volumes ...)`:** the group isn't encrypted and still holds the disks of VMs, also of VMs that are shut off. The run writes zeros over each of them before it removes the group, so that no later VM can read them. The line names the volumes, their size on the drives and how long that takes on a hard disk: about 35 minutes for 300 GiB. The run prints nothing meanwhile. Start it from a machine that stays awake and connected: a run that loses its connection has to overwrite everything again.
+  - **The data is lost from the moment the overwrite starts,** also when the run is then cut off.
+  - **When the run is cut off or the overwrite fails,** the group stays. Run again: it starts from the beginning. An overwrite that had begun goes on without the run, and until it ends (`pgrep -x blkdiscard` on the host prints nothing), a new run stops at `Activate the volume groups`, with `Device or resource busy`.
+  - **A volume that was deleted from the group before** isn't overwritten: the group no longer knows where it was. `autark8s cluster sync` overwrites a VM's disk when it deletes it.
+- An encrypted group shows no overwrite: its keys are destroyed, which takes seconds.
 - Everything the `storage` block doesn't declare is removed: a drive it doesn't use, and anything undeclared on a drive it uses.
 
 ## A refusal
@@ -85,10 +90,17 @@ The plan refuses before any change, and names the command and the device. On a r
   ```
 
 - **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first.
+- **A volume group with a thin pool** that someone made by hand: an active pool shows as open with no VM using it, and the plan refuses the group. After an overwrite that was cut off, the run can also stop at `Activate the volume groups` with `transaction_id is 0`. When nothing in the group is needed, overwrite the whole device under it, which takes the group with it, and run again:
+
+  ```sh
+  ssh root@<ip> 'pvs -o vg_name,pv_name'
+  ssh root@<ip> 'vgchange --activate n <group> && blkdiscard --zeroout <device> && sync <device>'
+  ```
+
 - **The system drive isn't the install's GPT layout, or isn't the drive under `/`.** Changing it is a reinstall.
 - **A root on md, and `storage.system.on` names a drive:** the host file must name the array. Or the reverse: `system.on` names an array, and the root isn't on one.
 - **A mirrored root that isn't the install's:** the root's array isn't RAID1, has a member on a drive the array doesn't list, has no member on a listed drive and isn't degraded, or has no member on any listed drive (the running root isn't the system the host file describes). Or `/boot` isn't an array on the same drives, a drive's table isn't GPT, or `root_gib` or `boot_gib` isn't the partitions' size. Changing it is a reinstall.
-- **A volume group on the system array would change size.** A mirror isn't resized in place: take the volume group out of the host file and run, then put it back with the new size and run again. Its volumes are lost, and the run refuses while a VM uses one.
+- **A volume group on the system array would change size.** A mirror isn't resized in place: take the volume group out of the host file and run, then put it back with the new size and run again. Its volumes are lost, and without encryption the first run overwrites them, which can take hours ([Reading the plan](#reading-the-plan)). It refuses while a VM uses one.
 - **A change on the system drives while the system array isn't whole:** a volume group added, removed, resized or encrypted differently, or a stray partition to delete. Make it whole first with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md), then run again.
 - **A volume group on a drive of the system array, rather than `on` the array.** Put it on the array.
 - **Partitions named after a volume group of the system array that aren't one mirror, and hold something:** an md superblock, a LUKS header or a signature, on one drive only, for example, or an array of them that isn't running. It may be the only copy of that volume group's data, so it isn't deleted. The refusal names what each drive holds. Check them by hand (`mdadm --examine`, `cryptsetup luksDump`); to remove them, take the volume group out of the host file and run.

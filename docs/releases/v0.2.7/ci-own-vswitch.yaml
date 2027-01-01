@@ -1,0 +1,7 @@
+component: Notes
+kind: cluster
+body: |-
+  Clusters on one vSwitch are kept apart only in part: a machine on it can take another cluster's node address and be treated as that node. The reference project had `ci` on one vSwitch with `observability` and `production`, and now gives it one of its own. If your CI cluster, or another that runs untrusted workloads, shares a vSwitch with a cluster you need to protect, move it to its own: [putting a cluster on a vSwitch](https://github.com/a-h-i/autark8s/blob/release/v0.2/docs/procedures/put-a-cluster-on-a-vswitch.md).
+custom:
+  Title: |-
+    Give a cluster that runs untrusted workloads, such as CI, a vSwitch of its own.

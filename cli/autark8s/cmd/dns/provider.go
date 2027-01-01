@@ -156,7 +156,7 @@ func parseSettings(given []string) (map[string]string, error) {
 			return nil, errors.New("--setting: give each one as key=value")
 		}
 		if _, twice := settings[key]; twice {
-			return nil, fmt.Errorf("--setting: %s is given twice", printable.Text(key))
+			return nil, fmt.Errorf("--setting: %s is given twice", key)
 		}
 		settings[key] = value
 	}
@@ -192,9 +192,9 @@ func (a *providerAdd) askDriver() error {
 	}
 	a.provider.Driver, _ = a.cmd.Flags().GetString("driver")
 	if !slices.Contains(published, a.provider.Driver) {
-		image := interact.Flag(a.cmd, "image", "repository of the image of "+printable.Text(a.provider.Driver)+", without a tag")
+		image := interact.Flag(a.cmd, "image", "repository of the image of "+a.provider.Driver+", without a tag")
 		if err := a.session.Fill([]interact.Value{image}, nil); err != nil {
-			return fmt.Errorf("%w: %s is not one of the drivers that autark8s publishes, so a cluster needs to know its image", err, printable.Text(a.provider.Driver))
+			return fmt.Errorf("%w: %s is not one of the drivers that autark8s publishes, so a cluster needs to know its image", err, a.provider.Driver)
 		}
 	}
 	a.provider.Image, _ = a.cmd.Flags().GetString("image")

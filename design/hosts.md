@@ -14,13 +14,13 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 
 ## 2. The rules
 
-| Rule                                                                                                                                     | Enforced by                                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| On each host, the VMs' memory plus the reserve fits in the host's memory, across every cluster                                           | The topology module, which fails the plan, and the `host-capacity` check                              |
-| The VMs' disks fit in each of the host's pools                                                                                           | The same two                                                                                          |
-| A core is exclusive or shared, never both, and an exclusive vCPU has a core of its own                                                   | The topology module ([docs/project/topology.md](../docs/project/topology.md#rules-the-module-checks)) |
-| The host itself answers SSH and ping, and the API ports where it runs a control plane; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                                   |
-| A VM's memory is never taken back while it runs                                                                                          | No balloon device, in `tofu/modules/talos-vm/main.tf`                                                 |
+| Rule                                                                                                                                     | Enforced by                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| On each host, the VMs' memory plus the reserve fits in the host's memory, across every cluster                                           | The topology module, which fails the plan, and the `host-capacity` check                                                                                              |
+| The VMs' disks fit in each of the host's pools                                                                                           | The same two                                                                                                                                                          |
+| A core is exclusive or shared, never both, and an exclusive vCPU has a core of its own                                                   | The topology module for one cluster, and the `topology-schema` check across them ([docs/project/topology.md](../docs/project/topology.md#rules-on-where-the-vms-are)) |
+| The host itself answers SSH and ping, and the API ports where it runs a control plane; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                                                                                                   |
+| A VM's memory is never taken back while it runs                                                                                          | No balloon device, in `tofu/modules/talos-vm/main.tf`                                                                                                                 |
 
 ### How a device is found
 
@@ -138,6 +138,7 @@ The reserve is the only slack the host has, since the guests' memory can't be re
   - **An exclusive vCPU has a core to itself.** Use it for a VM whose latency must not depend on its neighbours.
   - **Exclusive cores are given out in order of VM name** (`tofu/modules/topology/main.tf`). Removing a VM can so move the cores of others on its host, and `cluster sync` then changes those VMs too. Read in the module, not run.
   - **Shared VMs float over the shared cores,** which can be given out more than once. CPU that one VM doesn't use is there for the others.
+- **Exclusive cores are given out per cluster,** so two clusters with exclusive VMs on one host would get the same ones: the checks and the commands refuse it. Giving them out across clusters in the module was rejected, as a change in one cluster could then move the cores of another's running VMs.
 - **Every VM's emulator and I/O thread run on the shared pool,** whichever pool its vCPUs use. A host with every core exclusive would leave them nowhere to run.
 - **Keep the shared pool large enough for the host too.** The host's own processes run there, and a starved host is slow to answer SSH and to scrape.
 - **Unlike memory, CPU may be overcommitted.** A busy shared pool makes VMs slow, not dead, and `autark8s host capacity` shows the ratio without refusing it.
@@ -216,3 +217,13 @@ A new card has a new MAC, so the initramfs gives no card the address. A person a
 - **It ends powered off:** nobody can log in afterwards to look.
 
 The host-key lookup checks only `~/.ssh/known_hosts` under `<ip>` (or `[<ip>]:<port>` when the port is not 22), ignoring `/etc/ssh/ssh_known_hosts`, `UserKnownHostsFile` and aliases in `~/.ssh/config`, and `@cert-authority` lines.
+
+## 9. When a volume group is removed
+
+A volume group that leaves the host file is removed with the disks still in it, also those of VMs that are shut off. What they held must not show in a later VM's disk.
+
+- **Overwrite, then remove.** Turned down: refusing while the group still holds a VM's disk. The group exists until its data can't be read, so a run that is cut off finds it again and starts over.
+- **What is written is every extent LVM has given to a volume, on the physical volume itself,** read once the group is inactive. Zeros written through a volume would first copy the old blocks to its snapshots. An active thin pool shows as open, so the run refuses its group.
+- **Not the whole device:** the time then follows the disks that go, not the drive. 300 GiB takes about 35 minutes on a hard disk, and a drive of 6 TB about 11 hours. The cost is that free extents keep what a volume deleted earlier left there.
+- **Encrypted groups lose their LUKS keyslots instead,** also before the group is removed. A group in a LUKS volume that stays is overwritten, since its keys stay.
+- **Not shared with the overwrite of a VM's disk** ([talos-vm](../tofu/modules/talos-vm/README.md#a-volume-is-overwritten-before-it-is-deleted)). That one goes through libvirt, for one volume of a group that stays and whose pool runs. Here the pool is gone and the group is inactive.

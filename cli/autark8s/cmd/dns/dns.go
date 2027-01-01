@@ -15,8 +15,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // Command is the dns command with its subcommands.
@@ -150,6 +150,6 @@ func show(cmd *cobra.Command, key, was, is string) {
 	case was == "":
 		fmt.Fprintf(cmd.OutOrStdout(), "would set %s to %s\n", key, is)
 	default:
-		fmt.Fprintf(cmd.OutOrStdout(), "would set %s to %s, in place of %s\n", key, is, topology.Printable(was))
+		fmt.Fprintf(cmd.OutOrStdout(), "would set %s to %s, in place of %s\n", key, is, printable.Text(was))
 	}
 }

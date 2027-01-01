@@ -155,7 +155,9 @@ func TestCheckRefusesMachinesThatShareAnAddress(t *testing.T) {
 			topologytest.Host(t, "name: "+host+"\naddress: 192.0.2.11\nhardware: { memory_mib: 1, uplink: { mac: '02:00:00:00:00:01' } }\n"))
 	}
 	writeFile(t, filepath.Join(root, "topology", "clusters", "blue.yaml"), topologytest.Cluster(t,
-		"name: blue\nnode_pools: { cps: { role: controlplane, nodes: { blue-a: { host: atlas, ip_last_octet: 10 }, blue-b: { host: borg, ip_last_octet: 10 } } } }\n"))
+		"name: blue\nnode_pools: { cps: { role: controlplane, nodes: { blue-a: { host: atlas, ip_last_octet: 10, storage_pool: images }, blue-b: { host: borg, ip_last_octet: 10, storage_pool: images } } } }\n"))
+
+	writeFile(t, filepath.Join(root, "topology", "vswitches", "public.yaml"), "name: public\nvlan: 4000\nclusters:\n  blue: { addresses: [] }\n")
 
 	wantFaults(t, root,
 		"topology/hosts/borg.yaml: address 192.0.2.11 is also that of the host atlas",
@@ -170,7 +172,7 @@ func TestAVSwitchWithoutSubnetsIsValidAndTakesNoAddress(t *testing.T) {
 		text := "name: public\nvlan: 4000\n" + subnets + "clusters:\n  small: { addresses: [] }\n"
 		writeFile(t, file, text)
 		writeFile(t, filepath.Join(root, "topology", "clusters", "small.yaml"), topologytest.Cluster(t,
-			"name: small\nnode_pools: { cps: { role: controlplane, nodes: { small-a: { host: atlas } } } }\n"))
+			"name: small\nnode_pools: { cps: { role: controlplane, nodes: { small-a: { host: atlas, storage_pool: images } } } }\n"))
 		writeFile(t, filepath.Join(root, "topology", "hosts", "atlas.yaml"),
 			topologytest.Host(t, "name: atlas\nhardware: { memory_mib: 1, uplink: { mac: '02:00:00:00:00:01' } }\n"))
 		wantFaults(t, root)
@@ -200,7 +202,7 @@ func TestAVSwitchWithoutSubnetsIsValidAndTakesNoAddress(t *testing.T) {
 func TestASlash30SubnetWorks(t *testing.T) {
 	root, _ := addressProject(t, "")
 	writeFile(t, filepath.Join(root, "topology", "clusters", "small.yaml"), topologytest.Cluster(t,
-		"name: small\nnode_pools: { cps: { role: controlplane, nodes: { small-a: { host: atlas } } } }\n"))
+		"name: small\nnode_pools: { cps: { role: controlplane, nodes: { small-a: { host: atlas, storage_pool: images } } } }\n"))
 	writeFile(t, filepath.Join(root, "topology", "hosts", "atlas.yaml"),
 		topologytest.Host(t, "name: atlas\nhardware: { memory_mib: 1, uplink: { mac: '02:00:00:00:00:01' } }\n"))
 	for _, args := range [][]string{

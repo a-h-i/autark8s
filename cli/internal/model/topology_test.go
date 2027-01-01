@@ -9,6 +9,13 @@ import (
 	"testing"
 )
 
+// hostNamed is soundHost with the name and the address, and a libvirt server of its own.
+func hostNamed(name, address string) string {
+	text := strings.Replace(soundHost, "root@192.0.2.1", "root@"+name, 1)
+	text = strings.Replace(text, "192.0.2.1", address, 1)
+	return strings.Replace(text, "name: a\n", "name: "+name+"\n", 1)
+}
+
 // topologyWarning reads the topology for a command that acts on the hosts, and gives what it warns of and refuses.
 func topologyWarning(root string, acted ...string) (warning, refusal string) {
 	p := Open(root)
@@ -21,8 +28,7 @@ func topologyWarning(root string, acted ...string) (warning, refusal string) {
 func TestAnAddressOfTwoHostsIsRefusedForEitherAndElsewhereAWarning(t *testing.T) {
 	root := t.TempDir()
 	for name, address := range map[string]string{"a": "192.0.2.1", "b": "192.0.2.1", "c": "192.0.2.3"} {
-		text := strings.Replace(soundHost, "192.0.2.1", address, 1)
-		writeFile(t, root, "topology/hosts/"+name+".yaml", strings.Replace(text, "name: a\n", "name: "+name+"\n", 1))
+		writeFile(t, root, "topology/hosts/"+name+".yaml", hostNamed(name, address))
 	}
 	const refusal = "topology/hosts/b.yaml: address 192.0.2.1 is also that of the host a in topology/hosts/a.yaml"
 	const warning = "warning: this command does not use what is wrong in topology/hosts/b.yaml: run `autark8s check`"
@@ -36,11 +42,10 @@ func TestAnAddressOfTwoHostsIsRefusedForEitherAndElsewhereAWarning(t *testing.T)
 func TestAnOctetOfTwoVMsIsRefusedForAHostOfTheClusterAndElsewhereAWarning(t *testing.T) {
 	root := t.TempDir()
 	for name, address := range map[string]string{"a": "192.0.2.1", "c": "192.0.2.3"} {
-		text := strings.Replace(soundHost, "192.0.2.1", address, 1)
-		writeFile(t, root, "topology/hosts/"+name+".yaml", strings.Replace(text, "name: a\n", "name: "+name+"\n", 1))
+		writeFile(t, root, "topology/hosts/"+name+".yaml", hostNamed(name, address))
 	}
 	twice := cluster("blue") + "  second: {role: worker, nodes: {extra: {ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, " +
-		"memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, host: a}}}\n"
+		"memory_mib: 1024, storage_pool: images, system_disk_gib: 10, host: a}}}\n"
 	writeFile(t, root, "topology/clusters/blue.yaml", twice)
 	const refusal = "topology/clusters/blue.yaml: VMs extra and primary both have ip_last_octet 10"
 	const warning = "warning: this command does not use what is wrong in topology/clusters/blue.yaml: run `autark8s check`"
@@ -54,14 +59,14 @@ func TestAnOctetOfTwoVMsIsRefusedForAHostOfTheClusterAndElsewhereAWarning(t *tes
 func TestAPeersSharedAddressIsRefusedOnlyWhereThePeersAreWritten(t *testing.T) {
 	root := t.TempDir()
 	for name, address := range map[string]string{"a": "192.0.2.1", "c": "192.0.2.3", "d": "192.0.2.3", "w": "192.0.2.4"} {
-		text := strings.Replace(soundHost, "192.0.2.1", address, 1)
-		writeFile(t, root, "topology/hosts/"+name+".yaml", strings.Replace(text, "name: a\n", "name: "+name+"\n", 1))
+		writeFile(t, root, "topology/hosts/"+name+".yaml", hostNamed(name, address))
 	}
-	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: images, system_disk_gib: 10"
 	blue := strings.Replace(cluster("blue"), "hosts: [a]", "hosts: [a, c, w]", 1) +
 		"  others: {role: controlplane, nodes: {second: {host: c, ip_last_octet: 11, " + node + "}}}\n" +
 		"  workers: {role: worker, nodes: {third: {host: w, ip_last_octet: 12, " + node + "}}}\n"
 	writeFile(t, root, "topology/clusters/blue.yaml", blue)
+	writeFile(t, root, "topology/vswitches/v.yaml", "name: v\nvlan: 4000\nsubnets: []\nclusters:\n  blue: { addresses: [] }\n")
 	const refusal = "topology/hosts/d.yaml: address 192.0.2.3 is also that of the host c in topology/hosts/c.yaml"
 	for _, c := range []struct {
 		acted       string
@@ -87,8 +92,7 @@ func TestAPeersSharedAddressIsRefusedOnlyWhereThePeersAreWritten(t *testing.T) {
 func TestAHostAboutToBeReachedIsRefusedForItsSharedAddressAlone(t *testing.T) {
 	root := t.TempDir()
 	for name, address := range map[string]string{"a": "192.0.2.1", "b": "192.0.2.1", "c": "192.0.2.3"} {
-		text := strings.Replace(soundHost, "192.0.2.1", address, 1)
-		writeFile(t, root, "topology/hosts/"+name+".yaml", strings.Replace(text, "name: a\n", "name: "+name+"\n", 1))
+		writeFile(t, root, "topology/hosts/"+name+".yaml", hostNamed(name, address))
 	}
 	writeFile(t, root, "topology/hosts/broken.yaml", "name: broken\n---\nname: other\n")
 	const refusal = "topology/hosts/b.yaml: address 192.0.2.1 is also that of the host a in topology/hosts/a.yaml"

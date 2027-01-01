@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -709,7 +708,7 @@ func addressBlocks(entry *yamledit.Node) ([]string, bool) {
 		a, _ := item.(map[string]any)
 		text, isText := a["ip"].(string)
 		ip, err := netip.ParseAddr(text)
-		prefix, isWhole := wholeNumber(a["prefix"])
+		prefix, isWhole := topology.WholeNumber(a["prefix"])
 		if !isText || err != nil || !ip.Is4() || !isWhole || prefix < 0 || prefix > 32 {
 			return nil, false
 		}
@@ -718,12 +717,26 @@ func addressBlocks(entry *yamledit.Node) ([]string, bool) {
 	return blocks, true
 }
 
-func wholeNumber(value any) (int, bool) {
-	switch n := value.(type) {
-	case int:
-		return n, true
-	case float64:
-		return int(n), n == math.Trunc(n)
+// Unjoined is those of the clusters that have VMs on two hosts and are on no vSwitch; with a file that can't be read it names none.
+func (p *Project) Unjoined(clusters []string) []string {
+	names, err := p.VSwitches()
+	if err != nil {
+		return nil
 	}
-	return 0, false
+	switches, err := p.wholeVSwitches(names)
+	if err != nil {
+		return nil
+	}
+	var read []topology.Cluster
+	for _, name := range clusters {
+		if c, err := topology.ReadCluster(p.root, name); err == nil {
+			read = append(read, c)
+		}
+	}
+	var unjoined []string
+	// Without hosts, only the rule on joining can fault.
+	for _, fault := range topology.CheckVMs(nil, read, switches, true) {
+		unjoined = append(unjoined, fault.Clusters...)
+	}
+	return unjoined
 }

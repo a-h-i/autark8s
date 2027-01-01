@@ -27,7 +27,7 @@ flowchart TB
   end
 ```
 
-**If you don't see what a step says, stop there.** Answer no, keep every running control plane running, and run no `cluster sync`. In step 1, if a control plane has failed, go to [a control plane has failed](../troubleshooting/control-plane-failed.md). From step 2 on there are no steps yet: leave every control plane as it is, keep the snapshot once you have taken it, and stay logged in, since a logout can delete it.
+**If you don't see what a step says, stop there.** Answer no, keep every running control plane running, and run no `cluster sync`. In step 1, if a control plane has failed, go to [a control plane has failed](../troubleshooting/control-plane-failed.md). From step 2 on there are no steps yet: leave every control plane as it is, and keep the snapshot once you have taken it.
 
 Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 
@@ -172,15 +172,19 @@ Nothing changes in this step.
 
    - It ends with `401`.
 
-2. **Take a snapshot,** a last copy of etcd before its member is wiped. Leave it where it is: its Secrets are encrypted, but everything else in it can be read. `<kept ip>` is a control plane that stays, or `<old ip>` when the cluster had only one.
+2. **Take a snapshot,** a last copy of etcd before its member is wiped:
 
    ```sh
-   folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     snapshot="$folder/etcd-before-move.snapshot" &&
-     talosctl -n <kept ip> etcd snapshot "$snapshot"
+   autark8s cluster snapshot take <cluster>
    ```
 
-   - **You should see** that the snapshot was saved, and no error.
+   - **You should see** which control plane it is from, then the file's path. `<file>` is that path.
+
+   ```sh
+   autark8s cluster snapshot verify <cluster> '<file>'
+   ```
+
+   - **You should see** that it is whole, and that a Secret in it opens with the cluster's key.
 
 3. **Reset the old control plane. This can't be undone:** it leaves etcd, its disk is wiped and its VM shuts down. Go on only if you saw every result of 3.1 and 3.2. The command returns at once, and 3.4 shows its result.
 
@@ -196,7 +200,7 @@ Nothing changes in this step.
    ```
 
    - **You should see** `<n>` members without `<old>`, and `shut off`.
-   - **If not,** `<old>` can't be brought back, and there are no steps for this yet. Keep `<new>` running, and keep the snapshot of 3.2. Stay logged in: a logout can delete a snapshot in the runtime folder. Don't start `<old>`, reset anything again or run `cluster sync`.
+   - **If not,** `<old>` can't be brought back, and there are no steps for this yet. Keep `<new>` running, and keep the snapshot of 3.2. Don't start `<old>`, reset anything again or run `cluster sync`.
 
 5. **Remove its node,** then go straight on: until step 4.1 is done, a `cluster sync` would start the old VM again.
 
@@ -204,7 +208,7 @@ Nothing changes in this step.
    kubectl delete node <old>
    ```
 
-   - **If it fails,** stop as in 4: keep `<new>` running and the snapshot, stay logged in, and don't start `<old>` or run `cluster sync`.
+   - **If it fails,** stop as in 4: keep `<new>` running and the snapshot, and don't start `<old>` or run `cluster sync`.
 
 ## 4. Remove the old VM
 
@@ -295,7 +299,7 @@ Nothing changes in this step.
 3. **Delete the snapshot:**
 
    ```sh
-   rm -- "${snapshot:?missing snapshot path}"
+   rm -- '<file>'
    ```
 
 **The move is done.** Keep `<old-host>` running until you [take it out of the cluster](../procedures/take-a-host-out-of-a-cluster.md).

@@ -21,6 +21,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -197,7 +198,7 @@ func resolve(p *model.Project, cluster string) (*model.Resolved, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Resolve()
+	return c.ResolveToEdit()
 }
 
 // plan is what the changed ingest changes in every cluster on Flux, and in the passwords of all that send to it. It judges every
@@ -258,7 +259,7 @@ func plans(clusters []clusterPlan) []entail.Plan {
 
 // describe is the ingest for a person: its address and its cluster.
 func describe(i project.Ingest, address string) string {
-	name := topology.Printable(i.Cluster)
+	name := printable.Text(i.Cluster)
 	switch {
 	case !i.Stated():
 		return "nowhere"
@@ -268,7 +269,7 @@ func describe(i project.Ingest, address string) string {
 	if address == "" {
 		return "the cluster " + name
 	}
-	return topology.Printable(address) + ", the cluster " + name
+	return printable.Text(address) + ", the cluster " + name
 }
 
 // holdsBack says whether the ingest's stack waits for the cluster's to go, which its own lines say.

@@ -86,6 +86,7 @@ The command asks where each VM of the host goes. Type the name of a host with ro
 
 - **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand. Where you can, choose a host without another control plane of that cluster.
 - **No room, etcd has lost quorum, one control plane still runs, and every lost one was on a dead host?** Then you can drop all of them, never only some. The cluster runs on the one that is left, with no spare: losing that one stops it.
+- **A VM with exclusive CPUs** has no room on a host where another cluster has exclusive VMs. Choose another host, or set `cpu_pool: shared` for the VM in `topology/clusters/<cluster>.yaml`.
 - **A worker you have no room for** can be dropped.
 - **A worker you move:** where you can, choose a host without another worker of that cluster. A Postgres database that keeps its instances on separate hosts leaves one waiting otherwise.
 - **Is every VM of a cluster on this host?** Then at least one must move: the command refuses to leave a cluster without a VM.

@@ -175,6 +175,42 @@ func TestTheTalosconfigOfTheNamedClusterIsPrinted(t *testing.T) {
 	}
 }
 
+func TestATalosconfigWithOtherRolesLeavesTheAdminsAsItIs(t *testing.T) {
+	root := componentProject(t)
+	tooltest.RuntimeDir(t)
+	writeFile(t, filepath.Join(root, "talos/ci/secrets.sops.yaml"), "{}\n")
+	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) exit 1 ;; esac\n")
+	mint := func(role string) string {
+		t.Helper()
+		out, err := run(t, "--project", root, "cluster", "talosconfig", "ci", "--role", role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	admin := mint("os:admin")
+	before, err := os.ReadFile(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for role, want := range map[string]string{
+		"os:etcd:backup":        "talosconfig-etcd-backup",
+		"os:reader,os:operator": "talosconfig-reader+operator",
+		"os:admin, os:reader":   "talosconfig-admin+reader",
+	} {
+		path := mint(role)
+		if path != filepath.Join(filepath.Dir(admin), want) {
+			t.Errorf("--role %q wrote %s, not %s beside %s", role, path, want, admin)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Error(err)
+		}
+	}
+	if after, err := os.ReadFile(admin); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the admin's talosconfig changed: %v", err)
+	}
+}
+
 func TestAClusterCommandRefusesAFaultInWhatItUsesAndWarnsOfAnother(t *testing.T) {
 	root := componentProject(t)
 	writeFile(t, filepath.Join(root, "talos/oidc.yaml"), "issuer_url: https://issuer.example.com\nclient_id: clusters\n")

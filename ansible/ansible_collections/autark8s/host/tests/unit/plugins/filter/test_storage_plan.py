@@ -19,6 +19,7 @@ from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     Planner,
     main,
     storage_collect,
+    storage_allocated,
     storage_describe,
     storage_drive_commands,
     storage_dump_safe,
@@ -2386,9 +2387,14 @@ def test_a_declared_volume_group_spread_over_another_drive_is_made_again_on_its_
 def test_a_volume_group_inside_a_kept_luks_volume_under_another_name_is_made_anew_inside_it():
     sc = built()
     sc["drives"][B]["content"]["luks"]["content"]["pv"]["vg"] = "old"
+    sc["drives"][B]["content"]["luks"]["content"]["pv"]["lvs"] = [{"name": "disk", "extents": 10}]
     result = plan(sc)
     assert steps(result) == ["retire_pool old", "remove_vg old", "create_vg data"]
     assert result["actions"][-1]["at"] == DATA_AT
+    removal = result["actions"][1]
+    assert (removal["luks"], removal["overwrite"]) == ([], removal["pvs"]), (
+        "the keys stay, so the volumes stay readable"
+    )
 
 
 def test_a_volume_group_moved_to_another_device_is_removed_where_it_was_and_created_where_it_goes():
@@ -2718,6 +2724,63 @@ def test_an_undeclared_volume_group_on_the_system_drive_goes_from_the_pool_down_
         "at": part_at(A, 4, 85987328),
         "devs": [A4],
     }
+
+
+def test_the_plan_says_which_volumes_of_an_unencrypted_group_it_overwrites_and_how_long_that_takes():
+    sc = plain_built()
+    sc["drives"][B]["content"]["pv"]["lvs"] = [
+        {"name": "c-w-1-system", "extents": 25600},
+        {"name": "c-cp-1-system", "extents": 51200, "segments": [[25600, 25600], [60000, 25600]]},
+        {"name": "[lvol0_pmspare]", "extents": 256, "segments": [[90000, 256]]},
+    ]
+    result = plan(sc, declared(("vms", {"on": A, "size_gib": 100})))
+    removal = next(a for a in result["actions"] if a["action"] == "remove_vg")
+    assert (removal["luks"], removal["overwrite"]) == ([], removal["pvs"])
+    assert storage_erases(result["actions"])[1] == (
+        "remove_vg data (first overwrites its volumes c-cp-1-system, c-w-1-system with zeros: 301.00 GiB, "
+        "about 36 minutes on a hard disk that writes 150 MB/s)"
+    )
+
+
+def test_a_group_with_only_a_hidden_volume_left_names_it():
+    sc = plain_built()
+    sc["drives"][B]["content"]["pv"]["lvs"] = [{"name": "[lvol0_pmspare]", "extents": 1}]
+    line = storage_erases(plan(sc, declared(("vms", {"on": A, "size_gib": 100})))["actions"])[1]
+    assert line.startswith(
+        "remove_vg data (first overwrites its volumes [lvol0_pmspare] with zeros: 0.00 GiB, about a minute on"
+    )
+
+
+def test_an_encrypted_group_loses_its_keys_and_has_nothing_overwritten():
+    result = plan(data_with([{"name": "disk", "extents": 10}]), declared(VMS_DECL))
+    removal = next(a for a in result["actions"] if a["action"] == "remove_vg")
+    assert removal["luks"] == [
+        {"target": DEV_B, "at": holding({"drive": B}, "crypto_LUKS", DATA_LUKS), "uuid": DATA_LUKS}
+    ]
+    assert removal["overwrite"] == []
+    assert storage_erases(result["actions"])[1] == "remove_vg data"
+
+
+def test_a_group_with_no_volume_left_announces_no_overwrite():
+    result = plan(plain_built(), declared(("vms", {"on": A, "size_gib": 100})))
+    assert storage_erases(result["actions"])[1] == "remove_vg data"
+
+
+def test_every_range_a_volume_has_is_overwritten_and_free_ones_are_not():
+    text = """  1048576,4194304,0,10,disk
+  1048576,4194304,10,5,
+  1048576,4194304,15,2,[pool_tdata]
+"""
+    assert storage_allocated(text) == [[1048576, 41943040], [63963136, 8388608]]
+    assert storage_allocated("  1048576,4194304,0,255,\n") == []
+
+
+@pytest.mark.parametrize(
+    "text", ["", "\n", "  1048576,4194304,0,10\n", "  1048576,4194304,,10,disk\n", "no such device"]
+)
+def test_an_answer_that_isnt_a_physical_volumes_ranges_is_never_read_as_no_volumes(text):
+    with pytest.raises(ValueError, match="pvs doesn't say which extents are in use"):
+        storage_allocated(text)
 
 
 def test_a_removal_interrupted_after_its_volume_group_carries_on_with_the_luks_volume_and_the_partition():

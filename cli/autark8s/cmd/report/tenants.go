@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 var tenantRemoval = release.DocsURL("") + "/runbooks/add-an-observability-tenant/#remove-a-tenant"
@@ -27,7 +27,7 @@ func Tenants(t entail.Tenants) []string {
 		lines = append(lines, fmt.Sprintf("the alerts of %s go nowhere: its key in %s, the Slack webhooks, is empty. Fill it in with `sops edit %s`, and run `autark8s cluster sync %s`", tenant, t.Slack, t.Slack, t.Ingest))
 	}
 	for _, key := range t.Unknown {
-		lines = append(lines, fmt.Sprintf("%s has a key in %s, the Slack webhooks, and is no tenant of the ingest: correct its name with `sops edit %s`, or take it out with `%s`", topology.Printable(key), t.Slack, t.Slack, TakesOut(t.Slack, key)))
+		lines = append(lines, fmt.Sprintf("%s has a key in %s, the Slack webhooks, and is no tenant of the ingest: correct its name with `sops edit %s`, or take it out with `%s`", printable.Name(key), t.Slack, t.Slack, TakesOut(t.Slack, key)))
 	}
 	return lines
 }

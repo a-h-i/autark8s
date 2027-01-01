@@ -1,0 +1,22 @@
+---
+# Destroys the keyslots of the LUKS volume storage_luks names, which may be open when storage_pf_below has crypt.
+- name: "Check before erasing it: {{ storage_luks.target }}"
+  ansible.builtin.include_tasks: claim.yml
+  vars:
+    storage_ref: "{{ storage_luks.at }}"
+
+- name: Read the keyslots on {{ storage_luks.target }}
+  ansible.builtin.command: cryptsetup luksDump {{ storage_device }}
+  register: storage_erase_dump
+  changed_when: false
+
+- name: Refuse to erase a LUKS volume other than the planned one
+  ansible.builtin.assert:
+    that: storage_erase_dump.stdout is search('(?m)^UUID:\s+' ~ storage_luks.uuid ~ '$')
+    fail_msg: "{{ storage_device }} doesn't hold the planned LUKS volume {{ storage_luks.uuid }} any more."
+    quiet: true
+
+- name: Destroy the keyslots on {{ storage_luks.target }}
+  ansible.builtin.command: cryptsetup erase --batch-mode {{ storage_device }}
+  when: storage_erase_dump.stdout is search('(?m)^Keyslots:\n\s+\d+:|Key Slot \d+:\s+ENABLED')
+  changed_when: true
