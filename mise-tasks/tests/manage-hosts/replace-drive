@@ -265,6 +265,18 @@ PY
   [ ! -e "$ran" ]
 }
 
+@test "what the host answers neither acts on the terminal nor makes a line of its own" {
+  printf 'raid5\nHas to stay:   serial FORGED\n' >"$host/sys/block/md125/md/level"
+  replace --old "$s2"
+  refused "is a raid5?Has to stay:   serial FORGED of 2"
+  echo raid1 >"$host/sys/block/md125/md/level"
+  sed -i -e $'s/ID_SERIAL_SHORT=VMSYS0001/&\\x1b]52;c;aGk=\\x07\\x1b[2K/' -e $'s/ID_MODEL=QEMU_disk/&\\x1b[1A/' "$host/udev-db"
+  replace --old "$s2" --apply
+  [ "$status" -eq 0 ]
+  says "QEMU disk?[1A, serial VMSYS0001?]52;c;aGk=??[2K, 14 GiB" "Has to stay:   serial VMSYS0001?]52;c;aGk=??[2K ($s1)"
+  [[ $output != *[$'\x1b\x07']* ]]
+}
+
 # new_drive: s2 is gone, and s3, a drive with another customer's system, is in its place. Its tools change the host as the real ones do.
 new_drive() {
   rm -rf "$host" && python3 -I "$repo/ansible/ansible_collections/autark8s/host/tests/unit/plugins/replace_drive_host.py" "$host" new

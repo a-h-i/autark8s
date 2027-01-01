@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -27,14 +29,23 @@ var Script string
 var report string
 
 // Report prints one block per host: its memory, CPU threads and storage pools against what the VMs are allocated, each
-// with a bar of the share allocated. With color, a line over 100% is orange.
+// with a bar of the share allocated. With color, out leads to a terminal and a line over 100% is orange.
 func Report(ctx context.Context, env tool.Env, out, errOut io.Writer, color bool) error {
 	cmd := env.Bash(ctx, Script+"\n"+report)
-	if color {
-		cmd.Env = append(cmd.Env, "CAPACITY_COLOR=1")
+	var lines bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &lines, errOut
+	err := cmd.Run()
+	for line := range strings.Lines(lines.String()) {
+		over, text := line[0] == '!', strings.TrimSuffix(line[1:], "\n")
+		to := out
+		if over && color {
+			to, text = terminal.Raw(out), "\x1b[38;5;208m"+printable.Text(text)+"\x1b[0m"
+		}
+		if _, err := fmt.Fprintln(to, text); err != nil {
+			return err
+		}
 	}
-	cmd.Stdout, cmd.Stderr = out, errOut
-	return cmd.Run()
+	return err
 }
 
 // Room is what a host has left once its VMs have theirs; a negative figure is by how much it is over.

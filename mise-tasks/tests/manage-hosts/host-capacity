@@ -117,6 +117,12 @@ on_terminal() {
   [[ "$(on_terminal | grep -F "$orange")" == "$orange  memory "* ]]
 }
 
+@test "on a terminal, a control character of a host's file colours and moves nothing" {
+  sed -i 's/^name: a$/name: "a\\e[31m\\e[1A"/' "$fx/topology/hosts/a.yaml"
+  out=$(on_terminal)
+  [[ "$out" == *"a?[31m?[1A"* && "$out" != *$'\033[31m'* && "$out" != *$'\033[1A'* ]]
+}
+
 @test "host-capacity shows no colour when NO_COLOR is set, or when its output isn't a terminal" {
   NO_COLOR=1 run on_terminal
   [[ "$output" == *"150%"* && "$output" != *$'\033'* ]]

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -94,7 +95,7 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 	}
 	cmd := env.Command(ctx, "ansible-playbook", append(args, p.Args...)...)
 	// Paths in Args are relative to the caller's folder.
-	cmd.Dir, cmd.Stdout, cmd.Stderr = "", stdout, stderr
+	cmd.Dir, cmd.Stdout, cmd.Stderr = "", terminal.Raw(stdout), terminal.Raw(stderr)
 	if err := ctx.Err(); err != nil {
 		return err
 	}

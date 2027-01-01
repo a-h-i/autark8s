@@ -25,6 +25,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -215,7 +216,7 @@ func (r Root) LockFile() string { return r.Rel + "/.terraform.lock.hcl" }
 func (r Root) Init(ctx context.Context) (lockChanged bool, err error) {
 	lock := filepath.Join(r.env.Root(), r.LockFile())
 	before, _ := os.ReadFile(lock)
-	cmd := r.Command(ctx, "init", "-input=false")
+	cmd := r.Command(ctx, "init", "-input=false", "-no-color")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
@@ -230,7 +231,7 @@ func (r Root) Init(ctx context.Context) (lockChanged bool, err error) {
 func (r Root) Plan(ctx context.Context, file string, stdout, stderr io.Writer) (changes bool, err error) {
 	var said bytes.Buffer
 	err = r.show(ctx, stdout, &said, "plan", "-input=false", "-detailed-exitcode", "-out="+file)
-	stderr.Write(said.Bytes())
+	terminal.Raw(stderr).Write(said.Bytes())
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 2 {
 		return true, nil
@@ -245,7 +246,7 @@ func (r Root) Apply(ctx context.Context, file string, stdout, stderr io.Writer) 
 
 func (r Root) show(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
 	cmd := r.Command(ctx, args...)
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Stdout, cmd.Stderr = terminal.Raw(stdout), terminal.Raw(stderr)
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

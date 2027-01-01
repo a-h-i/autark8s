@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Commands printed text from a host, a provider or a file as it came. Whoever holds root on a host could put terminal control characters in an answer of it, and so erase or forge lines of `autark8s host prove mirror` on the operator's terminal, or set the clipboard where the terminal allows it. Every command now shows such a character as `?`, in what the scripts it runs print too. Line breaks, tabs and other text stay as they are. What Ansible and OpenTofu print themselves is not filtered, as in `autark8s host configure` or the plan of `autark8s cluster sync`.
+custom:
+  Title: |-
+    Every command shows a terminal control character in its output as `?`.

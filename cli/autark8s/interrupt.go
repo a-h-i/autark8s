@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -49,7 +50,7 @@ func interruptible(parent context.Context) (ctx context.Context, ignored <-chan 
 			}
 			waited = time.Now()
 			if !said && name != "" && time.Since(began) >= patience {
-				fmt.Fprintf(os.Stderr, "autark8s: waiting for `%s` to end\n", name)
+				fmt.Fprintf(terminal.Stderr, "autark8s: waiting for `%s` to end\n", name)
 				said = true
 			}
 		}
