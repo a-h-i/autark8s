@@ -8,7 +8,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 - **Tested with:** patch upgrades within 1.37, and from 1.36 to 1.37. The minor was run on three control planes and a worker; a single control plane, and apps serving during the upgrade, were not tried. Several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
-> **Warning:** once a change of `kubernetes_version` is merged, the cluster's next `autark8s cluster sync` upgrades Kubernetes, and `--apply` does it without asking. That includes a sync you run for another change, and a job that runs one on a merge. Within a minor, a sync that changes the machine config of running nodes does not upgrade first: it gives them the new version at once, with no order, and names them before it asks. A node it makes joins on the file's version, and sync names only the answering nodes left behind.
+> **Warning:** once a change of `kubernetes_version` is merged, the cluster's next `autark8s cluster sync` upgrades Kubernetes, and `--apply` does it without asking. That includes a sync you run for another change, and a job that runs one on a merge. Within a minor, a sync that changes a machine config or makes a node does not upgrade first. It gives running nodes whose config it changes the new version at once, with no order, and names them before it asks. A node it makes joins on the file's version, and sync names only the answering nodes left behind.
 
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
 
