@@ -1,0 +1,9 @@
+component: Added
+kind: host
+body: |-
+  Each host now looks once a day whether security updates wait and whether it needs a reboot, also when a process still runs a library that was updated. Alloy sends what it finds, and three warnings in the `hosts` tenant say it: `HostSecurityUpdatesWaiting` after 7 days, `HostRebootDue` after a day, and `HostUpdatesCheckFailing` when the look hasn't succeeded for two days. The look installs and restarts nothing: you run `autark8s host update` and `autark8s host reboot`, as before.
+
+  A host gets the look with its next `autark8s host configure`, and `autark8s host update` then looks again at once. In a project with LGTM, `autark8s update` adds the alerts to `configs/platform-monitoring/lgtm/hosts/host.yaml` of the cluster that has them, and stops where a change of yours conflicts. [A host is due for updates or a reboot](https://autark8s.org/docs/latest/troubleshooting/host-updates/) says what each alert means.
+custom:
+  Title: |-
+    Alerts say when a host has security updates waiting or needs a reboot.

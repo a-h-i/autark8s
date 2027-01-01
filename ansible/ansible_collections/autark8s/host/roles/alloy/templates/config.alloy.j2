@@ -9,6 +9,10 @@ logging {
 
 prometheus.exporter.unix "host" {
   enable_collectors = ["systemd"]
+  // Written by the daily look whether the host is due for updates or a reboot (the host_updates role).
+  textfile {
+    directory = "/var/lib/autark8s-host-updates"
+  }
   systemd {
     enable_restarts = true
     start_time      = true

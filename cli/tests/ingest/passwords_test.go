@@ -62,6 +62,17 @@ func TestAStackReadyButForItsListWaitsForAnAdminsKey(t *testing.T) {
 	p.accepts(t, map[string]string{"ci": ciByHand})
 }
 
+func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasCredential(t, "ci", "ci", ciByHand)
+	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon", "ci")
+	p.makes(t, ingestList, "lgtm/ingest-htpasswd", ".htpasswd")
+	p.set(t, ingestList, `["stringData"][".htpasswd"]`, "me:"+hashed("mine")+"\n")
+	p.syncs(t, "mon")
+	p.hasLines(t, "mon", 0, 0)
+	p.accepts(t, map[string]string{"me": "mine", "ci": ciByHand})
+}
+
 func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
 	p := newPasswordProject(t, "mon")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
