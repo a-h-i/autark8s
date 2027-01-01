@@ -16,8 +16,7 @@
 #MISE   "!**/__pycache__/**",
 #MISE ]
 #MISE outputs=[".cache/check/web-docs"]
-#MISE output="summary"
-#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "git tag --list 'v*'"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -33,7 +32,12 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 # - nav.yaml matches web-docs/nav.schema.json.
 # - Entries resolve in file order: a glob adds the matches not listed before it,
 #   and a file listed twice fails. No two pages share a route.
+# - A page without a `route:` takes its file name, and a README its section's or group's route, as the site does. A
+#   README that gets no route that way fails.
 # - No `was:` is a live route, and none is on two pages.
+# - The base is the highest release docs/releases/vX.Y.Z.md names, in the line of the highest one, whose tag exists.
+#   Every URL of the base, route or `was:`, is still one of the two. Nothing is compared with no base, or with a
+#   Breaking note in docs/releases/unreleased/, and the output says which.
 # - A glob never takes an excluded file.
 # - The top-level `index` is a listed page or section index.
 # - Every runbook_url under kubernetes/, in a component's starter and in the reference project is
@@ -52,11 +56,22 @@ _web_docs_join() {
   if [[ -z $1 ]]; then printf '%s' "$2"; elif [[ -z $2 ]]; then printf '%s' "$1"; else printf '%s/%s' "$1" "$2"; fi
 }
 
-# _web_docs_walk NODE ROUTE: appends the entries under NODE (a yq path), whose route is ROUTE,
+# _web_docs_route PARENT FILE [SEGMENT]: the route of FILE under PARENT; without a SEGMENT, a README takes PARENT.
+_web_docs_route() {
+  local seg=${3:-}
+  if [[ -z $seg ]]; then
+    seg=$(basename "$2" .md)
+    seg=${seg,,}
+    [[ $seg != readme ]] || seg=''
+  fi
+  _web_docs_join "$1" "$seg"
+}
+
+# _web_docs_walk NODE ROUTE: appends the entries under NODE (a yq path of _wd_nav), whose route is ROUTE,
 # to _wd_entries in file order, as kind<TAB>route<TAB>value: index, page or glob.
 # A page's was: routes go to _wd_was, as route<TAB>was.
 _web_docs_walk() {
-  local node=$1 route=$2 nav=$REPO_ROOT/web-docs/nav.yaml idx file seg kind value i was
+  local node=$1 route=$2 nav=$_wd_nav idx file seg kind value i was url
   idx=$(yq -r "$node.index // \"\"" "$nav")
   [[ -z $idx ]] || _wd_entries+=("index|$route|$idx")
   while IFS=$'\t' read -r i kind value seg; do
@@ -64,13 +79,10 @@ _web_docs_walk() {
     case $kind in
       page)
         file=$value
-        [[ -n $seg ]] || {
-          seg=$(basename "$file" .md)
-          seg=${seg,,}
-        }
-        _wd_entries+=("page|$(_web_docs_join "$route" "$seg")|$file")
+        url=$(_web_docs_route "$route" "$file" "$seg")
+        _wd_entries+=("page|$url|$file")
         while IFS= read -r was; do
-          [[ -z $was ]] || _wd_was+=("$(_web_docs_join "$route" "$seg")"$'\t'"$was")
+          [[ -z $was || -z $url ]] || _wd_was+=("$url"$'\t'"$was")
         done < <(yq -r "$node.pages[$i].was[]? // \"\"" "$nav")
         ;;
       glob) _wd_entries+=("glob|$route|$value") ;;
@@ -83,8 +95,139 @@ _web_docs_walk() {
     else [\$i, \"group\", .group, .route // \"\"] end | @tsv" "$nav")
 }
 
+# _web_docs_resolve NAV FILES: gives _wd_routes (route to file), _wd_listed (file to route) and
+# _wd_was for the layout NAV over the files FILES names, one per line. Prints each fault, and returns 1 for any.
+_web_docs_resolve() {
+  local files=$2 bad=0 md f i n s kind route file rx
+  _wd_nav=$1
+  md=$(grep -E '^(docs|design)/.*\.md$' <<<"$files") || true
+
+  _wd_entries=() _wd_was=()
+  n=$(yq -r '.sections | length' "$_wd_nav")
+  for ((s = 0; s < n; s++)); do
+    _web_docs_walk ".sections[$s]" "$(yq -r ".sections[$s].route // \"\"" "$_wd_nav")"
+  done
+
+  local -a excl=()
+  while IFS= read -r glob; do
+    [[ -n $glob ]] && excl+=("$(_web_docs_regex "$glob")")
+  done < <(yq -r '.exclude[]? // ""' "$_wd_nav")
+
+  # Entries resolve in file order; a glob adds the matching files not listed before it.
+  unset _wd_listed _wd_routes
+  declare -gA _wd_listed=() _wd_routes=()
+  _web_docs_excluded() {
+    local x
+    for x in "${excl[@]}"; do
+      [[ $1 =~ $x ]] && return 0
+    done
+    return 1
+  }
+  _web_docs_add() {
+    _wd_listed[$2]=$1
+    if [[ -z $1 ]]; then
+      echo "web-docs/nav.yaml: $2 has no URL: a README takes its section's or group's route, and neither has one. Give it a route:"
+      bad=1
+      return
+    fi
+    if [[ -n ${_wd_routes[$1]:-} ]]; then
+      echo "web-docs/nav.yaml: route $1 is used by ${_wd_routes[$1]} and $2"
+      bad=1
+    fi
+    _wd_routes[$1]=$2
+  }
+  for i in "${_wd_entries[@]}"; do
+    IFS='|' read -r kind route file <<<"$i"
+    if [[ $kind == glob ]]; then
+      rx=$(_web_docs_regex "$file")
+      while IFS= read -r f; do
+        [[ -n $f ]] || continue
+        ! _web_docs_excluded "$f" || continue
+        [[ -z ${_wd_listed[$f]+x} ]] || continue
+        _web_docs_add "$(_web_docs_route "$route" "$f")" "$f"
+      done < <(grep -E -- "$rx" <<<"$md" | sort)
+      continue
+    fi
+    if ! grep -qxF -- "$file" <<<"$files"; then
+      echo "web-docs/nav.yaml: $file is listed but does not exist"
+      bad=1
+    fi
+    if [[ -n ${_wd_listed[$file]+x} ]]; then
+      echo "web-docs/nav.yaml: $file is listed twice"
+      bad=1
+      continue
+    fi
+    _web_docs_add "$route" "$file"
+  done
+
+  while IFS= read -r f; do
+    [[ -n $f && -z ${_wd_listed[$f]+x} ]] || continue
+    ! _web_docs_excluded "$f" || continue
+    echo "$f: not in web-docs/nav.yaml, and not excluded"
+    bad=1
+  done <<<"$md"
+  return "$bad"
+}
+
+# _web_docs_compare FILES: fails for a URL that the last release of the tree's line had and the resolved tree lacks.
+# Prints what it compared, or why it compared nothing.
+_web_docs_compare() {
+  local files=$1 line note tags noted base old url file i bad=0 skipped="web-docs: no URL compared with a release:"
+  line=$(sed -nE 's|^docs/releases/(v[0-9]+\.[0-9]+)\.[0-9]+\.md$|\1|p' <<<"$files" | sort -V | tail -n 1)
+  if [[ -z $line ]]; then
+    echo "$skipped there is no docs/releases/vX.Y.Z.md"
+    return 0
+  fi
+  while IFS= read -r note; do
+    if yq -e '.component == "Breaking"' "$REPO_ROOT/$note" >/dev/null 2>&1; then
+      echo "$skipped $note is a Breaking note, so the next release is a new minor"
+      return 0
+    fi
+  done < <(grep -E '^docs/releases/unreleased/.*\.yaml$' <<<"$files")
+  if ! tags=$(git -C "$REPO_ROOT" tag --list "$line.*"); then
+    echo "web-docs: git could not list the tags"
+    return 1
+  fi
+  noted=$(sed -nE "s|^docs/releases/(${line//./\\.}\.[0-9]+)\.md\$|\1|p" <<<"$files")
+  base=$(grep -xF -- "$tags" <<<"$noted" | sort -V | tail -n 1) || true
+  if [[ -z $base ]]; then
+    echo "$skipped no release of $line in docs/releases/ has its tag. If one is released, this clone lacks its tags: git fetch --tags"
+    return 0
+  fi
+
+  local -A now=()
+  for url in "${!_wd_routes[@]}"; do now[$url]=1; done
+  for i in "${_wd_was[@]}"; do now[${i#*$'\t'}]=1; done
+  local -A page_now=()
+  for file in "${!_wd_listed[@]}"; do page_now[$file]=${_wd_listed[$file]}; done
+
+  if ! old=$(git -C "$REPO_ROOT" -c core.quotePath=false ls-tree -r --name-only "$base") \
+    || ! git -C "$REPO_ROOT" cat-file blob "$base:web-docs/nav.yaml" >base-nav.yaml; then
+    echo "web-docs: git could not read $base"
+    return 1
+  fi
+  # The release passed its own check, so the faults of its layout are not this tree's.
+  _web_docs_resolve base-nav.yaml "$old" >/dev/null || true
+
+  local -A published=()
+  for url in "${!_wd_routes[@]}"; do published[$url]=${_wd_routes[$url]}; done
+  for i in "${_wd_was[@]}"; do published[${i#*$'\t'}]=${_wd_routes[${i%%$'\t'*}]}; done
+  while IFS= read -r url; do
+    [[ -n $url && -z ${now[$url]:-} ]] || continue
+    file=${published[$url]}
+    if [[ -n ${page_now[$file]:-} ]]; then
+      echo "web-docs/nav.yaml: URL $url of $base is gone: add was: [$url] to $file, now at ${page_now[$file]}"
+    else
+      echo "web-docs/nav.yaml: URL $url of $base is gone: add was: [$url] to the page that has what $file had"
+    fi
+    bad=1
+  done < <(printf '%s\n' "${!published[@]}" | sort)
+  ((bad)) || echo "web-docs: all ${#published[@]} URLs of $base are kept"
+  return "$bad"
+}
+
 check_web_docs() {
-  local nav=$REPO_ROOT/web-docs/nav.yaml bad=0 files md f i n s kind route file glob rx out top
+  local nav=$REPO_ROOT/web-docs/nav.yaml bad=0 files f i route file out top
   if [[ ! -f $nav ]]; then
     echo "web-docs/nav.yaml: missing"
     return 1
@@ -100,69 +243,14 @@ check_web_docs() {
   fi
 
   files=$(check_files)
-  md=$(grep -E '^(docs|design)/.*\.md$' <<<"$files") || true
-
-  _wd_entries=() _wd_was=()
-  n=$(yq -r '.sections | length' "$nav")
-  for ((s = 0; s < n; s++)); do
-    _web_docs_walk ".sections[$s]" "$(yq -r ".sections[$s].route // \"\"" "$nav")"
-  done
-
-  local -a excl=()
-  while IFS= read -r glob; do
-    [[ -n $glob ]] && excl+=("$(_web_docs_regex "$glob")")
-  done < <(yq -r '.exclude[]? // ""' "$nav")
-
-  # Entries resolve in file order; a glob adds the matching files not listed before it.
-  declare -A listed=() routes=() reached=()
-  _web_docs_excluded() {
-    local x
-    for x in "${excl[@]}"; do
-      [[ $1 =~ $x ]] && return 0
-    done
-    return 1
-  }
-  _web_docs_add() {
-    if [[ -n ${routes[$1]:-} ]]; then
-      echo "web-docs/nav.yaml: route $1 is used by ${routes[$1]} and $2"
-      bad=1
-    fi
-    routes[$1]=$2
-    listed[$2]=$1
-    reached[$2]=1
-  }
-  for i in "${_wd_entries[@]}"; do
-    IFS='|' read -r kind route file <<<"$i"
-    if [[ $kind == glob ]]; then
-      rx=$(_web_docs_regex "$file")
-      while IFS= read -r f; do
-        [[ -n $f ]] || continue
-        ! _web_docs_excluded "$f" || continue
-        reached[$f]=1
-        [[ -z ${listed[$f]+x} ]] || continue
-        glob=$(basename "$f" .md)
-        _web_docs_add "$(_web_docs_join "$route" "${glob,,}")" "$f"
-      done < <(grep -E -- "$rx" <<<"$md" | sort)
-      continue
-    fi
-    if ! grep -qxF -- "$file" <<<"$files"; then
-      echo "web-docs/nav.yaml: $file is listed but does not exist"
-      bad=1
-    fi
-    if [[ -n ${listed[$file]+x} ]]; then
-      echo "web-docs/nav.yaml: $file is listed twice"
-      bad=1
-      continue
-    fi
-    _web_docs_add "$route" "$file"
-  done
+  _web_docs_resolve "$nav" "$files" || bad=1
 
   declare -A wasby=()
   for i in "${_wd_was[@]}"; do
     route=${i%%$'\t'*}
     file=${i#*$'\t'}
-    if [[ -n ${routes[$file]:-} ]]; then
-      echo "web-docs/nav.yaml: was: $file, of route $route, is the route of ${routes[$file]}"
+    if [[ -n ${_wd_routes[$file]:-} ]]; then
+      echo "web-docs/nav.yaml: was: $file, of route $route, is the route of ${_wd_routes[$file]}"
       bad=1
     fi
     if [[ -n ${wasby[$file]:-} ]]; then
@@ -173,17 +261,10 @@ check_web_docs() {
   done
 
   top=$(yq -r '.index' "$nav")
-  if [[ -z ${listed[$top]+x} ]]; then
+  if [[ -z ${_wd_listed[$top]+x} ]]; then
     echo "web-docs/nav.yaml: index $top is not a listed page"
     bad=1
   fi
-
-  while IFS= read -r f; do
-    [[ -n $f && -z ${reached[$f]:-} ]] || continue
-    ! _web_docs_excluded "$f" || continue
-    echo "$f: not in web-docs/nav.yaml, and not excluded"
-    bad=1
-  done <<<"$md"
 
   local line url
   local -a alerts
@@ -198,11 +279,12 @@ check_web_docs() {
     if [[ ! $url =~ ^https://autark8s\.org/docs/latest/([a-z0-9/-]+)/(#.*)?$ ]]; then
       echo "$f: runbook_url $url isn't https://autark8s.org/docs/latest/<route>/"
       bad=1
-    elif [[ -z ${routes[${BASH_REMATCH[1]}]:-} ]]; then
+    elif [[ -z ${_wd_routes[${BASH_REMATCH[1]}]:-} ]]; then
       echo "$f: runbook_url names ${BASH_REMATCH[1]}, which web-docs/nav.yaml has no page for"
       bad=1
     fi
   done < <(cd "$REPO_ROOT" && grep -HE "runbook_url[\"']?:" -- "${alerts[@]}" | LC_ALL=C sort)
+  _web_docs_compare "$files" || bad=1
   return "$bad"
 }
 

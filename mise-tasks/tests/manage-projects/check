@@ -2930,6 +2930,145 @@ web_docs_alert() {
   [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
 }
 
+# web_docs_commit <tag>...: commits the fixture's tree as it is, and tags that commit.
+web_docs_commit() {
+  local tag
+  git -C "$fx" add -A
+  git -C "$fx" -c user.name=t -c user.email=t@example.com commit -qm tree --allow-empty
+  for tag; do git -C "$fx" tag "$tag"; done
+}
+
+# web_docs_released <notes version> <tag>...: the web_docs_tree as a git repository with that release's notes, tagged.
+web_docs_released() {
+  local version=$1
+  shift
+  web_docs_tree
+  mkdir -p "$fx/docs/releases/unreleased"
+  touch "$fx/docs/releases/$version.md"
+  yq -i '.exclude += ["docs/releases/**"]' "$fx/web-docs/nav.yaml"
+  git -C "$fx" init -q
+  web_docs_commit "$@"
+}
+
+web_docs_run() {
+  run bash "$repo/mise-tasks/check/web-docs" "$fx"
+}
+
+@test "web-docs fails for each URL of the line's newest release that is gone, and says what to add" {
+  web_docs_released v0.2.9 v0.2.9
+  touch "$fx/docs/releases/v0.2.10.md" "$fx/docs/runbooks/three.md"
+  web_docs_commit v0.2.10
+  # Neither a candidate nor another line's release is compared.
+  touch "$fx/docs/runbooks/four.md"
+  web_docs_commit v0.2.11-rc.1 v0.3.0-rc.1 v0.1.0
+  rm "$fx/docs/runbooks/four.md" "$fx/docs/runbooks/three.md"
+  yq -i '.sections[1].pages[0] = {"page": "docs/runbooks/two.md", "route": "second"}' "$fx/web-docs/nav.yaml"
+  printf 'component: Changed\n' >"$fx/docs/releases/unreleased/change.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL runbooks/old-two of v0.2.10 is gone: add was: [runbooks/old-two] to docs/runbooks/two.md, now at runbooks/second
+web-docs/nav.yaml: URL runbooks/three of v0.2.10 is gone: add was: [runbooks/three] to the page that has what docs/runbooks/three.md had
+web-docs/nav.yaml: URL runbooks/two of v0.2.10 is gone: add was: [runbooks/two] to docs/runbooks/two.md, now at runbooks/second" ]
+}
+
+@test "web-docs passes when was: keeps each URL of the release, and says what it compared" {
+  web_docs_released v0.2.0 v0.2.0
+  yq -i '.sections[1].pages[0] = {"page": "docs/runbooks/two.md", "route": "second", "was": ["runbooks/two", "runbooks/old-two"]}' "$fx/web-docs/nav.yaml"
+  rm "$fx/docs/writing-guide.md"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 8 URLs of v0.2.0 are kept" ]
+}
+
+@test "web-docs compares with the newest release the tree has notes of, not with a newer tag" {
+  web_docs_released v0.2.0 v0.2.0
+  touch "$fx/docs/releases/v0.2.1.md" "$fx/docs/runbooks/three.md"
+  web_docs_commit v0.2.1
+  git -C "$fx" checkout -q v0.2.0
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 8 URLs of v0.2.0 are kept" ]
+}
+
+@test "web-docs compares nothing before the line has a release, candidates included, and says so" {
+  web_docs_released v0.3.0 v0.2.0 v0.3.0-rc.1
+  # The older line has its notes and its tag, and is not the line compared.
+  touch "$fx/docs/releases/v0.2.0.md"
+  rm "$fx/docs/runbooks/one.md"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: no URL compared with a release: no release of v0.3 in docs/releases/ has its tag. If one is released, this clone lacks its tags: git fetch --tags" ]
+}
+
+@test "web-docs compares nothing with a Breaking note, and says so" {
+  web_docs_released v0.2.0 v0.2.0
+  rm "$fx/docs/runbooks/one.md"
+  printf 'component: Breaking\n' >"$fx/docs/releases/unreleased/drop-one.yaml"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: no URL compared with a release: docs/releases/unreleased/drop-one.yaml is a Breaking note, so the next release is a new minor" ]
+}
+
+# web_docs_probe <entry>: docs/probe/README.md and a.md, in a section of route probe that holds <entry>, released as v0.2.0.
+web_docs_probe() {
+  web_docs_tree
+  mkdir -p "$fx/docs/probe" "$fx/docs/releases"
+  touch "$fx/docs/probe/README.md" "$fx/docs/probe/a.md" "$fx/docs/releases/v0.2.0.md"
+  yq -i ".exclude += [\"docs/releases/**\"] | .sections += [{\"label\": \"Probe\", \"route\": \"probe\", \"pages\": [$1, \"docs/probe/a.md\"]}]" "$fx/web-docs/nav.yaml"
+  git -C "$fx" init -q
+  web_docs_commit v0.2.0
+}
+
+@test "web-docs fails when a README listed as a page loses the folder URL it was released at" {
+  web_docs_probe '"docs/probe/README.md"'
+  yq -i '.sections[3].pages[0] = {"page": "docs/probe/README.md", "route": "readme"}' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL probe of v0.2.0 is gone: add was: [probe] to docs/probe/README.md, now at probe/readme" ]
+}
+
+@test "web-docs passes when a README page moves and was: keeps the folder URL" {
+  web_docs_probe '"docs/probe/README.md"'
+  yq -i '.sections[3].pages[0] = {"page": "docs/probe/README.md", "route": "next", "was": ["probe"]}' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 10 URLs of v0.2.0 are kept" ]
+}
+
+@test "web-docs gives a README that a glob adds its folder's URL" {
+  web_docs_probe '{"glob": "docs/probe/README.md"}'
+  yq -i '.exclude += ["docs/probe/README.md"]' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL probe of v0.2.0 is gone: add was: [probe] to the page that has what docs/probe/README.md had" ]
+}
+
+@test "web-docs fails for a README with no route where neither section nor group has one" {
+  web_docs_tree
+  mkdir -p "$fx/docs/probe"
+  touch "$fx/docs/probe/README.md"
+  yq -i '.sections[0].pages += [{"page": "docs/probe/README.md", "was": ["probe"]}]' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: docs/probe/README.md has no URL: a README takes its section's or group's route, and neither has one. Give it a route:
+web-docs: no URL compared with a release: there is no docs/releases/vX.Y.Z.md" ]
+}
+
+@test "web-docs fails for a group with an index and no route" {
+  web_docs_tree
+  yq -i '.sections[2].pages[1] |= (.index = "design/networking/cni.md" | del(.route))' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"*"'route'"* ]]
+}
+
+@test "web-docs compares nothing with no release notes, and says so" {
+  web_docs_tree
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: no URL compared with a release: there is no docs/releases/vX.Y.Z.md" ]
+}
+
 @test "docs-fences passes when every fenced block names a language" {
   mkdir -p "$fx/docs" "$fx/design"
   printf '# t\n\n```sh\necho hi\n```\n' >"$fx/docs/ok.md"
