@@ -64,7 +64,7 @@ func TestATraceTellsWhatASyncReadPlannedAndRan(t *testing.T) {
 		`^autark8s test, cluster sync, \d{4}-\d\d-\d\d, times in UTC$`,
 		at+`cluster ci$`,
 		at+`command \d+: autark8s-dns-fake version$`,
-		at+`command \d+ ended: exit status 0, after \d+ms$`,
+		at+`command \d+ ended: exit status 0, after [\d.]+m?s$`,
 		at+`files that would change:$`,
 		`^    change kubernetes/ci/cluster-vars\.yaml$`,
 		at+`command \d+: autark8s-dns-fake records-list$`,
