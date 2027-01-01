@@ -36,7 +36,7 @@ The play lists every reason at once, and has changed nothing. Nothing overrides 
 - **Rescue system or network boot.** Verify the current host key fingerprint independently through the provider console. Only if it matches, replace the key for the exact entry named in the message in `~/.ssh/known_hosts`. Use `<ip>` for port 22 or `[<ip>]:<port>` for another port. Retry the normal install command.
 - **Unexpected change.** Something else may be answering in the server's place. Investigate through the console or with the provider before installing. Keep the saved entry until you have verified the change.
 
-The override `-- -e install_accept_new_host_key=true` bypasses the saved key check and trusts the first key presented for this run. It cannot verify the server's identity on first contact.
+`--accept-changed-host-key` skips the saved key check and trusts the first key presented, for this run. It cannot verify the server's identity on first contact.
 
 ## The jump fails
 

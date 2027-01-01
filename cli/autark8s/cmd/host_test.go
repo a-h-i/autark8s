@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -172,11 +173,11 @@ func TestHostInstallMakesThePassphrasesOnlyWhenApplied(t *testing.T) {
 			t.Errorf("the dry run wrote %s's passphrase", h)
 		}
 	}
-	out, err = runIn(t, noTerminal(), "--project", root, "host", "install", "a", "b", "--apply", "--", "-e", "x=1")
+	out, err = runIn(t, noTerminal(), "--project", root, "host", "install", "a", "b", "--apply")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`autark8s.host.install --limit a,b --check -e {"install_passphrase_planned":["a","b"]}`, `autark8s.host.install --limit a,b -e {"autark8s_yes": true} -e x=1`}
+	want := []string{`autark8s.host.install --limit a,b --check -e {"install_passphrase_planned":["a","b"]}`, `autark8s.host.install --limit a,b -e {"autark8s_yes": true}`}
 	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
 		t.Errorf("runs %q, want %q", got, want)
 	}
@@ -362,14 +363,95 @@ func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
 	}
 }
 
-func TestRebootForwardsPlaybookSourceAndLimit(t *testing.T) {
-	root, runs := hostProject(t, "a", "b")
-	_, err := runIn(t, noTerminal(), "--project", root, "host", "reboot", "b", "a", "--", "-i", "local.ini", "--limit", "b", "-e", "@vars.yaml")
-	if err != nil {
+func TestAHostCommandRefusesArgumentsForAnsibleBeforeItLooksForTheProject(t *testing.T) {
+	_, runs := hostProject(t, "a")
+	root := t.TempDir()
+	const trace, vars = "--trace <file> for -vvv, ", "and ansible/inventory/host_vars/<host>.yaml for other variables"
+	const verbose, key = "--verbose for --diff, ", "--accept-changed-host-key for install_accept_new_host_key, "
+	for verb, instead := range map[string]string{
+		"install": trace + key + vars, "configure": verbose + trace + vars, "update": verbose + trace + vars, "reboot": trace + vars, "wipe": trace + key + vars,
+	} {
+		want := "host " + verb + " takes no arguments after --: use " + instead
+		for _, args := range [][]string{{"a", "--apply", "--", "--diff"}, {"a", "--"}, {"--", "a"}} {
+			out, err := runIn(t, noTerminal(), append([]string{"--project", root, "host", verb}, args...)...)
+			if err == nil || err.Error() != want || out != "" {
+				t.Errorf("%s %q: %v, want %s\n%s", verb, args, err, want, out)
+			}
+		}
+	}
+	if got := playbookRuns(t, runs); got != nil {
+		t.Errorf("ran %q", got)
+	}
+}
+
+func TestHostSwitchesReachTheDryRunAndTheChange(t *testing.T) {
+	for _, c := range []struct{ verb, given, playbook, want string }{
+		{"configure", "--verbose", "host", " --diff"},
+		{"update", "--verbose", "update", " --diff"},
+		{"reboot", "", "reboot", ""},
+	} {
+		t.Run(c.verb, func(t *testing.T) {
+			root, runs := hostProject(t, "a")
+			args := append([]string{"--project", root, "host", c.verb, "a"}, strings.Fields(c.given)...)
+			if out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), args...); err != nil {
+				t.Fatal(err, out)
+			}
+			run := "autark8s.host." + c.playbook + " --limit a"
+			if got, want := playbookRuns(t, runs), []string{run + " --check" + c.want, run + c.want}; !slices.Equal(got, want) {
+				t.Errorf("runs %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestAcceptChangedHostKeyTellsTheInstallAndTheWipe(t *testing.T) {
+	for _, verb := range []string{"install", "wipe"} {
+		root, runs := hostProject(t, "a")
+		for _, mode := range [][]string{nil, {"--apply"}} {
+			if out, err := runIn(t, noTerminal(), append([]string{"--project", root, "host", verb, "a", "--accept-changed-host-key"}, mode...)...); err != nil {
+				t.Fatal(err, out)
+			}
+		}
+		got := playbookRuns(t, runs)
+		if len(got) != 2 {
+			t.Fatalf("%s runs %q", verb, got)
+		}
+		for _, run := range got {
+			if !strings.Contains(run, `-e {"install_accept_new_host_key": true}`) {
+				t.Errorf("%s runs %q", verb, run)
+			}
+		}
+	}
+}
+
+func TestTraceIsAnsiblesLogInANewFileOfTheOperators(t *testing.T) {
+	root, runs := hostProject(t, "a")
+	stubTool(t, "ansible-playbook", "#!/bin/sh\necho \"$ANSIBLE_LOG_PATH $ANSIBLE_LOG_VERBOSITY\" >>"+runs+"\necho logged >>\"$ANSIBLE_LOG_PATH\"\n")
+	folder := t.TempDir()
+	t.Chdir(folder)
+	run := func() error {
+		_, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "configure", "a", "--trace", "run.trace")
+		return err
+	}
+	if err := run(); err != nil {
 		t.Fatal(err)
 	}
-	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.reboot --limit b,a --check -i local.ini --limit b -e @vars.yaml"}) {
-		t.Fatal(got)
+	path := filepath.Join(folder, "run.trace")
+	want := []string{path + " 3", path + " 3"}
+	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
+		t.Errorf("logs to %q, want %q", got, want)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("%v, %v", info, err)
+	}
+	if err := run(); !errors.Is(err, os.ErrExist) || !strings.Contains(err.Error(), "--trace") {
+		t.Errorf("an existing file: %v", err)
+	}
+	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
+		t.Errorf("ran again: %q", got)
+	}
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != "logged\nlogged\n" {
+		t.Errorf("the trace holds %q, %v", raw, err)
 	}
 }
 

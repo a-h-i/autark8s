@@ -67,5 +67,5 @@
       independently through the provider console. Only after it matches, replace the entry for
       {{ install_known_hosts_name }} in {{ install_known_hosts_file }} with the verified key and retry normally.
       If the change is unexpected, something else may be answering in its place. Find out why before you go on.
-      The override -- -e install_accept_new_host_key=true bypasses the saved key check and trusts the first key presented for this run.
+      With --accept-changed-host-key the command skips the saved key check and trusts the first key presented, for this run.
   when: install_key_known | bool and install_key_check.stderr is search('Host key verification failed')

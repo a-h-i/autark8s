@@ -92,7 +92,7 @@ jobs:
           trap - EXIT
           diskutil eject "$disk"
       # small-host's address is a documentation address, so no host is touched: each dry run must get through ansible, the
-      # collections, and the inventory with its secrets, to a TCP connection to that address, and fail there. -T 2 is its limit.
+      # collections, and the inventory with its secrets, to a TCP connection to that address, and fail there. ANSIBLE_TIMEOUT is its limit.
       - name: Dry runs of the host playbooks
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
@@ -103,7 +103,7 @@ jobs:
             [install]='Nothing was changed.' [wipe]='Nothing was erased.')
           for verb in configure update reboot install wipe; do
             status=0
-            out=$(autark8s host "$verb" small-host -- -T 2 2>&1) || status=$?
+            out=$(ANSIBLE_TIMEOUT=2 autark8s host "$verb" small-host 2>&1) || status=$?
             echo "$out"
             for want in '[small-host]: UNREACHABLE!' 'ssh: connect to host 198.51.100.21 port 22: ' "${says[$verb]}"; do
               if [[ $status == 0 || $out != *"$want"* ]]; then

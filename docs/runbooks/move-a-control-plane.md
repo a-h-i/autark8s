@@ -92,13 +92,13 @@ Nothing changes in this step.
    - **If `<new-host>` has no `br-vlan<vlan>` yet:** also that bridge and its port `vlan<vlan>`. `<vlan>` is the `vlan` of the cluster's file under `topology/vswitches/`.
 
    ```sh
-   autark8s host configure <new-host> -- --diff
+   autark8s host configure <new-host> --verbose
    ```
 
 3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first:
 
    ```sh
-   autark8s host configure <host> -- --diff
+   autark8s host configure <host> --verbose
    ```
 
    - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
@@ -247,7 +247,7 @@ Nothing changes in this step.
 4. **Wait five minutes,** the TTL of the API name. Then take the proxy off the old host:
 
    ```sh
-   autark8s host configure <old-host> -- --diff
+   autark8s host configure <old-host> --verbose
    ```
 
    - **Answer yes only when** the storage plan's `actions` are empty, and the changes fit your case:
@@ -257,7 +257,7 @@ Nothing changes in this step.
 5. **Tell the other proxies.** Run this for each host that runs a control plane now:
 
    ```sh
-   autark8s host configure <host> -- --diff
+   autark8s host configure <host> --verbose
    ```
 
    - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:

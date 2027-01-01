@@ -21,7 +21,7 @@
       Erased: {{ install_wipe_end.erased | join(', ') or 'no drive that is known' }}.
       The server stays on, in the installer, in memory. Look at it with ssh root@{{ ansible_host }}.
       Another run starts from the installer and erases only the disks that shows. Preview it first, which trusts the key it shows:
-      autark8s host wipe {{ inventory_hostname }} -- -e install_accept_new_host_key=true
+      autark8s host wipe {{ inventory_hostname }} --accept-changed-host-key
       Add --apply only when the preview lists each of these disks, with its size:
       {% for disk in install_verdict.targets %}
       - {{ disk.id }}, {{ disk.gib }} GiB

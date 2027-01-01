@@ -397,7 +397,7 @@ func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[stri
 		return drivePlan{}, err
 	}
 	hosts := []string{r.host.Name}
-	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Args: []string{"-e", "@" + varsFile}}
+	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Vars: []string{"@" + varsFile}}
 	played := ansible.Run(ctx, ansible.KeepAlive(r.env, 10, 4), run, out, errOut)
 	raw, err := os.ReadFile(reportFile)
 	if played != nil && os.IsNotExist(err) {

@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  This is about a cluster that names its own infra zone, such as `ci.infra.example.com`, in `dns.app_zones`. `autark8s cluster sync` now makes that zone's delegation in the zone of `dns.infra.zone` only. A `parent` further up in `dns.zones`, such as `example.com`, no longer gets one: a delegation that an earlier sync wrote there stays, and sync no longer updates it. A sync of such a cluster also no longer stops when the `parent` is the zone of `dns.infra.zone`, or when a new cluster has a writer in `dns.writers` and the zone has no `parent`.
+custom:
+  Title: |-
+    A cluster's own DNS zone that is also in `dns.app_zones` is delegated from `dns.infra.zone` only.
+  Action: |-
+    if you gave a cluster's own zone another `parent` in `dns.zones` and your `dns.infra.zone` is not delegated from its own parent, delegate `dns.infra.zone` there. Otherwise the API name of a new cluster does not resolve.

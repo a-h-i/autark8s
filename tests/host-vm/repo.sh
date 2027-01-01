@@ -11,7 +11,7 @@
 #   repo_build <name>      builds the packages of $HOST_VM_STATE/tree-<name> (packaging/build-unit; in a tree from
 #                          before it, make -C selinux rpm), and makes rpm/<name> a repository of them, signed
 #                          with the run's key (that tree's publish script)
-#   repo_use <name>        the server now gives that tree's packages, and prints the options that point a
+#   repo_use <name>        the server now gives that tree's packages, and prints the variables that point a
 #                          playbook at them (autark8s_repo_url and autark8s_repo_key); for a tree
 #                          repo_build built nothing for, it prints nothing. Every tree's packages are at
 #                          one address, as a host's repository stays where it is while its packages change
@@ -113,7 +113,7 @@ repo_build() {
 repo_use() {
   [[ -d $HOST_VM_STATE/rpm/$1 ]] || return 0
   ln -sfn "$1" "$HOST_VM_STATE/rpm/now"
-  printf '%s\n' -e "autark8s_repo_url=http://10.0.2.2:$REPO_PORT/now" -e "autark8s_repo_key=$HOST_VM_STATE/rpm-key.pub"
+  printf '%s\n' "autark8s_repo_url: http://10.0.2.2:$REPO_PORT/now" "autark8s_repo_key: $HOST_VM_STATE/rpm-key.pub"
 }
 
 repo_point_host() {
