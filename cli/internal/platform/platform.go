@@ -9,6 +9,8 @@ package platform
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -97,7 +99,11 @@ func Dir(ctx context.Context, env tool.Env, github release.GitHub, cluster strin
 	if err != nil {
 		return "", err
 	}
-	cache := filepath.Join(parent, digest[1])
+	key, err := s.key()
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", rel, err)
+	}
+	cache := filepath.Join(parent, digest[1]+"-"+key)
 	if _, err := os.Stat(cache); err == nil {
 		return cache, nil
 	}
@@ -126,7 +132,16 @@ func readSource(file string) (source, error) {
 	}
 }
 
-// cacheDir is where the pulled releases are, each in a folder named after its digest.
+// key is a hash of all that verify and pull read: the address, the tag, the digest, insecure and the verify block.
+func (s source) key() (string, error) {
+	spec, err := json.Marshal(s.Spec)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(spec)), nil
+}
+
+// cacheDir is where the pulled releases are, each in a folder named after its digest and the source's key.
 func cacheDir(env tool.Env) (string, error) {
 	base := env.Get("XDG_CACHE_HOME")
 	if base == "" {
