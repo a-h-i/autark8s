@@ -33,12 +33,13 @@ func unlockProject(t *testing.T) (root, sshLog string) {
 		write(t, filepath.Join(root, path), text, 0o644)
 	}
 	bin := t.TempDir()
-	tooltest.WriteProgram(t, filepath.Join(bin, "ssh"), "#!/usr/bin/env bash\n{ printf '<%s>' \"$@\"; echo; } >>"+filepath.Join(bin, "ssh.log")+"\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; echo\n")
+	tooltest.WriteProgram(t, filepath.Join(bin, "ssh"), "#!/usr/bin/env bash\n{ printf '<%s>' \"$@\"; echo; } >>"+filepath.Join(bin, "ssh.log")+"\n[[ \"$*\" == *'test ! -e /etc/initrd-release'* ]] && exit 0\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; echo\n")
 	tooltest.WriteProgram(t, filepath.Join(bin, "sops"), "#!/bin/sh\necho 'fake pass phrase-123'\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	waits := unlockWaits
 	t.Cleanup(func() { unlockWaits = waits })
 	unlockWaits.Settle, unlockWaits.Quiet, unlockWaits.AskWait = 0, 10*time.Millisecond, 0
+	unlockWaits.BackWait, unlockWaits.TryWait = time.Second, time.Second
 	return root, filepath.Join(bin, "ssh.log")
 }
 

@@ -73,7 +73,7 @@ Both supply the state's encryption, the bucket's credentials, a short-lived Talo
 
 ## Providers
 
-The lock file in each root (`.terraform.lock.hcl`) is committed: it pins the providers' checksums. `autark8s cluster add` writes it, with the checksums for every platform the providers are built for. After you change a provider's version, run `tofu init -backend=false` in the root, and `tofu providers lock` with the platforms your team uses (`-platform=linux_amd64`, `-platform=darwin_arm64`, and so on), and commit the file.
+The lock file in each root (`.terraform.lock.hcl`) is committed: it pins the providers' checksums. `autark8s cluster add` writes it, with the checksums for every platform the providers are built for. `autark8s update` moves the platform's three providers (talos, libvirt and sops) with the modules, in `versions.tf` and in the lock file: the modules take one exact version of each, so leave those to it ([what `update` moves](../runbooks/update-a-project.md#2-the-update)). After you add a provider of your own, or change its version, run `tofu init -backend=false` in the root, and `tofu providers lock` with the platforms your team uses (`-platform=linux_amd64`, `-platform=darwin_arm64`, and so on), and commit the file.
 
 ## DNS
 

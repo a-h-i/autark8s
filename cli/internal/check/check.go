@@ -93,7 +93,8 @@ func Start(ctx context.Context, env tool.Env, github release.GitHub, opts Option
 	if err != nil {
 		return nil, err
 	}
-	work, err := os.MkdirTemp("", "autark8s-check-")
+	// A short name: tofu's providers open sockets in a folder below it, and macOS allows the path of one 103 bytes.
+	work, err := os.MkdirTemp("", "autark8s-")
 	if err != nil {
 		return nil, err
 	}

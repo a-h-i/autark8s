@@ -210,7 +210,6 @@ install_host() {
   vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
     cat "$state/unlock.log" >&2; exit 1
   }
-  vm_wait_ssh 300
   install_evidence "$state/install.log"
 }
 

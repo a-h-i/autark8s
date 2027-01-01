@@ -6,11 +6,14 @@
 
 import copy
 import fcntl
+import json
 import os
 import shutil
 from unittest import mock
 
 import pytest
+from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.testing import patch_module_args
 from ansible_collections.autark8s.host.plugins.module_utils import boot_loader, drive_steps, new_drive
 from ansible_collections.autark8s.host.plugins.modules import replace_drive
 from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host import (
@@ -244,6 +247,27 @@ def test_udev_ends_its_work_before_the_first_reading_and_a_failure_stops_it(serv
     server.run = lambda argv, **more: (1, "", "timed out") if argv == ["udevadm", "settle"] else run(argv, **more)
     assert "udevadm settle failed: timed out. Nothing was written in this round" in server.stopped(shown)
     assert server.writes == []
+
+
+@pytest.mark.parametrize("fills, waits", [(False, [["--timeout=30"]]), (True, [])])
+def test_only_the_reading_that_a_plan_is_shown_from_waits_for_udev_with_a_limit(server, capsys, fills, waits):
+    asked, fill = [], server.shown()
+
+    def run_command(_module, argv, data=None):
+        asked.append(argv)
+        return server.run(argv, data=data)
+
+    given = {"root": server.root, "look_at": {"new": NEW, "drives": DRIVES}} | ({"fill": fill} if fills else {})
+    with (
+        patch_module_args(given),
+        mock.patch.object(AnsibleModule, "run_command", run_command),
+        mock.patch.object(replace_drive.time, "sleep", server.tick),
+        pytest.raises(SystemExit),
+    ):
+        replace_drive.main()
+    said = json.loads(capsys.readouterr().out)
+    assert (said["reading"]["problems"], said["changed"]) == ([], fills)
+    assert [argv[2:] for argv in asked if argv[:2] == ["udevadm", "settle"] and len(argv) > 2] == waits
 
 
 def test_scenario_9_two_runs_at_once(server):

@@ -40,11 +40,17 @@ flowchart TB
 
 - **Gather** runs queries, at once where one does not need another's answer ([the order](#what-is-gathered)). Every answer is kept with its own error.
 - **A strategy** is a pure function from the facts to a decision, which is a value, or to nothing. Kubernetes and Talos decide this way. `dns`, `entail` and `tofu` already read and decide in one call, so their plans are gathered as they are, and a small adapter turns each into a step.
+- **A strategy can be made of others, to any depth, and gives their order.** A strategy inside it knows nothing of its neighbours, so another command can use it in another order. One that has nothing to do keeps its place: what waits for it waits for what it waits for.
+- **The builder computes the graph from that order.** It refuses a cycle at any level, a name that no strategy has, and two of one name.
 - **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. The one of `cluster upgrade` always has Kubernetes, and nothing else.
 - **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
 - **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
 - **The executor** runs the steps one at a time, in the order of the chain wherever the edges allow it.
 - **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the time limit the same way.
+- **Every step can carry messages,** each a warning or information. Some are known when the plan is made, such as the volumes that go with TopoLVM, and are shown before the question. Others come out of the run, such as a node that is not `Ready` after an upgrade, and are shown with the step's end.
+- **A step may have messages and nothing to run.** A strategy returns one where it plans no change: a missing credential is why there is none. It gets no number and does not count as a change, nothing waits for it, and it can't fail or be held. A plan of nothing else has nothing to change, and asks nothing.
+- **Commands print no message of their own about a change,** so each command that uses a strategy says the same. An error is the step's own, or a guard's refusal, and the same view shows it.
+- **Every command shows a plan through one view,** with `--verbose` and `--trace`. The view has steps that mean something to the operator, such as `make worker-2 on host-4`, never what a tool prints. OpenTofu's plan, Ansible's dry run and `talosctl`'s are shown with `--verbose` alone. A plan made during the run is shown the same way.
 - **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
 - **Both commands run on plans of steps already** ([how they are built](../../cluster-plans.md)): the facts, the needs and their order, held steps, the guards and the middleware are there, each in the form `cluster sync` needs today. `cluster upgrade` takes the facts and the guards as it needs them. Its words stay.
@@ -231,7 +237,9 @@ The API's record names hosts, and the HAProxy on each host answers. A record wit
 OpenTofu connects to libvirt on each host when it plans, and `host configure` installs libvirt. So on a new host its plan can't be made before the question.
 
 - **The preview then lists the VMs from the topology,** and says that OpenTofu's plan follows once the host is set up.
-- **After the hosts' step sync makes the plan,** and applies it when it only does what the preview listed. Anything more is shown and asked, and with `--apply` it holds the step.
+- **After the hosts' step sync makes the plan and applies it,** without a second question: OpenTofu does what the topology declares.
+- **One thing stops it there: a volume that the plan deletes and the list did not name.** OpenTofu plans the whole cluster and not the new host alone, so a disk could go that nobody saw. Sync names the volume, the node and the host, and the step is held.
+- **The list from the topology names the volumes that go** with a node that moves to the new host.
 - **On hosts that are set up nothing changes:** the plan is made before the question and saved.
 
 ### A control plane that leaves
@@ -268,7 +276,8 @@ A cluster whose machines were just made has an API server and nothing else. What
 | Core policies | Cilium                                                          |
 | Flux          | Core policies, and Push: from here on Flux applies what git has |
 
-- **The strategy plans the phases that are missing.** A phase whose objects Flux manages already is left alone, as today, so a sync of a running cluster has none of them.
+- **The strategy plans the phases that are missing.** A phase whose objects Flux manages already is left alone, as today.
+- **The Secret `flux-system` is compared on a running cluster too,** since Flux does not manage it: it holds the deploy key and the Git host's keys. Where one differs from the project, the sync has a step that applies it, and the list names which key changes, never its value. So `repo set` and `repo host-keys` need no bootstrap after them.
 - **On a new cluster there is no API to ask before the question.** The plan then has all three phases, and each step's `Observe` looks again once the API answers.
 - **A cluster that exists and does not answer gets no bootstrap.** It is not a new one.
 - **A push that fails holds the Flux step alone.**
@@ -279,21 +288,22 @@ A cluster whose machines were just made has an API server and nothing else. What
 
 The DNS strategy makes a sub-plan for each action, and gives each its own order:
 
-| Action                                                       | Waits for                                                        |
-| ------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Make a zone                                                  | nothing                                                          |
-| Write a record and its marker                                | its zone                                                         |
-| Delegate a zone from its parent                              | its records, and the parent's zone: a name resolves from then on |
-| Grant the cluster's writer a zone                            | the zone                                                         |
-| Change the addresses in the API's record                     | its zone, and Hosts before                                       |
-| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                           |
+| Action                                                       | Waits for                                                                       |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Make a zone                                                  | its parent zone, when that is made too                                          |
+| Write a record and its marker                                | its zone                                                                        |
+| Delegate a zone from its parent                              | its records, and its parent's zone and delegation: a name resolves from then on |
+| Grant the cluster's writer a zone                            | the zone                                                                        |
+| Write the API's record, or change its addresses              | its zone, and Hosts before                                                      |
+| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                                          |
 
-- **An app zone that fails holds only what is below it.** Today it stops the machines too.
+- **An app zone that fails holds only what is below it.** Today it stops the machines too. One case stays: where the cluster's own domain is below an app zone that is still to delegate, the API's name does not resolve before that, so the machines wait for it.
+- **Each zone is a part of its own, and each delete is apart from its zone.** Zones can wait for each other in either direction, so bigger parts could make a cycle.
 - **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
 - **external-dns makes the apps' records,** not sync.
 - **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3.
 
-- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. A need for a part that is not in this plan is met.
+- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. A part with nothing to do keeps its place in it, and a name that no part has is refused.
 - **While the machines are held, so is the push.** Flux would apply the files before the nodes they need exist. The commit stays local, and the next sync pushes it.
 
 ## What the operator sees
@@ -358,9 +368,9 @@ An annotation on a node records intent: who is changing it, and towards which ve
 0. **A sketch that is thrown away:** done. What it showed is in this page.
 1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
 2. **The new dry run:** built: [the list](../../cluster-plans.md#the-list) and [the trace](../../cluster-plans.md#the-trace).
-3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan.
-4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
+3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. The branches come with it, as the plan declares them and the list shows them. Before it, in a pull request of its own that changes no behaviour, the steps carry their warnings and information.
+4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node, their branches, and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
-7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, proven live. `cluster bootstrap` moves to the same steps.
+7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps. The quickstart then has one sync for `host configure`, `cluster sync`, `cluster bootstrap` and the pushes between them. Installing and unlocking the host, committing its passphrase and adding the deploy key at the Git host stay before it, and the restart that tries the host comes after it.
 8. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.

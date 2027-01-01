@@ -27,7 +27,7 @@ func setCommand() *cobra.Command {
 			"Without a URL it takes the one of the git remote `origin`, or of the remote the branch follows when there is no `origin`. Flux reads a repository with the cluster's SSH deploy key, so a remote such as `git@host:org/project`, or a github.com one over HTTPS, becomes its `ssh://` URL. Any other remote over HTTPS is not taken: give the repository's `ssh://` URL.\n\n" +
 			"For an `ssh://` URL it also fetches the SSH host keys of the Git host, prints their fingerprints and puts them in `repo.known_hosts`: " +
 			"GitHub's from its API over HTTPS, any other host's with `ssh-keyscan`, which takes the first answer it gets. Compare those with what the host's admin publishes before you agree. " +
-			"Only the lines of this host change.\n\n" +
+			"The list then holds exactly these keys: every other line goes, such as one for another host, a pattern or an entry that is only a `#` comment, and is listed before the question.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A cluster that runs already needs its bootstrap again for new host keys: `autark8s cluster bootstrap <cluster> --only flux`.",
 		Example: "  autark8s repo set\n  autark8s repo set ssh://git@github.com/example-org/example-project",
 		Args:    cobra.MaximumNArgs(1),
@@ -83,13 +83,10 @@ func set(cmd *cobra.Command, session *interact.Session, env tool.Env, u gitrepo.
 		if err != nil {
 			return fmt.Errorf("%w; nothing changed", err)
 		}
-		if change, err = gitrepo.Update(u, r.KnownHosts, keys); err != nil {
-			return fmt.Errorf("repo.%w", err)
-		}
+		change = gitrepo.Update(u, r.KnownHosts, keys)
 		r.KnownHosts = change.Lines
-		showKeys(cmd, "host keys of "+u.KnownHostsName()+", "+source(u)+":", keys)
-		showKeys(cmd, "keys this takes out of repo.known_hosts:", change.Removed)
-		showLeft(cmd, u.KnownHostsName(), change.Left)
+		show(cmd, "host keys of "+u.KnownHostsName()+", "+source(u)+":", keys)
+		show(cmd, "lines that go:", change.Removed)
 	}
 	if was.URL == u.String() && !change.Changed() {
 		files, err := entail.ForRepo(root, r)

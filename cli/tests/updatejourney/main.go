@@ -117,7 +117,15 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 		return err
 	}
 	toNext := func(root string) func() ([]string, string, error) {
-		return func() ([]string, string, error) { return updateToNext(m, root, next.cli, r) }
+		return func() ([]string, string, error) {
+			if err := onEarlierProviders(root); err != nil {
+				return nil, "", err
+			}
+			if err := m.commit(root, "On earlier providers"); err != nil {
+				return nil, "", err
+			}
+			return updateToNext(m, root, next.cli, r)
+		}
 	}
 	ways := []*way{
 		{name: "by way of " + r.Latest, root: old.root, midCLI: latest.cli, legs: []leg{

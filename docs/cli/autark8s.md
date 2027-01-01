@@ -2874,6 +2874,8 @@ Unlock the encrypted root of rebooted hosts
 
 Answers the passphrase prompt of each host's initramfs over SSH with `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, one host after another. The passphrase is held in memory only, and is typed after the prompt appears: an initramfs that answers before it asks is waited for, up to four minutes, as one with a drive of its mirror gone asks only after about two. It fails when the initramfs still asks for a passphrase afterwards.
 
+Once every host has its passphrase, it waits until each installed system answers over SSH, so that the next command can reach it. It fails for a host whose system does not answer within ten minutes.
+
 The host must answer with a key in `known_hosts`: a host with an unknown key gets no passphrase. Options after `--` go to `ssh` as they are.
 
 ```text
@@ -3455,9 +3457,9 @@ Compare the Git host's SSH host keys with the project's, and renew them
 
 **Synopsis**
 
-Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `autark8s.yaml`. Only the lines of this host change; those for other hosts, patterns and lines with a marker stay. A pattern that stays and holds a key the host did not answer with is named: Flux can go on trusting that key for the host.
+Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `autark8s.yaml`. The list then holds exactly the keys of this host: every other line goes, such as one for another host, a pattern, a line with a marker such as `@cert-authority` or an entry that is only a `#` comment, and is listed before the question.
 
-A repository on github.com with no key of it in `repo.known_hosts` is compared with the keys this release ships, which the bootstrap then uses.
+A repository on github.com with nothing in `repo.known_hosts` is compared with the keys this release ships, which the bootstrap then uses.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A key that changed without its host's admin saying so can be someone else answering: ask before you take it. A cluster that runs already gets the new keys from `autark8s cluster bootstrap <cluster> --only flux`.
 
@@ -3476,7 +3478,7 @@ autark8s repo host-keys [flags]
 
 ```text
       --apply   make the change without asking; outside a terminal the change is made only with it
-      --check   only compare the keys, and exit 1 when they differ
+      --check   only compare, and exit 1 when the list is not exactly the host's keys
   -h, --help    help for host-keys
 ```
 
@@ -3498,7 +3500,7 @@ Set the repository the clusters sync from
 
 Sets `repo.url` in `autark8s.yaml` to the URL every cluster's Flux reads this repository at, and renders `kubernetes/settings/repo-vars.yaml` from it. Without a URL it takes the one of the git remote `origin`, or of the remote the branch follows when there is no `origin`. Flux reads a repository with the cluster's SSH deploy key, so a remote such as `git@host:org/project`, or a github.com one over HTTPS, becomes its `ssh://` URL. Any other remote over HTTPS is not taken: give the repository's `ssh://` URL.
 
-For an `ssh://` URL it also fetches the SSH host keys of the Git host, prints their fingerprints and puts them in `repo.known_hosts`: GitHub's from its API over HTTPS, any other host's with `ssh-keyscan`, which takes the first answer it gets. Compare those with what the host's admin publishes before you agree. Only the lines of this host change.
+For an `ssh://` URL it also fetches the SSH host keys of the Git host, prints their fingerprints and puts them in `repo.known_hosts`: GitHub's from its API over HTTPS, any other host's with `ssh-keyscan`, which takes the first answer it gets. Compare those with what the host's admin publishes before you agree. The list then holds exactly these keys: every other line goes, such as one for another host, a pattern or an entry that is only a `#` comment, and is listed before the question.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A cluster that runs already needs its bootstrap again for new host keys: `autark8s cluster bootstrap <cluster> --only flux`.
 
@@ -3685,7 +3687,7 @@ Moves the project from the release it pins to the newest full release GitHub lis
 
 It takes every full release between the two, in version order, patches of older lines too: from v0.1.0 to v0.3.0, it passes each patch of v0.1 and v0.2. A target before v0.2.1 updates by its own rules, and skips a patch of an older line made on that line's release branch.
 
-Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. A project without `ansible/requirements.yml` gets it written anew, as a new project has it. The target's commit also raises, and never lowers, the versions of the platform's core parts in your files, where yours are older than a new project's: the Ansible collections and Mimir's `mikefarah/yq` image with its digest. It moves a collection from Ansible Galaxy to its GitHub repository, pinned by the commit of its release. The versions of the apps you deploy are yours. It names what it leaves because it is yours or can't be compared, and a file git does not track, unless the update already changed it for the release's pins.
+Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. A project without `ansible/requirements.yml` gets it written anew, as a new project has it. The target's commit also raises, and never lowers, the versions of the platform's core parts in your files, where yours are older than a new project's: the Ansible collections and Mimir's `mikefarah/yq` image with its digest. It moves a collection from Ansible Galaxy to its GitHub repository, pinned by the commit of its release. The versions of the apps you deploy are yours. It also sets the OpenTofu providers of the platform's modules (talos, libvirt and sops) to the versions the modules need, in `versions.tf` and `.terraform.lock.hcl` of each cluster; your other providers stay as they are. It names what it leaves because it is yours or can't be compared, and a file git does not track, unless the update already changed it for the release's pins.
 
 It refuses a project with uncommitted changes to tracked files, with untracked files where an update writes, with a pin on a folder, or whose pins name different releases.
 

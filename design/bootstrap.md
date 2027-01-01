@@ -56,6 +56,7 @@ Flux then applies everything from git, including what the bootstrap installed.
 
 - **The URL is `repo.url` in `autark8s.yaml`.** `autark8s cluster sync` renders it into `kubernetes/settings/repo-vars.yaml`, which Flux substitutes from. The bootstrap stops when the two differ.
 - **The host's keys are `repo.known_hosts`,** `known_hosts` lines, so a person can read and edit them. `autark8s repo set` and `autark8s repo host-keys` fetch them: GitHub's from its API over HTTPS, and another host's with `ssh-keyscan`, whose answer nothing vouches for. So the command shows the fingerprints and asks.
+- **After either command the list holds exactly the keys of the host in an `ssh://` `repo.url`.** Flux takes the first key of each type that matches, so a pattern or an old line left there could keep a leaked key trusted. Every line that goes is listed before the question.
 - **A github.com URL needs no keys.** The CLI carries GitHub's, so a new project on GitHub has nothing to set beside its URL.
 - **Any other host without a key stops the bootstrap before it changes the cluster.** Flux would otherwise be installed and never sync.
 - **The bootstrap owns two keys of the Secret `flux-system`,** `identity` and `known_hosts`, through server-side apply. Other keys in it stay.
