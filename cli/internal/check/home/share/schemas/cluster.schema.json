@@ -16,7 +16,7 @@
     "node_pools"
   ],
   "properties": {
-    "name": { "$ref": "#/$defs/name" },
+    "name": { "$ref": "#/$defs/topology_name" },
     "id": { "type": "integer", "minimum": 1, "maximum": 127 },
     "requirements": {
       "type": "object",
@@ -34,7 +34,7 @@
       "items": { "type": "string", "pattern": "^siderolabs/[a-z0-9-]+$" }
     },
     "api_hostname": { "type": "string", "format": "hostname" },
-    "hosts": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/name" } },
+    "hosts": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/topology_name" } },
     "max_pods": { "$ref": "#/$defs/max_pods" },
     "dns": { "$ref": "#/$defs/dns" },
     "telemetry": {
@@ -171,6 +171,12 @@
       ]
     },
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "topology_name": {
+      "$ref": "#/$defs/name",
+      "not": {
+        "enum": ["all", "ungrouped", "localhost", "host", "hosts", "cluster", "clusters", "vswitch", "vswitches"]
+      }
+    },
     "version": { "type": "string", "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "strings": { "type": "object", "additionalProperties": { "type": "string" } },
     "max_pods": { "type": "integer", "minimum": 1 },
@@ -226,7 +232,7 @@
         "ip_last_octet"
       ],
       "properties": {
-        "host": { "$ref": "#/$defs/name" },
+        "host": { "$ref": "#/$defs/topology_name" },
         "vcpu": { "type": "integer", "minimum": 1 },
         "cpu_pool": { "enum": ["exclusive", "shared"] },
         "cpu_shares": { "type": "integer", "minimum": 1 },

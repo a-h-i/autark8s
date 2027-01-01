@@ -33,8 +33,6 @@ func Passwords(p entail.Passwords) []string {
 		switch c.User {
 		case "":
 			lines = append(lines, fmt.Sprintf("the credential of %s has a password and no username: it and the ingest's line for it are kept by hand", c.Cluster))
-		case c.Cluster:
-			lines = append(lines, fmt.Sprintf("the cluster %s has the name of the user %s, which all hosts send with: its credential and its line in the ingest's list are kept by hand", c.Cluster, c.User))
 		default:
 			line := fmt.Sprintf("%s sends to the ingest as the user %s, not as %s: its credential and that user's line in the ingest's list are kept by hand. Its alerts are those of the tenant %s", c.Cluster, c.User, c.Cluster, c.User)
 			if !c.IsTenant {

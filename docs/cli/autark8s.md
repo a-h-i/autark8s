@@ -276,7 +276,7 @@ Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one con
 
 Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.
 
-In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it. No cluster is named `hosts`, the user all hosts send with, or `clusters`, which is every cluster in `autark8s observability retention`.
+In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it.
 
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 

@@ -5,13 +5,19 @@
 package cmd
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 const nameGrammar = "lower-case letters, digits and dashes, starting with a letter"
+
+const reservedHost = " is a reserved name, which no host can have: give the host another name and update its references"
 
 // A command that can reach something remote refuses a bad name before it does.
 func TestVSwitchImportRefusesABadClusterNameBeforeRobot(t *testing.T) {
@@ -60,8 +66,8 @@ func TestHostAddRefusesABadNameBeforeItReadsTheHardware(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"Epyc":      "\"Epyc\" is not a host's name: " + nameGrammar,
-		"ungrouped": "no host is named ungrouped: it is an Ansible group",
-		"localhost": "no host is named localhost: it is Ansible's name for the workstation, whose own tasks would run on this host",
+		"ungrouped": "\"ungrouped\"" + reservedHost,
+		"localhost": "\"localhost\"" + reservedHost,
 	} {
 		_, err := run(t, "--project", root, "host", "add", name, "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware")
 		if err == nil || err.Error() != want {
@@ -70,5 +76,48 @@ func TestHostAddRefusesABadNameBeforeItReadsTheHardware(t *testing.T) {
 		if _, err := os.Stat(mark); err == nil {
 			t.Error("ran ssh")
 		}
+	}
+}
+
+func TestAReservedNameIsRefusedForEveryKind(t *testing.T) {
+	root := clusterProject(t)
+	before := projectTree(t, root)
+	refusal := func(kind, name string) string {
+		return fmt.Sprintf("%q is a reserved name, which no %s can have: give the %s another name and update its references", name, kind, kind)
+	}
+	for _, name := range []string{"all", "ungrouped", "localhost", "host", "hosts", "cluster", "clusters", "vswitch", "vswitches"} {
+		t.Run(name, func(t *testing.T) {
+			for kind, args := range map[string][]string{
+				"host":    {"host", "add", name, "--address", "198.51.100.11", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"},
+				"cluster": clusterArgs(name, "--modules", "../../../modules", "--tag", "v0.0.1", "--digest", "sha256:"+strings.Repeat("0", 64)),
+				"vSwitch": {"vswitch", "add", name},
+			} {
+				_, err := run(t, append([]string{"--project", root}, args...)...)
+				if want := refusal(kind, name); err == nil || err.Error() != want {
+					t.Errorf("adding a %s: got %v, want %s", kind, err, want)
+				}
+			}
+			if !maps.Equal(before, projectTree(t, root)) {
+				t.Error("a refused command changed the project")
+			}
+
+			written := t.TempDir()
+			writeFile(t, filepath.Join(written, "autark8s.yaml"), "{}\n")
+			for kind, file := range map[string][2]string{
+				"host":    {"hosts", topologytest.Host(t, "name: "+name+"\n")},
+				"cluster": {"clusters", topologytest.Cluster(t, "name: "+name+"\nnode_pools: { cp: { role: controlplane, nodes: { cp-1: { host: host-1 } } } }\n")},
+				"vSwitch": {"vswitches", "name: " + name + "\nvlan: 4000\nclusters: {}\n"},
+			} {
+				path := filepath.Join(written, "topology", file[0], name+".yaml")
+				writeFile(t, path, file[1])
+				out, err := run(t, "--project", written, "check", "--root", written, "--only", "topology-schema")
+				if want := "FAIL topology-schema\ntopology-schema:\n  " + refusal(kind, name) + "\n"; err == nil || out != want {
+					t.Errorf("checking a %s: %v, printed\n%s\nwant\n%s", kind, err, out, want)
+				}
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }

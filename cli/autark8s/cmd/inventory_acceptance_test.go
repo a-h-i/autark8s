@@ -659,7 +659,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 		}
 		return f
 	}
-	for name, reason := range map[string]string{"all": "group", "ungrouped": "group", "hosts": "group", "localhost": "workstation"} {
+	for _, name := range []string{"all", "ungrouped", "hosts", "localhost"} {
 		t.Run(name, func(t *testing.T) {
 			for _, verb := range []string{"configure", "install"} {
 				t.Run(verb, func(t *testing.T) {
@@ -683,18 +683,16 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 					if err == nil {
 						t.Fatal("accepted physical host named " + name)
 					}
-					diagnostic := strings.ToLower(out + "\n" + err.Error())
-					hasReason := regexp.MustCompile(`\b` + reason + `s?\b`).MatchString(diagnostic)
-					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !hasReason {
-						t.Errorf("expected host %s, Ansible and %s: %s", name, reason, diagnostic)
+					if diagnostic := out + "\n" + err.Error(); !strings.Contains(diagnostic, `"`+name+`"`+reservedHost) {
+						t.Errorf("expected the reserved name %s: %s", name, diagnostic)
 					}
 				})
 			}
 			t.Run("schema", func(t *testing.T) {
 				f := host(t, name)
 				out, err := run(t, "--project", f.root, "check", "--root", f.root, "--only", "topology-schema")
-				if err != nil || out != "PASS topology-schema\n" {
-					t.Errorf("schema rejected %s: %v %s", name, err, out)
+				if err == nil || !strings.Contains(out, `"`+name+`"`+reservedHost) {
+					t.Errorf("schema passed %s: %v %s", name, err, out)
 				}
 			})
 			t.Run("custom", func(t *testing.T) {

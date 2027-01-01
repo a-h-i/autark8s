@@ -5,7 +5,6 @@
 package ansible
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,7 +14,6 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -27,7 +25,7 @@ func inventory(p *model.Project, selected []string, writesPeers bool) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	if err := checkNames(names, selected); err != nil {
+	if err := checkSelected(names, selected); err != nil {
 		return nil, err
 	}
 	topo, err := p.Topology(selected, writesPeers)
@@ -65,16 +63,8 @@ func inventory(p *model.Project, selected []string, writesPeers bool) ([]byte, e
 	return yamledit.Marshal(node)
 }
 
-// checkNames refuses a host whose name means something else to Ansible, and a selected host without a file.
-func checkNames(hosts, selected []string) error {
-	for _, name := range project.AnsibleGroups {
-		if slices.Contains(hosts, name) {
-			return fmt.Errorf("topology/hosts/%s.yaml: host %q conflicts with an Ansible group and can change which machines a play reaches; rename the host and update its references", name, name)
-		}
-	}
-	if slices.Contains(hosts, project.AnsibleWorkstation) {
-		return errors.New("topology/hosts/localhost.yaml: host \"localhost\" is Ansible's name for the workstation, whose own tasks would run on this host; rename the host and update its references")
-	}
+// checkSelected refuses a selected host without a file.
+func checkSelected(hosts, selected []string) error {
 	for _, name := range selected {
 		if !slices.Contains(hosts, name) {
 			return topology.NoHostFile(name)

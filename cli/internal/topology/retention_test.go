@@ -64,18 +64,6 @@ func TestAMalformedRetentionOfAClusterIsRefused(t *testing.T) {
 	}
 }
 
-func TestAClusterNamedHostsStatesNoPeriod(t *testing.T) {
-	for text, refused := range map[string]bool{"telemetry: { signals: [logs] }": false, "telemetry: { retention: { logs: 30d } }": true} {
-		c, err := ParseCluster("topology/clusters/hosts.yaml", []byte("name: hosts\n"+text))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Retention(); (err != nil) != refused || refused && !strings.Contains(err.Error(), "observability.retention.hosts") {
-			t.Errorf("%q: %v", text, err)
-		}
-	}
-}
-
 func TestValidateRefusesAPeriodTheSchemaLetsThrough(t *testing.T) {
 	raw, err := os.ReadFile("../../../fixture-projects/forgejo/topology/clusters/production.yaml")
 	if err != nil {
@@ -88,7 +76,7 @@ func TestValidateRefusesAPeriodTheSchemaLetsThrough(t *testing.T) {
 		{"autark8s.yaml", "observability: { retention: { hosts: { logs: 0d } } }\n", "autark8s.yaml: observability.retention.hosts.logs: "},
 		{"topology/clusters/production.yaml", cluster + "telemetry: { retention: { logs: 24h } }\n", ""},
 		{"topology/clusters/production.yaml", cluster + "telemetry: { retention: { logs: 23h } }\n", "production.yaml: telemetry.retention.logs: "},
-		{"topology/clusters/hosts.yaml", strings.Replace(cluster, "name: production", "name: hosts", 1) + "telemetry: { retention: { logs: 30d } }\n", "hosts.yaml: telemetry.retention: "},
+		{"topology/clusters/hosts.yaml", strings.Replace(cluster, "name: production", "name: hosts", 1) + "telemetry: { retention: { logs: 30d } }\n", `"hosts" is a reserved name`},
 	} {
 		if _, err := Validate(c.path, []byte(c.text)); (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s with %q: %v; want %q", c.path, c.text[max(0, len(c.text)-80):], err, c.want)

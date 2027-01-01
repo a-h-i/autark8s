@@ -18,7 +18,20 @@
             "cluster": {
               "description": "The project's cluster that is the ingest; it need not exist yet",
               "type": "string",
-              "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+              "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "not": {
+                "enum": [
+                  "all",
+                  "ungrouped",
+                  "localhost",
+                  "host",
+                  "hosts",
+                  "cluster",
+                  "clusters",
+                  "vswitch",
+                  "vswitches"
+                ]
+              }
             },
             "url": {
               "description": "The ingest's base URL: https://<host>[/<path>], no port, query or trailing slash. Without it, https://<cluster>.<dns.infra.zone>",
@@ -215,6 +228,17 @@
     "clusters": {
       "type": "object",
       "additionalProperties": false,
+      "properties": {
+        "all": false,
+        "ungrouped": false,
+        "localhost": false,
+        "host": false,
+        "hosts": false,
+        "cluster": false,
+        "clusters": false,
+        "vswitch": false,
+        "vswitches": false
+      },
       "patternProperties": {
         "^[a-z][a-z0-9-]*$": {
           "type": "object",

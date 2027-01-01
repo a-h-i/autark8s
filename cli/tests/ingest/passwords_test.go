@@ -33,7 +33,7 @@ func TestNoClusterTakesTheHostsName(t *testing.T) {
 	p := newIngestProject(t, nil)
 	p.unchanged(t, func() {
 		out, err := p.says(t, noTerminal(), ingestClusterArgs("hosts")...)
-		if err == nil || !strings.Contains(err.Error(), "the user all hosts send their telemetry with") {
+		if err == nil || !strings.Contains(err.Error(), `"hosts" is a reserved name`) {
 			t.Errorf("%v\n%s", err, out)
 		}
 	})
@@ -91,38 +91,15 @@ func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
 	}
 }
 
-func TestAClusterAlreadyNamedHostsKeepsItsLineByHand(t *testing.T) {
+func TestAHostIsNotAddedBesideAClusterNamedHosts(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, map[string]string{"hosts": ciByHand})
 	p.renamed(t, "ci", "hosts")
-	p.hostsHavePassword(t, hostsByHand)
-	users := map[string]string{"hosts": ciByHand}
-	for state, given := range map[string]func(p ingestProject){
-		"without a credential": func(ingestProject) {},
-		"with one":             func(p ingestProject) { p.hasCredential(t, "hosts", "hosts", ciByHand) },
-	} {
-		t.Run(state, func(t *testing.T) {
-			p := p.copied(t)
-			given(p)
-			p.hasReceiver(t, users)
-			p.keepsSecrets(t, func() {
-				for _, cluster := range []string{"hosts", "mon"} {
-					names(t, p.must(t, "cluster", "sync", cluster, "--files-only"), `the cluster hosts .*\bby hand\b`)
-				}
-			})
-			p.accepts(t, users)
-		})
-	}
-
-	t.Run("and the hosts get their password without a line", func(t *testing.T) {
-		p := p.copied(t)
-		if err := os.Remove(p.path(hostsPasswordFile)); err != nil {
-			t.Fatal(err)
+	p.unchanged(t, func() {
+		out, err := p.says(t, noTerminal(), "host", "add", "host-2", "--address", "198.51.100.12", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536")
+		if err == nil || !strings.Contains(err.Error(), `"hosts" is a reserved name`) {
+			t.Errorf("%v\n%s", err, out)
 		}
-		p.hasReceiver(t, users)
-		stubPlaybook(t)
-		names(t, p.must(t, "host", "configure", "host-1", "--apply"), `the cluster hosts .*\bby hand\b`)
-		isMade(t, "the hosts", p.hostsPassword(t), "")
-		p.accepts(t, users)
 	})
 }
 

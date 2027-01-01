@@ -7,9 +7,9 @@ A project's `topology/` folder declares what each physical host offers (`hosts/`
 - **The name of a host, a cluster or a vSwitch** is lower-case letters, digits and dashes, starting with a letter. A file's `name` must match its filename; a command refuses a file with another name, or with a `name` that is not its filename.
 - **Folder-wide impact:** one file with an invalid or mismatched name stops commands that scan the folder even when they do not name it—for example `autark8s host configure` (building the inventory from every topology file), `autark8s cluster add` (scanning clusters and vSwitches), `autark8s host remove` (scanning clusters), and `autark8s cluster sync` (scanning other clusters and vSwitches).
 - **Commands that do not refuse a bad name:** `autark8s host capacity` reads the files directly; `autark8s cluster signal list` (with no arguments) and `autark8s hetzner host list` print a `broken` row and exit `0`; `autark8s tofu clusters/<name>` does not check the topology name rule.
-- **No in-place rename:** a cluster running under a refused name cannot be renamed in place (the name is in its folders, secrets, VMs and state), and `autark8s update` renames nothing.
-- **Reserved physical host names.** `autark8s host add` and [generated inventory](hosts.md#inventory-and-limits) refuse the exact names `all`, `ungrouped` and `hosts` (Ansible groups) and `localhost` (the workstation). VMs may use these names.
-- **Reserved names for new clusters.** `autark8s cluster add` refuses `hosts`, the user all hosts send their telemetry with; `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
+- **No in-place rename:** a cluster running under a refused name cannot be renamed in place (the name is in its folders, secrets, VMs and state), and `autark8s update` renames nothing. A host that runs VMs can't either: OpenTofu knows them by the host's name, so after a rename `autark8s cluster sync` would delete them and their volumes to make them anew.
+- **Reserved names.** No host, cluster or vSwitch is named `all`, `ungrouped`, `localhost`, `host`, `hosts`, `cluster`, `clusters`, `vswitch` or `vswitches`: autark8s and Ansible use these words for every one of them, or for the workstation. A file that has one is refused like any other bad name. VMs may use these names.
+- **More names no new cluster gets.** `autark8s cluster add` also refuses `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
 - **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, two vSwitches (one for `ci` alone), and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host
@@ -132,7 +132,6 @@ telemetry:
 - **A signal without a period** has that of [`observability.retention.clusters`](settings.md#observabilityretention) in `autark8s.yaml`, or else the platform's. That section says what a period may be, and how a change reaches the stores.
 - **`autark8s observability retention set <cluster> logs=14d`** states a period, and `unset <cluster> logs` takes it out. Each writes the topology file anew: its comments and layout may change.
 - **It does not depend on `signals`:** the period holds for what is stored, also once the cluster stops sending. `telemetry` may hold `retention` alone.
-- **A cluster named `hosts` can't state one:** its tenant would be the hosts'.
 
 ### `certificates.issuers`: which issuers a cluster runs
 

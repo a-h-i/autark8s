@@ -6,7 +6,6 @@ package observability
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -199,8 +198,6 @@ func listRetention(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	// A cluster that has the name of a scope is no scope of its own.
-	clusters = slices.DeleteFunc(clusters, func(c string) bool { return c == topology.AllClusters || c == topology.HostsTenant })
 	stacks, _, err := entail.LGTMStacks(root)
 	if err != nil {
 		return err

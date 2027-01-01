@@ -240,6 +240,9 @@ var patternHints = map[string]string{
 	"/clusters/*/addresses/*/ip": "must be an IPv4 address, for example ip: 192.0.2.2",
 }
 
+// hostPath is where a cluster's topology file names a host.
+var hostPath = regexp.MustCompile(`^/hosts/[0-9]+$|^/node_pools/[^/]+/nodes/[^/]+/host$`)
+
 var blockPath = regexp.MustCompile(`^/clusters/[^/]+/addresses/[0-9]+/`)
 
 // nameless is path with the cluster and the block of a vSwitch's address left out.
@@ -255,7 +258,11 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 	add := func(msg string) { *lines = append(*lines, fmt.Sprintf("  - at '%s': %s", path, msg)) }
 	switch k := e.ErrorKind.(type) {
 	case *kind.PropertyNames:
-		add("invalid propertyName '" + field(k.Property) + "'")
+		if slices.Contains(reservedNames, k.Property) {
+			add("'" + k.Property + "' is a reserved name, which no cluster can have")
+		} else {
+			add("invalid propertyName '" + field(k.Property) + "'")
+		}
 	case *kind.AdditionalProperties:
 		for _, name := range k.Properties {
 			add("additional properties '" + field(name) + "' not allowed")
@@ -264,6 +271,14 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 		for _, name := range k.Missing {
 			add("missing property '" + name + "'")
 		}
+	case *kind.Not:
+		if hostPath.MatchString(path) {
+			add("is a reserved name, which no host can have")
+		} else {
+			add("not allowed")
+		}
+	case *kind.FalseSchema:
+		add("not allowed")
 	case *kind.Format:
 		add("invalid " + k.Want + " format")
 	case *kind.InvalidJsonValue:
