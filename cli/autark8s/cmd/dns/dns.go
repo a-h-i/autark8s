@@ -34,12 +34,12 @@ func Command() *cobra.Command {
 		Use:   "zone",
 		Short: "Say which zones the project's apps get names in, and what serves them",
 	}
-	zone.AddCommand(zoneAddCommand())
+	zone.AddCommand(zoneAddCommand(), zoneRemoveCommand(), zoneListCommand())
 	provider := &cobra.Command{
 		Use:   "provider",
 		Short: "Say which DNS providers the project uses, and with which credentials",
 	}
-	provider.AddCommand(providerAddCommand())
+	provider.AddCommand(providerAddCommand(), providerListCommand())
 	cmd.AddCommand(infra, provider, zone)
 	return cmd
 }
@@ -130,7 +130,7 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 // showInfra prints a change of dns.infra.
 func showInfra(cmd *cobra.Command, change model.InfraChange) {
 	if change.ParentAdded {
-		showParent(cmd, change.Parent, change.Provider)
+		report.ParentAdded(cmd.OutOrStdout(), change.Parent, change.Provider)
 	}
 	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
 	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)

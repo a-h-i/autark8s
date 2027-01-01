@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 )
 
 func page(cpu string, id int64) string {
@@ -81,7 +83,7 @@ func player(out io.Writer) func(context.Context, string, int) error {
 	return func(ctx context.Context, kind string, n int) error {
 		name, path := sound(kind)
 		if name == "" {
-			_, err := io.WriteString(out, strings.Repeat("\a", n))
+			_, err := io.WriteString(terminal.Raw(out), strings.Repeat("\a", n))
 			return err
 		}
 		return playBatch(ctx, name, path, n)

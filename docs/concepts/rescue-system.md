@@ -48,4 +48,11 @@ Clear Robot settings do not establish that the disks can boot. Settings can chan
 
 ## Its host key
 
-A rescue system can have a different SSH key from the installed system. Verify the current fingerprint independently through the provider's console. Hardware discovery uses your SSH client's configured known hosts. The [install](../procedures/install-a-host.md#1-a-system-to-start-from) looks specifically in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` otherwise. With the verified rescue key there, install normally. Setting `install_accept_new_host_key=true` bypasses that lookup and trusts the first key presented for the run.
+A rescue system can have a different SSH key from the installed system. Verify the current fingerprint independently through the provider's console. Hardware discovery uses your SSH client's configured known hosts; with `--hetzner --read-hardware`, it also enforces strict noninteractive host-key checking, so it will not prompt to trust a new rescue key. The [install](../procedures/install-a-host.md#1-a-system-to-start-from) looks specifically in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` otherwise. With the verified rescue key there, install normally. Setting `install_accept_new_host_key=true` bypasses that lookup and trusts the first key presented for the run.
+
+## Where to go next
+
+- [Installing a host](../procedures/install-a-host.md#1-a-system-to-start-from): installing from a rescue system and verifying its host key.
+- [Describing a host](../procedures/describe-a-host.md): discovering hardware over SSH from a rescue system or a running Linux.
+- [Host boot and unlock](../troubleshooting/host-boot-and-unlock.md#the-way-back): opening the encrypted root from a rescue system to repair a host.
+- [kexec](kexec.md): why the install uses a rescue system when the running kernel forbids kexec.

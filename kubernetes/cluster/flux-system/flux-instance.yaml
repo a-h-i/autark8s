@@ -20,9 +20,21 @@ spec:
     - helm-controller
     - notification-controller
     - source-watcher
-  # Memory requests at what each controller uses here.
   kustomize:
     patches:
+      # Flux applies as cluster-admin, so the roles `edit` and `admin` only read its objects.
+      - target:
+          kind: ClusterRole
+          labelSelector: "rbac.authorization.k8s.io/aggregate-to-edit=true,!rbac.authorization.k8s.io/aggregate-to-view"
+        patch: |
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: no-aggregation
+            labels:
+              rbac.authorization.k8s.io/aggregate-to-edit: "false"
+              rbac.authorization.k8s.io/aggregate-to-admin: "false"
+      # Memory requests at what each controller uses here.
       - target:
           kind: Deployment
           name: source-controller

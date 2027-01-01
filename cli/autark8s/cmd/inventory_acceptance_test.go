@@ -486,7 +486,7 @@ func TestInventoryAcceptanceMixedChecks(t *testing.T) {
 		return run(t, append([]string{"--project", f.root, "check", "--root", root, "--checks", folder}, args...)...)
 	}
 	out, err := check("--only", "zulu", "--only", "topology-schema", "--only", "alpha")
-	if err == nil || err.Error() != "1 of 3 checks failed: zulu" || out != "PASS alpha\nPASS topology-schema\nFAIL zulu\nzulu:\n  fault\n" {
+	if err == nil || err.Error() != "1 of 3 checks failed: zulu" || verdictsInOrder(out) != "FAIL zulu\nPASS alpha\nPASS topology-schema\nzulu:\n  fault\n" {
 		t.Errorf("mixed failure %v %q", err, out)
 	}
 	writeFile(t, filepath.Join(root, "topology/hosts/a.yaml"), strings.Replace(inventoryHostA, "192.0.2.1", "not-an-ip", 1))
@@ -495,7 +495,7 @@ func TestInventoryAcceptanceMixedChecks(t *testing.T) {
 		t.Errorf("skip native %v %q", err, out)
 	}
 	out, err = check("--only", "zulu", "--only", "topology-schema", "--only", "alpha", "--skip", "zulu")
-	if err == nil || err.Error() != "1 of 2 checks failed: topology-schema" || !strings.HasPrefix(out, "PASS alpha\nFAIL topology-schema\ntopology-schema:\n") || !strings.Contains(out, "address") {
+	if err == nil || err.Error() != "1 of 2 checks failed: topology-schema" || !strings.HasPrefix(verdictsInOrder(out), "FAIL topology-schema\nPASS alpha\ntopology-schema:\n") || !strings.Contains(out, "address") {
 		t.Errorf("native failure %v %q", err, out)
 	}
 	collision := filepath.Join(folder, "topology-schema.sh")
@@ -658,7 +658,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 		}
 		return f
 	}
-	for name, reason := range map[string]string{"hosts": "group", "all": "group", "localhost": "workstation"} {
+	for name, reason := range map[string]string{"all": "group", "ungrouped": "group", "hosts": "group", "localhost": "workstation"} {
 		t.Run(name, func(t *testing.T) {
 			for _, verb := range []string{"configure", "install"} {
 				t.Run(verb, func(t *testing.T) {
@@ -683,7 +683,8 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 						t.Fatal("accepted physical host named " + name)
 					}
 					diagnostic := strings.ToLower(out + "\n" + err.Error())
-					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !strings.Contains(diagnostic, reason) {
+					hasReason := regexp.MustCompile(`\b` + reason + `s?\b`).MatchString(diagnostic)
+					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !hasReason {
 						t.Errorf("expected host %s, Ansible and %s: %s", name, reason, diagnostic)
 					}
 				})
@@ -724,7 +725,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 			})
 		})
 	}
-	for _, name := range []string{"ungrouped", "hosts-east", "alloy"} {
+	for _, name := range []string{"alloy", "ungrouped-east", "hosts-east", "localhost-east"} {
 		t.Run(name, func(t *testing.T) {
 			f := host(t, name)
 			if _, err := f.run(t, "configure", name); err != nil {

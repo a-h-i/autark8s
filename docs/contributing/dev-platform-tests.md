@@ -28,7 +28,7 @@ autark8s-dev namespace rm <name>
 - **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. Logs of failed runs go after three days. Both need `XDG_RUNTIME_DIR` to be set.
 - **A run started with `--keep` is left.** The next run names its namespace as kept, with the command that removes the namespace only.
 - **A run it can't identify is left too:** `XDG_RUNTIME_DIR` is unset, or the run left no record, as after a reboot. The next run names the namespace and the command that removes it.
-- **What a run leaves may hold an etcd snapshot with every Secret of the cluster:** remove its copy of the project, `e2e.*` under `$TMPDIR` or `/tmp`, and `autark8s-e2e/cp-<namespace>`, under `$XDG_RUNTIME_DIR` or `/tmp`, as well. The next run names it for a run it can't identify, not for a kept one.
+- **What a run leaves may hold an etcd snapshot or database file, and the keys that open its Secrets:** remove the `e2e.*` folder under `$TMPDIR` or `/tmp` (which holds the project copy, the age key and the Talos secrets file) and `autark8s-e2e/cp-<namespace>` under `$XDG_RUNTIME_DIR` or `/tmp` as well. The next run names it for a run it can't identify, not for a kept one.
 
 ### The `host` stage
 
@@ -97,7 +97,7 @@ The judgements run in the order of the table. Each step's output is in its log.
 | `cutoff`    | A sync interrupted after the first API server fails, lists what it finished, applies no patch and leaves no `talosctl`.                  | Doesn't interrupt.                       |
 | `carried`   | The next sync upgrades the rest and applies the patch: everything runs v1.37.3 and every node has it.                                    | Skips the second sync.                   |
 | `sync`      | With v1.37.4 in the file, a sync without `--apply` shows the upgrade it would run, and no component restarts.                            | Restarts the worker's kubelet.           |
-| `skew`      | A dry run with a patch of every node names the four nodes it moves, one with the file on v1.36.8 is refused.                             | Leaves the patch out.                    |
+| `skew`      | A dry run with a patch of every node names the four nodes it moves. With the file on v1.36.8 it is refused, with the patch and without.  | Leaves the patch out.                    |
 | `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                        | Passes `--apply`.                        |
 | `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                          | Doesn't interrupt.                       |
 | `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                                            | Skips the second run.                    |
@@ -291,6 +291,27 @@ The stage runs each runbook command as the adopter and prints it first. It diffe
 
 The snapshot holds the cluster's Secrets. It stays in the run's copy of the project, encrypted, which goes with the run unless `--keep`.
 
+### The `lost-scheduled` stage
+
+`tests/e2e/run lost-scheduled` shows that a lost cluster comes back from a snapshot its own schedule put in the bucket. It runs `cluster`, turns the schedule on as [`schedule`](#the-schedule-stage) does, waits for a snapshot, and destroys the small cluster's only control plane as [`lost`](#the-lost-stage) does. It then downloads the newest snapshot, and brings the control plane back from that file by the commands of the same pages. Use it for a change to `talos-backup`, to Talos, or to the snapshot commands. It needs what `cluster` needs. Allow about 45 minutes: the cluster stage takes about 30, the rest about 15.
+
+After the recovery it judges what `lost` does, but for the volume claim. Those judgements have their breaks there; these are its own:
+
+| `--break` | What passes                                                                                                                                                                        | What the break changes                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `decrypt` | `verify` shows the same cluster, revision and time for the file as downloaded and for the plain one that `decrypt` writes.                                                         | Gives the plain file another time in its name. |
+| `other`   | While the new control plane waits for a snapshot, `verify` and `restore` refuse this one for a project with another encryption key, and etcd still waits after that.               | Leaves the cluster's own key.                  |
+| `next`    | After the recovery two more scheduled snapshots arrive, and `verify` accepts the newest. Two, since the job that the snapshot holds as running could upload one without a new run. | Takes away the job's egress to the store.      |
+
+It also judges that cert-manager issues a new certificate after the recovery. Its last step is `post-quantum` of the `schedule` stage, so `verify` opens a snapshot of each kind of key, with two limits:
+
+- the post-quantum one is the newest in the bucket after a run of the job by hand, and the stage does not tell whether that run or the clock's uploaded it;
+- its key is stated under `etcd.backups.recipients`, and is not an admin's.
+
+A run that came due while the cluster was down starts right after the recovery, and can fail while the pods' network comes back. The stage does not count that as a fault: the next runs have to succeed.
+
+The other cluster is the same project with a new encryption key, which is what `verify` tells clusters apart by. No second cluster runs.
+
 ### The `rebuild` stage
 
 `tests/e2e/run rebuild` runs `cluster`, destroys the VM and the volumes of the small cluster's only control plane on its host, and makes the cluster usable again from the project alone, with no snapshot, by the commands of [the runbook](../runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md). It needs what `cluster` needs. Allow about 40 minutes: the cluster stage takes about 28, the rebuild about 11, of which 1.5 are the new control plane's start and etcd, 2 the worker (the stage waits two minutes to see that it does not join by itself), 1 `cluster bootstrap` and 3 the wait for Flux. It differs from a reader in these ways: it runs `cluster sync` without a terminal and then with `--apply`, and `cluster bootstrap` with `--apply` directly, where the page answers each prompt `yes` (the page's list of bootstrap's steps comes from `cli/internal/bootstrap/install.go`, not from a run; its rule for accepting the sync plan is enforced by `e2e_survivor_plan_refused` in `tests/e2e/survivor.sh`); it waits on the API itself, where the page says to repeat the command; it deletes the kubeconfig of before the loss first; it prints the nodes after a two-minute wait, a finding that it does not judge; it does not check that no snapshot exists, nor run step 1 against a host that does not answer, nor list the deployments, StatefulSets and DaemonSets, where the page ends on the reader inspecting the cluster; and it judges the Kustomizations and the pods in their own steps.
@@ -372,15 +393,15 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 
 `tests/e2e/run schedule` runs `cluster`, then gives the small cluster a schedule of etcd snapshots by the commands of [the procedure](../procedures/schedule-etcd-snapshots.md), with a run every three minutes and the namespace's S3 service as the store, and takes it away again. Use it for a change to the snapshot job, its access to the Talos API, or what `cluster sync` writes for it. It needs what `cluster` needs.
 
-| `--break`      | What passes                                                                                                                         | What the break changes                    |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `arrive`       | Two scheduled snapshots are in the bucket, named after the cluster and the time.                                                    | Takes away the job's egress to the store. |
-| `restarts`     | No node restarted when the schedule was turned on.                                                                                  | Expects another boot.                     |
-| `opens`        | The admin's age key opens one.                                                                                                      | Uses another key.                         |
-| `post-quantum` | With a post-quantum recipient, a snapshot run by hand opens with that key and not with the admin's.                                 | Skips the sync.                           |
-| `off`          | Without the section the job's namespace and its access to the Talos API are gone, and the snapshots and the credential's file stay. | Skips the sync.                           |
+| `--break`      | What passes                                                                                                                                             | What the break changes                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `arrive`       | Two scheduled snapshots are in the bucket, named after the cluster and the time.                                                                        | Takes away the job's egress to the store. |
+| `restarts`     | No node restarted when the schedule was turned on.                                                                                                      | Expects another boot.                     |
+| `opens`        | The admin's age key opens one.                                                                                                                          | Uses another key.                         |
+| `post-quantum` | With a post-quantum recipient, `verify` accepts the newest snapshot after a run by hand with that key, and `age` does not open it with the admin's key. | Skips the sync.                           |
+| `off`          | Without the section the job's namespace and its access to the Talos API are gone, and the snapshots and the credential's file stay.                     | Skips the sync.                           |
 
-It doesn't restore a snapshot, and the alert is judged in [the `full` stage](#the-full-stage), which has a metrics store.
+It doesn't restore a snapshot, which [`lost-scheduled`](#the-lost-scheduled-stage) does, and the alert is judged in [the `full` stage](#the-full-stage), which has a metrics store.
 
 ### The `worker` stage
 

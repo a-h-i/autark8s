@@ -60,7 +60,7 @@ func unlockCommand() *cobra.Command {
 			}
 			addresses := map[string]string{}
 			for i, h := range hosts {
-				stated, err := opened[i].Read("address")
+				stated, err := opened[i].ReadToReach("address")
 				if err != nil {
 					return err
 				}

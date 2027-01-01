@@ -112,6 +112,24 @@
   notify: Reload NetworkManager's configuration
   when: storage_wiring_result.root_luks_uuid is truthy
 
+- name: Install the unit that keeps that profile on a boot with rd.bootif=0
+  ansible.builtin.copy:
+    src: autark8s-replaced-card.service
+    dest: /etc/systemd/system/autark8s-replaced-card.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: storage_replaced_card
+  when: storage_wiring_result.root_luks_uuid is truthy
+
+# A dry run has not installed the unit.
+- name: Have it run at such a boot
+  ansible.builtin.systemd_service:
+    name: autark8s-replaced-card.service
+    enabled: true
+    daemon_reload: true
+  when: storage_wiring_result.root_luks_uuid is truthy and not (ansible_check_mode and storage_replaced_card is changed)
+
 - name: Read what the initramfs holds
   ansible.builtin.command: lsinitrd --mod
   register: storage_initramfs

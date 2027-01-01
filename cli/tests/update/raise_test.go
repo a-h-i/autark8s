@@ -380,17 +380,18 @@ func TestAnUpdateThatEndsAtAReleaseDeployedOnItsOwnRaisesTheVersionsOnTheNextRun
 func TestOlderProjectsLGTMFilesAreMergedBeforeTheirVersionsAreRaised(t *testing.T) {
 	t.Parallel()
 	const own = "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
-	patch, _ := lgtmMerges(t, "")
+	patch, rules := lgtmMerges(t, "")
 	for _, from := range []string{"v0.0.2", "v0.0.4"} {
 		t.Run(from, func(t *testing.T) {
-			base := patch.Bases["v0.0.1"]
+			base, oldRules := patch.Bases["v0.0.1"], rules.Bases["v0.0.1"]
 			if from == "v0.0.4" {
-				base = patch.Bases["v0.0.4"]
+				base, oldRules = patch.Bases["v0.0.4"], rules.Bases["v0.0.4"]
 			}
 			root := newProject(t, from, "a")
 			addLGTM(t, root, "a")
 			commitFiles(t, root, map[string]string{
-				yqPatch: replaceOnce(t, base, "\n    alertmanager:\n", "\n    alertmanager:\n"+own),
+				yqPatch:            replaceOnce(t, base, "\n    alertmanager:\n", "\n    alertmanager:\n"+own),
+				at(rulesFile, "a"): oldRules,
 				"kubernetes/a/configs/platform-monitoring/lgtm/hosts/host.yaml": hostAlertsMerge(t).Bases["v0.0.1"],
 			})
 			list := releases(from, "v0.0.3", "v0.0.4", "v0.1.0", "v0.2.0", "v0.2.1")

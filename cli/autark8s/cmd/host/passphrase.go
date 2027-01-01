@@ -12,6 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -41,7 +42,7 @@ func passphraseCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", passphrase)
+			_, err = fmt.Fprintf(terminal.Raw(cmd.OutOrStdout()), "%s\n", passphrase)
 			return err
 		},
 	}

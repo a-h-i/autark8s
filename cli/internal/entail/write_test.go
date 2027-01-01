@@ -6,14 +6,17 @@ package entail
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -89,6 +92,78 @@ func TestAPlanWritesNothingOverAFileThatChangedSinceItWasRead(t *testing.T) {
 	}
 }
 
+func TestOverwriteWritesAPlanAsItWasMadeOverWhatChangedSince(t *testing.T) {
+	const created = "kubernetes/t/controllers/generated/trust-roots.yaml"
+	setUp := func(t *testing.T) (string, Plan) {
+		root := newProject(t, "w1: { host: h1, storage_pool: vms, data_disks: { data: {} } }")
+		write(t, root, appsFile, "kind: Kustomization\nresources: []\n")
+		sync(t, root)
+		setNodes(t, root, "w1: { host: h1, storage_pool: fast, data_disks: { data: {} } }")
+		withRoots(t, root, "trust/root.pem")
+		p, err := forCluster(root, "t", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root, p
+	}
+	root, p := setUp(t)
+	if _, err := p.Overwrite(t.Context(), tool.Env{}); err != nil {
+		t.Fatal(err)
+	}
+	planned := tree(t, root)[filepath.Join(root, classesOfT)]
+	for name, meanwhile := range map[string]func(t *testing.T, root string){
+		"a file to change that was edited": func(t *testing.T, root string) { write(t, root, classesOfT, "mine\n") },
+		"a file to change that went": func(t *testing.T, root string) {
+			if err := os.Remove(filepath.Join(root, classesOfT)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, p := setUp(t)
+			meanwhile(t, root)
+			if _, err := p.Overwrite(t.Context(), tool.Env{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := tree(t, root)[filepath.Join(root, classesOfT)]; got != planned || !strings.Contains(got, "name: nvme") {
+				t.Errorf("got %s, want %s", got, planned)
+			}
+		})
+	}
+	t.Run("a file to remove that went", func(t *testing.T) {
+		root, p := setUp(t)
+		if _, err := p.Overwrite(t.Context(), tool.Env{}); err != nil {
+			t.Fatal(err)
+		}
+		withRoots(t, root)
+		p, err := forCluster(root, "t", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone := Change{Path: created, Action: Remove}
+		if !slices.Contains(p.Changes, gone) {
+			t.Fatalf("the plan does not remove %s: %v", created, p.Changes)
+		}
+		if err := os.Remove(filepath.Join(root, created)); err != nil {
+			t.Fatal(err)
+		}
+		if made, err := p.Overwrite(t.Context(), tool.Env{}); err != nil || !slices.Equal(made, p.Changes) {
+			t.Errorf("made %v, %v, want %v", made, err, p.Changes)
+		}
+	})
+	t.Run("a file to create that is there", func(t *testing.T) {
+		root, p := setUp(t)
+		write(t, root, created, "mine\n")
+		before := tree(t, root)
+		if _, err := p.Overwrite(t.Context(), tool.Env{}); !errors.Is(err, project.ErrExists) || !strings.Contains(err.Error(), created) {
+			t.Errorf("got %v", err)
+		}
+		if !maps.Equal(before, tree(t, root)) {
+			t.Error("a refused plan wrote a file")
+		}
+	})
+}
+
 func TestTwoFilesToChangeThatAreOneRefuseThePlan(t *testing.T) {
 	root := rootsProject(t)
 	if err := os.Remove(filepath.Join(root, appsFile)); err != nil {
@@ -105,6 +180,9 @@ func TestTwoFilesToChangeThatAreOneRefuseThePlan(t *testing.T) {
 	before := tree(t, root)
 	if err := p.Write(context.Background(), tool.Env{}); err == nil || !strings.Contains(err.Error(), appsFile) || !strings.Contains(err.Error(), ownFile) {
 		t.Errorf("got %v, want a refusal that names both files", err)
+	}
+	if _, err := p.Overwrite(t.Context(), tool.Env{}); err == nil || !strings.Contains(err.Error(), appsFile) || !strings.Contains(err.Error(), ownFile) {
+		t.Errorf("overwriting: got %v, want a refusal that names both files", err)
 	}
 	if !maps.Equal(before, tree(t, root)) {
 		t.Error("a refused plan wrote a file")

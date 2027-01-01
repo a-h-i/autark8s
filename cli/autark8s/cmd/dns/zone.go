@@ -90,9 +90,9 @@ func addZone(cmd *cobra.Command, name string, zone project.DNSZone) error {
 		return nil
 	}
 	if change.ParentAdded {
-		showParent(cmd, change.Zone.Parent, provider)
+		report.ParentAdded(out, change.Zone.Parent, provider)
 	}
-	showAdded(cmd, name, change.Zone)
+	report.ZoneAdded(out, name, change.Zone)
 	if change.Zone.Parent == "" {
 		fmt.Fprintf(out, "info: make sure %s exists at %s before a cluster that names it is synced\n", name, provider)
 	} else {
@@ -109,21 +109,6 @@ func addZone(cmd *cobra.Command, name string, zone project.DNSZone) error {
 	return nil
 }
 
-// showParent prints a parent that would be added, and that it is taken to exist.
-func showParent(cmd *cobra.Command, name, provider string) {
-	fmt.Fprintf(cmd.OutOrStdout(), "info: %s is not in %s; it will be added at %s (assumed to exist there)\n", name, project.File, provider)
-	showAdded(cmd, name, project.DNSZone{Provider: provider})
-}
-
-// showAdded prints a zone that would be added.
-func showAdded(cmd *cobra.Command, name string, zone project.DNSZone) {
-	stated := "provider: " + zone.Provider
-	if zone.Parent != "" {
-		stated += ", parent: " + zone.Parent
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "would add dns.zones.%s (%s) to %s\n", name, stated, project.File)
-}
-
 // checkMakesZones refuses a parent for the zone when its provider's driver can't make zones.
 func checkMakesZones(cmd *cobra.Command, settings *model.Settings, zone, provider string) error {
 	env, err := flags.ProjectEnv(cmd)
@@ -136,7 +121,59 @@ func checkMakesZones(cmd *cobra.Command, settings *model.Settings, zone, provide
 	}
 	err = dns.CheckMakesZones(cmd.Context(), env, provider, stated.Providers[provider])
 	if errors.Is(err, dns.ErrNoZones) {
-		return fmt.Errorf("%w: make the zone %s at %s yourself and omit --parent", err, zone, provider)
+		return report.NoZones(zone, provider)
 	}
 	return err
+}
+
+func zoneRemoveCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "remove <zone>",
+		Short: "Take a zone out of the project",
+		Long: "Takes `<zone>` out of `dns.zones` in `" + project.File + "`. It refuses a zone that a cluster names in `dns.app_zones`, that another zone has as its `parent` or that `dns.infra.parent` names, and says who uses it and how to free it. A zone the project does not state is said and left.\n\n" +
+			"It deletes nothing at the provider: the zone, its delegation, records and grants stay there.\n\n" +
+			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
+		Example:           "  autark8s dns zone remove apps.example.com",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completion.Names(completion.DNSZone),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return removeZone(cmd, args[0])
+		},
+	}
+	interact.AddApply(cmd)
+	return cmd
+}
+
+// removeZone takes the zone out once the person agrees.
+func removeZone(cmd *cobra.Command, name string) error {
+	root, err := flags.ProjectRoot(cmd)
+	if err != nil {
+		return err
+	}
+	p := model.Open(root)
+	settings, err := p.Settings()
+	if err != nil {
+		return err
+	}
+	zone, removed, err := settings.RemoveZone(name)
+	if err != nil {
+		return fmt.Errorf("%w\nnothing changed", err)
+	}
+	report.Elsewhere(cmd.ErrOrStderr(), p)
+	out := cmd.OutOrStdout()
+	if !removed {
+		fmt.Fprintf(out, "%s does not state %s\nnothing changed\n", project.File, topology.Printable(name))
+		return nil
+	}
+	fmt.Fprintf(out, "would remove dns.zones.%s from %s\n", name, project.File)
+	fmt.Fprintf(out, "warning: stays at %s: the zone %s, its delegation, records and grants. autark8s deletes nothing at a provider\n", zone.Provider, name)
+	yes, err := interact.New(cmd).Confirm("write this to "+project.File+"?", "nothing changed")
+	if err != nil || !yes {
+		return err
+	}
+	if err := settings.Save(); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "changed %s\n", project.File)
+	return nil
 }

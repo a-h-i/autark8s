@@ -19,15 +19,22 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
 1. **Only for a writer from another project:**
    - **Its line in the ingest's password file:** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml` opens it (`observability` in `examples/reference/`); add the line that `htpasswd -s -n <tenant>` prints under `.htpasswd` (entering the password when prompted keeps it out of process arguments). The whole file is encrypted, usernames included.
    - **Its Alertmanager config,** `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`, as in 3: the file is what makes it a tenant, in Grafana too.
-2. **Its alerts to Slack:** create an incoming webhook of its own, in the channel its alerts go to. The key feeds only a derived config. A tenant with a config of its own, so every writer from another project, also needs a Slack receiver in that config, as in 3. Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`. In a project without that file, make it first:
+2. **Its alerts to Slack,** for a tenant without a config of its own: create an incoming webhook of its own, in the channel its alerts go to. Once the tenant is there, for a new cluster after step 3, give it a place, and put the webhook's URL in with the `sops edit` the command prints:
 
    ```sh
-   autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>
+   autark8s observability slack add <tenant>
    ```
+
+   `autark8s check` fails until the webhook is filled in. Then bring the derived files in line (4).
 
 3. **Or to anything else:** write a config of its own, `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. It takes the place of the derived one, and is used as it is. The derived one is a good start: copy `generated/alertmanager/<tenant>.yaml`. A receiver's host goes in `alertmanager-egress.yaml`.
    - **A writer from another project** has none yet. Copy the one of a tenant that already sends to Slack, other than the observability cluster's own, which also feeds the dead man's switch. Put the new tenant's name where it says the other's.
-   - **Its Slack receiver** reads the webhook from the tenant's key file: `api_url_file: /etc/mimir/alertmanager-slack/<tenant>`. Fill in the key (2) before you push: a config that names a missing key file is not loaded.
+   - **Its Slack receiver** reads the webhook from the tenant's key file: `api_url_file: /etc/mimir/alertmanager-slack/<tenant>`. `slack add` refuses a tenant with a config of its own, so add the key `<tenant>` with the URL yourself, before you push: a config that names a missing key file is not loaded. Use `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`. In a project without that file, make it first:
+
+     ```sh
+     autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>
+     ```
+
 4. **Bring the derived files in line** after 1, 2 or 3:
 
    ```sh
@@ -87,6 +94,11 @@ autark8s check --only sops-encrypted
 
 Commit and push: Flux reads the secrets and the configs from git.
 
+**The ingest has to know the writer before the writer starts.** What a writer sends before the observability cluster has applied its password is refused and not sent again: its first logs, the audit log among them, are lost.
+
+- **A new cluster:** push before you bootstrap it, and wait until Flux in the observability cluster has applied the commit: `flux get kustomizations` there shows the commit as the applied revision.
+- **A cluster that already runs,** with its first signal: both clusters take the change from the same push, each at its own time. What its Alloy sends before the observability cluster has caught up is lost, usually a few minutes.
+
 Two branches that each add a writer conflict in the ingest's password file, as it is encrypted whole. For an ingest of this project, take either side, then run `autark8s cluster sync <observability-cluster>`: it brings every writer's line back. The files under `generated/` are derived anew by the same command.
 
 ## 5. Check on the clusters
@@ -133,6 +145,6 @@ For a cluster that is gone, or a writer from another project that no longer send
 2. **Its config of its own,** when it has one: delete `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. While the file is there, the tenant stays.
 3. **Its derived files:** once the cluster's files are out of the project, or its `telemetry.signals` is `[]`, `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves.
 4. **Its line in the ingest's password file:** `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml`, and take out the line that starts with `<tenant>:`. Until then its password is accepted.
-5. **Its Slack key:** take it out of `alertmanager-slack.sops.yaml` with `sops edit`. The sync names a key that is no tenant's.
+5. **Its Slack webhook:** `autark8s observability slack remove <tenant>` takes it out. The sync names a webhook that is no tenant's.
 
 Check as in [step 4](#4-check-commit-and-push), commit and push. Within a few minutes Grafana no longer lists the tenant.

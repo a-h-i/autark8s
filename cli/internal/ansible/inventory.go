@@ -22,7 +22,7 @@ import (
 
 type object = map[string]any
 
-func inventory(p *model.Project, selected []string) ([]byte, error) {
+func inventory(p *model.Project, selected []string, writesPeers bool) ([]byte, error) {
 	names, err := p.Hosts()
 	if err != nil {
 		return nil, err
@@ -30,7 +30,7 @@ func inventory(p *model.Project, selected []string) ([]byte, error) {
 	if err := checkNames(names, selected); err != nil {
 		return nil, err
 	}
-	topo, err := p.Topology()
+	topo, err := p.Topology(selected, writesPeers)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func inventory(p *model.Project, selected []string) ([]byte, error) {
 func checkNames(hosts, selected []string) error {
 	for _, name := range project.AnsibleGroups {
 		if slices.Contains(hosts, name) {
-			return fmt.Errorf("topology/hosts/%s.yaml: host %q conflicts with an Ansible group and can change target selection; rename the host and update its references", name, name)
+			return fmt.Errorf("topology/hosts/%s.yaml: host %q conflicts with an Ansible group and can change which machines a play reaches; rename the host and update its references", name, name)
 		}
 	}
 	if slices.Contains(hosts, project.AnsibleWorkstation) {
@@ -198,12 +198,8 @@ func addCluster(hosts object, cluster topology.Cluster, switches []topology.VSwi
 			return fmt.Errorf("host %s has clusters but no hardware.uplink.mac: topology/hosts/%s.yaml", h, h)
 		}
 		cps, peers := local[h], []any{}
-		if len(cps) > 0 {
-			for _, other := range slices.Sorted(maps.Keys(local)) {
-				if other != h {
-					peers = append(peers, object{"name": other, "address": hosts[other].(object)["ansible_host"]})
-				}
-			}
+		for _, other := range topology.APIPeers(cluster, h) {
+			peers = append(peers, object{"name": other, "address": hosts[other].(object)["ansible_host"]})
 		}
 		entry := object{
 			"name": cluster.Name, "vlan": vlan, "bridge": bridge, "mtu": 1400,

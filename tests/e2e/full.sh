@@ -36,6 +36,13 @@ e2e_full_secret() {
   shift 2
   for ((i = 1; i <= $#; i += 2)); do keys+=("${!i}"); done
   e2e_adopter autark8s secret new --k8s-secret "$name" "$file" "${keys[@]}"
+  e2e_full_fill "$file" "$@"
+}
+
+# e2e_full_fill <file> [<key> <value>]...: fills in the empty values of a Secret of the project.
+e2e_full_fill() {
+  local file=$1
+  shift
   while (($#)); do
     printf %s "$2" | jq -Rs . | e2e_adopter sops set --value-stdin "$file" "[\"stringData\"][\"$1\"]"
     shift 2
@@ -138,13 +145,12 @@ YAML
   yq -i '.patches += [{"path": "grafana-patch.yaml"}]' "$p/$F_LGTM/kustomization.yaml"
 }
 
-# Alert delivery: each tenant's webhook and the dead man's switch at a receiver in the cluster, and Alertmanager's egress to it.
+# Alert delivery: the dead man's switch at a receiver in the cluster, and Alertmanager's egress to it.
 e2e_full_alerting() {
   local p=$E2E_PROJECT
   yq -i '.spec.egress += [{
     "toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "e2e-alerts", "app": "receiver"}}],
     "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]' "$p/$F_LGTM/alertmanager-egress.yaml"
-  e2e_full_secret lgtm/alertmanager-slack "$F_LGTM/alertmanager-slack.sops.yaml" "$F_TENANT" "$F_ALERTS/$F_TENANT" hosts "$F_ALERTS/hosts"
   e2e_full_secret lgtm/alertmanager-dead-mans-switch "$F_LGTM/alertmanager-dead-mans-switch.sops.yaml" url "$F_ALERTS/watchdog"
 }
 
@@ -164,7 +170,7 @@ e2e_full_waits() {
   done
 }
 
-# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets. The commands make the hosts' password and the ingest's list.
+# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets, and the tenants' webhooks. The commands make the hosts' password and the ingest's list.
 e2e_full_observability() {
   local p=$E2E_PROJECT bucket endpoint layer
   for bucket in "${F_BUCKETS[@]}"; do
@@ -191,6 +197,9 @@ e2e_full_observability() {
   for layer in apps configs/platform-monitoring; do
     e2e_full_lists "$layer" || e2e_fail observability "one sync does not list the stack in $layer once its folder is filled in"
   done
+  e2e_adopter autark8s observability slack add "$F_TENANT" hosts --apply
+  e2e_full_fill "$F_LGTM/alertmanager-slack.sops.yaml" "$F_TENANT" "$F_ALERTS/$F_TENANT" hosts "$F_ALERTS/hosts"
+  e2e_adopter autark8s cluster sync small --files-only
   git -C "$p" add -A
   e2e_adopter autark8s check || e2e_fail observability "the project with observability fails its checks"
   if e2e_broken full:certificates; then
@@ -661,7 +670,8 @@ e2e_judge_full_tenants() {
   kubectl --request-timeout=30s -n lgtm logs mimir-alertmanager-0 --all-containers --since=10m | rg "$F_LATE" || true
   echo "no destination: its alert fires, nothing is sent, and nothing failed"
 
-  e2e_adopter sops set "$F_LGTM/alertmanager-slack.sops.yaml" "[\"stringData\"][\"$F_LATE\"]" "\"$F_ALERTS/$F_LATE\""
+  e2e_adopter autark8s observability slack add "$F_LATE" --apply
+  e2e_full_fill "$F_LGTM/alertmanager-slack.sops.yaml" "$F_LATE" "$F_ALERTS/$F_LATE"
   e2e_adopter autark8s cluster sync small --files-only
   e2e_full_late_pushed "Give the second writer a webhook"
   e2e_wait 900 e2e_full_alerted "$F_LATE" "e2e late metric" || e2e_fail tenants "the alert of $F_LATE does not reach its webhook"

@@ -59,6 +59,10 @@
 - **`dns provider add` replaces the provider too,** settings and credentials. An optional one left out is dropped. A credentials file of another name stays, unused, and the command says so.
 - **One refusal stays:** a file that a provider of another name uses, since replacing it would break that provider.
 
+### A writer the cluster still uses can be removed
+
+- **Decided (the maintainer, 2027-01-01):** `cluster dns writer remove` does it while the cluster still writes a zone at that provider, after a preview that names what stops: external-dns and certificates for those zones.
+
 ### Rules and checks are in the facade
 
 - **Decided (the maintainer, 2026-12-30 and 2026-12-31):** they are in `cli/internal/model`, with `project` and `topology`. A command file only asks, shows and confirms ([the decision it follows](../cli-project-rules/decisions.md#one-base-layer-on-v4-of-the-library-a-facade-on-top-then-every-command)).
@@ -76,10 +80,17 @@
 - **Decided (the lead, 2026-12-31):** `--provider` is optional, and the output says which provider was taken. With several providers a terminal asks, and elsewhere the command refuses and lists them.
 - **Why:** low friction, and [design.md](design.md#where-each-rule-lives) already makes the only provider the default. The tree in [journeys.md](journeys.md#command-tree) shows the flag as required; the rule table wins.
 
+## A writer file that is there is not asked about
+
+- **Decided (the lead, 2026-12-31):** journey 3 wins over the earlier sentence of `design.md`: when the cluster has the writer's file, `cluster dns add` asks nothing about the writer. With no identity stated and a driver that can grant, one `info:` line says that sync grants the zone to nobody, and that `--writer` states it.
+- **Why:** the maintainer approved the journey, and it asks less.
+
 ## The CLI says nothing of one driver
 
-- **Decided (the lead, 2026-12-31):** the `info:` line of `cluster sync` for an unset `dns.writers` ends "leave unset if the writer already has its rights", in place of the journeys' mention of a Route 53 role. Driver-specific hints stay out of the CLI, as in iteration 6.
-- **Why:** the line shows for every driver that can grant, and the driver is the one home of what is its own.
+- **Decided (the lead, 2026-12-31):** the driver-specific hints of the journeys are left out of the commands:
+  - journeys 4 and 5, Route 53's zones per IAM user and Google's `roles/dns.reader`, which the page of iteration 10 says;
+  - the Route 53 role in the `info:` line of `cluster sync` for an unset `dns.writers`, which ends "leave unset if the writer already has its rights".
+- **Why:** the driver is the one home of what is its own, and the `info:` line shows for every driver that can grant.
 
 ## The lead's calls, which the maintainer can overturn
 
@@ -93,12 +104,6 @@ Taken on 2026-12-31 from rules that exist.
 6. **`cluster dns writer add` does not print the driver's version and capabilities,** which the [journeys](journeys.md) show: what a missing capability changes, it says where it matters.
 
 7. **`dns provider add` pins the driver in a copy of the mise files,** and writes them with the rest after the yes. The first plan edited `mise.toml` in the project and put it back. The copy needs no undo, also when the run is killed.
-
-## Still the maintainer's to decide
-
-He approved the journeys on 2026-12-31 and delegated the rest: "yes we agreed on the journey, merge it yourself unless you feel like there is something in the scenarios I need to decide on". One choice stays with him:
-
-- **What `cluster dns writer remove` does while the cluster still writes a zone there,** for iteration 7. Recommended: do it, after a preview that says the cluster's names stop being updated.
 
 ## Calls made in planning
 

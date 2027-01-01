@@ -31,7 +31,8 @@ setup() {
 #!/bin/sh
 echo "\$GOOS/\$GOARCH CGO=\$CGO_ENABLED \$*" >> "$seen"
 while [ \$# -gt 0 ]; do
-  if [ "\$1" = -o ]; then echo "binary \$GOOS \$GOARCH" > "\$2"; fi
+  # No two binaries have the same time, as in builds minutes apart.
+  if [ "\$1" = -o ]; then echo "binary \$GOOS \$GOARCH" > "\$2"; touch -t "\$((202001010000 + \$(wc -l < "$seen")))" "\$2"; fi
   shift
 done
 STUB
@@ -84,7 +85,9 @@ STUB
 @test "two builds of one tag give identical CLI archives" {
   "$repo/scripts/build-release" v1.2.3 "$out"
   "$repo/scripts/build-release" v1.2.3 "$out.2"
-  cmp "$out/autark8s-1.2.3-linux-amd64.tar.gz" "$out.2/autark8s-1.2.3-linux-amd64.tar.gz"
+  for t in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    cmp "$out/autark8s-1.2.3-$t.tar.gz" "$out.2/autark8s-1.2.3-$t.tar.gz"
+  done
 }
 
 @test "a tag that is not vX.Y.Z or vX.Y.Z-rc.N exits 1 and writes nothing" {

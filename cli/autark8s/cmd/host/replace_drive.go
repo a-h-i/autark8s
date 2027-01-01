@@ -25,6 +25,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -58,12 +59,16 @@ func replaceDriveCommand() *cobra.Command {
 				return err
 			}
 			p := model.Open(env.Root())
-			host, err := readDrives(p, args[0])
+			file, err := p.Host(args[0])
+			if err != nil {
+				return err
+			}
+			host, err := file.Read("address", "storage")
 			if err != nil {
 				return err
 			}
 			// A fault is refused before the host is asked anything.
-			held, err := ansible.Hold(env, p, args)
+			held, err := ansible.Hold(env, p, args, false)
 			if err != nil {
 				return err
 			}
@@ -119,6 +124,16 @@ type drivePlan struct {
 	Again bool `json:"again"`
 }
 
+// printable makes each text of p that is shown one line. What the next run compares with the host, the drives, stays as it is.
+func (p *drivePlan) printable() {
+	p.Comparing = printable.Text(p.Comparing)
+	for _, texts := range [][]string{p.Lines, p.Refusals, p.Left, p.Copying, p.End, p.Lost} {
+		for i, text := range texts {
+			texts[i] = printable.Text(text)
+		}
+	}
+}
+
 type driveFill struct {
 	Good shownDrive `json:"good"`
 	New  shownDrive `json:"new"`
@@ -159,7 +174,7 @@ func (d shownDrive) serial() string {
 	if d.Disk == nil || d.Disk.Serial == "" {
 		return d.ID
 	}
-	return fmt.Sprintf("%s (%s)", d.Disk.Serial, d.ID)
+	return fmt.Sprintf("%s (%s)", printable.Text(d.Disk.Serial), d.ID)
 }
 
 // takeOut shows what taking old out does, does it on the person's yes, and says which drive to have swapped.
@@ -360,8 +375,13 @@ func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[stri
 	if err != nil {
 		return drivePlan{}, err
 	}
+	// Ansible templates none of the strings below !unsafe, and what the host answered is among them.
+	varsFile := filepath.Join(folder, "vars.yaml")
+	if err := os.WriteFile(varsFile, append([]byte("!unsafe "), extra...), 0600); err != nil {
+		return drivePlan{}, err
+	}
 	hosts := []string{r.host.Name}
-	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Args: []string{"-e", string(extra)}}
+	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Args: []string{"-e", "@" + varsFile}}
 	env := r.env
 	if env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
 		// A host that loses its power in the middle of a task closes no connection.
@@ -379,6 +399,7 @@ func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[stri
 	if err := json.Unmarshal(raw, &plan); err != nil {
 		return drivePlan{}, errors.Join(played, err)
 	}
+	plan.printable()
 	if len(plan.Refusals) > 0 {
 		said := "refused, and nothing was changed"
 		if !check {

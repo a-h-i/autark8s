@@ -233,10 +233,14 @@ elif cmd == "rm -rf /run/autark8s-install; test ! -e /run/autark8s-install || ex
 elif cmd == "true":
     pass
 elif cmd == "cat /run/autark8s-wipe.json":
-    # What the wipe has done to every disk of the server: $STUB_WIPE_FAILED could not be erased.
+    # What the wipe has done to every disk of the server: $STUB_WIPE_FAILED could not be erased, and the installer lacks $STUB_WIPE_UNSEEN.
     links = [line.split() for line in observed["by-id"]["stdout"].splitlines()]
-    disks = [disk["name"] for disk in json.loads(observed["lsblk"]["stdout"])["blockdevices"]]
-    drives = {disk: {"state": "overwritten", "ids": [name for name, target in links if target == disk]} for disk in disks}
+    disks = {disk["name"]: disk["size"] for disk in json.loads(observed["lsblk"]["stdout"])["blockdevices"]}
+    drives = {
+        disk: {"state": "overwritten", "size": size, "ids": [name for name, target in links if target == disk]}
+        for disk, size in disks.items()
+    }
+    drives = {disk: drive for disk, drive in drives.items() if env("STUB_WIPE_UNSEEN") not in drive["ids"]}
     for drive in drives.values():
         if env("STUB_WIPE_FAILED") in drive["ids"]:
             drive.update(state="failed", error="[Errno 5] Input/output error")

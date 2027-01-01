@@ -27,6 +27,7 @@ setup() {
   task tests/area/one '#MISE depends=["helper"]'
   task helper
   task unit/two
+  task kind/three
   task update-journey/first
   task update-journey/run '#MISE depends=["update-journey:needed"]'
   task update-journey/needed

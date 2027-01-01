@@ -44,7 +44,7 @@ One method for each change to the project, whichever command makes it. "Callers"
 | `Cluster`  | `AddAppZone`, `RemoveAppZone`      | changes `dns.app_zones`; the last zone at a provider takes its `dns.writers` entry along   | `cluster dns add`, `remove`                 |
 | `Cluster`  | `SetWriter(provider, writer)`      | exists: the identity, the encrypted Secret or both                                         | `cluster dns writer add`, `cluster dns add` |
 | `Cluster`  | `RemoveWriter(provider)`           | takes out the entry, the file and its line in `kustomization.yaml`                         | `cluster dns writer remove`                 |
-| `Project`  | `DNSUse()`                         | for each cluster, the zones it writes, by provider, with the writer                        | the four `list` commands, `dns zone remove` |
+| `Project`  | `DNSUse()`                         | for each cluster, the zones it writes, by provider, with the writer                        | the four `list` commands                    |
 
 Each change returns what it was and what it is, as `InfraChange` and `SignalChange` do, and the command prints that.
 
@@ -76,7 +76,7 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 ### What a command file is left with
 
 - **`cluster dns add`, `remove` and `writer remove` are the flow that exists with a different change in it:** resolve, plan the files that follow, show, ask, check, save (`edit` in `cli/autark8s/cmd/cluster/edit.go`).
-- **`cluster dns add` saves `autark8s.yaml` first, then the cluster.** A run cut short between the two leaves a zone nobody uses, and one cut short in the cluster's files can leave a writer file without its identity. The same command finishes both, so it needs no undo: it asks for the identity whenever the driver can grant and none is stated, also when the writer file is there.
+- **`cluster dns add` saves `autark8s.yaml` first, then the cluster.** A run cut short between the two leaves a zone nobody uses, and one cut short in the cluster's files can leave a writer file without its identity. The same command finishes both, so it needs no undo: with `--writer` it states an identity that is missing. It [asks nothing about a writer whose file is there](decisions.md#a-writer-file-that-is-there-is-not-asked-about).
 
 ### `dns provider add`
 
@@ -92,7 +92,7 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 
 ## Iterations
 
-Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`), 9 (`cluster add`) and 9b (the notices of `cluster sync`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
+Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`), 6 (`cluster dns add`), 7 (the remove verbs), 8 (the `list` commands), 9 (`cluster add`) and 9b (the notices of `cluster sync`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
 | #   | Iteration                                                            | Size   | After                                                | Can run beside |
 | --- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
@@ -124,18 +124,15 @@ Built. How to use it is in [the project's DNS page](../../../docs/project/dns.md
 
 ### 6. `cluster dns add`
 
-- **Outcome:** a cluster gets an app zone, and what it lacks for it, with one command.
-- **Holds:** `AddAppZone`, and the parts of 3 and 5 joined.
-- **Shown by:** journeys 3 to 6.
-- **Watch:** a writer that exists is not asked for again. `--credentials` replaces it. A project without the provider is refused before any question, with the `dns provider add` command.
+Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what it was accepted against in [its scenarios](iterations/6-cluster-dns-add-scenarios.md).
 
 ### 7 to 10
 
-- **7. The remove verbs:** a zone leaves a cluster and the project, and the command says what stays at the provider. `cluster dns remove` names `cluster dns writer remove`, so both are in one pull request. An identity is taken out with its writer, then the writer is added again without one. Watch: with no provider left, `entail` drops the `external-dns` namespace while a kept writer file is still listed there. It keeps the namespace for the TSIG file only ([findings](findings.md#in-the-cli)).
-- **8. The `list` commands:** what the project and its clusters have, with no secret decrypted and no provider reached.
+- **7. The remove verbs:** built. How to use them is in [the project's DNS page](../../../docs/project/dns.md#take-a-zone-or-a-writer-out), and what they were accepted against in [their scenarios](iterations/7-remove-verbs-scenarios.md).
+- **8. The `list` commands:** built. How they read is in [DNS](../../dns.md#5-what-the-cluster-runs), and what they were accepted against in [their scenarios](iterations/8-list-scenarios.md).
 - **9. `cluster add`:** built. What it says is in [its help](../../../docs/cli/autark8s.md), and what it was accepted against in [its scenarios](iterations/9-cluster-add-default-hostname-scenarios.md).
 - **9b. The notices of `cluster sync`:** built. What it was accepted against is in [its scenarios](iterations/9b-cluster-sync-notices-scenarios.md).
-- **10. The page:** journeys first, the files by hand after, for a driver that can't describe itself.
+- **10. The page:** journeys first, the files by hand after, for a driver that can't describe itself. It also says what the CLI does not: a Route 53 IAM user holds about 7 zones, and a Google zone that existed before needs `roles/dns.reader` on the project.
 
 **Left out:** removing a provider, ACME issuers (#1676), raising a driver's pin in `autark8s update`, deleting anything at a provider.
 

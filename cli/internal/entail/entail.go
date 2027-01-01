@@ -54,7 +54,7 @@ type Change struct {
 	Path   string
 	Action Action
 
-	// secret says the change is to a TSIG file, a credential, a host's passphrase or the ingest's list, which sops writes.
+	// secret says the change is to a TSIG file, a credential, a host's passphrase, the ingest's list or the Slack file, which sops writes.
 	secret bool
 }
 
@@ -99,6 +99,8 @@ type Plan struct {
 	tried listState
 	// passphrases are those of hosts that the plan makes.
 	passphrases []project.Passphrase
+	// slack is the change of the tenants' places in the Slack file.
+	slack slackEdit
 	// clusters are all clusters of the project, as they will be; without them, each one's file is read when it is asked for.
 	clusters []topology.Cluster
 	// sends is the cluster, when it sends to the project's own ingest with a password.
@@ -533,6 +535,27 @@ func (p Plan) Check(others ...string) error {
 	if err := p.files.Check(); err != nil {
 		return err
 	}
+	return p.oneFile(others...)
+}
+
+// Conflicts is what Overwrite refuses before it writes: a file to create that is there, and two to change that are one.
+func (p Plan) Conflicts() error {
+	for _, c := range p.Changes {
+		if c.secret && c.Action == Create && exists(filepath.Join(p.root, c.Path)) {
+			return fmt.Errorf("%s: %w", c.Path, project.ErrExists)
+		}
+	}
+	if p.files == nil {
+		return nil
+	}
+	if err := p.files.Conflicts(); err != nil {
+		return err
+	}
+	return p.oneFile()
+}
+
+// oneFile refuses two paths to change that are one file, those of secrets and the others included.
+func (p Plan) oneFile(others ...string) error {
 	for _, rel := range p.Paths() {
 		others = append(others, filepath.Join(p.root, rel))
 	}
@@ -557,10 +580,31 @@ func (p Plan) Save(ctx context.Context, env tool.Env) ([]Change, error) {
 		return secret, err
 	}
 	saved, err := p.files.Save()
+	return p.made(secret, saved), err
+}
+
+// Overwrite is Save over files edited since the plan read them: it refuses only what Conflicts does.
+func (p Plan) Overwrite(ctx context.Context, env tool.Env) ([]Change, error) {
+	if err := p.Conflicts(); err != nil {
+		return nil, err
+	}
+	secret, err := p.writeSecrets(ctx, env, true)
+	if err != nil || p.files == nil {
+		return secret, err
+	}
+	saved, err := p.files.Overwrite()
+	return p.made(secret, saved), err
+}
+
+// made are the plan's changes that were made: those of the secrets, and of the files that were saved.
+func (p Plan) made(secret []Change, saved model.Saved) []Change {
 	written := slices.Concat(saved.Created, saved.Changed, saved.Removed)
 	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
-		return !c.secret && !slices.Contains(written, filepath.Join(p.root, c.Path))
-	}), err
+		if c.secret {
+			return !slices.Contains(secret, c)
+		}
+		return !slices.Contains(written, filepath.Join(p.root, c.Path))
+	})
 }
 
 // Write is Save for a caller that undoes a write that fails.
@@ -572,6 +616,11 @@ func (p Plan) Write(ctx context.Context, env tool.Env) error {
 // WriteSecrets makes the plan's changes of secrets once every one is encrypted, and returns those it made, also with an error. A
 // secret is encrypted with the project's keys in env, and changing a file of them that exists needs an age key.
 func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) ([]Change, error) {
+	return p.writeSecrets(ctx, env, false)
+}
+
+// writeSecrets is WriteSecrets, or with overwrite the same over what was edited since the plan was made.
+func (p Plan) writeSecrets(ctx context.Context, env tool.Env, overwrite bool) ([]Change, error) {
 	var staged []secrets.Staged
 	defer func() {
 		for _, s := range staged {
@@ -589,7 +638,10 @@ func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) ([]Change, error) 
 	for _, t := range p.tsig {
 		stages = append(stages, t.stage)
 	}
-	for _, stage := range append(stages, p.passwords.stage) {
+	ofPasswords := func(ctx context.Context, env tool.Env) ([]secrets.Staged, error) {
+		return p.passwords.stage(ctx, env, overwrite)
+	}
+	for _, stage := range append(stages, ofPasswords, p.slack.stage) {
 		more, err := stage(ctx, env)
 		staged = append(staged, more...)
 		if err != nil {
@@ -603,7 +655,11 @@ func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) ([]Change, error) 
 		}
 		staged = append(staged, s)
 	}
-	done, err := secrets.Commit(staged...)
+	commit := secrets.Commit
+	if overwrite {
+		commit = secrets.Replace
+	}
+	done, err := commit(staged...)
 	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
 		return !c.secret || !slices.Contains(done, c.Path)
 	}), err

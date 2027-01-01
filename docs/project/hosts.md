@@ -26,7 +26,11 @@ autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansi
 
 The CLI builds a private, temporary `hosts.yaml` from [the topology](topology.md) for each command. It checks every host, cluster and vSwitch, including files outside the limit. Each file must match its schema and name. Each cluster member needs a host file with an uplink MAC, each node must run on a member, and node names must be unique within the cluster. Each topology file must be a regular file holding one YAML document, each cluster can belong to at most one vSwitch, no two vSwitches may share a `vlan`, and no two clusters an `id`. It also checks `admins`, `trust`, `dns` and `observability` of `autark8s.yaml`, and refuses a section there it does not know. Fix the file and field named in an error before trying again. An invalid generated inventory stops the command before installation replaces passphrases.
 
-Generated inventory rejects physical hosts named `hosts`, `all` or `localhost`, even outside the limit. `hosts` and `all` collide with Ansible groups. A host named `hosts` can make a play succeed without selecting any machines. A host named `all` can cause an error or silently drop another target. `localhost` is Ansible's name for the workstation: the tasks a play runs there would run on that host as root, in a play for any host. Rename the host, its topology file and references before running the play. The name `ungrouped` is allowed. This restriction does not apply to VM names or the standalone `topology-schema` check.
+Both `autark8s host add` and generated inventory reject four exact physical host names. Inventory generation checks even hosts outside the limit. VM names and the standalone `topology-schema` check are unaffected.
+
+- Ansible creates the groups `all` and `ungrouped`. A host named `all` can cause an error or silently drop another target. For `ungrouped`, Ansible can assign the host's variables to the group. Without `ansible_host`, SSH connects to whatever machine resolves as `ungrouped`, which may differ from the host's configured address.
+- The CLI creates the group `hosts`. A host with that name can make a play succeed without selecting any machines.
+- Ansible uses `localhost` for the workstation. Tasks meant for the workstation would run on that host as root, even in a play for another host.
 
 The inventory includes all hosts. The CLI passes the requested names to Ansible as `--limit`. Ansible treats strings in this inventory as literal data. Templates in `group_vars` and `host_vars` still render. Project `ansible/inventory/group_vars` and `ansible/inventory/host_vars` stay in place. The temporary directory links to them so Ansible can load ordinary variables and the SOPS plugin can decrypt encrypted variables in memory. The CLI removes the directory when the playbook returns.
 
@@ -37,7 +41,7 @@ The inventory includes all hosts. The CLI passes the requested names to Ansible 
 
 ## `host configure`
 
-Sets a host up to run VMs, or brings it back in line after a change: its packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, and Alloy, which sends the host's metrics and logs to the project's ingest when it states one.
+Sets a host up to run VMs, or brings it back in line after a change: its packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, the daily look whether it is due for updates or a reboot, and Alloy, which sends the host's metrics and logs to the project's ingest when it states one.
 
 ```sh
 autark8s host configure <host>...
@@ -87,6 +91,7 @@ autark8s host update <host>... --apply
 ```
 
 - It doesn't reboot the host. A new kernel takes effect at the next reboot.
+- When it ends, it looks again whether the host is due for updates or a reboot, on a host that `host configure` has given that look ([host-updates.md](../troubleshooting/host-updates.md)).
 - It also moves Alloy to the version the release names. A running one is restarted when its version changed; one that is off stays off.
 
 ## `host reboot`
@@ -127,7 +132,9 @@ autark8s host wipe <host>... --apply      # erases it at once
 - Each drive is overwritten with zeros from start to end in parallel, which takes hours on a large hard disk.
 - The run prints each drive's progress on state change and every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
 - Several hosts are wiped in one run, each by itself: one that is refused or fails leaves the others to finish.
-- A drive that can't be erased doesn't stop the others, and neither does a drive of the host file that is missing, such as a dead one. The command then names it and fails, and the server stays on, in the installer.
+- A drive that can't be erased doesn't stop the others. The command then names it and fails, and the server stays on, in the installer.
+- It fails the same way when the installer doesn't show a drive that the server showed just before. Another run starts from the installer and can't see that drive either: start a rescue system that shows it and wipe from there, or have your provider erase or destroy it.
+- A drive that only the host file names, such as a dead one, is a warning, in the preview and at the end. If it is still in the server, it may hold data.
 - The command knows only that the server no longer answers. Check at the provider that it is off.
 - If the command is interrupted after the jump, the wipe goes on, and the server stays on when it ends.
 

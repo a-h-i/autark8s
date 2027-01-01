@@ -1,6 +1,6 @@
 ---
-# Updates every package on a host, brings the boot loaders of BIOS and UEFI to the new GRUB, and moves Alloy to the version the role
-# names. An Alloy that runs is restarted; one that is off stays off.
+# Updates every package on a host, brings the boot loaders of BIOS and UEFI to the new GRUB, looks again whether the host is due,
+# and moves Alloy to the version the role names. An Alloy that runs is restarted; one that is off stays off.
 - name: Update a host's packages
   hosts: hosts
   vars:
@@ -18,6 +18,11 @@
     - name: Bring the boot loaders to the installed packages
       ansible.builtin.include_role:
         name: boot_loaders
+
+    - name: Look again what the host is due for
+      ansible.builtin.include_role:
+        name: host_updates
+        tasks_from: run
 
 - name: Move Alloy to the version its role names
   hosts: hosts

@@ -6,8 +6,8 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 
 1. **Add the provider,** once for the project: `autark8s dns provider add main --driver route53`. It asks for what the driver needs, and for your domain ([below](#the-drivers-and-their-credentials)). Then state each app zone, `autark8s dns zone add apps.example.com --provider main`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
 2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
-3. **State it in the cluster's file:** the app zones it writes, and the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
-4. **Give the cluster its writer:** `autark8s cluster dns writer add <cluster> <provider>` ([below](#the-clusters-writer)).
+3. **State it in the cluster's file:** the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
+4. **Give the cluster its app zones and its writer:** `autark8s cluster dns add <cluster> <zone>` for each app zone ([below](#an-app-zone-for-a-cluster)). A cluster that writes only its infra zone needs `autark8s cluster dns writer add <cluster> <provider>` ([below](#the-clusters-writer)).
 5. **Run the dry run,** `autark8s cluster sync <cluster>`. It shows each change to the DNS by zone, the files that would change and OpenTofu's plan. Then run it again with `--apply`.
 6. **Commit and push.** Flux applies the files.
 
@@ -111,6 +111,39 @@ certificates:
 ```
 
 - **`dns.writers.<provider>`** is an identity you made at the provider for the cluster, in the form its driver takes: an Azure service principal's object id, an IAM user's ARN, a Google service account's email. `autark8s cluster dns writer add` writes it. Sync grants it each zone the cluster writes at that provider, and never revokes a grant. When the driver can grant and a writer has no identity stated, sync says so.
+
+## An app zone for a cluster
+
+```sh
+autark8s cluster dns add ci apps.example.com
+```
+
+It adds the zone to the cluster's `dns.app_zones`, and to `dns.zones` when the project lacks it. A cluster with no writer at the zone's provider gets one, as [`cluster dns writer add`](#the-clusters-writer) makes it. The provider comes first, with its driver installed ([below](#the-drivers-and-their-credentials)). It shows everything it would write, and asks.
+
+| You want to                                     | Do                                                                                                                                                                                                                                 |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Have sync make the zone and delegate it         | `--parent <zone>`, such as `example.com`. A parent that `dns.zones` lacks is added at the same provider.                                                                                                                           |
+| Name the provider of a new zone                 | `--provider <name>`, needed when the project has several.                                                                                                                                                                          |
+| Add a zone the project states, or a second zone | Name the zone. Its provider and parent are read, and a writer file that is there is not asked about.                                                                                                                               |
+| Run it with no question asked                   | `--writer <identity> --credentials <path\|-> --apply`, with `--same-credentials` in place of `--credentials` for the project's own; a cluster with its writer needs `--apply` alone. A new zone gets no parent without `--parent`. |
+
+It writes nothing when the provider is not under `dns.providers`, when the zone is stated with another provider or parent, and when `cluster sync` would refuse the cluster's DNS. Run `autark8s cluster sync <cluster>` next.
+
+## Take a zone or a writer out
+
+| You want to                        | Do                                                    |
+| ---------------------------------- | ----------------------------------------------------- |
+| Stop a cluster writing an app zone | `autark8s cluster dns remove ci apps.example.com`     |
+| Take a cluster's writer out        | `autark8s cluster dns writer remove ci main`          |
+| Take a zone out of the project     | `autark8s dns zone remove apps.example.com`           |
+| Run one with no question asked     | Add `--apply`. Without it, a script gets the preview. |
+
+Each shows what it would change and asks. After a cluster's change, commit and push the files.
+
+- **No command deletes anything at a provider.** Zones, delegations, records, credentials and grants stay there, and the command names them. Remove and revoke them at the provider.
+- **`cluster dns remove`** takes the zone out of `dns.app_zones`. With the cluster's last zone at a provider, its `dns.writers` entry and its external-dns go too. The writer file stays until `cluster dns writer remove`.
+- **`cluster dns writer remove`** removes the writer file, its line in `controllers/kustomization.yaml` and the `dns.writers` entry. While the cluster still writes zones there, their external-dns and certificates stop: the command names the zones before it asks. To have them again, run [`cluster dns writer add`](#the-clusters-writer). That is also how to drop a writer's identity: remove the writer, then add it without `--writer`.
+- **`dns zone remove`** refuses a zone that a cluster names, that another zone has as its parent or that `dns.infra.parent` names, and says how to free it.
 
 ## The drivers and their credentials
 

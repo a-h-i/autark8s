@@ -192,3 +192,22 @@ func TestCopyingAKeyWithoutTheAgeKeySaysWhatToDo(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestOverwriteWritesTheTSIGFilesAsPlannedOverAnEdit(t *testing.T) {
+	root, env := tsigProject(t)
+	writeTSIG(t, root, env, "main")
+	main := tsigKey(t, env, controllersTSIG, "main")
+	keys, err := readTSIG(root, "kubernetes/ci/controllers", "kubernetes/ci/configs", []DNSProvider{{Name: "main"}, {Name: "aws"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, controllersTSIG), "typed by hand\n")
+	p := Plan{root: root, tsig: []tsig{keys}, Changes: keys.changes()}
+	if _, err := p.Overwrite(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	aws := tsigKey(t, env, configsTSIG, "aws")
+	if aws == "" || tsigKey(t, env, controllersTSIG, "aws") != aws || tsigKey(t, env, controllersTSIG, "main") != main {
+		t.Error("the files do not hold main's key and one new key of aws")
+	}
+}

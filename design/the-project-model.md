@@ -60,7 +60,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **`check` lists every failure of such a file,** the name first. Every other command prints the name alone.
 - **`host remove` checks every name it knows before it reads any state:** the grammar of the host, the clusters and the destinations, then what each file says, in that order. A destination typed at the prompt is checked when it is typed. Room is worked out from the checked files of the destinations alone, so a second file that claims a destination's name has no part.
 - **A cluster that runs under a refused name can't be renamed in place:** the name is in its folders, secrets, VMs and state. `update` renames nothing. `autark8s tofu clusters/<name>` still opens its root, because OpenTofu roots keep a rule of their own, as admins, patches, node pools and VMs do.
-- **`host add` refuses `all`, `hosts` and `localhost`,** which Ansible takes for something else, from the list the inventory reads.
+- **`host add` and generated inventory share the same reserved names for physical hosts.** Ansible creates `all` and `ungrouped`, the CLI adds `hosts`, and Ansible uses `localhost` for the workstation. A group can take a host's variables, leaving SSH to resolve `ungrouped` without the configured address. Both checks match exact names. Inventory checks every host even outside the limit.
 - **`cluster add` refuses ten names, at creation only.** A running cluster can't be renamed, and the name rule is asked for every file, so a refusal there could stop work on the project's other clusters. This is the one place where a name is judged otherwise when it is made than when it is read.
   - `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`: the platform's manifests take the name by substitution, as in `cluster: ${CLUSTER_NAME}`, and YAML reads those as no string, however the starters quote them.
   - `autark8s`: `kubernetes/autark8s/` is where Flux lays the platform's files, so the tree of no cluster could be laid out.
@@ -93,13 +93,13 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ## How the settings are changed
 
-`admin`, `repo`, `observability` and `secret sync` take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. They change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
+`admin`, `repo`, `observability`, `secret sync`, `dns`, `cluster add`, `cluster sync`, `cluster signal`, `cluster dns`, `cluster component add` (for a component that needs LGTM), `cluster snapshot take`, `host add`, `host` plays and the Ansible inventory generator take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. Those that change a setting, such as `admin add` and `dns zone add`, change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
 
 - **A command is refused for a fault in the sections it uses,** before its first write. The keys are `admins` and `clusters`, since every secret is encrypted to both.
 - **A field at the top of the file that the schema does not know refuses these commands.** It could be any section, misspelt: with `admns:` for `admins:`, `admin add` would lock the other admins out, and with `clustrs:` for `clusters:`, `secret sync` would drop the clusters' rules from `.sops.yaml`.
 - **Two repairs go past such a field:** `admin remove` and `repo set`. `admin remove` saves the removal and then refuses to touch `.sops.yaml` or a secret, naming the field. That is its one refusal after a write: access is taken out of the file first, and `secret sync` finishes once the field is corrected.
 - **`observability unset` is no such repair.** It refuses the field as `set` does, before any write: it writes the files of every cluster from the settings, and a misspelt section could be one of those.
-- **A fault in a section the command does not use only warns,** in one line on stderr.
+- **A fault in a section the command does not use only warns,** in one line on stderr. `repo host-keys` with nothing to renew, with `--check` or for an HTTPS repository, and `repo set` with nothing to change, end before it.
 - **A repair does not judge what it replaces or takes out:** `admin remove` the admin, `repo set` the old URL.
 - **The file is written anew** by the YAML layer, so its spacing and comments may change, and only while it is the text that was read.
 
@@ -149,7 +149,11 @@ Every command that reads or changes a vSwitch file takes it from the facade, `cl
 The `host` and `hetzner host` commands take a host from the facade (`cli/internal/model/host.go`), except the plays `install` and `configure`, which read the whole topology through the inventory, and `host capacity`. The file is read once, and those bytes serve the checks, the warning line and the guard at the write.
 
 - **Each command refuses a fault in the fields it uses,** in the words of the `topology-schema` check, and warns about the rest. `unlock` uses `address`. `prove mirror` and `replace-drive` use `address` and `storage`. `pull` uses `address` and `cpus`. `hetzner host` and `host add --hetzner` use `region`, `address` and `provider_id`.
-- **`replace-drive` prints no warning line.** The play it runs refuses a fault anywhere under `topology/`.
+- **A play refuses a fault anywhere under `topology/`,** `replace-drive`'s included.
+- **A repeated `address` or `ip_last_octet` refuses a play only where the play uses it,** and elsewhere gives the warning line. The inventory holds every host, so refusing it anywhere would stop work on hosts that have no part in it.
+  - An `address` is used when it is that of a host the play acts on. `configure` also writes the addresses of those hosts' API peers to them, so it uses those too.
+  - An `ip_last_octet` is used when the play acts on a host of that cluster.
+- **A command that reaches a host by its file's `address` refuses one that another host has,** before it connects or decrypts anything: `unlock`, `pull` and `prove mirror`. They compare the address of every other host file, whatever else is wrong in it, such as the `name` a copied file keeps. A fault in one gives the warning line, and a file whose address can't be read is not compared. `replace-drive` connects through the inventory, so the play's refusal covers it.
 - **`passphrase` asks only that the host file exists.** It uses no fact from it.
 - **`pull` and `remove` are repairs,** so a field at the top of the file that the schema does not know does not stop them.
 - **`pull` compares data.** A `hardware` block that states what the server has is left as it is, however it is laid out. It does not judge the block it replaces, but does judge the new one. A file without the block is refused: `pull` updates hardware and does not add it.
@@ -160,16 +164,16 @@ The `host` and `hetzner host` commands take a host from the facade (`cli/interna
 
 ## How a cluster's commands read and write its files
 
-`cluster signal`, `cluster dns writer add`, `component add`, `patch add`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig` take the cluster from the facade (`cli/internal/model/cluster.go`). It is the topology file with the cluster's folders under `kubernetes/` and `talos/`.
+`cluster signal`, `cluster dns` (`add`, `remove`, `writer add`, `writer remove`), `cluster snapshot take`, `component add`, `patch add`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig` take the cluster from the facade (`cli/internal/model/cluster.go`). It is the topology file with the cluster's folders under `kubernetes/` and `talos/`.
 
 - **A fault in a field the command uses stops it,** in the words of the `topology-schema` check. A fault in another field gives the warning line.
 - **A field at the top of the topology file that the schema does not know stops every command that saves,** `component add` included, since it could be any field, misspelt.
-- **`cluster signal` reads the ingest from `autark8s.yaml`,** and refuses a field at its top that the schema does not know, as [the settings commands](#how-the-settings-are-changed) do. `signal add` and `remove`, and `cluster dns writer add`, also refuse a fault in `certificates`, `dns`, `repo` and `trust`, which a cluster's derived files are made from.
-- **Some use the whole topology file:** `signal add` and `remove`, and `dns writer add`, which also write what `cluster sync` derives from it, and `patch add`. A misspelt `data_disks` would otherwise read as no data disk, and take the cluster's storage classes out.
-- **What a cluster's derived files are made from is taken with `Cluster.Resolve`,** by `cluster sync`, `cluster signal add` and `remove`, `cluster dns writer add`, `observability set` and `unset`, and `cluster add`. It gives the cluster with its hosts, its address blocks and the settings, as they are to be with the changes that are not saved yet. `dns` and `entail` open none of these files themselves.
+- **`cluster signal` reads the ingest from `autark8s.yaml`,** and refuses a field at its top that the schema does not know, as [the settings commands](#how-the-settings-are-changed) do. `signal add` and `remove`, and `cluster dns`, also refuse a fault in `certificates`, `dns`, `repo` and `trust`, which a cluster's derived files are made from.
+- **Some use the whole topology file:** `signal add` and `remove`, and `cluster dns`, which also write what `cluster sync` derives from it, and `patch add`. A misspelt `data_disks` would otherwise read as no data disk, and take the cluster's storage classes out.
+- **What a cluster's derived files are made from is taken with `Cluster.Resolve`,** by `cluster sync`, `cluster signal add` and `remove`, `cluster dns`, `observability set` and `unset`, and `cluster add`. It gives the cluster with its hosts, its address blocks and the settings, as they are to be with the changes that are not saved yet. `dns` and `entail` open none of these files themselves.
   - **All clusters a command takes share one read of each file for planning,** so `observability set` and `unset` plan every cluster from the same texts. Before a write, the files are read again and compared, and one that changed is refused. They resolve every cluster before they ask a DNS driver.
   - **It judges the cluster's file, those of the hosts it lists and that of the vSwitch it is on against their schemas,** and by the rules no schema holds for the parts it uses, such as the vSwitch's VLAN and subnets. Of the other clusters it judges the `name`, `id` and `telemetry`, and of the other vSwitches the `clusters`. Any other fault there gives the warning line.
-  - **It refuses a VM on a host the cluster does not list,** a listed host without a file, and an `id` another cluster has. The schemas can't see these: `autark8s check` finds them through its `cluster-files` check, which runs `cluster sync --check`.
+  - **It refuses a VM on a host the cluster does not list,** a listed host without a file, and an `id` another cluster has. The schemas can't see these: `autark8s check` finds them through `topology-schema` (which runs `topology.CheckAcross`) and `cluster-files` (which runs `cluster sync --check`).
   - **It takes a cluster with no host and no VM,** which the schema refuses, since that is how a cluster is taken down until there is a command for it ([#932](https://github.com/a-h-i/autark8s/issues/932)).
   - **A fault in a rule no schema holds gives a warning where it does not use the part,** such as a host's server number, or a subnet of another vSwitch.
 - **Every text is made before the first write,** what `cluster sync` derives included, so a file that can't take its change leaves nothing behind. The save also refuses when a file it read has changed since. A write that the disk refuses can still stop halfway, and the command names what it wrote.

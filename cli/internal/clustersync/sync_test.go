@@ -1,0 +1,91 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package clustersync
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
+)
+
+// controlPlane runs one version in every component.
+func controlPlane(name, version string) Running {
+	return Running{name, version, version, version, version}
+}
+
+func worker(name, version string) Running { return Running{Name: name, Kubelet: version} }
+
+// everyChange is a sync with every change to make, of a cluster on the version with a file on v1.37.4.
+func everyChange(version string) Facts {
+	return Facts{Cluster: "ci", File: "v1.37.4", DNS: true, Files: true, VMs: true, Nodes: []Running{controlPlane("cp", version), worker("w", version)}}
+}
+
+func TestTheStepsASyncTakes(t *testing.T) {
+	changes := []string{DNSStep, FilesStep, VMsStep}
+	for name, c := range map[string]struct {
+		facts func(f *Facts)
+		from  string
+		want  []string
+	}{
+		"every change on the file's version": {func(f *Facts) {}, "v1.37.4", changes},
+		"an upgrade due":                     {func(f *Facts) {}, "v1.36.8", append([]string{KubernetesStep}, changes...)},
+		"an upgrade and nothing else":        {func(f *Facts) { f.DNS, f.Files, f.VMs = false, false, false }, "v1.36.8", []string{KubernetesStep}},
+		"nothing to do":                      {func(f *Facts) { f.DNS, f.Files, f.VMs = false, false, false }, "v1.37.4", nil},
+		"a lost node":                        {func(f *Facts) { f.Machines.Lost = []string{"cp-2"} }, "v1.36.8", changes},
+		"no quorum":                          {func(f *Facts) { f.NoQuorum = true }, "v1.36.8", changes},
+		"no node answers":                    {func(f *Facts) { f.Nodes = nil }, "v1.36.8", changes},
+		"a changed node, and the upgrade that lets it have the file's version": {func(f *Facts) { f.Machines.Changed = []string{"w"} }, "v1.36.8", append([]string{KubernetesStep}, changes...)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := everyChange(c.from)
+			c.facts(&f)
+			if got, err := Decide(f); err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("got %q, %v, want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestEachGuardRefusesItsOwnRuleAlone(t *testing.T) {
+	guards := map[string]func(Facts) error{"fileBehind": fileBehind, "minorByOrder": minorByOrder, "versionPolicy": versionPolicy, "skippedMinor": skippedMinor}
+	for name, c := range map[string]struct {
+		facts Facts
+		want  string
+	}{
+		"fileBehind":    {Facts{File: "v1.36.8", Nodes: []Running{controlPlane("cp", "v1.37.4")}}, "v1.37.4"},
+		"minorByOrder":  {Facts{File: "v1.37.4", Nodes: []Running{controlPlane("cp", "v1.37.4"), worker("w", "v1.36.8")}, Machines: tofu.Machines{Changed: []string{"w"}}}, "would give w v1.37.4 at once"},
+		"versionPolicy": {Facts{File: "v1.37.4", Nodes: []Running{controlPlane("cp", "v1.36.8")}, Machines: tofu.Machines{Made: []string{"w"}}}, "w"},
+		"skippedMinor":  {Facts{File: "v1.37.4", Nodes: []Running{controlPlane("cp", "v1.35.2")}}, "its file says v1.37.4"},
+		"none":          {Facts{File: "v1.37.4", Nodes: []Running{controlPlane("cp", "v1.37.4")}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.facts.Cluster = "ci"
+			for guard, refuses := range guards {
+				err := refuses(c.facts)
+				if (err != nil) != (guard == name) {
+					t.Errorf("%s says %v", guard, err)
+				} else if err != nil && !strings.Contains(err.Error(), c.want) {
+					t.Errorf("%s says %v, want %s", guard, err, c.want)
+				}
+			}
+			if err := refusal(c.facts); (err == nil) != (name == "none") {
+				t.Errorf("the guards together say %v", err)
+			}
+		})
+	}
+}
+
+func TestAnUpgradeMakesNewFactsAndLeavesTheOldOnes(t *testing.T) {
+	before := everyChange("v1.36.8")
+	after := upgraded(before)
+	if want := []Running{controlPlane("cp", "v1.37.4"), worker("w", "v1.37.4")}; !slices.Equal(after.Nodes, want) {
+		t.Errorf("after: %v, want %v", after.Nodes, want)
+	}
+	if before.Nodes[0] != controlPlane("cp", "v1.36.8") {
+		t.Errorf("before is now %v", before.Nodes)
+	}
+}

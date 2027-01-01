@@ -40,6 +40,18 @@ func freshAlerts(t *testing.T) map[string]string {
 	return out
 }
 
+// hostRulesOfV021 is host.yaml as v0.2.1 ships it, which a later release's merge carries as a base.
+func hostRulesOfV021(t *testing.T) string {
+	t.Helper()
+	for _, step := range update.Registered()["v0.3.0"].Steps {
+		if m, ok := step.(update.Merge); ok && m.Bases["v0.2.1"] != "" && strings.HasSuffix(m.Path, "/hosts/host.yaml") {
+			return m.Bases["v0.2.1"]
+		}
+	}
+	t.Fatal("v0.3.0 carries no host.yaml of v0.2.1")
+	return ""
+}
+
 // alertsProject is a project made at from, with the alert files that release ships after edit.
 func alertsProject(t *testing.T, from string, edit func(string) string) string {
 	t.Helper()
@@ -49,7 +61,9 @@ func alertsProject(t *testing.T, from string, edit func(string) string) string {
 	for _, f := range alertFiles {
 		files[alertsDir+f] = edit(oldLinks.Replace(read(t, root, alertsDir+f)))
 	}
-	if from != "v0.2.0" {
+	if from == "v0.2.0" {
+		files[alertsDir+"host.yaml"] = edit(oldLinks.Replace(hostRulesOfV021(t)))
+	} else {
 		files[alertsDir+"host.yaml"] = edit(hostAlertsMerge(t).Bases["v0.0.1"])
 	}
 	commitFiles(t, root, files)
@@ -89,6 +103,7 @@ func TestANewProjectsHostAlertsLinkToTheWebsite(t *testing.T) {
 func TestAnUneditedProjectUpdatedToV021HasANewProjectsHostAlerts(t *testing.T) {
 	t.Parallel()
 	want := freshAlerts(t)
+	want["host.yaml"] = hostRulesOfV021(t)
 	for _, from := range []string{"v0.1.1", "v0.2.0"} {
 		t.Run(from, func(t *testing.T) {
 			root := alertsProject(t, from, unedited)
@@ -108,6 +123,7 @@ func TestAnAdoptersThresholdAndAlertAreKeptWhenTheLinksMove(t *testing.T) {
 	thresholds := strings.NewReplacer(`{state="failed"} > 0`, `{state="failed"} > 1`, "storage_pool_state != 2", "storage_pool_state != 3", `up{job="api-proxy"} == 0`, `up{job="api-proxy"} < 1`)
 	edit := func(s string) string { return thresholds.Replace(s) + own }
 	want := freshAlerts(t)
+	want["host.yaml"] = hostRulesOfV021(t)
 	for f, content := range want {
 		if thresholds.Replace(content) == content {
 			t.Fatalf("%s has no threshold to edit", f)

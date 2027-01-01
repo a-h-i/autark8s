@@ -30,9 +30,9 @@ import (
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "observability",
-		Short: "Say where the project's telemetry goes",
+		Short: "Say where the project's telemetry and its alerts go",
 	}
-	cmd.AddCommand(setCommand(), unsetCommand())
+	cmd.AddCommand(setCommand(), unsetCommand(), slackCommand())
 	return cmd
 }
 

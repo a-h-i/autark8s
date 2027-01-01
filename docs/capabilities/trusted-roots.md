@@ -25,7 +25,7 @@ Let your clusters reach services whose certificates come from your own CA: a com
 | Postgres backups: WAL and base backups                    | An object store with the trusted roots' label names the bundle's Secret as its endpoint CA             |
 | Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                        |
 
-Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
+Nothing else the platform runs trusts it yet: for example the sign-in of Grafana, Radar, Forgejo and OpenBao, Alloy on a cluster, Flux's controllers, and Zot's sync from upstream registries. Each keeps its own roots, so it cannot reach a party behind your root.
 
 ## How it works
 
@@ -47,7 +47,7 @@ When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into 
 
   `kubectl -n forgejo get clusters.postgresql.cnpg.io` then shows `Cluster in healthy state`. Another database takes the same restart, with its namespace and name.
 
-- **The label gives a Postgres object store the bundle.** While the project names a root, an `ObjectStore` with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
+- **The label gives a Postgres object store the bundle** (not yet tried on a live cluster). While the project names a root, an `ObjectStore` with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
   - **The label works only in the cluster's `apps` or `controllers` layer,** where `cluster sync` lists the patches. A store deployed by another Flux Kustomization sets `endpointCA` itself.
   - **Forgejo's store has the label,** in your `db-postgres/objectstore.yaml`. To set an `endpointCA` of your own, remove the label; to have both, name your CA in `trust.roots`.
 

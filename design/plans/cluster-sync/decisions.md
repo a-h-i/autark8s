@@ -8,12 +8,6 @@
 - **Why:** one sync can need DNS, files and an upgrade together. A rollout that cordons, drains and upgrades each node has dozens of steps, which a plain list does not order well.
 - **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans.
 
-### The order is in the command's strategy, and guards are one rule each
-
-- **Decided (the maintainer, 2026-12-31):** a strategy builds the plan that chains the sub-plans, and so has their order. The version skew guard becomes several guards, one of them for the versions alone.
-- **Why:** a guard on versions that also has to know whether an upgrade comes first is hard to follow and to test. `cluster sync` and `cluster upgrade` differ only in their chain.
-- **Rejected:** order in the builder, which would change with each new kind of change.
-
 ### Middleware can branch, and only along what the plan declares
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
@@ -61,8 +55,8 @@
 
 ### Nothing checks that the project's files stay the same during a sync
 
-- **Decided (the maintainer, 2026-12-31):** the operator is told not to edit them, as with OpenTofu modules during a run. Today's check goes when `cluster sync` moves to the core.
-- **Rejected:** a guard on every step. Sync does not guard against a full disk of the workstation either.
+- **Decided (the maintainer, 2026-12-31):** the operator is told not to edit them, as with OpenTofu modules during a run ([how it is built](../../cluster-plans.md#the-files-of-a-sync)).
+- **Decided (the maintainer, 2027-01-01):** it holds for encrypted files too.
 
 ### OpenTofu's plan waits for a host that is not set up
 
@@ -81,11 +75,6 @@
 - **Why:** Flux applies what is pushed, so a sync that stops at written files leaves the cluster half in line. The operator sees the push before the yes.
 - **Proposed (the line lead, 2026-12-31):** the push comes after the machines. The commit has only the files the sync read or wrote for the cluster.
 - **Rejected:** holding Flux until the operator has pushed, which takes a second sync.
-
-### `cluster upgrade` stays, on the same parts
-
-- **Decided (the maintainer, 2026-12-31):** it is a command that runs the Kubernetes strategy, with a subset of the gatherers and the same builder.
-- **It does not ask whether an upgrade is due.** After a stop nothing is due by the machine configs, and this command is the way on because it visits every node anyway.
 
 ### The core and the new dry run come before Talos
 

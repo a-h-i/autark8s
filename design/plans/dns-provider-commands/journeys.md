@@ -497,11 +497,13 @@ ci       staging.example.com   app    main      kubernetes/ci/controllers/dns-ma
 ci       eu.example.org        app    gcp       kubernetes/ci/controllers/dns-gcp.sops.yaml   autark8s-ci@my-gcp-proj.iam.gserviceaccount.com
 
 $ autark8s cluster dns writer list
-CLUSTER  PROVIDER  WRITER FILE                                    PRINCIPAL                                       COVERS
+CLUSTER  PROVIDER  WRITER FILE                                    PRINCIPAL                                       WRITES
 ci       main      present                                        arn:aws:iam::123456789012:user/autark8s-ci      ci.infra.example.com, apps.example.com, staging.example.com
 ci       gcp       present                                        autark8s-ci@my-gcp-proj.iam.gserviceaccount.com eu.example.org
 prod     main      missing (run cluster dns writer add prod main) -                                               prod.infra.example.com
 ```
+
+WRITES is the names the cluster writes, not what its credentials may change: with a driver that can't make zones, the writer holds rights on the whole domain.
 
 Add `autark8s cluster dns list` (no cluster arg) to show every cluster, matching `cluster signal list`.
 

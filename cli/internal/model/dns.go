@@ -51,24 +51,34 @@ func (s *Settings) DNSProviders() []string {
 	return slices.Sorted(slices.Values(s.root.Get("dns", "providers").Keys()))
 }
 
+// ZoneProvider is the provider a new zone gets: the one given, which the project must have, or else its only one, which only says.
+func (s *Settings) ZoneProvider(zone, given string) (provider string, only bool, err error) {
+	providers := s.DNSProviders()
+	switch {
+	case len(providers) == 0:
+		return "", false, fmt.Errorf("%s: the project has no DNS provider: run `autark8s dns provider add <name> --driver <driver>` first", project.File)
+	case given == "" && len(providers) > 1:
+		return "", false, fmt.Errorf("%s: the project has several DNS providers, %s: say which one serves %s", project.File, printable(providers), topology.Printable(zone))
+	case given == "":
+		return providers[0], true, nil
+	case !slices.Contains(providers, given):
+		shown := topology.Printable(given)
+		return "", false, fmt.Errorf("dns provider %q does not exist: run `autark8s dns provider add %s --driver <driver>` first", shown, shown)
+	}
+	return given, false, nil
+}
+
 // AddZone states a zone, and its parent when dns.zones lacks it. A zone without a provider takes the project's only one.
 func (s *Settings) AddZone(name string, zone project.DNSZone) (ZoneChange, error) {
 	change := ZoneChange{Name: name, Zone: zone}
 	if err := s.known(); err != nil {
 		return change, err
 	}
-	providers := s.DNSProviders()
-	switch {
-	case len(providers) == 0:
-		return change, fmt.Errorf("%s: the project has no DNS provider: run `autark8s dns provider add <name> --driver <driver>` first", project.File)
-	case zone.Provider == "" && len(providers) > 1:
-		return change, fmt.Errorf("%s: the project has several DNS providers, %s: say which one serves %s", project.File, printable(providers), topology.Printable(name))
-	case zone.Provider == "":
-		change.Zone.Provider, change.OnlyProvider = providers[0], true
-	case !slices.Contains(providers, zone.Provider):
-		given := topology.Printable(zone.Provider)
-		return change, fmt.Errorf("dns provider %q does not exist: run `autark8s dns provider add %s --driver <driver>` first", given, given)
+	provider, only, err := s.ZoneProvider(name, zone.Provider)
+	if err != nil {
+		return change, err
 	}
+	change.Zone.Provider, change.OnlyProvider = provider, only
 	dns, err := s.DNS()
 	if err != nil {
 		return change, err
@@ -94,6 +104,63 @@ func (s *Settings) AddZone(name string, zone project.DNSZone) (ZoneChange, error
 	change.Added = true
 	_, err = s.DNS()
 	return change, err
+}
+
+// RemoveZone takes the zone out of dns.zones, and gives what stated it, and whether it was there. It refuses a zone that a cluster, a child zone or dns.infra.parent uses.
+func (s *Settings) RemoveZone(name string) (project.DNSZone, bool, error) {
+	if err := s.known(); err != nil {
+		return project.DNSZone{}, false, err
+	}
+	dns, err := s.DNS()
+	if err != nil {
+		return project.DNSZone{}, false, err
+	}
+	zone, stated := dns.Zones[name]
+	if !stated {
+		return zone, false, nil
+	}
+	uses, err := s.project.zoneUses(dns, name)
+	if err != nil {
+		return zone, false, err
+	}
+	if len(uses) > 0 {
+		return zone, false, fmt.Errorf("%s: dns.zones.%s is used:\n  %s", project.File, name, strings.Join(uses, "\n  "))
+	}
+	s.root.Get("dns", "zones", name).Remove()
+	s.changed = append(s.changed, "dns")
+	_, err = s.DNS()
+	return zone, true, err
+}
+
+// zoneUses names what uses the zone, each with how to free it.
+func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
+	clusters, err := p.Clusters()
+	if err != nil {
+		return nil, err
+	}
+	var uses []string
+	for _, name := range clusters {
+		c, err := p.Cluster(name)
+		if err != nil {
+			return nil, err
+		}
+		stated, err := c.Read("dns")
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(stated.DNS.AppZones, zone) {
+			shown := topology.Printable(name)
+			uses = append(uses, fmt.Sprintf("%s names it in dns.app_zones: `autark8s cluster dns remove %s %s`", shown, shown, zone))
+		}
+	}
+	for _, child := range childZones(dns, zone) {
+		uses = append(uses, fmt.Sprintf("%s has it as its parent: `autark8s dns zone remove %s`", child, child))
+	}
+	if dns.Infra.Parent == zone {
+		uses = append(uses, fmt.Sprintf("dns.infra.parent names it: if `cluster sync` should no longer manage that delegation, take the line dns.infra.parent out of %s; "+
+			"the delegation at the provider stays as it is. To choose another parent: `autark8s dns infra set --parent <zone>`", project.File))
+	}
+	return uses, nil
 }
 
 // addParent states the parent at the provider, unless dns.zones has it, and says whether it did.

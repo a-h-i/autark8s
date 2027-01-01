@@ -1,0 +1,301 @@
+out| would change kubernetes/ci/cluster-vars.yaml
+out| dns: no external-dns for main: run `autark8s cluster dns writer add ci main`
+out| alloy: ci runs no Alloy: it states no signals. Add what it sends with `autark8s cluster signal add ci metrics logs audit`, or state none in topology/clusters/ci.yaml, as `telemetry: {signals: []}`
+out| dns: would make the zone ci.infra.example.com at main
+out| dns: would write api.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com
+out| dns: would delegate ci.infra.example.com from infra.example.com at main, to the name servers it is made with
+out| changed tofu/clusters/ci/.terraform.lock.hcl: commit it
+out| THE PLAN
+err| a warning of tofu
+err| could not read the Kubernetes version of small-cp-3 (10.32.1.13): not checked.
+out| this replaces volumes of ci:
+out|     small-worker-1's system disk on h6
+out|   the data does not move to the new volume
+out| would upgrade ci from Kubernetes v1.36.8 to v1.37.4 first, one component and one node at a time, and then make this plan's changes
+out| automatically detected the lowest Kubernetes version 1.37.3
+out| discovered controlplane nodes ["10.32.1.10" "10.32.1.12" "10.32.1.13"]
+out| discovered worker nodes ["10.32.1.11"]
+out| > "10.32.1.10": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out| > "10.32.1.12": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out| > "10.32.1.13": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out| > "10.32.1.11": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out|  > "10.32.1.10": pre-pulling registry.k8s.io/kube-apiserver:v1.37.4
+out|  > "10.32.1.12": pre-pulling registry.k8s.io/kube-apiserver:v1.37.4
+out|  > "10.32.1.13": pre-pulling registry.k8s.io/kube-apiserver:v1.37.4
+out|  > "10.32.1.10": pre-pulling registry.k8s.io/kube-controller-manager:v1.37.4
+out|  > "10.32.1.12": pre-pulling registry.k8s.io/kube-controller-manager:v1.37.4
+out|  > "10.32.1.13": pre-pulling registry.k8s.io/kube-controller-manager:v1.37.4
+out|  > "10.32.1.10": pre-pulling registry.k8s.io/kube-scheduler:v1.37.4
+out|  > "10.32.1.12": pre-pulling registry.k8s.io/kube-scheduler:v1.37.4
+out|  > "10.32.1.13": pre-pulling registry.k8s.io/kube-scheduler:v1.37.4
+out|  > "10.32.1.10": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out|  > "10.32.1.12": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out|  > "10.32.1.13": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out|  > "10.32.1.11": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out| updating "kube-apiserver" to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kube-apiserver: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.12": starting update
+out|  > update kube-apiserver: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.13": starting update
+out|  > update kube-apiserver: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out| updating "kube-controller-manager" to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kube-controller-manager: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.12": starting update
+out|  > update kube-controller-manager: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.13": starting update
+out|  > update kube-controller-manager: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out| updating "kube-scheduler" to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kube-scheduler: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.12": starting update
+out|  > update kube-scheduler: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.13": starting update
+out|  > update kube-scheduler: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out| updating kube-proxy to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > skipped in dry-run
+out|  > "10.32.1.12": starting update
+out|  > skipped in dry-run
+out|  > "10.32.1.13": starting update
+out|  > skipped in dry-run
+out| updating kubelet to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.12": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.13": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out|  > "10.32.1.11": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > skipped in dry-run
+out| updating manifests (dry run)
+out|  < unchanged Secret/kube-system/bootstrap-token-6du1ef
+out|  < unchanged ClusterRoleBinding/system-bootstrap-approve-node-client-csr
+out|  < unchanged ClusterRoleBinding/system-bootstrap-node-bootstrapper
+out|  < unchanged ClusterRoleBinding/system-bootstrap-node-renewal
+out|  < unchanged ServiceAccount/kube-system/coredns
+out|  < unchanged ClusterRole/system:coredns
+out|  < unchanged ClusterRoleBinding/system:coredns
+out|  < unchanged ConfigMap/kube-system/coredns
+out|  < unchanged Deployment/kube-system/coredns
+out|  < unchanged Service/kube-system/kube-dns
+out|  < unchanged ConfigMap/kube-system/kubeconfig-in-cluster
+out|  < unchanged ClusterRoleBinding/system:talos-nodes
+out|  < unchanged ClusterRole/system:talos-nodes
+err| etcd is not healthy on small-cp-2 (10.32.1.12)
+err| an upgrade can stop halfway while this lasts
+out| automatically detected the lowest Kubernetes version 1.37.3
+out| discovered controlplane nodes ["10.32.1.10" "10.32.1.12" "10.32.1.13"]
+out| discovered worker nodes ["10.32.1.11"]
+out| > "10.32.1.10": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out| > "10.32.1.12": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out| > "10.32.1.13": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out| > "10.32.1.11": Talos version 1.15.0 is compatible with Kubernetes version 1.37.4
+out|  > "10.32.1.10": pre-pulling registry.k8s.io/kube-apiserver:v1.37.4
+out|  > "10.32.1.12": pre-pulling registry.k8s.io/kube-apiserver:v1.37.4
+out|  > "10.32.1.13": pre-pulling registry.k8s.io/kube-apiserver:v1.37.4
+out|  > "10.32.1.10": pre-pulling registry.k8s.io/kube-controller-manager:v1.37.4
+out|  > "10.32.1.12": pre-pulling registry.k8s.io/kube-controller-manager:v1.37.4
+out|  > "10.32.1.13": pre-pulling registry.k8s.io/kube-controller-manager:v1.37.4
+out|  > "10.32.1.10": pre-pulling registry.k8s.io/kube-scheduler:v1.37.4
+out|  > "10.32.1.12": pre-pulling registry.k8s.io/kube-scheduler:v1.37.4
+out|  > "10.32.1.13": pre-pulling registry.k8s.io/kube-scheduler:v1.37.4
+out|  > "10.32.1.10": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out|  > "10.32.1.12": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out|  > "10.32.1.13": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out|  > "10.32.1.11": pre-pulling ghcr.io/siderolabs/kubelet:v1.37.4
+out| updating "kube-apiserver" to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kube-apiserver: 1.37.3 -> 1.37.4
+out|  > "10.32.1.10": machine configuration patched
+out|  > "10.32.1.10": waiting for kube-apiserver pod update
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.10": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.10": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.10": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.10": kube-apiserver: pod is not ready, waiting
+out|  < "10.32.1.10": successfully updated
+out|  > "10.32.1.12": starting update
+out|  > update kube-apiserver: 1.37.3 -> 1.37.4
+out|  > "10.32.1.12": machine configuration patched
+out|  > "10.32.1.12": waiting for kube-apiserver pod update
+out|  > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.12": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.12": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.12": kube-apiserver: pod is not ready, waiting
+out|  < "10.32.1.12": successfully updated
+out|  > "10.32.1.13": starting update
+out|  > update kube-apiserver: 1.37.3 -> 1.37.4
+out|  > "10.32.1.13": machine configuration patched
+out|  > "10.32.1.13": waiting for kube-apiserver pod update
+out|  > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.13": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.13": kube-apiserver: pod is not ready, waiting
+out|  > "10.32.1.13": kube-apiserver: pod is not ready, waiting
+out|  < "10.32.1.13": successfully updated
+out| updating "kube-controller-manager" to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kube-controller-manager: 1.37.3 -> 1.37.4
+out|  > "10.32.1.10": machine configuration patched
+out|  > "10.32.1.10": waiting for kube-controller-manager pod update
+out|  > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
+out|  > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
+out|  > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
+out|  > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
+out|  < "10.32.1.10": successfully updated
+out|  > "10.32.1.12": starting update
+out|  > update kube-controller-manager: 1.37.3 -> 1.37.4
+out|  > "10.32.1.12": machine configuration patched
+out|  > "10.32.1.12": waiting for kube-controller-manager pod update
+out|  > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
+out|  > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
+out|  > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
+out|  < "10.32.1.12": successfully updated
+out|  > "10.32.1.13": starting update
+out|  > update kube-controller-manager: 1.37.3 -> 1.37.4
+out|  > "10.32.1.13": machine configuration patched
+out|  > "10.32.1.13": waiting for kube-controller-manager pod update
+out|  > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
+out|  > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
+out|  > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
+out|  < "10.32.1.13": successfully updated
+out| updating "kube-scheduler" to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kube-scheduler: 1.37.3 -> 1.37.4
+out|  > "10.32.1.10": machine configuration patched
+out|  > "10.32.1.10": waiting for kube-scheduler pod update
+out|  > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.10": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.10": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.10": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.10": kube-scheduler: pod is not ready, waiting
+out|  < "10.32.1.10": successfully updated
+out|  > "10.32.1.12": starting update
+out|  > update kube-scheduler: 1.37.3 -> 1.37.4
+out|  > "10.32.1.12": machine configuration patched
+out|  > "10.32.1.12": waiting for kube-scheduler pod update
+out|  > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.12": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.12": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.12": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.12": kube-scheduler: pod is not ready, waiting
+out|  < "10.32.1.12": successfully updated
+out|  > "10.32.1.13": starting update
+out|  > update kube-scheduler: 1.37.3 -> 1.37.4
+out|  > "10.32.1.13": machine configuration patched
+out|  > "10.32.1.13": waiting for kube-scheduler pod update
+out|  > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+out|  > "10.32.1.13": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.13": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.13": kube-scheduler: pod is not ready, waiting
+out|  > "10.32.1.13": kube-scheduler: pod is not ready, waiting
+out|  < "10.32.1.13": successfully updated
+out| updating kube-proxy to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > "10.32.1.12": starting update
+out|  > "10.32.1.13": starting update
+out| updating kubelet to version "1.37.4"
+out|  > "10.32.1.10": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > "10.32.1.10": machine configuration patched
+out|  > "10.32.1.10": waiting for kubelet restart
+out|  > "10.32.1.10": waiting for node update
+out|  < "10.32.1.10": successfully updated
+out|  > "10.32.1.12": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > "10.32.1.12": machine configuration patched
+out|  > "10.32.1.12": waiting for kubelet restart
+out|  > "10.32.1.12": waiting for node update
+out|  < "10.32.1.12": successfully updated
+out|  > "10.32.1.13": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > "10.32.1.13": machine configuration patched
+out|  > "10.32.1.13": waiting for kubelet restart
+out|  > "10.32.1.13": waiting for node update
+out|  < "10.32.1.13": successfully updated
+out|  > "10.32.1.11": starting update
+out|  > update kubelet: 1.37.3 -> 1.37.4
+out|  > "10.32.1.11": machine configuration patched
+out|  > "10.32.1.11": waiting for kubelet restart
+out|  > "10.32.1.11": waiting for node update
+out|  < "10.32.1.11": successfully updated
+out| updating manifests
+out|  > skipped ClusterRole/system:coredns: no changes
+out|  > skipped ClusterRole/system:talos-nodes: no changes
+out|  > skipped ConfigMap/kube-system/coredns: no changes
+out|  > skipped ConfigMap/kube-system/kubeconfig-in-cluster: no changes
+out|  > skipped Secret/kube-system/bootstrap-token-6du1ef: no changes
+out|  > skipped ClusterRoleBinding/system-bootstrap-approve-node-client-csr: no changes
+out|  > skipped ClusterRoleBinding/system-bootstrap-node-bootstrapper: no changes
+out|  > skipped ClusterRoleBinding/system-bootstrap-node-renewal: no changes
+out|  > skipped ClusterRoleBinding/system:coredns: no changes
+out|  > skipped ClusterRoleBinding/system:talos-nodes: no changes
+out|  > skipped ServiceAccount/kube-system/coredns: no changes
+out|  > skipped Service/kube-system/kube-dns: no changes
+out|  > skipped Deployment/kube-system/coredns: no changes
+out| waiting for kubernetes objects to be fully reconciled
+out| done
+err| etcd is not healthy on small-cp-2 (10.32.1.12)
+out| all 4 nodes of ci are Ready on Kubernetes v1.37.4
+out| upgraded ci to Kubernetes v1.37.4: now the plan's changes
+out| dns: made the zone ci.infra.example.com at main
+out| dns: done: write api.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com
+out| dns: done: write ci.infra.example.com NS ns1.fake.test, ns2.fake.test in infra.example.com
+out| changed kubernetes/ci/cluster-vars.yaml
+out| THE APPLY
+out| commit and push these files: Flux applies them

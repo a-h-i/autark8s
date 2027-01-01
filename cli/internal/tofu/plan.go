@@ -29,7 +29,7 @@ type Change struct {
 
 // ReadPlan reads the plan saved in file into its resource changes. The plan's JSON holds secrets: no error repeats it.
 func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
-	raw, err := r.env.Output(ctx, nil, "tofu", r.args("show", "-json", file)...)
+	raw, err := r.env.Output(ctx, nil, "tofu", r.args("show", "-no-color", "-json", file)...)
 	if err != nil {
 		return Plan{}, fmt.Errorf("reading the plan: %w", err)
 	}

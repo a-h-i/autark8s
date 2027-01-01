@@ -12,7 +12,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
 
-   - To go back a patch on purpose, lower the version and run [`cluster upgrade`](#upgrading-without-a-sync): a sync never goes back a version.
+   - To go back a patch on purpose, lower the version and run [`cluster upgrade`](#upgrading-without-a-sync): a sync never runs an upgrade to an older version.
 
 2. **Sync,** in the project's root:
 
@@ -56,7 +56,7 @@ It says what it does before it asks, or refuses the plan:
 - **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. With its disk kept, sync says it could not read that node's version. With its disk gone too, sync names it only when it refuses the plan; otherwise it names the nodes left behind. A node made again on a newer minor than an API server can't join it, so follow [When it stops](#when-it-stops).
 - **Etcd has lost its quorum:** recover it first.
 - **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, upgrade, and go on from there.
-- **A node is newer than the file:** no sync goes back a version.
+- **A node is newer than the file:** sync runs no upgrade to an older version. A plan that makes and changes no node is refused, in a dry run too: so is one of only DNS, files or host changes, and one that only starts a lost VM on its old disk. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, with no node lost, run `autark8s cluster upgrade <cluster>`.
 - **A node was taken out of the file and Kubernetes still lists it:** the dry run fails, and sync says to run `kubectl delete node <name>` if the node is gone for good.
 
 The rules are in [what sync does with a version](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version).
@@ -65,7 +65,7 @@ The rules are in [what sync does with a version](../../design/kubernetes-upgrade
 
 A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. A sync has then applied nothing of its plan. Run what the last lines name, `autark8s cluster upgrade <cluster>` and then `autark8s cluster sync <cluster>`: the upgrade carries on from there.
 
-When the dry run keeps failing and another change can't wait, set `kubernetes_version` back to what the nodes run, commit it and sync.
+When the dry run keeps failing and another change can't wait, and every node still runs the old version, as after a dry run that fails from the start, set `kubernetes_version` back to it, commit it and sync. When the nodes run two versions, a change that makes or changes no node waits until the upgrade is finished or the node repaired, and so does a machine config change of a node already on the newer minor. `autark8s cluster sync <cluster> --files-only` still writes the rendered files then; it runs no OpenTofu and makes no DNS.
 
 If an upgrade stopped halfway and can't go on because a node's VM is lost, and etcd still has quorum, make the node again on its host:
 

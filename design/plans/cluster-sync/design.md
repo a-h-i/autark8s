@@ -47,7 +47,7 @@ flowchart TB
 - **Middleware** is the chain of decorators around each step, and each has one job: the trace, reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the trace and the time limit the same way.
 - **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
-- **`cluster upgrade` stays a command,** on the same gatherers (those it needs), Kubernetes sub-plan, builder and executor. It asks nothing about an upgrade being due: after a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
+- **Both commands run on plans of steps already** ([how they are built](../../cluster-plans.md)): the facts, the needs and their order, held steps, the guards and the middleware are there, each in the form `cluster sync` needs today. `cluster upgrade` takes the facts and the guards as it needs them. Its words stay.
 - **`--check` and `--files-only`** stay outside the planner.
 
 One part decides at each moment:
@@ -65,12 +65,12 @@ One part decides at each moment:
 package syncplan
 
 type Step struct {
-	ID, Title string
-	Needs     []string
-	Preview   func(context.Context) error // before the question
-	Guard     func(context.Context) error // observes, then asks the guards
-	Run       func(context.Context) error
-	Verify    func(context.Context) (State, error)
+  ID, Title string
+  Needs     []string
+  Preview   func(context.Context) error // before the question
+  Guard     func(context.Context) error // observes, then asks the guards
+  Run       func(context.Context) error
+  Verify    func(context.Context) (State, error)
 }
 ```
 
@@ -124,32 +124,21 @@ stateDiagram-v2
 
 ## The guards
 
-Each rule of today's version skew guard becomes a guard of its own, on the step it is about:
+Today's guards, and what they are asked, are on [their page](../../cluster-plans.md#the-guards). What is to come:
 
-| Guard            | On         | Refuses                                                                                              |
-| ---------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
-| Version policy   | Machines   | versions that Kubernetes does not support together, once the step is done                            |
-| Minor by order   | Machines   | a step that moves a running node to another minor, which only the Kubernetes step does, node by node |
-| No skipped minor | Kubernetes | a file two minors or more ahead                                                                      |
-| File behind      | the sync   | a file behind a node, when the plan makes and changes no node                                        |
-
-- **The version policy is one rule, not one for each way to break it.** It takes the versions the cluster would have after the step, and knows nothing of upgrades or of the plan.
-- **Order is no guard's business.** The Kubernetes sub-plan comes before the machines. Each sub-plan says how it changes the facts, as a pure function, so a guard judges a step by the facts as the steps before it leave them.
-- **A lost node, no quorum and no Cilium yet are no guards.** Sync's strategy leaves the upgrade out, says why, and goes on: the machines step is what makes a lost node again. `cluster upgrade` still only reports them.
-- **Before the question every guard is asked,** and every refusal is shown. Just before a step, the first refusal holds it.
-- **With no node answering, the guards on versions refuse nothing:** recovering a cluster runs through sync.
-- **A guard gives its own way on.** Where two refuse at once, the operator gets both, in the order of the steps.
+- **Before the question every guard is asked,** and every refusal is shown, in the order of the steps. Today one on the whole sync, or on a skipped minor, is shown alone.
+- **Just before a step its guards judge what was read then,** not what the steps before it should have left.
+- **A lost node, no quorum and no Cilium yet are no guards.** Sync leaves the upgrade out, says why, and goes on. `cluster upgrade` still only reports them.
 
 ## The timeline of facts
 
-`Facts` are a snapshot that never changes. A run keeps its snapshots in order: the first is what the plan was built from, and each `Observe` and `Verify` adds one, with its time and its step.
+A run keeps its [facts](../../cluster-plans.md#the-facts) in order already. What is to come:
 
+- **Each `Observe` and `Verify` adds a snapshot from what it read,** with its time and its step.
 - **A guard can compare two:** a node that was `Ready` when the operator said yes, and is not now.
 - **The report** says what was there before and after, from what was read.
-- **A test** gives a list of snapshots, which is a whole scenario with no cluster.
-- **A new snapshot shares what did not change** with the one before it, and holds only what was read again. That is safe because no part of a snapshot can be changed: its slices and maps are not handed out to be written.
-- **It is in memory for one run.** Only [`--trace`](#the-trace) writes it to a file, and sync never reads one back.
-- **It holds no secret,** since `--verbose` and `--trace` can print it.
+- **A new snapshot shares what did not change** with the one before it, and holds only what was read again.
+- **Only [`--trace`](#the-trace) writes it to a file,** and sync never reads one back. It holds no secret, since `--verbose` and `--trace` can print it.
 
 ## The trace
 
@@ -173,7 +162,6 @@ What a machine needs next depends on where it stands: on the old version, with t
 ## Rules
 
 - **Only what was shown is run.** A branch is declared in the plan and shown with it. Middleware never adds a step.
-- **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing checks it.
 - **A command is not undone.** A cleanup, such as making a node schedulable again, is a step of its own. It also runs after Ctrl-C.
 - **Every step can be run again.** A new sync gathers again and carries on. After an upgrade that stopped, `cluster upgrade` comes first.
 - **When a step fails, those that depend on it are held and the others go on.** Sync then exits 1, and names what is done, what is held and the way on.
@@ -375,7 +363,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 ## The iterations
 
 0. **A sketch that is thrown away:** done. What it showed is in this page.
-1. **The core,** with today's behaviour and output, in two pull requests: `cluster upgrade` alone, which is the smallest, and then `cluster sync` with every step waiting for the one before it, as today.
+1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
 2. **The new dry run:** the numbered list, `--verbose` and `--trace`.
 3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.

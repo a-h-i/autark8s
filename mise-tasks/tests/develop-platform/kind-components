@@ -1,0 +1,65 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the kind-components check"
+#MISE sources=["scripts/traced", "mise-tasks/check/kind-components", "scripts/lib/check-task.sh", "cli/internal/check/home/lib/lib.sh"]
+#MISE outputs=[".cache/test-notes/develop-platform-kind-components"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for mise-tasks/check/kind-components, on a tree of the test's own.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  tree=$BATS_TEST_TMPDIR/tree
+  mkdir -p "$tree"/kubernetes/{cluster,configs/gateway,controllers/cilium,apps/lgtm/mimir,etcd-backup} "$tree"/{mise-tasks/kind,tests/kind}
+  printf '# a comment\ncontrollers/cilium: in every cluster\netcd-backup: #1\n' >"$tree/tests/kind/left-out"
+  job mimir
+}
+
+job() {
+  printf '#!/bin/sh\n' >"$tree/mise-tasks/kind/$1"
+  chmod +x "$tree/mise-tasks/kind/$1"
+}
+
+check() { run "$repo/mise-tasks/check/kind-components" "$tree"; }
+
+@test "passes when each component has a test or is left out" {
+  check
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "names each new folder that has no test and isn't left out" {
+  mkdir -p "$tree/kubernetes/apps/new" "$tree/kubernetes/apps/lgtm/newstore" "$tree/kubernetes/newpart"
+  check
+  [ "$status" -eq 1 ]
+  [ "$output" = "kubernetes/newpart has no kind test: add mise-tasks/kind/newpart, or a line in tests/kind/left-out
+kubernetes/apps/new has no kind test: add mise-tasks/kind/new, or a line in tests/kind/left-out
+kubernetes/apps/lgtm/newstore has no kind test: add mise-tasks/kind/newstore, or a line in tests/kind/left-out" ]
+}
+
+@test "fails for a left-out line with no reason, with a test, or for a folder that is gone" {
+  printf 'controllers/cilium:\netcd-backup: #1\napps/lgtm/mimir: #2\napps/gone: #3\n' >"$tree/tests/kind/left-out"
+  check
+  [ "$status" -eq 1 ]
+  [ "$output" = "tests/kind/left-out: controllers/cilium names no issue or reason
+tests/kind/left-out: apps/lgtm/mimir is left out, and has the test mise-tasks/kind/mimir
+tests/kind/left-out: there is no component kubernetes/apps/gone" ]
+}
+
+@test "names a second component with a name that has a test" {
+  mkdir -p "$tree/kubernetes/controllers/mimir"
+  check
+  [ "$status" -eq 1 ]
+  [ "$output" = "kubernetes/apps/lgtm/mimir: mise-tasks/kind/mimir already tests another component of that name" ]
+}
+
+@test "fails for a test with no component of its name" {
+  job renamed
+  check
+  [ "$status" -eq 1 ]
+  [ "$output" = "mise-tasks/kind/renamed: there is no component of that name in kubernetes/" ]
+}

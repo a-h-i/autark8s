@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage, on the VM: verify <the run's public key> <a certificate and its key, PEM, in base64>
+# Usage, on the VM: verify <the run's public key> <a certificate and its key, PEM, in base64> <the uplink's MAC>
 #
 # Checks what the host playbook must leave on the host VM test's machine, as
 # tests/host-vm/fixture describes it: the volume groups and what they sit on,
@@ -14,8 +14,9 @@
 # tests/host-vm/run sends it to the VM and runs it there.
 # shellcheck disable=SC2329 # `is` and the EXIT trap call these by name
 set -uo pipefail
-key=${1:?usage: verify <public key> <certificate and key>}
-pem=${2:?usage: verify <public key> <certificate and key>}
+key=${1:?usage: verify <public key> <certificate and key> <MAC>}
+pem=${2:?usage: verify <public key> <certificate and key> <MAC>}
+mac=${3:?usage: verify <public key> <certificate and key> <MAC>}
 bad=0
 
 # is <what> <want> <command...>: the command's output is exactly <want>.
@@ -82,7 +83,7 @@ under() {
   lsblk -slno TYPE "$pv" | sort -u | xargs
 }
 
-uplink=$(ip -o link | awk -F': ' '/52:54:00:00:53:01/ { print $2; exit }')
+uplink=$(ip -o link | awk -F': ' -v mac="$mac" '$0 ~ mac { print $2; exit }')
 system=$(readlink -f /dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_VMSYS0001)
 
 ok "the uplink is the card with the host file's MAC" test -n "$uplink"
@@ -92,10 +93,12 @@ network_args() { while read -r args || [[ -n $args ]]; do tr ' ' '\n' <<<"$args"
 entry_network() { grubby --info=ALL | sed -n 's/^args="\(.*\)"$/\1/p' | network_args; }
 default_network() { sed -nE "s/^GRUB_CMDLINE_LINUX=(['\"]?)(.*)\1\$/\2/p" /etc/default/grub | network_args; }
 new_kernel_network() { network_args </etc/kernel/cmdline; }
-network="ip=10.0.2.15::10.0.2.2:255.255.255.0:::none BOOTIF=01-52-54-00-00-53-01"
+network="ip=10.0.2.15::10.0.2.2:255.255.255.0:::none BOOTIF=01-${mac//:/-}"
 is "the initramfs's network on each boot entry's command line" "$network" entry_network
 is "the initramfs's network in /etc/default/grub" "$network" default_network
 is "the initramfs's network in /etc/kernel/cmdline" "$network" new_kernel_network
+is "the saved network profile's card" "${mac^^}" bash -c "nmcli -g 802-3-ethernet.mac-address -e no connection show uplink"
+is "the profile the uplink runs on" "uplink" nmcli -g GENERAL.CONNECTION device show "$uplink"
 
 is "the volume groups" "data system vms" bash -c "vgs --noheadings -o vg_name | xargs -n 1 | sort | xargs"
 is "what the volume group vms sits on" "crypt disk part" under vms
@@ -136,10 +139,14 @@ ok "firewalld is gone" bash -c "! rpm -q firewalld"
 
 for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socket virtproxyd.socket virtproxyd-ro.socket \
   libvirt-guests alloy prometheus-libvirt-exporter smartctl-exporter haproxy atop atop-rotate.timer mdmonitor \
-  smart-selftest-short.timer smart-selftest-long.timer smart-report.timer; do
+  smart-selftest-short.timer smart-selftest-long.timer smart-report.timer autark8s-host-updates.timer; do
   is "the unit $unit" "active" systemctl is-active "$unit"
 done
 services_hold
+ok "the look for updates runs" systemctl start autark8s-host-updates.service
+# Whether the look succeeded hangs on the package mirrors, so only that it wrote its answer is asked.
+ok "Alloy can read the answer of the look for updates" runuser -u alloy -- \
+  grep -E '^autark8s_host_updates_check_success_timestamp_seconds ' /var/lib/autark8s-host-updates/host-updates.prom
 is "sysstat's collection, which the distribution's preset enables" "enabled" systemctl is-enabled sysstat-collect.timer
 
 is "root's login over SSH" "permitrootlogin without-password" bash -c "sshd -T | grep '^permitrootlogin '"

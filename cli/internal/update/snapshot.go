@@ -76,7 +76,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}, retentionHeader, KeepRetention{}, IgnoreSnapshots{}, issuerPort, hostsLogsStopped, runnersLogsStopped}},
+	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}, retentionHeader, KeepRetention{}, IgnoreSnapshots{}, issuerPort, hostsLogsStopped, runnersLogsStopped, hostDueAlerts, lokiStreamLimit}},
 	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}, ClusterIssuers{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
@@ -283,6 +283,19 @@ var hostAlertsV020 string
 //go:embed snapshots/v0.2.0/v0.0.1/host.yaml
 var hostAlertsV001 string
 
+// hostDueAlerts adds the alerts of a host that is due for updates or a reboot, which v0.3.0 ships in the hosts' alert rules.
+var hostDueAlerts = Merge{
+	Path:   hostAlerts.Path,
+	Theirs: hostAlertsV030,
+	Bases:  map[string]string{"v0.0.1": hostAlertsV001, "v0.2.0": hostAlertsV020, "v0.2.1": hostAlertsV021},
+}
+
+//go:embed snapshots/v0.3.0/hosts-host.yaml
+var hostAlertsV030 string
+
+//go:embed snapshots/v0.3.0/v0.2.1/host.yaml
+var hostAlertsV021 string
+
 // hostsLogsStopped and runnersLogsStopped are the project's copies of AlloyLogsStopped, which every release before v0.3.0 ships alike and v0.3.0 has tell of each log writer.
 var (
 	hostsLogsStopped = Merge{
@@ -296,6 +309,16 @@ var (
 		Bases:  map[string]string{"v0.0.1": runnersLogsStoppedV001},
 	}
 )
+
+// lokiStreamLimit adds LokiTenantNearStreamLimit to the project's copy of the stack's own alerts, which v0.1.0 to v0.2.6 ship alike.
+var lokiStreamLimit = Merge{
+	Path:   mimirRules.Path,
+	Theirs: mimirRulesV030,
+	Bases:  map[string]string{"v0.0.1": mimirRulesV001, "v0.0.4": mimirRulesV004, "v0.1.0": mimirRulesV010},
+}
+
+//go:embed snapshots/v0.3.0/mimir.yaml
+var mimirRulesV030 string
 
 //go:embed snapshots/v0.3.0/hosts-alloy.yaml
 var hostsAlloyRulesV030 string

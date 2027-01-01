@@ -31,6 +31,8 @@ type Driver struct {
 	Name, Version string
 	// Path is the executable's file.
 	Path string
+	// Chosen says that Install chose the version, which the project did not pin.
+	Chosen bool
 
 	protocols, capabilities []string
 
@@ -102,6 +104,9 @@ func CheckMakesZones(ctx context.Context, env tool.Env, provider string, p proje
 	}
 	return nil
 }
+
+// Capabilities are those the driver declares with the provider's settings.
+func (d *Driver) Capabilities() []string { return slices.Clone(d.capabilities) }
 
 // Has says the driver declares the capability with the provider's settings.
 func (d *Driver) Has(capability string) bool { return slices.Contains(d.capabilities, capability) }

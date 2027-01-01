@@ -239,6 +239,73 @@ esac`
 	}
 }
 
+// The node w was not Ready before the upgrade and still is not when Ctrl-C comes.
+func TestCtrlCDuringAnUpgradeListsWhatIsDoneAndReadsNothingMore(t *testing.T) {
+	t.Parallel()
+	record := t.TempDir()
+	reached, reads := filepath.Join(record, "reached"), filepath.Join(record, "reads")
+	stubs := clusterStubs(t)
+	stubs["talosctl"] = `case "$*" in
+*upgrade-k8s*) printf 'updating "kube-apiserver" to version "1.33.0"\n > "10.32.1.10": starting update\n'
+	case "$*" in *--dry-run*) exit ;; esac
+	printf ' < "10.32.1.10": successfully updated\nupdating "kubelet" to version "1.33.0"\n > "10.32.1.10": starting update\n'
+	: >` + reads + `; : >` + reached + `; exec sleep 60 ;;
+*) echo "talosctl $*" >>` + reads + ` ;;
+esac
+case "$*" in
+*"get services"*) printf 'metadata: { id: etcd }\nspec: { running: true, healthy: true, unknown: false }\n' ;;
+*kubeconfig*) for file; do :; done; echo kubeconfig >"$file" ;;
+esac`
+	stubs["kubectl"] = `echo "kubectl $*" >>` + reads + `
+echo '{"items":[{"metadata":{"name":"w"},"status":{"conditions":[{"type":"Ready","status":"False"}]}}]}'`
+	cmd, runtimeDir := command(t, project(t), stubs, "cluster", "upgrade", "c", "--apply")
+	run := start(t, cmd)
+	run.await(t, reached)
+	run.ctrlC(t)
+	run.ends(t, "w is not Ready\nan upgrade can stop halfway while this lasts\n"+
+		"this run finished, on each node:\n  n (10.32.1.10): kube-apiserver\n"+
+		"run `autark8s cluster upgrade c` again: it carries on from there once n (10.32.1.10) is healthy\n"+
+		"autark8s: interrupted: the upgrade of c was cut off\n")
+	if raw, err := os.ReadFile(reads); err != nil || len(raw) != 0 {
+		t.Errorf("the cluster was read after Ctrl-C: %q, %v", raw, err)
+	}
+	if left, err := filepath.Glob(filepath.Join(clusterFolder(t, runtimeDir), ".private.*")); err != nil || left != nil {
+		t.Errorf("left behind: %q, %v", left, err)
+	}
+}
+
+// The upgrade is all there is to do, and it is done when Ctrl-C comes: the check after it waits for the nodes.
+func TestCtrlCDuringTheCheckAfterASyncsUpgradeIsAStop(t *testing.T) {
+	t.Parallel()
+	record := t.TempDir()
+	reached, upgraded := filepath.Join(record, "reached"), filepath.Join(record, "upgraded")
+	stubs := clusterStubs(t)
+	stubs["tofu"] = ":"
+	stubs["talosctl"] = `case "$*" in
+*"get machineconfig"*) printf 'spec: |\n'
+	for image in Kubelet:kubelet KubeAPIServer:kube-apiserver KubeControllerManager:kube-controller-manager KubeScheduler:kube-scheduler; do
+		printf '  ---\n  kind: %sConfig\n  image: example.com/%s:v1.32.9\n' "${image%:*}" "${image#*:}"
+	done ;;
+*"get services"*) printf 'metadata: { id: etcd }\nspec: { running: true, healthy: true, unknown: false }\n' ;;
+*kubeconfig*) for file; do :; done; echo kubeconfig >"$file" ;;
+*upgrade-k8s*) printf 'updating "kubelet" to version "1.33.0"\n > "10.32.1.10": starting update\n'
+	case "$*" in *--dry-run*) ;; *) : >` + upgraded + ` ;; esac ;;
+esac`
+	stubs["kubectl"] = `if [ -e ` + upgraded + ` ]; then : >` + reached + `; exec sleep 60; fi; echo '{"items":[{"metadata":{"name":"n"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}'`
+	root := project(t)
+	write(t, filepath.Join(root, "kubernetes", "c", "controllers", "kustomization.yaml"), "kind: Kustomization\nresources: [ours]\n", 0o644)
+	write(t, filepath.Join(root, "talos", "c", "kubernetes-ca.crt"), "x", 0o644)
+	files, _ := command(t, root, stubs, "cluster", "sync", "c", "--files-only")
+	if out, err := files.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	cmd, _ := command(t, root, stubs, "cluster", "sync", "c", "--apply")
+	run := start(t, cmd)
+	run.await(t, reached)
+	run.ctrlC(t)
+	run.ends(t, "autark8s: interrupted: c is upgraded to Kubernetes v1.33.0\n")
+}
+
 // secretOutOfLine gives the project two admins, one with an age key, and one secret that is not encrypted to it.
 func secretOutOfLine(t *testing.T, root string) {
 	t.Helper()

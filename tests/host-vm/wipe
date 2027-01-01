@@ -200,7 +200,7 @@ within "$wipe_limit" install_wipe "$state/wipe.log" --apply || {
   vm_fail "the wipe failed ($state/wipe.log)"
 }
 vm_say "the wipe: done in $((SECONDS - started)) seconds"
-said "$state/wipe.log" "Every drive of $HOST_VM_NAME was erased. The server was told to power off and no longer answers."
+said "$state/wipe.log" "Every drive that $HOST_VM_NAME showed was erased. The server was told to power off and no longer answers."
 overwritten=$(grep -F "Overwritten from start to end: " "$state/wipe.log")
 for id in "${ids[@]}"; do
   [[ $overwritten == *"$id"* ]] || vm_die "$id is not said to be overwritten ($state/wipe.log)"

@@ -120,3 +120,27 @@ setup() {
   run "$lint/skip-capabilities"
   [ "$status" -ne 0 ]
 }
+
+@test "terminal-output: the command's own streams pass, and so do a comment, a test, the module and the generators" {
+  mkdir -p cli/autark8s cli/internal/terminal cli/gendocs
+  printf '// os.Stdout is not for a command\nfmt.Fprintln(cmd.OutOrStdout(), "x")\ncmd.Stdin = os.Stdin\n' >cli/autark8s/main.go
+  echo 'fmt.Println(os.Stderr)' | tee cli/autark8s/main_test.go cli/internal/terminal/terminal.go >cli/gendocs/main.go
+  run "$lint/terminal-output"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "terminal-output: each way past the module fails with its file and line" {
+  mkdir -p cli/autark8s cli/internal/prove
+  printf 'x := 1\nfmt.Println("x")\n' >cli/autark8s/main.go
+  printf 'cmd.Stdout = os.Stdout\nfmt.Fprintln(os.Stderr, "x")\n' >cli/internal/prove/prove.go
+  run "$lint/terminal-output"
+  [ "$status" -eq 1 ]
+  [ "$(sed 's/: writes past .*//' <<<"$output" | sort)" = $'cli/autark8s/main.go:2\ncli/internal/prove/prove.go:1\ncli/internal/prove/prove.go:2' ]
+}
+
+@test "terminal-output: a folder that is gone fails" {
+  run "$lint/terminal-output"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cli/autark8s: not there"* ]]
+}

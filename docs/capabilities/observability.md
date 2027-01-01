@@ -30,7 +30,27 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
   - those Alloy holds when it restarts, with its node or host for example;
   - those that are gone from the node or host before Alloy gets to them, such as a busy pod's when its log file is rotated twice in the outage;
   - those the ingest refuses, for a wrong password for example. They are not sent again.
-- **A tenant over its limit of active log streams stops the logs of whole nodes.** Loki takes 5,000 streams per tenant by default, and refuses new ones past it. A node or host that sends one waits, with all its logs but the audit log, until the tenant is under the limit. The first lines of a new stream can be lost, as Loki sometimes accepts them and then discards them. `AlloyLogsStopped` is the alert for it.
+- **A writer the ingest does not know yet loses what it sends.** The ingest refuses a password it does not have, and Alloy does not send refused telemetry again: the logs, the audit log among them, the metrics and the traces of that time are gone. It happens to a new cluster, and to a cluster's first signal, when its Alloy starts before Flux in the observability cluster has applied the password. So for a new cluster, sync, commit and push first, and start it once the observability cluster has the change ([Adding an observability tenant](../runbooks/add-an-observability-tenant.md#4-check-commit-and-push)).
+- **A tenant over its limit of active log streams stops the logs of whole nodes.** Loki takes 5,000 streams per tenant by default, and refuses new ones past it. A node or host that sends one waits, with all its logs but the audit log, until the tenant is under the limit. The first lines of a new stream can be lost, as Loki sometimes accepts them and then discards them.
+  - **What counts:** a stream is one set of labels, such as those of a pod's container or of a host's systemd unit. A container that restarts writes a new log file, which is a new stream. A stream counts until it has had no line for about 30 minutes. A cluster whose pods come and go, such as CI runners, adds some with each pod, and all hosts share one tenant.
+  - **The alerts:** `LokiTenantNearStreamLimit` warns after 15 minutes above 80%, and names the tenant. A tenant that fills up faster reaches the limit first. `AlloyLogsStopped` tells of a writer that has stopped.
+  - **To raise one tenant's limit,** add a patch of Loki's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
+
+    ```yaml
+    apiVersion: helm.toolkit.fluxcd.io/v2
+    kind: HelmRelease
+    metadata:
+      name: loki
+      namespace: lgtm
+    spec:
+      values:
+        loki:
+          runtimeConfig:
+            overrides:
+              <tenant>:
+                max_global_streams_per_user: 10000
+    ```
+
 - **The audit log has a queue of its own,** the API server's on a control plane and SELinux's on a host, so it goes on while other logs wait. It still stops in two cases, and what is rotated away meanwhile is lost:
   - while the ingest is down, as all logs do;
   - while the tenant is over its limit, if the audit log is itself a new stream to Loki: that of a new control plane or host, or one that sent nothing for about half an hour.
@@ -124,14 +144,15 @@ To turn on Grafana's own admin login, for example before the provider works or w
 ## 4. Alert delivery
 
 - **With no destination, alerts show in Grafana and are sent nowhere.** That is how each tenant starts.
-- **Slack:** each tenant posts to its own incoming webhook. The Secret `lgtm/alertmanager-slack` has one key per tenant, with the webhook's URL. Make the file with the tenants you want to hear from, fill it in, and sync:
+- **Slack:** each tenant posts to its own incoming webhook. Once the cluster runs LGTM, give the tenants you want to hear from a place for theirs, fill each in with the `sops edit` the command prints, and sync:
 
   ```sh
-  autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>...
+  autark8s observability slack add <tenant>...
+  sops edit kubernetes/<cluster>/apps/lgtm/alertmanager-slack.sops.yaml
   autark8s cluster sync <cluster>
   ```
 
-  Sync lists the file and sends a tenant's alerts there once its key has a value. It names a key that is empty and one that is no tenant's.
+  The webhooks are in the Secret `lgtm/alertmanager-slack`, a key per tenant. A tenant's alerts go to Slack once its key has a value and a sync has followed; while the key is there and empty, `autark8s check` fails and names it. A tenant with no key fails nothing. `autark8s observability slack list` shows who sends to Slack, and `autark8s observability slack remove <tenant>...` stops it. Listing, making the file and taking out its last webhook need no age key; any other change needs an admin's.
 
 - **Anything else:** a file `apps/lgtm/alertmanager/<tenant>.yaml` is that tenant's own config, and takes the place of the derived one. Alertmanager's other receivers, such as email, PagerDuty or a webhook, go there, with the receiver's host in `alertmanager-egress.yaml`. Copy `generated/alertmanager/<tenant>.yaml` to start from, and sync after a change. The ingest cluster's own config must keep the route of `Watchdog`.
 - **The dead man's switch:** the Watchdog alert pings a URL at a service that notifies you when the pings stop, so a silent Alertmanager is noticed. The Secret `lgtm/alertmanager-dead-mans-switch` has the key `url`. Write that URL's host into `alertmanager-egress.yaml`, which lets Alertmanager reach it.
@@ -193,6 +214,6 @@ autark8s host configure <host>...
 
 Each command ends with what is left for you, such as the hosts to configure.
 
-## 7. Dashboards
+## Where to go next
 
-Grafana shows the dashboards of a repository's `dashboards/` folder. [The Project dashboards page](../project/dashboards.md) explains how dashboards follow the project's release and how Grafana syncs them from your project repository.
+- [Dashboards](../project/dashboards.md): how dashboards in a repository's `dashboards/` folder follow the project's release and how Grafana syncs them from your project repository.

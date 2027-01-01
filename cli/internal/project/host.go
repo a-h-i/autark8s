@@ -49,7 +49,7 @@ func CPUsUpTo(n int) []int {
 }
 
 // AnsibleGroups are groups of every inventory.
-var AnsibleGroups = []string{"all", "hosts"}
+var AnsibleGroups = []string{"all", "ungrouped", "hosts"}
 
 // AnsibleWorkstation is a host name Ansible takes for the workstation.
 const AnsibleWorkstation = "localhost"
@@ -60,7 +60,7 @@ func CheckNewHostName(name string) error {
 		return err
 	}
 	if slices.Contains(AnsibleGroups, name) {
-		return fmt.Errorf("no host is named %s: it is an Ansible group, and a play for it would run on every host", name)
+		return fmt.Errorf("no host is named %s: it is an Ansible group", name)
 	}
 	if name == AnsibleWorkstation {
 		return fmt.Errorf("no host is named %s: it is Ansible's name for the workstation, whose own tasks would run on this host", name)

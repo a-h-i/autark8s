@@ -101,13 +101,17 @@ func TestAWriterIsRefusedWithTheProjectAsItWas(t *testing.T) {
 
 func TestAWriterThatIsNotConfirmedChangesNothing(t *testing.T) {
 	good := "{key_id: " + firstID + ", token: " + firstToken + "}"
+	file := filepath.Join(t.TempDir(), "writer.yaml")
+	writeFile(t, file, good)
 	for name, tc := range map[string]struct {
 		in   io.Reader
 		args []string
 		says string
 	}{
-		"piped without --apply": {strings.NewReader(good), []string{"--credentials", "-"}, dryRunMessage},
-		"a no":                  {typed(writerIdentity, "1", firstID, firstToken, "", "n"), nil, "nothing changed"},
+		"piped without --apply":  {strings.NewReader(good), []string{"--credentials", "-"}, dryRunMessage},
+		"a no":                   {typed(writerIdentity, "1", firstID, firstToken, "", "n"), nil, "nothing changed"},
+		"a file without --apply": {noTerminal(), []string{"--credentials", file}, dryRunMessage},
+		"a no to a file":         {typed("", "n"), []string{"--credentials", file}, "nothing changed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newWriterProject(t)
@@ -116,6 +120,9 @@ func TestAWriterThatIsNotConfirmedChangesNothing(t *testing.T) {
 			contains(t, out, "would create "+writerFile, tc.says)
 			if after := projectTree(t, p.root); len(after) != len(before) || after[filepath.Join(p.root, writerCluster)] != before[filepath.Join(p.root, writerCluster)] {
 				t.Error("the project changed")
+			}
+			if strings.Contains(out, "warning: delete ") || strings.Contains(out, "next: ") {
+				t.Errorf("it goes on as if the writer was added:\n%s", out)
 			}
 		})
 	}

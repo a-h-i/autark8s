@@ -16,7 +16,8 @@ spec:
     spec:
       # talos-backup has no time limit, and a run that hangs would hold up every later one.
       activeDeadlineSeconds: 3600
-      backoffLimit: 2
+      # Seven tries over about ten minutes, so that a run that starts while the cluster's network comes back still succeeds.
+      backoffLimit: 6
       template:
         metadata:
           labels:
