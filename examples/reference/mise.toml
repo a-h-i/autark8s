@@ -15,7 +15,7 @@ matching_regex = "^autark8s-[0-9]"
 
 
 [tools.autark8s-dns-route53]
-version = "0.2"
+version = "0.3"
 version_prefix = "adi/drivers/route53/v"
 matching_regex = "^autark8s-dns-route53-"
 
