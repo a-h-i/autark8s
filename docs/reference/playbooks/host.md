@@ -275,18 +275,20 @@ From `roles/trust_roots/tasks/main.yml`.
 ```mermaid
 flowchart TB
   n1{{"Refuse a host without its trusted roots"}}:::refuse
-  n2["Write the project's trusted roots among the trust store's anchors"]:::step
-  n3["Remove the trusted roots file when the project names no root"]:::step
-  n4["Read when the anchors and the trust store last changed"]:::step
-  subgraph p5 ["Rebuild the trust store when this run changed the roots or the store is older than its anchors"]
-    n6["Rebuild the trust store"]:::step
-    n7["Give the anchors the time of the store built from them"]:::step
+  n2["Read the trusted roots file, the trust store and the record of its last rebuild"]:::step
+  subgraph p3 ["Bring the trust store to the project's trusted roots"]
+    n4["Remove the record of the last rebuild when the trust store needs a new one"]:::step
+    n5["Write the project's trusted roots among the trust store's anchors"]:::step
+    n6["Remove the trusted roots file when the project names no root"]:::step
+    n7["Rebuild the trust store when its roots differ from the project's or no record matches them"]:::step
+    n8["Record the roots the trust store was rebuilt with"]:::step
   end
   n1 --> n2
-  n2 --> n3
-  n3 --> n4
-  n4 --> n6
+  n2 --> n4
+  n4 --> n5
+  n5 --> n6
   n6 --> n7
+  n7 --> n8
 ```
 
 ## base
