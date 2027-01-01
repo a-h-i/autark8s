@@ -93,7 +93,7 @@ In a worktree on Renovate's branch:
 
 - Diagnose and fix the cause.
 - Commit as `fix(deps): <what the update needed>`, and push to the same branch. Renovate stops rebasing a branch someone else committed to.
-- A runtime bump an adopter must act on, or that changes what they see, adds its note in `docs/releases/unreleased/` (`docs/contributing/release-flow.md`, "The notes, and `scripts/prepare-release`"). The release's Dependencies section lists every pin by itself: no note just for a version change.
+- A runtime bump an adopter must act on, or that changes what they see, adds its note in `docs/releases/unreleased/` (`docs/contributing/release-flow.md`, "The notes, and `scripts/prepare-release`"). The release's Versions section already lists every version change that reaches an adopter: no note just for a version change.
 - When the fix needs a decision, or is more than the bump's own change, revert it, file an issue and hold.
 
 Then assess the pull request again from its checks. A pull request the round committed to has its review before it merges (`docs/contributing/merging.md`).

@@ -45,17 +45,29 @@ STUB
   git -C "$co" init -q -b main
   git -C "$co" config user.name test
   git -C "$co" config user.email test@example.com
-  printf 'chart-a\t1.0.0\nchart-b\t2.0.0\nchart-c\t3.0.0\ntalos\tv1.0.0\ntalos\tv1.1.0\n' >"$co/pins.txt"
+  pins chart-a 1.0.0 chart-b 2.0.0 chart-c 3.0.0 talos v1.0.0 talos v1.1.0
   git -C "$co" add -A
   git -C "$co" commit -q -m first
   git -C "$co" tag v0.1.0
-  printf 'chart-a\t1.1.0\nchart-b\t2.0.0\nchart-d\tsha256:abc\ntalos\tv1.0.0\ntalos\tv1.2.0\n' >"$co/pins.txt"
+  pins chart-a 1.1.0 chart-b 2.0.0 chart-d sha256:abc talos v1.0.0 talos v1.2.0
   note fixed-thing Fixed host "A fix."
   note new-thing Added cli "A feature."
   git -C "$co" add -A
   git -C "$co" commit -q -m second
   export LAST_TAG=v0.1.0
 }
+
+# pins <name> <version>...: write pins.txt, each pin in a file of the platform's kubernetes/.
+pins() { printf '%s\t%s\tkubernetes/apps/x.yaml\n' "$@" >"$co/pins.txt"; }
+
+# pin <name> <version> <file>: add a pin to pins.txt.
+pin() { printf '%s\t%s\t%s\n' "$@" >>"$co/pins.txt"; }
+
+# commit: commit everything in the checkout.
+commit() { git -C "$co" add -A && git -C "$co" commit -q -m change; }
+
+# section: the Versions section of v0.2.0's notes.
+section() { sed -n '/^## Versions/,$p' "$co/docs/releases/v0.2.0.md"; }
 
 # note <file> <heading> <area> <title> [<body> [<action>]]: write a note file.
 note() {
@@ -82,7 +94,7 @@ refused() {
   [ "$before" = "$after" ]
 }
 
-@test "writes the notes by heading and area, then a table of exactly the pins that changed since the last release" {
+@test "writes the notes by heading and area, then the versions that changed since the last release" {
   run prepare v0.2.0
   [ "$status" -eq 0 ]
   [ "$(cat "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
@@ -100,14 +112,18 @@ refused() {
 
 - **A fix.**
 
-## Dependencies
+## Versions
 
-| Pin     | From           | To             |
+### In your clusters
+
+| Name    | From           | To             |
 | ------- | -------------- | -------------- |
 | chart-a | 1.0.0          | 1.1.0          |
 | chart-c | 3.0.0          | -              |
 | chart-d | -              | sha256:abc     |
 | talos   | v1.0.0, v1.1.0 | v1.0.0, v1.2.0 |
+
+Everything else that changed is in [the comparison with v0.1.0](https://github.com/a-h-i/autark8s/compare/v0.1.0...v0.2.0).
 MD
   )" ]
 }
@@ -118,7 +134,7 @@ MD
   git -C "$co" add -A && git -C "$co" commit -q -m breaking
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(sed -n '1,/^## Dependencies/p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+  [ "$(sed -n '1,/^## Versions/p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
 # v0.2.0
 
 ## Breaking
@@ -129,7 +145,7 @@ MD
 
   **What to do:** rename them in your scripts.
 
-## Dependencies
+## Versions
 MD
   )" ]
 }
@@ -153,7 +169,7 @@ YAML
   git -C "$co" add -A && git -C "$co" commit -q -m table
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(sed -n '/^### Clusters/,/^## Dependencies/p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+  [ "$(sed -n '/^### Clusters/,/^## Versions/p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
 ### Clusters
 
 - **A table.** Names, before and now:
@@ -162,28 +178,112 @@ YAML
   | ------ | ---- |
   | `a`    | `bb` |
 
-## Dependencies
+## Versions
 MD
   )" ]
   if grep -q ' $' "$co/docs/releases/v0.2.0.md"; then return 1; fi
 }
 
-@test "leaves out of the table the pins under examples/ and fixture-projects/, a project's pins" {
-  printf 'cluster\tv0.1.0\texamples/reference/tofu/clusters/ci/main.tf\ntalos\tv1.3.0\tfixture-projects/forgejo/topology/clusters/x.yaml\n' >>"$co/pins.txt"
-  git -C "$co" add -A && git -C "$co" commit -q -m projects
-  run prepare v0.2.0
+@test "groups the versions by where they run, under plain names" {
+  rm "$co"/docs/releases/unreleased/*
+  : >"$co/pins.txt"
+  pin ghcr.io/x/charts/csr-approver 1.0.0 kubernetes/controllers/a/ocirepository.yaml
+  pin docker.io/envoyproxy/gateway-helm 1.0.0 kubernetes/controllers/b/ocirepository.yaml
+  pin siderolabs/talos v1.0.0 cli/internal/project/cluster.go
+  pin grafana/alloy 1.0.0 ansible/ansible_collections/autark8s/host/roles/alloy/defaults/main.yml
+  pin prometheus-community/smartctl_exporter v1.0.0 packaging/smartctl-exporter/x.spec
+  pin pipx:ansible-core 1.0.0 cli/internal/project/starter/mise/autark8s.toml
+  pin sops 1.0.0 cli/internal/project/tofu/versions.tf.tmpl
+  pin sops 3.0.0 cli/internal/project/starter/mise/autark8s.toml
+  pin hashicorp/terraform '>= 1.0' tofu/modules/cluster/versions.tf
+  commit && git -C "$co" tag v0.1.1
+  sed -i.bak 's/1\.0/1.5/' "$co/pins.txt" && rm "$co/pins.txt.bak"
+  commit
+  LAST_TAG=v0.1.1 run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(sed -n '/^## Dependencies/,$p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
-## Dependencies
+  [ "$(section)" = "$(cat <<'MD'
+## Versions
 
-| Pin     | From           | To             |
-| ------- | -------------- | -------------- |
-| chart-a | 1.0.0          | 1.1.0          |
-| chart-c | 3.0.0          | -              |
-| chart-d | -              | sha256:abc     |
-| talos   | v1.0.0, v1.1.0 | v1.0.0, v1.2.0 |
+### In your clusters
+
+| Name          | From   | To     |
+| ------------- | ------ | ------ |
+| csr-approver  | 1.0.0  | 1.5.0  |
+| envoy-gateway | 1.0.0  | 1.5.0  |
+| talos         | v1.0.0 | v1.5.0 |
+
+### On your hosts
+
+| Name              | From   | To     |
+| ----------------- | ------ | ------ |
+| alloy             | 1.0.0  | 1.5.0  |
+| smartctl_exporter | v1.0.0 | v1.5.0 |
+
+### Among your project's tools
+
+| Name              | From   | To     |
+| ----------------- | ------ | ------ |
+| OpenTofu, minimum | >= 1.0 | >= 1.5 |
+| ansible-core      | 1.0.0  | 1.5.0  |
+| sops provider     | 1.0.0  | 1.5.0  |
+
+Everything else that changed is in [the comparison with v0.1.1](https://github.com/a-h-i/autark8s/compare/v0.1.1...v0.2.0).
 MD
   )" ]
+}
+
+@test "lists a pin that is also ours with the adopter's versions only" {
+  pin chart-a 9.0.0 .github/workflows/check.yaml
+  commit
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  grep -qx '| chart-a | 1.0.0          | 1.1.0          |' "$co/docs/releases/v0.2.0.md"
+}
+
+@test "has no versions section when only our own pins changed" {
+  git -C "$co" tag v0.1.1
+  local file
+  for file in .github/workflows/a.yaml adi/bridge/go.mod cli/go.mod dev-platform/go.mod examples/reference/x.tf \
+    fixture-projects/small/x.tf images/go/mise.toml mise.toml scripts/outdated tests/kind/lib.sh \
+    ansible/requirements.yml ansible/ansible_collections/autark8s/host/galaxy.yml \
+    ansible/ansible_collections/autark8s/host/tests/unit/pyproject.toml; do
+    pin ours 1.0.0 "$file"
+  done
+  commit
+  LAST_TAG=v0.1.1 run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ "$(cat "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+# v0.2.0
+
+## Added
+
+### CLI
+
+- **A feature.**
+
+## Fixed
+
+### Hosts
+
+- **A fix.**
+MD
+  )" ]
+}
+
+@test "with no notes and nothing an adopter runs changed, the file is the title" {
+  rm "$co"/docs/releases/unreleased/*
+  commit && git -C "$co" tag v0.1.1
+  LAST_TAG=v0.1.1 run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ "$(cat "$co/docs/releases/v0.2.0.md")" = "# v0.2.0" ]
+}
+
+@test "refuses pins in a file that no group covers" {
+  pin new-thing 1.0.0 newfolder/a.yaml
+  pin other 1.0.0 cli/internal/project/other.go
+  commit
+  want="no group covers" refused v0.2.0
+  [[ $output == *"  cli/internal/project/other.go"*"  newfolder/a.yaml"* ]]
 }
 
 @test "moves the note files into the version's folder and commits nothing" {
@@ -233,20 +333,10 @@ journey() {
   [[ $output == *"git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1"* ]]
 }
 
-@test "says so when no pin changed" {
-  git -C "$co" tag v0.1.1
-  LAST_TAG=v0.1.1 run prepare v0.2.0
-  [ "$status" -eq 0 ]
-  grep -qx 'No pin changed.' "$co/docs/releases/v0.2.0.md"
-  if grep -q '| Pin' "$co/docs/releases/v0.2.0.md"; then
-    echo "unexpected match in $co/docs/releases/v0.2.0.md"; return 1
-  fi
-}
-
-@test "compares the dependencies against the release --before names" {
-  printf 'chart-a\t1.0.5\nchart-b\t2.0.0\nchart-c\t3.0.0\ntalos\tv1.0.0\ntalos\tv1.1.0\n' >"$co/pins.txt"
+@test "compares the versions against the release --before names" {
+  pins chart-a 1.0.5 chart-b 2.0.0 chart-c 3.0.0 talos v1.0.0 talos v1.1.0
   git -C "$co" add -A && git -C "$co" commit -q -m patch && git -C "$co" tag v0.1.1
-  printf 'chart-a\t1.1.0\nchart-b\t2.0.0\nchart-c\t3.0.0\ntalos\tv1.0.0\ntalos\tv1.1.0\n' >"$co/pins.txt"
+  pins chart-a 1.1.0 chart-b 2.0.0 chart-c 3.0.0 talos v1.0.0 talos v1.1.0
   git -C "$co" add -A && git -C "$co" commit -q -m third
   LAST_BELOW_v0_1_2=v0.1.1 run prepare v0.1.2
   [ "$status" -eq 0 ]
@@ -256,10 +346,11 @@ journey() {
   fi
 }
 
-@test "with no last release, the dependencies section is First release." {
+@test "with no last release, there is no versions section" {
   LAST_TAG='' run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(sed -n '/^## Dependencies/,$p' "$co/docs/releases/v0.2.0.md")" = "$(printf '## Dependencies\n\nFirst release.')" ]
+  [ -z "$(section)" ]
+  grep -qx -- '- \*\*A feature.\*\*' "$co/docs/releases/v0.2.0.md"
 }
 
 @test "leaves no worktree behind" {
@@ -284,19 +375,19 @@ journey() {
   [ "$status" -eq 0 ]
 }
 
-@test "a release with no notes still gets its file, with the dependencies" {
+@test "a release with no notes still gets its file, with the versions" {
   rm "$co"/docs/releases/unreleased/*
   git -C "$co" add -A && git -C "$co" commit -q -m empty
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(head -5 "$co/docs/releases/v0.2.0.md")" = "$(printf '# v0.2.0\n\n## Dependencies\n\n| Pin     | From           | To             |')" ]
+  [ "$(head -5 "$co/docs/releases/v0.2.0.md")" = "$(printf '# v0.2.0\n\n## Versions\n\n### In your clusters')" ]
 }
 
 @test "a second run for a candidate rebuilds the file with the notes added since" {
   prepare v0.2.0 >/dev/null
   git -C "$co" add -A && git -C "$co" commit -q -m rc1
   note later Changed host "A later change."
-  printf 'chart-a\t1.2.0\nchart-b\t2.0.0\nchart-d\tsha256:abc\ntalos\tv1.0.0\ntalos\tv1.2.0\n' >"$co/pins.txt"
+  pins chart-a 1.2.0 chart-b 2.0.0 chart-d sha256:abc talos v1.0.0 talos v1.2.0
   git -C "$co" add -A && git -C "$co" commit -q -m rc2
   run prepare v0.2.0
   [ "$status" -eq 0 ]
@@ -321,16 +412,29 @@ journey() {
 
 - **A fix.**
 
-## Dependencies
+## Versions
 
-| Pin     | From           | To             |
+### In your clusters
+
+| Name    | From           | To             |
 | ------- | -------------- | -------------- |
 | chart-a | 1.0.0          | 1.2.0          |
 | chart-c | 3.0.0          | -              |
 | chart-d | -              | sha256:abc     |
 | talos   | v1.0.0, v1.1.0 | v1.0.0, v1.2.0 |
+
+Everything else that changed is in [the comparison with v0.1.0](https://github.com/a-h-i/autark8s/compare/v0.1.0...v0.2.0).
 MD
   )" ]
+}
+
+@test "runs again in a checkout with no unreleased folder" {
+  prepare v0.2.0 >/dev/null
+  git -C "$co" add -A && git -C "$co" commit -q -m rc1
+  rmdir "$co/docs/releases/unreleased"
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ -z "$(git -C "$co" status --porcelain)" ]
 }
 
 # tree: every file of the checkout but .git, dotfiles included.
@@ -386,7 +490,7 @@ tree() { (cd "$co" && find . -path ./.git -prune -o -type f -print | sort); }
   git -C "$co" add -A && git -C "$co" commit -q -m patch
   LAST_TAG=v0.1.1 run prepare v0.1.2
   [ "$status" -eq 0 ]
-  [ "$(sed -n '1,/^## Dependencies/p' "$co/docs/releases/v0.1.2.md")" = "$(printf '# v0.1.2\n\n## Fixed\n\n### Clusters\n\n- **A patch fix.**\n\n## Dependencies')" ]
+  [ "$(cat "$co/docs/releases/v0.1.2.md")" = "$(printf '# v0.1.2\n\n## Fixed\n\n### Clusters\n\n- **A patch fix.**')" ]
 }
 
 @test "prints the next candidate tag after the highest existing one" {

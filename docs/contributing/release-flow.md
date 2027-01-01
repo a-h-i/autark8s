@@ -78,18 +78,28 @@ custom:
 scripts/prepare-release vX.Y.Z
 ```
 
-- **What it does:** it moves the note files of `docs/releases/unreleased/` into `docs/releases/vX.Y.Z/`, which stays in the repo, and writes `docs/releases/vX.Y.Z.md`, built by changie from that folder and formatted with Prettier: the headings in the order Breaking, Added, Changed, Fixed, Notes, each with its areas, and a Dependencies section. Dependencies lists the pins added, removed or changed since the highest published full release below the version, or `First release.` when there is none. With no note files at all, the file holds the title and Dependencies. It also moves the update journey's scripts from `tests/update-journey/unreleased/` to `tests/update-journey/vX.Y.Z/` ([update-journey.md](update-journey.md#4-a-releases-manual-steps)).
+- **What it does:** it moves the note files of `docs/releases/unreleased/` into `docs/releases/vX.Y.Z/`, which stays in the repo, and writes `docs/releases/vX.Y.Z.md`, built by changie from that folder and formatted with Prettier: the headings in the order Breaking, Added, Changed, Fixed, Notes, each with its areas, and a [Versions section](#the-versions-section). With no note files at all, the file holds the title and Versions. It also moves the update journey's scripts from `tests/update-journey/unreleased/` to `tests/update-journey/vX.Y.Z/` ([update-journey.md](update-journey.md#4-a-releases-manual-steps)).
 - **Run again for the same version,** it moves the notes written since and rebuilds the whole file from the folder, so the notes written between two candidates reach it, and `unreleased/` is empty after each run. To change a note's text before the tag, edit its file in `docs/releases/vX.Y.Z/` and run again, never the built file: the next run replaces it. A run with nothing new changes nothing.
 - **What it refuses:** a version that is not `vX.Y.Z`, a version that is already tagged, and uncommitted changes outside `docs/releases/` and those two folders of the journey, so a note can be edited and the script run again without a commit between.
 - **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed: the next candidate's number, or the version itself for the release.
 
 The commit goes to `main` like any other. `release/vX.Y` is then created at it or moved up to it ([section 7](#7-release-branches)), and the tag waits: [Cutting a release](cut-a-release.md#4-tag-it) puts it on the commit of `release/vX.Y` once its CI is green; the workflow reads the notes from the tag's commit.
 
+### The Versions section
+
+It lists what an adopter runs that was added, removed or changed since the highest published full release below the version, in three groups: `In your clusters`, `On your hosts` and `Among your project's tools`. It ends with a link to the comparison of the two tags, which stands for the rest.
+
+- **The folder of a pin's file says its group.** `group()` in `scripts/prepare-release` names the folders of each, and those that are ours: CI, builds, tests, docs, Go modules, and the parts with notes of their own.
+- **A pin in a folder no group covers stops the script,** which names the file. Add the folder to `group()`.
+- **A name is the last part of the pin's address,** with `provider` added for an OpenTofu provider. Where that says too little, or is the name of another pin of the group, `plain` in the script gives one.
+- **A group with nothing to list is left out,** and so is the section.
+- **An update that matters by itself,** such as a security fix or a changed default, still has its [note](#a-note-is-a-file).
+
 A patch made of cherry-picks is prepared the same way on its line's branch:
 
 - **The branch has its own `docs/releases/unreleased/`.** A cherry-pick brings the fix's file with it, and `scripts/prepare-release` runs on the branch.
 - **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). It adds the patch's notes file and also brings the patch's `docs/releases/vX.Y.Z/` and `tests/update-journey/vX.Y.Z/` folders, so it merges as it is. For a patch of the newest line, it also deletes from `main`'s `docs/releases/unreleased/` the files of the same names, and from `tests/update-journey/unreleased/` the scripts whose copy on `main` matches the released one. For an older line's patch they stay: the newer line's next release has yet to carry them. A note that was backported and reverted before the release is not in the folder, so it stays.
-- **The next minor's notes and Dependencies are relative to the last patch,** not to the line's first release: `prepare-release` compares against the highest release below the version.
+- **The next minor's notes and Versions are relative to the last patch,** not to the line's first release: `prepare-release` compares against the highest release below the version.
 
 ## 3. The gate
 

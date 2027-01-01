@@ -5,14 +5,15 @@
 
 # Usage: scripts/prepare-release vX.Y.Z
 #
-# Moves the note files of docs/releases/unreleased/ into docs/releases/vX.Y.Z/ and builds
-# docs/releases/vX.Y.Z.md from that folder with changie (.changie.yaml), adds a Dependencies section,
-# and formats the file with Prettier. Dependencies lists the pins added, removed or changed since the
-# highest published full release below the version (scripts/last-release --before), or `First release.`
-# when there is none; it compares the pins as Renovate tracked them in each tree, leaving out those
-# under examples/ and fixture-projects/, which are a project's pins, not the platform's. Every run
+# Moves the note files of docs/releases/unreleased/ into docs/releases/vX.Y.Z/, builds
+# docs/releases/vX.Y.Z.md from that folder with changie (.changie.yaml), adds a Versions section, and
+# formats the file with Prettier. Versions lists what an adopter runs that was added, removed or changed
+# since the highest published full release below the version (scripts/last-release --before), in groups
+# by where it runs, with a link to the comparison of the two tags. It is left out when nothing an
+# adopter runs changed, or there is no earlier release. The pins are those Renovate tracked in each
+# tree, and the folder of a pin's file says its group; a file in no group stops the run. Every run
 # rebuilds the whole file from the folder, so a candidate, the release and a run after editing a note
-# in the folder all give the notes now present; with none, the file holds the title and Dependencies.
+# in the folder all give the notes now present.
 # It also moves the update journey's scripts of tests/update-journey/unreleased/ into tests/update-journey/vX.Y.Z/.
 # It first fetches the tags of origin, when there is one. It refuses a version already tagged and
 # uncommitted changes outside docs/releases/ and those two folders, and commits and tags nothing: it prints the commands that do, which
@@ -41,40 +42,94 @@ git -C "$root" rev-parse -q --verify "refs/tags/$version" >/dev/null && die "pre
 last=$(cd "$root" && "$here/last-release" --before "$version") || die "prepare-release: could not find the last release"
 
 tmp=$(mktemp -d)
-trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm -rf -- "$tmp" "$root/$notes/.dependencies.md"' EXIT
+trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm -rf -- "$tmp" "$root/$notes/.versions.md"' EXIT
 
-# collapse: one line per pin name outside the projects, its versions joined, sorted by name.
-collapse() {
-  awk -F'\t' -v OFS='\t' '$3 !~ /^(examples|fixture-projects)\// { print $1, $2 }' | LC_ALL=C sort -u | awk -F'\t' '{ v[$1] = ($1 in v) ? v[$1] ", " $2 : $2 } END { for (n in v) print n "\t" v[n] }' | LC_ALL=C sort
+# adopter_pins: reads `outdated --pins`, writes "group|name<TAB>version" for each pin an adopter runs,
+# and "?<TAB>file" for each file that no group covers.
+adopter_pins() {
+  awk -F'\t' -v OFS='\t' '
+    BEGIN {
+      # Names whose last part is unclear, or is also the name of another pin of its group.
+      plain["hashicorp/terraform"] = "OpenTofu, minimum"
+      plain["envoyproxy/gateway"] = "envoy-gateway"
+      plain["docker.io/envoyproxy/gateway-helm"] = "envoy-gateway"
+      plain["code.forgejo.org/forgejo-helm/forgejo"] = "forgejo chart"
+      plain["metrics-server"] = "metrics-server chart"
+      plain["openbao"] = "openbao chart"
+    }
+    function group(file) {
+      if (file ~ /^(kubernetes|cli\/internal\/component\/starters)\// || file == "cli/internal/project/cluster.go") return 1
+      if (file ~ /^(ansible\/ansible_collections\/autark8s\/host\/roles|packaging)\//) return 2
+      if (file ~ /^(cli\/internal\/project\/(starter|tofu)|tofu\/modules)\//) return 3
+      # Ours: what builds, tests and documents the platform, and the parts with notes of their own.
+      if (file ~ /^(\.github|adi|dev-platform|docs|examples|fixture-projects|images|mise-tasks|scripts|tests)\//) return "ours"
+      if (file ~ /^ansible\/(requirements\.yml$|ansible_collections\/autark8s\/host\/(tests\/|galaxy\.yml$))/) return "ours"
+      if (file == "cli/go.mod" || file == "mise.toml") return "ours"
+      return "?"
+    }
+    function name(pin, file) {
+      if (pin in plain) return plain[pin]
+      sub(/.*[\/:]/, "", pin)
+      if (file ~ /\.tf(\.tmpl)?$/) pin = pin " provider"
+      return pin
+    }
+    {
+      g = group($3)
+      if (g == "?") print "?", $3
+      else if (g != "ours") print g "|" name($1, $3), $2
+    }'
 }
 
-dependencies="First release."
+# collapse: one line per name and group, its versions joined, sorted.
+collapse() {
+  awk -F'\t' '$1 != "?"' | LC_ALL=C sort -u \
+    | awk -F'\t' '{ v[$1] = ($1 in v) ? v[$1] ", " $2 : $2 } END { for (n in v) print n "\t" v[n] }' | LC_ALL=C sort
+}
+
+: >"$tmp/versions.md"
 if [[ -n $last ]]; then
   git -C "$root" rev-parse -q --verify "refs/tags/$last^{commit}" >/dev/null \
     || die "prepare-release: the last release $last is not a tag here: git fetch --tags"
   git -C "$root" worktree add -q --detach "$tmp/old" "$last"
-  AUTARK8S_PROJECT=$tmp/old "$here/outdated" --pins | collapse >"$tmp/old.txt"
-  AUTARK8S_PROJECT=$root "$here/outdated" --pins | collapse >"$tmp/new.txt"
-  changed=$(LC_ALL=C join -t $'\t' -a1 -a2 -e - -o 0,1.2,2.2 "$tmp/old.txt" "$tmp/new.txt" \
-    | awk -F'\t' '$2 != $3 { print "| " $1 " | " $2 " | " $3 " |" }')
-  if [[ -n $changed ]]; then
-    dependencies=$(printf '| Pin | From | To |\n| --- | --- | --- |\n%s' "$changed")
-  else
-    dependencies="No pin changed."
+  AUTARK8S_PROJECT=$tmp/old "$here/outdated" --pins | adopter_pins >"$tmp/old.pins"
+  AUTARK8S_PROJECT=$root "$here/outdated" --pins | adopter_pins >"$tmp/new.pins"
+  unplaced=$(awk -F'\t' '$1 == "?" { print "  " $2 }' "$tmp/old.pins" "$tmp/new.pins" | LC_ALL=C sort -u)
+  [[ -z $unplaced ]] || die "prepare-release: no group covers these files with pins; place their folders in group() of scripts/prepare-release:
+$unplaced"
+  collapse <"$tmp/old.pins" >"$tmp/old.txt"
+  collapse <"$tmp/new.pins" >"$tmp/new.txt"
+  LC_ALL=C join -t $'\t' -a1 -a2 -e - -o 0,1.2,2.2 "$tmp/old.txt" "$tmp/new.txt" | awk -F'\t' '
+    BEGIN { heading[1] = "In your clusters"; heading[2] = "On your hosts"; heading[3] = "Among your project'\''s tools" }
+    $2 != $3 {
+      split($1, key, "|")
+      if (key[1] != group) { group = key[1]; print "\n### " heading[group] "\n\n| Name | From | To |\n| --- | --- | --- |" }
+      print "| " key[2] " | " $2 " | " $3 " |"
+    }' >"$tmp/groups.md"
+  if [[ -s $tmp/groups.md ]]; then
+    {
+      printf '## Versions\n'
+      cat "$tmp/groups.md"
+      printf '\nEverything else that changed is in [the comparison with %s](https://github.com/a-h-i/autark8s/compare/%s...%s).\n' \
+        "$last" "$last" "$version"
+    } >"$tmp/versions.md"
   fi
 fi
-printf '## Dependencies\n\n%s\n' "$dependencies" >"$tmp/dependencies.md"
 
 shopt -s nullglob
-mkdir -p "$root/docs/releases/$version"
+mkdir -p "$root/docs/releases/$version" "$root/$notes"
 if [[ -n $(printf '%s\n' "$root/$notes"/*.yaml "$root/docs/releases/$version"/*.yaml) ]]; then
-  footer=$root/$notes/.dependencies.md
-  cp "$tmp/dependencies.md" "$footer"
-  (cd "$root" && changie batch "$version" --move-dir "$version" --include "$version" --force --footer-path .dependencies.md) \
+  footer=()
+  if [[ -s $tmp/versions.md ]]; then
+    cp "$tmp/versions.md" "$root/$notes/.versions.md"
+    footer=(--footer-path .versions.md)
+  fi
+  (cd "$root" && changie batch "$version" --move-dir "$version" --include "$version" --force "${footer[@]}") \
     || die "prepare-release: changie could not build $target"
-  rm -f "$footer" "$root/docs/releases/$version/.dependencies.md"
+  rm -f "$root/$notes/.versions.md" "$root/docs/releases/$version/.versions.md"
+elif [[ -s $tmp/versions.md ]]; then
+  printf '# %s\n\n%s\n' "$version" "$(<"$tmp/versions.md")" >"$root/$target"
 else
-  printf '# %s\n\n%s' "$version" "$(cat "$tmp/dependencies.md")" >"$root/$target"
+  printf '# %s\n' "$version" >"$root/$target"
 fi
 (cd "$root" && prettier --write --log-level warn "$target") || die "prepare-release: prettier could not format $target"
 
