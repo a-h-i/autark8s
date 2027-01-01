@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -32,7 +33,7 @@ func dnsCommand() *cobra.Command {
 		Short: "Give a cluster what it writes its zones with",
 	}
 	writer.AddCommand(writerAddCommand())
-	cmd.AddCommand(writer)
+	cmd.AddCommand(dnsAddCommand(), writer)
 	return cmd
 }
 
@@ -59,10 +60,8 @@ func writerAddCommand() *cobra.Command {
 		Args:              cobra.RangeArgs(1, 2),
 		ValidArgsFunction: completion.Names(completion.Cluster, completion.DNSProvider),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			for _, name := range []string{"writer", "credentials"} {
-				if f := cmd.Flags().Lookup(name); f.Changed && f.Value.String() == "" {
-					return fmt.Errorf("--%s is empty: give a value, or leave the flag out", name)
-				}
+			if err := refuseEmpty(cmd, "writer", "credentials"); err != nil {
+				return err
 			}
 			provider := ""
 			if len(args) > 1 {
@@ -71,13 +70,28 @@ func writerAddCommand() *cobra.Command {
 			return addWriter(cmd, args[0], provider, given)
 		},
 	}
+	addWriterFlags(cmd, &given)
+	interact.AddApply(cmd)
+	return cmd
+}
+
+// addWriterFlags adds the flags that say what a writer is given.
+func addWriterFlags(cmd *cobra.Command, given *writerFlags) {
 	cmd.Flags().StringVar(&given.identity, "writer", "", "the identity that sync grants the cluster's zones to, in the form the driver takes")
 	cmd.Flags().StringVar(&given.credentials, "credentials", "", credentials.Usage)
 	cmd.Flags().BoolVar(&given.same, "same-credentials", false, "copy the project's own credentials for the provider")
 	cmd.MarkFlagsMutuallyExclusive("credentials", "same-credentials")
 	_ = cmd.RegisterFlagCompletionFunc("writer", cobra.NoFileCompletions)
-	interact.AddApply(cmd)
-	return cmd
+}
+
+// refuseEmpty refuses a flag given with an empty value.
+func refuseEmpty(cmd *cobra.Command, flags ...string) error {
+	for _, name := range flags {
+		if f := cmd.Flags().Lookup(name); f.Changed && f.Value.String() == "" {
+			return fmt.Errorf("--%s is empty: give a value, or leave the flag out", name)
+		}
+	}
+	return nil
 }
 
 func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) error {
@@ -109,8 +123,8 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	if err != nil {
 		return err
 	}
-	if given.identity != "" && !driver.Has(sdk.WriterGrants) {
-		return fmt.Errorf("the driver of %s can't grant a writer its zones: give the credentials their rights at the provider, and leave --writer out", provider)
+	if err := checkGrants(driver, given.identity); err != nil {
+		return err
 	}
 
 	out := cmd.OutOrStdout()
@@ -118,28 +132,16 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	var files []string
 	onlyIdentity := given.identity != "" && was.HasFile && given.credentials == "" && !given.same
 	if !onlyIdentity {
-		accepted, err := driver.Accepts(cmd.Context())
+		accepted, err := e.accepts(driver, given)
 		if err != nil {
 			return err
-		}
-		if given.credentials == "" && !given.same && !e.session.Terminal() {
-			return errors.New("missing --credentials or --same-credentials: outside a terminal nothing is asked. The driver takes " + accepted.String())
 		}
 		if writer.Identity == "" {
 			if writer.Identity, err = e.askIdentity(provider, was, driver); err != nil {
 				return err
 			}
 		}
-		if given.same {
-			fmt.Fprintln(out, "warning: --same-credentials copies values only: a file that one of them names, such as a token's, is not copied into the cluster")
-			writer.Credentials, err = dns.ProjectCredentials(cmd.Context(), env, stated)
-			if err == nil {
-				writer.Credentials, err = accepted.Whole(writer.Credentials)
-			}
-			if err != nil {
-				return fmt.Errorf("the project's credentials for %s: %w", provider, err)
-			}
-		} else if writer.Credentials, files, err = credentials.Read(e.session, accepted, given.credentials); err != nil {
+		if writer.Credentials, files, err = e.writerCredentials(env, provider, stated, accepted, given); err != nil {
 			return err
 		}
 	}
@@ -166,6 +168,42 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	}
 	fmt.Fprintf(out, "next: `autark8s cluster sync %s`, which makes the cluster's zones and grants\n", cluster)
 	return nil
+}
+
+// checkGrants refuses an identity for a driver that can't grant a writer its zones.
+func checkGrants(driver *dns.Driver, identity string) error {
+	if identity != "" && !driver.Has(sdk.WriterGrants) {
+		return fmt.Errorf("the driver of %s can't grant a writer its zones: give the credentials their rights at the provider, and leave --writer out", driver.Provider)
+	}
+	return nil
+}
+
+// accepts is what the driver takes as new credentials; outside a terminal one of the flags has to give them.
+func (e *edit) accepts(driver *dns.Driver, given writerFlags) (dns.Accepted, error) {
+	accepted, err := driver.Accepts(e.cmd.Context())
+	if err != nil {
+		return accepted, err
+	}
+	if given.credentials == "" && !given.same && !e.session.Terminal() {
+		return accepted, errors.New("missing --credentials or --same-credentials: outside a terminal nothing is asked. The driver takes " + accepted.String())
+	}
+	return accepted, nil
+}
+
+// writerCredentials takes the writer's credentials as the flags say, and gives the readable files they came from.
+func (e *edit) writerCredentials(env tool.Env, provider string, stated project.DNSProvider, accepted dns.Accepted, given writerFlags) (map[string]string, []string, error) {
+	if !given.same {
+		return credentials.Read(e.session, accepted, given.credentials)
+	}
+	fmt.Fprintln(e.cmd.OutOrStdout(), "warning: --same-credentials copies values only: a file that one of them names, such as a token's, is not copied into the cluster")
+	copied, err := dns.ProjectCredentials(e.cmd.Context(), env, stated)
+	if err == nil {
+		copied, err = accepted.Whole(copied)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("the project's credentials for %s: %w", provider, err)
+	}
+	return copied, nil, nil
 }
 
 // provider is what the project states of the provider.
