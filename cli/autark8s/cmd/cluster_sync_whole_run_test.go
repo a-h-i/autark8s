@@ -62,7 +62,11 @@ func (s *stream) Write(p []byte) (int, error) {
 		if !ended {
 			return len(p), nil
 		}
-		s.to.text.WriteString(s.name + "| " + string(line) + "\n")
+		shown := s.name + "|"
+		if len(line) > 0 {
+			shown += " " + string(line)
+		}
+		s.to.text.WriteString(shown + "\n")
 		s.part = bytes.Clone(rest)
 	}
 }

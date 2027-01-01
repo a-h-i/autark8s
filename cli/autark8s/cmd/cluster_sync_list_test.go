@@ -36,25 +36,27 @@ func TestSyncListsWhatItWillDoAndAsksOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	contains(t, out, `
-ci: 4 changes
-
- 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
- 2. DNS                 after 1
-      zone ci.infra.example.com made and delegated
-      write api.ci.infra.example.com A 203.0.113.6
- 3. Files: 1 written    after 2
- 4. Machines            after 3
-      make `+wk2+` on h6
-      change the config of `+wk1+`
-      DELETE `+wk1+"'s data disk `fast`"+` on h6
-
-If a step fails, those after it are not started.
-
-this deletes volumes of ci:
-    `+wk1+"'s data disk `fast`"+` on h6
-  make sure no valuable data is left on these disks before you apply
-`+upgradeAndMake)
+	contains(t, out, strings.Join([]string{
+		"",
+		"ci: 4 changes",
+		"",
+		" 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time",
+		" 2. DNS                 after 1",
+		"      zone ci.infra.example.com made and delegated",
+		"      write api.ci.infra.example.com A 203.0.113.6",
+		" 3. Files: 1 written    after 2",
+		" 4. Machines            after 3",
+		"      make small-worker-2 on h6",
+		"      change the config of small-worker-1",
+		"      DELETE small-worker-1's data disk `fast` on h6",
+		"",
+		"If a step fails, those after it are not started.",
+		"",
+		"this deletes volumes of ci:",
+		"    small-worker-1's data disk `fast` on h6",
+		"  make sure no valuable data is left on these disks before you apply",
+		upgradeAndMake,
+	}, "\n"))
 	showsNoTool(t, out)
 	if n := strings.Count(out, "[y/N]"); n != 1 {
 		t.Errorf("asks %d questions:\n%s", n, out)
