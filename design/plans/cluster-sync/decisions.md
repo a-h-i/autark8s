@@ -8,9 +8,16 @@
 - **Why:** one sync can need DNS, files and an upgrade together. A rollout that cordons, drains and upgrades each node has dozens of steps, which a plain list does not order well.
 - **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans.
 
+### Strategies are made of strategies, and the order is computed
+
+- **Decided (the maintainer, 2027-01-01):** a strategy composes others and orders them, and the builder computes the graph and refuses cycles.
+- **Why:** commands do different things for the same change today. What they share has to be a part that each can place in its own order.
+- **Rejected:** that each strategy names the steps it waits for. The order is then spread over the parts, and none can be used without its neighbours.
+
 ### Middleware can branch, and only along what the plan declares
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
+- **Decided (the maintainer, 2027-01-01):** the branches are built in iteration 3 and do not wait for the Talos upgrade.
 - **Why:** a drain that a PodDisruptionBudget blocks leaves the node cordoned with the new Talos set to start at any reboot ([findings](../cluster-versions/findings.md)). The plan needs a way on from there.
 - **Rejected:** middleware that changes the plan while it runs. `--apply` would then do what nobody saw.
 
@@ -71,7 +78,8 @@
 
 ### OpenTofu's plan waits for a host that is not set up
 
-- **Proposed (the line lead, 2026-12-31):** the preview lists the VMs from the topology, and the plan is made after the hosts' step. It is applied without a second question when it does only what was listed.
+- **Decided (the maintainer, 2027-01-01):** the preview lists the VMs from the topology, and the plan is made after the hosts' step and applied without a second question. It stops where it deletes a volume that the list did not name.
+- **Rejected:** comparing the whole plan with the list, and asking again.
 - **Rejected:** a sync that asks for `host configure` first, which is a step of this one.
 
 ### Bootstrapping a cluster is part of a sync
