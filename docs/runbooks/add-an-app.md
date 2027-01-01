@@ -113,7 +113,7 @@ The cluster enforces the namespace label, the backend label and the policy ([the
 **A hostname outside the cluster's own domain:** beyond `<cluster>.<dns.infra.zone>` and named app zones, declare the zone and `autark8s cluster sync` renders the rest (as `production` does for `git.apps.example.com`; see [DNS](../project/dns.md)):
 
 - **Zone and writer:** run `autark8s cluster dns add <cluster> <zone>` ([an app zone](../project/dns.md#an-app-zone-for-a-cluster)). When the cluster has no writer at the zone's provider, it asks for one: with an identity (an Azure object ID, IAM user ARN, or Google service account email; `rfc2136` takes none), sync grants it access to the zone.
-- **Another provider:** add it under `dns.providers` with its credentials and reference it from the zone's `provider`; sync renders a separate external-dns and solver with its own owner ID.
+- **Another provider:** add it with `autark8s dns provider add <provider> --driver <driver>`, then pass `--provider <provider>` to `cluster dns add`; sync renders a separate external-dns and solver with its own owner ID.
 
 ## 6. Disk
 
