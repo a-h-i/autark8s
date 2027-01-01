@@ -68,10 +68,16 @@ Both checks must pass. **If one fails, stop** and fix the topology: nothing belo
 autark8s check --only topology-schema --only host-capacity
 ```
 
-**`host configure` can erase drives.** It shows the storage plan first, then what each role would change, and asks. **Answer `yes` only when the storage plan erases, resizes and creates nothing on `<new-host>` and the roles change only the API proxy, which the API name will point at.** Anything else, above all a drive: answer `no` and stop. [Reading the plan](../../troubleshooting/host-storage.md#reading-the-plan) says what its lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
+**`host configure` can erase drives.** **Answer `yes` only when the storage plan erases, resizes and creates nothing on `<new-host>`, and the roles change only this:**
+
+- **Always:** HAProxy's config written, and HAProxy started or reloaded.
+- **If `<new-host>` ran no control plane of any cluster until now:** also HAProxy's SELinux port labels added, ports 6443 and 50000 let through in the firewall's table and, in a project with an ingest, HAProxy's scrape added to Alloy's config, with Alloy reloaded.
+- **If `<new-host>` has no bridge of `<cluster>` yet:** also that bridge. On a vSwitch it is `br-vlan<vlan>` with its port `vlan<vlan>`, from the `vlan` of the cluster's file under `topology/vswitches/`. Without one it is `br-local-<id>`.
+
+**Anything else, above all a drive: answer `no` and stop.** [Reading the plan](../../troubleshooting/host-storage.md#reading-the-plan) says what the storage plan's lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
 
 ```sh
-autark8s host configure <new-host>
+autark8s host configure <new-host> -- --diff
 ```
 
 In step 3 the plan then differs from the same host's:

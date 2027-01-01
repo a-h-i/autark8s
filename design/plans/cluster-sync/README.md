@@ -6,8 +6,9 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#2249](https://github.com/a-h-i/autark8s/issues/2249).
 
-| File                         | Holds                                                 |
-| ---------------------------- | ----------------------------------------------------- |
-| [outline.md](outline.md)     | What is wanted and why                                |
-| [design.md](design.md)       | The parts, what the operator sees, and the iterations |
-| [decisions.md](decisions.md) | What was decided, why, and what was rejected          |
+| File                                                                     | Holds                                                 |
+| ------------------------------------------------------------------------ | ----------------------------------------------------- |
+| [outline.md](outline.md)                                                 | What is wanted and why                                |
+| [design.md](design.md)                                                   | The parts, what the operator sees, and the iterations |
+| [decisions.md](decisions.md)                                             | What was decided, why, and what was rejected          |
+| [iterations/1-the-core-scenarios.md](iterations/1-the-core-scenarios.md) | The scenarios of iteration 1                          |

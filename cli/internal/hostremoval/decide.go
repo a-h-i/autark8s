@@ -411,3 +411,12 @@ func join(vms []VM) string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// Warning is the line about a host without VMs that still answers, or empty.
+func (s Seen) Warning() string {
+	if !s.Answers || len(s.VMs()) > 0 {
+		return ""
+	}
+	return fmt.Sprintf("warning: the server still answers at %s: removing it here does not wipe it, and `host wipe` no longer works once its file is gone. "+
+		"If it is not wiped yet, follow %s first", s.Address, retireHost)
+}

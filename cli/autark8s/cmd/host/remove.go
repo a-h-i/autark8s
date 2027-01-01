@@ -37,6 +37,7 @@ func removeCommand() *cobra.Command {
 			"Every VM on the host needs a decision: `--move <cluster>/<vm>=<host>`, or `--destroy <cluster>/<vm>`. In a terminal it asks for each VM you did not name; elsewhere it lists them and changes nothing. " +
 			"A moved VM starts with new, empty disks: every disk on the host is lost.\n\n" +
 			"It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.\n\n" +
+			"A host without VMs that still answers is removed all the same, with a warning: wipe a retired server first, since `host wipe` does not work once its file is gone.\n\n" +
 			"It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. " +
 			"It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. " +
 			"Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.\n\n" +
@@ -198,6 +199,9 @@ func show(out io.Writer, plan hostremoval.Plan, seen hostremoval.Seen, hasVMs bo
 	}
 	for _, file := range plan.Files() {
 		fmt.Fprintf(out, "would delete %s\n", file)
+	}
+	if warning := seen.Warning(); warning != "" {
+		fmt.Fprintln(out, warning)
 	}
 	if hasVMs {
 		fmt.Fprintf(out, "no SSH sign-in to %s at %s. Go on only if the server is off for good: if it starts again, its old VMs run beside the new ones with the same names and addresses, "+

@@ -84,8 +84,12 @@ Nothing changes in this step.
    ```
 
    - **You should see** both checks pass. Commit.
+   - **If it says that `<new-host>`'s memory or a pool `is over`,** `<new>` doesn't fit. Don't make it smaller than `<old>`: a smaller control plane may not keep the cluster running. Undo your edit and run `autark8s cluster sync <cluster> --files-only` again. Then start this step again with a `<new-host>` that has room (`autark8s host capacity` shows it), connected as above, or leave `<old>` where it is.
 
-2. **Set up the new host's API proxy.** The command shows the storage plan and its changes, then asks. Answer yes only when the plan's `actions` are empty, and only to HAProxy, installed or changed, with `<new>` as its server and the other control planes' hosts as backups. A host new to the cluster also gets the cluster's bridge.
+2. **Set up the new host's API proxy.** The command shows the storage plan and its changes, then asks. Answer yes only when the plan's `actions` are empty, and these are the changes:
+   - **Always:** HAProxy's config written, with `<new>` as its server and the other control planes' hosts as backups, and HAProxy started or reloaded.
+   - **If `<new-host>` ran no control plane of any cluster until now:** also HAProxy's SELinux port labels added, ports 6443 and 50000 let through in the firewall's table and, in a project with an ingest, HAProxy's scrape added to Alloy's config, with Alloy reloaded.
+   - **If `<new-host>` has no `br-vlan<vlan>` yet:** also that bridge and its port `vlan<vlan>`. `<vlan>` is the `vlan` of the cluster's file under `topology/vswitches/`.
 
    ```sh
    autark8s host configure <new-host> -- --diff
@@ -97,7 +101,10 @@ Nothing changes in this step.
    autark8s host configure <host> -- --diff
    ```
 
-   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<new-host>` added to HAProxy as a backup.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
+     - **Always:** a `backup` line for `<new-host>` in the cluster's `kubernetes_...` and `talos_...` backends.
+     - **With one control plane:** also new `use_backend ..._here` lines with `<new-host address>`, and a new `..._here` backend for each API, which lists `<host>`'s own control plane.
+     - **With three:** also `<new-host address>` added to each `use_backend ..._here` line.
 
 4. **Make the VM.** The command shows the DNS changes and the plan, then asks. Answer yes only when the lines are these:
 
@@ -249,7 +256,9 @@ Nothing changes in this step.
    autark8s host configure <old-host> -- --diff
    ```
 
-   - **Answer yes only when** the storage plan's `actions` are empty, and the only changes are the proxy's: HAProxy stopped, and its config and port labels removed. Where another cluster has a control plane there, HAProxy stays.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the changes fit your case:
+     - **Another cluster has a control plane on `<old-host>`:** this cluster's parts leave HAProxy's config, and HAProxy is reloaded.
+     - **No other cluster has one:** HAProxy stopped and its config removed, ports 6443 and 50000 gone from the firewall's table and, in a project with an ingest, HAProxy's scrape gone from Alloy's config, with Alloy reloaded. The run also removes HAProxy's SELinux port labels; the preview doesn't show that.
 
 5. **Tell the other proxies.** Run this for each host that runs a control plane now:
 
@@ -257,7 +266,10 @@ Nothing changes in this step.
    autark8s host configure <host> -- --diff
    ```
 
-   - **Answer yes only when** the storage plan's `actions` are empty, and the only change is `<old-host>` leaving HAProxy's backups.
+   - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
+     - **Always:** `<old-host>`'s `backup` lines gone.
+     - **With one control plane:** also the `use_backend ..._here` lines and the `..._here` backends gone.
+     - **With three:** also `<old-host address>` gone from each `use_backend ..._here` line.
 
 ## 5. Check that the move is done
 

@@ -52,7 +52,7 @@
 #     cutoff     a sync interrupted after the first API server fails, lists what is done, applies nothing of the plan and leaves no talosctl
 #     carried    the next sync finishes the upgrade and applies the patch
 #     sync       with v1.37.4 in the copy, a sync without --apply shows the upgrade it would run and restarts no component
-#     skew       a dry run with a patch of every node names the nodes it would move, and one with the file a minor behind is refused
+#     skew       a dry run with a patch of every node names the nodes it would move, and with the file a minor behind is refused, with it and without
 #     dryrun     cluster upgrade without --apply shows each component's change on each node, and every node stays
 #     interrupt  an upgrade interrupted after the first API server fails, lists what is done, and leaves no talosctl
 #     resume     the next run finishes, every node runs the new version, and the last lines confirm it and name sync

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 const (
@@ -111,6 +113,31 @@ func TestACredentialTheSnapshotJobCannotReadIsRefused(t *testing.T) {
 			write(t, root, backupSecretFile, strings.Replace(goodCredential, c.was, c.is, 1))
 			refused(t, root, backupSecretFile, c.says)
 		})
+	}
+}
+
+func TestACredentialUnderDataIsTaken(t *testing.T) {
+	root := newBackups(t)
+	write(t, root, backupSecretFile, strings.Replace(goodCredential, "stringData:", "data:", 1))
+	if _, err := forCluster(root, "t", nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAClusterThatHasLostItsNodesMayKeepItsSnapshots(t *testing.T) {
+	root := newBackups(t)
+	write(t, root, "topology/clusters/t.yaml", topologytest.Cluster(t, "name: t\nid: 7\n"+backupsAt("https://s3.example.com")))
+	if _, err := forCluster(root, "t", nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAnAdminWithoutAnAgeKeyOpensNoSnapshot(t *testing.T) {
+	root := newBackups(t)
+	setCluster(t, root, strings.Replace(backupsAt("https://s3.example.com"), ", recipients: ["+backupKey+"]", "", 1), worker)
+	write(t, root, "autark8s.yaml", read(t, root, "autark8s.yaml")+"admins: { ada: { age_key: "+backupKey+" }, bob: { ssh_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ } }\n")
+	if got := planned(t, root, backupSettingsFile); !strings.Contains(got, "AGE_RECIPIENT_PUBLIC_KEY: "+backupKey+"\n") {
+		t.Errorf("want ada's key alone in:\n%s", got)
 	}
 }
 
