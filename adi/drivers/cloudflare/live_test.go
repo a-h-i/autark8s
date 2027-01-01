@@ -1,0 +1,315 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cloudflare
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
+
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/adi/sdk"
+	"github.com/a-h-i/autark8s/adi/sdk/client"
+	"github.com/a-h-i/autark8s/adi/sdk/conformance"
+)
+
+// TestLive runs the conformance test on a test zone at Cloudflare, logs what each operation takes, and compares
+// Cloudflare's refusals with the fake's. It runs only with ADI_CLOUDFLARE_LIVE=1, on the Free zone ADI_CLOUDFLARE_ZONE
+// with the token CLOUDFLARE_API_TOKEN. It deletes the records of earlier runs, so only one may run at a time.
+func TestLive(t *testing.T) {
+	if os.Getenv("ADI_CLOUDFLARE_LIVE") != "1" {
+		t.Skip("ADI_CLOUDFLARE_LIVE is not 1")
+	}
+	variable := func(name string) string {
+		value := os.Getenv(name)
+		if value == "" {
+			t.Fatalf("%s is not set", name)
+		}
+		return value
+	}
+	live(t, http.DefaultTransport, variable("CLOUDFLARE_API_TOKEN"), variable("ADI_CLOUDFLARE_ZONE"))
+}
+
+// TestLiveOnTheFake keeps the live test itself working, and its clean-up with it.
+func TestLiveOnTheFake(t *testing.T) {
+	c := newCloud(testZone)
+	c.put(fakeRecord{Name: "adi-conformance-old." + testZone, Type: "A", Content: "192.0.2.1"})
+	c.put(fakeRecord{Name: testZone, Type: "TXT", Content: `"adi-conformance"`})
+	kept := []*fakeRecord{
+		c.put(fakeRecord{Name: testZone, Type: "A", Content: "192.0.2.1"}),
+		c.put(fakeRecord{Name: "www." + testZone, Type: "A", Content: "192.0.2.1"}),
+	}
+	t.Run("live", func(t *testing.T) { live(t, c, goodToken, testZone) })
+	var left []string
+	for _, r := range c.zones[0].records {
+		left = append(left, r.ID)
+	}
+	if want := []string{kept[0].ID, kept[1].ID}; !slices.Equal(left, want) {
+		t.Errorf("the run leaves the records %v, want %v", left, want)
+	}
+}
+
+func live(t *testing.T, transport http.RoundTripper, token, name string) {
+	d := driver("live", transport)
+	p := openProvider(t, d, token)
+	z, err := p.api.find(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &stopwatch{ClientConnInterface: client.InProcess(d), took: map[string][]time.Duration{}}
+	t.Cleanup(func() { conn.report(t) })
+	sweep(t, p, z)
+	t.Cleanup(func() { sweep(t, p, z) })
+	if apex := find(t, adiv1.NewDriverClient(conn), token, name, &adiv1.RecordSet{Name: name, Type: "TXT"}); apex != nil {
+		t.Fatalf("%s has a TXT record of its own, which the conformance test would delete: the live test needs a zone without one", name)
+	}
+
+	t.Run("refusals", func(t *testing.T) { compareRefusals(t, transport, p, z) })
+	sweep(t, p, z)
+	t.Run("texts", func(t *testing.T) { texts(t, conn, token, name) })
+	t.Run("a proxied record", func(t *testing.T) { proxied(t, p, conn, token, z) })
+	t.Run("the names of ownership records", func(t *testing.T) { ownershipNames(t, conn, account(token), name) })
+	t.Run("conformance", func(t *testing.T) {
+		conformance.Run(t, conformance.Setup{Driver: conn, Provider: account(token), Zone: name})
+	})
+}
+
+func openProvider(t *testing.T, d sdk.Driver, token string) *provider {
+	t.Helper()
+	opened, err := d.Open(t.Context(), nil, account(token).GetCredentials())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return opened.(*provider)
+}
+
+// isTests says whether a live run makes a record such as this one.
+func isTests(r record, zone string) bool {
+	if r.Name == zone {
+		return r.Type == "TXT" && unquote(r.Content) == "adi-conformance"
+	}
+	label := strings.TrimSuffix(r.Name, "."+zone)
+	ours := slices.ContainsFunc(strings.Split(label, "."), func(part string) bool { return strings.HasPrefix(part, "adi-") })
+	return ours || slices.Contains([]string{"_a-owner", "_aaaa-owner", "_a-owner._wildcard"}, label)
+}
+
+// sweep deletes the records that live runs make. It works after a failed test too, whose context has ended.
+func sweep(t *testing.T, p *provider, z zone) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	records, err := p.api.list(ctx, z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []deletion
+	for _, r := range records {
+		if isTests(r, z.Name) {
+			left = append(left, deletion{r.ID})
+		}
+	}
+	for part := range slices.Chunk(left, sdk.MaxChanges) {
+		if err := p.api.send(ctx, z, batch{Deletes: part}); err != nil {
+			t.Errorf("records whose names hold adi- are left, delete them by hand: %v", err)
+		}
+	}
+}
+
+// stopwatch records what each operation takes.
+type stopwatch struct {
+	grpc.ClientConnInterface
+	mu   sync.Mutex
+	took map[string][]time.Duration
+}
+
+func (s *stopwatch) Invoke(ctx context.Context, method string, request, reply any, options ...grpc.CallOption) error {
+	start := time.Now()
+	err := s.ClientConnInterface.Invoke(ctx, method, request, reply, options...)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	operation := sdk.Operation(path.Base(method))
+	s.took[operation] = append(s.took[operation], time.Since(start))
+	return err
+}
+
+func (s *stopwatch) report(t *testing.T) {
+	for _, operation := range slices.Sorted(maps.Keys(s.took)) {
+		took := slices.Sorted(slices.Values(s.took[operation]))
+		t.Logf("%-18s %4d calls: shortest %s, median %s, longest %s", operation, len(took),
+			took[0].Round(time.Millisecond), took[len(took)/2].Round(time.Millisecond), took[len(took)-1].Round(time.Millisecond))
+	}
+}
+
+// answered is how the driver takes a refusal.
+type answered struct {
+	code   sdk.Code
+	advice string
+	said   string
+}
+
+func answerOf(err error) answered {
+	var refused *refusal
+	if errors.As(err, &refused) {
+		return answered{refused.code(), refused.advice(), fmt.Sprintf("HTTP %d, %v", refused.status, refused)}
+	}
+	return answered{said: fmt.Sprint(err)}
+}
+
+// compareRefusals holds the fake to what Cloudflare answers.
+func compareRefusals(t *testing.T, transport http.RoundTripper, p *provider, z zone) {
+	c := newCloud(z.Name)
+	fake := probe(t, c, openProvider(t, driver("live", c), goodToken), zone{ID: c.zones[0].id, Name: z.Name})
+	real := probe(t, transport, p, z)
+	for _, name := range slices.Sorted(maps.Keys(real)) {
+		got, want := real[name], fake[name]
+		t.Logf("%s: taken as %q: %s", name, got.code, got.said)
+		if got.code != want.code || got.advice != want.advice {
+			t.Errorf("%s: Cloudflare's answer is taken as %+v, and its fake's as %+v", name, got, want)
+		}
+	}
+}
+
+// probe makes the calls the driver counts on Cloudflare to refuse.
+func probe(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[string]answered {
+	t.Helper()
+	address := func(label string, last int) post {
+		return post{Name: label + "." + z.Name, Type: "A", TTL: 300, content: content{Content: fmt.Sprintf("192.0.2.%d", last)}}
+	}
+	many := func(label string, count int) []post {
+		var posts []post
+		for i := range count {
+			posts = append(posts, address(fmt.Sprintf("adi-%s-%d", label, i), 1))
+		}
+		return posts
+	}
+	alias := post{Name: "adi-probe." + z.Name, Type: "CNAME", TTL: 300, content: content{Content: "target.example.com"}}
+	otherAlias := alias
+	otherAlias.Name = "adi-alias." + z.Name
+	short := address("adi-short", 1)
+	short.TTL = 20
+	missing := strings.Repeat("0", 32)
+	if err := p.api.send(t.Context(), z, batch{Posts: []post{address("adi-probe", 1), otherAlias}}); err != nil {
+		t.Fatal(err)
+	}
+	answers := map[string]answered{}
+	for name, b := range map[string]batch{
+		"a delete of a missing record":     {Deletes: []deletion{{missing}}},
+		"a patch of a missing record":      {Patches: []patch{{ID: missing, TTL: 600}}},
+		"a record that is there":           {Posts: []post{address("adi-probe", 1)}},
+		"a CNAME beside an A":              {Posts: []post{alias}},
+		"an A beside a CNAME":              {Posts: []post{address("adi-alias", 1)}},
+		"a TTL below the least":            {Posts: []post{short}},
+		"a failure after a record is made": {Posts: []post{address("adi-half", 1), address("adi-probe", 1)}},
+	} {
+		answers[name] = answerOf(p.api.send(t.Context(), z, b))
+	}
+	records, err := p.api.list(t.Context(), z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range records {
+		if strings.HasPrefix(r.Name, "adi-half") {
+			t.Error("a failed batch made a record")
+		}
+	}
+	answers["a batch over the limit"] = answerOf(p.api.send(t.Context(), z, batch{Posts: many("over", batchLimit+1)}))
+	if err := p.api.send(t.Context(), z, batch{Posts: many("fill", quota-50)}); err != nil {
+		t.Errorf("filling the zone: %v", err)
+	}
+	answers["a full zone"] = answerOf(p.api.send(t.Context(), z, batch{Posts: many("full", 51)}))
+
+	unknown := strings.Repeat("a", 40)
+	_, err = openProvider(t, driver("live", transport), unknown).api.call(t.Context(), http.MethodGet, "/zones?name="+z.Name, nil, nil)
+	answers["an unknown token"] = answerOf(err)
+	return answers
+}
+
+// texts writes TXT values that need an escape or a split, and one that replaces another.
+func texts(t *testing.T, conn grpc.ClientConnInterface, token, zone string) {
+	d := adiv1.NewDriverClient(conn)
+	first := &adiv1.RecordSet{Name: "adi-texts." + zone, Type: "TXT", Ttl: 60, Values: []string{"grüße", "a\ttab", `\195 "`, strings.Repeat("x", 255), strings.Repeat("y", 256) + " z", strings.Repeat(`"`, 300)}}
+	second := &adiv1.RecordSet{Name: first.GetName(), Type: "TXT", Ttl: 120, Values: []string{"grüße", "another"}}
+	for _, step := range []struct {
+		change *adiv1.Change
+		want   *adiv1.RecordSet
+	}{{create(first), first}, {update(first, second), second}} {
+		if _, err := d.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account(token), Zone: zone, Changes: []*adiv1.Change{step.change}}); err != nil {
+			t.Fatal(err)
+		}
+		want := proto.CloneOf(step.want)
+		slices.Sort(want.Values)
+		wantSet(t, find(t, d, token, zone, want), want)
+	}
+}
+
+// proxied updates a record that a person proxied and commented, and looks that it stays so.
+func proxied(t *testing.T, p *provider, conn grpc.ClientConnInterface, token string, z zone) {
+	type commented struct {
+		post
+		Comment string `json:"comment"`
+	}
+	name := "adi-proxied." + z.Name
+	made := commented{post{Name: name, Type: "A", TTL: auto, Proxied: true, content: content{Content: "192.0.2.1"}}, "a person's"}
+	if _, err := p.api.call(t.Context(), http.MethodPost, "/zones/"+z.ID+"/dns_records/batch", map[string]any{"posts": []commented{made}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	d := adiv1.NewDriverClient(conn)
+	from := &adiv1.RecordSet{Name: name, Type: "A", Ttl: 300, Values: []string{"192.0.2.1"}}
+	to := &adiv1.RecordSet{Name: name, Type: "A", Ttl: 300, Values: []string{"192.0.2.2", "192.0.2.3"}}
+	wantSet(t, find(t, d, token, z.Name, from), from)
+	if _, err := d.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account(token), Zone: z.Name, Changes: []*adiv1.Change{update(from, to)}}); err != nil {
+		t.Fatal(err)
+	}
+	wantSet(t, find(t, d, token, z.Name, to), to)
+	var held []struct {
+		Name    string `json:"name"`
+		Proxied bool   `json:"proxied"`
+		Comment string `json:"comment"`
+	}
+	if _, err := p.api.call(t.Context(), http.MethodGet, "/zones/"+z.ID+"/dns_records?per_page=5000&page=1", nil, &held); err != nil {
+		t.Fatal(err)
+	}
+	comments := 0
+	for _, r := range held {
+		if r.Name != name {
+			continue
+		}
+		if !r.Proxied {
+			t.Error("a record is no longer proxied")
+		}
+		if r.Comment == "a person's" {
+			comments++
+		}
+	}
+	if comments != 1 {
+		t.Errorf("%d records have the comment, want the one that had it", comments)
+	}
+}
+
+func find(t *testing.T, d adiv1.DriverClient, token, zone string, like *adiv1.RecordSet) *adiv1.RecordSet {
+	t.Helper()
+	response, err := d.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account(token), Zone: zone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range response.GetRecords() {
+		if set.GetName() == like.GetName() && set.GetType() == like.GetType() {
+			return set
+		}
+	}
+	return nil
+}
