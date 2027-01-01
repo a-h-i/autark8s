@@ -277,7 +277,7 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 		"set an address": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--url", "https://x.example.com"},
 			sends + "it would send it to:                 https://x.example.com, outside the project\nwould change autark8s.yaml\n", ""},
 		"an old name that could act on a terminal": {`{ ingest: { cluster: "a\u001b[2J" } }`, []string{"unset"},
-			"the project sends its telemetry to: \"https://a\\x1b[2J.infra.example.com\", the cluster \"a\\x1b[2J\"\nit would send it to:                 nowhere\nwould change autark8s.yaml\n", ""},
+			"the project sends its telemetry to: https://a?[2J.infra.example.com, the cluster a?[2J\nit would send it to:                 nowhere\nwould change autark8s.yaml\n", ""},
 		"a new bad name": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--cluster", "2ci"}, "", "\"2ci" + grammar},
 		"base_remote_url beside it": {"{ base_remote_url: https://x.example.com, ingest: { cluster: 1ci } }", []string{"unset"}, "",
 			"this project has not moved to observability.ingest:\n  autark8s.yaml has observability.base_remote_url"},

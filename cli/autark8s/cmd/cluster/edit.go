@@ -18,7 +18,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // edit is one command's change of a cluster's own files, saved together with the files that follow from it. A command opens it,
@@ -128,7 +127,7 @@ func (e *edit) save(files entail.Plan) (bool, error) {
 func saveAdvice(projectChanged bool, identity string) string {
 	advice := "run this command again to finish"
 	if identity != "" {
-		advice = "run this command again with --writer " + topology.Printable(identity) + " to finish"
+		advice = "run this command again with --writer " + identity + " to finish"
 	} else if !projectChanged {
 		return ""
 	}

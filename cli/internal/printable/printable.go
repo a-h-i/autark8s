@@ -11,25 +11,29 @@ import (
 )
 
 // Text is text with what a terminal would act on replaced.
-func Text(text string) string {
+func Text(text string) string { return strings.Map(char, text) }
+
+// Name is Text that shows an empty value as "".
+func Name(value string) string {
+	if value == "" {
+		return `""`
+	}
+	return Text(value)
+}
+
+// Tabbed is Text that keeps its line breaks and tabs.
+func Tabbed(text string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
+		if r == '\n' || r == '\t' {
 			return r
 		}
-		return '?'
+		return char(r)
 	}, text)
 }
 
-// Lines is Text that keeps its line breaks.
-func Lines(text string) string { return each(text, "\n", Text) }
-
-// Tabbed is Lines that keeps its tabs too.
-func Tabbed(text string) string { return each(text, "\t", Lines) }
-
-func each(text, separator string, clean func(string) string) string {
-	parts := strings.Split(text, separator)
-	for i := range parts {
-		parts[i] = clean(parts[i])
+func char(r rune) rune {
+	if unicode.IsPrint(r) {
+		return r
 	}
-	return strings.Join(parts, separator)
+	return '?'
 }

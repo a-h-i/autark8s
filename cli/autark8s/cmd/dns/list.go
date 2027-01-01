@@ -19,8 +19,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 const addFirstProvider = "add one with `autark8s dns provider add <name> --driver <driver>`"
@@ -125,7 +125,7 @@ func capabilities(cmd *cobra.Command, providers map[string]project.DNSProvider) 
 			return nil, stopped
 		}
 		if err != nil {
-			fmt.Fprintf(warnings, "warning: the driver of %s was not asked what it can do: %v\n", topology.Printable(name), err)
+			fmt.Fprintf(warnings, "warning: the driver of %s was not asked what it can do: %v\n", printable.Name(name), err)
 			continue
 		}
 		said[name] = cmp.Or(strings.Join(driver.Capabilities(), ", "), "none")

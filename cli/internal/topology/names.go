@@ -10,10 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
-	"strings"
-	"unicode"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -101,20 +99,12 @@ func CheckFile(kind Kind, name string, raw []byte) error {
 	case !isText:
 		return &NameError{fmt.Sprintf("%s: name is not a string, but the file is %s.yaml: correct the one that is wrong", path, name)}
 	case said != name:
-		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, Printable(said), name)}
+		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, printable.Name(said), name)}
 	}
 	if line := file.OtherTag(); line > 0 {
 		return fmt.Errorf("%s: line %d: a value has a tag such as !!binary: write it as plain text", path, line)
 	}
 	return nil
-}
-
-// Printable quotes a value that is empty or could act on a terminal.
-func Printable(value string) string {
-	if value == "" || strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return strconv.Quote(value)
-	}
-	return value
 }
 
 // ReadNamed reads the file of the kind that is looked up by name, and refuses a wrong name. A bad one is refused before the file is opened.

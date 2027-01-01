@@ -9,7 +9,6 @@ import (
 	"fmt"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
-	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -45,9 +44,6 @@ func hostFiles(p *model.Project) ([]hostFile, error) {
 	files := make([]hostFile, 0, len(names))
 	for _, name := range names {
 		h, err := readIdentity(p, name)
-		if err != nil {
-			err = errors.New(printable.Lines(err.Error()))
-		}
 		files = append(files, hostFile{name, h, err})
 	}
 	return files, nil

@@ -19,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -224,7 +225,7 @@ func cantBeIngest(local, today string, refused error) error {
 	var why string
 	var name *topology.NameError
 	if errors.As(refused, &name) {
-		why = fmt.Sprintf("the cluster %s has Alloy's local writer, and %s", topology.Printable(local), name)
+		why = fmt.Sprintf("the cluster %s has Alloy's local writer, and %s", printable.Text(local), name)
 	} else {
 		why = "the address the project sends to today can't be the ingest's: " + refused.Error()
 		if local != "" {

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // InfraChange is dns.infra before and after a change, and the clusters whose files follow from it.
@@ -58,11 +58,11 @@ func (s *Settings) ZoneProvider(zone, given string) (provider string, only bool,
 	case len(providers) == 0:
 		return "", false, fmt.Errorf("%s: the project has no DNS provider: run `autark8s dns provider add <name> --driver <driver>` first", project.File)
 	case given == "" && len(providers) > 1:
-		return "", false, fmt.Errorf("%s: the project has several DNS providers, %s: say which one serves %s", project.File, printable(providers), topology.Printable(zone))
+		return "", false, fmt.Errorf("%s: the project has several DNS providers, %s: say which one serves %s", project.File, shownNames(providers), printable.Name(zone))
 	case given == "":
 		return providers[0], true, nil
 	case !slices.Contains(providers, given):
-		shown := topology.Printable(given)
+		shown := printable.Text(given)
 		return "", false, fmt.Errorf("dns provider %q does not exist: run `autark8s dns provider add %s --driver <driver>` first", shown, shown)
 	}
 	return given, false, nil
@@ -149,7 +149,7 @@ func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
 			return nil, err
 		}
 		if slices.Contains(stated.DNS.AppZones, zone) {
-			shown := topology.Printable(name)
+			shown := printable.Text(name)
 			uses = append(uses, fmt.Sprintf("%s names it in dns.app_zones: `autark8s cluster dns remove %s %s`", shown, shown, zone))
 		}
 	}
@@ -263,16 +263,16 @@ func (s *Settings) hasProvider(what, name string) error {
 	}
 	known := "the project has no provider: state one under dns.providers first"
 	if len(has) > 0 {
-		known = "the project has " + printable(has)
+		known = "the project has " + shownNames(has)
 	}
 	return fmt.Errorf("%s: %s: %q is not in dns.providers: %s", project.File, what, name, known)
 }
 
-// printable lists names from the project file for a message.
-func printable(names []string) string {
+// shownNames lists names from the project file for a message.
+func shownNames(names []string) string {
 	shown := make([]string, len(names))
 	for i, name := range names {
-		shown[i] = topology.Printable(name)
+		shown[i] = printable.Name(name)
 	}
 	return strings.Join(shown, ", ")
 }
