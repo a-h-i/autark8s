@@ -168,7 +168,7 @@ e2e_quorum_begun() {
 e2e_quorum_alone() {
   local i
   if ! e2e_broken quorum:alone; then
-    e2e_bootstrap_snapshot "$Q_KEEP_IP"
+    e2e_restore_snapshot_beside "${Q_STOPPED[@]}"
     e2e_wait 300 eval '[[ $(e2e_quorum_members "$Q_KEEP_IP") == "$Q_KEEP "*" false" ]]' || e2e_fail alone "$Q_KEEP must be the only member after the recovery"
   fi
   e2e_quorum_step1 alone "$Q_KEEP_IP" "stop: not listed" "${Q_STOPPED[@]}"

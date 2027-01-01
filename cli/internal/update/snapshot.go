@@ -76,7 +76,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}, retentionHeader, KeepRetention{}, IgnoreSnapshots{}}},
+	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}, retentionHeader, KeepRetention{}, IgnoreSnapshots{}, issuerPort, hostsLogsStopped, runnersLogsStopped}},
 	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}, ClusterIssuers{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
@@ -91,6 +91,20 @@ var acmeCARootsHeader = RenameText{Path: projectFile, Pairs: [][2]string{{
 	"# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email`, `challenge: dns01`).\n",
 	"# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email` and `ca_roots`, `challenge: dns01`).\n",
 }}}
+
+// issuerPort states the issuer's port in the sign-in settings, above the host name its comment also covers.
+var issuerPort = RenameText{Path: "kubernetes/settings/operator-oidc-vars.yaml", Unless: "OIDC_HOST_PORT", Pairs: [][2]string{
+	issuerPortPair("Grafana, Radar and OpenBao"),
+	issuerPortPair("Grafana, Radar, OpenBao and Forgejo"),
+}}
+
+func issuerPortPair(apps string) [2]string {
+	const start = "  # The issuer's host name"
+	return [2]string{
+		start + ": the Cilium policies of " + apps + " allow it.\n",
+		start + " and port: the Cilium policies of " + apps + " allow that port on that host.\n  OIDC_HOST_PORT: \"443\"\n",
+	}
+}
 
 // generatedSecretsRule tells the agent of a project that `autark8s secret new --generate` makes a random value.
 var generatedSecretsRule = RenameText{Path: "AGENTS.md", Pairs: [][2]string{
@@ -268,6 +282,32 @@ var hostAlertsV020 string
 
 //go:embed snapshots/v0.2.0/v0.0.1/host.yaml
 var hostAlertsV001 string
+
+// hostsLogsStopped and runnersLogsStopped are the project's copies of AlloyLogsStopped, which every release before v0.3.0 ships alike and v0.3.0 has tell of each log writer.
+var (
+	hostsLogsStopped = Merge{
+		Path:   "kubernetes/" + clusterToken + "/configs/platform-monitoring/lgtm/hosts/alloy.yaml",
+		Theirs: hostsAlloyRulesV030,
+		Bases:  map[string]string{"v0.0.1": hostsAlloyRulesV001},
+	}
+	runnersLogsStopped = Merge{
+		Path:   "kubernetes/" + clusterToken + "/configs/platform-monitoring/arc-runners/alloy-logs-stopped-patch.yaml",
+		Theirs: runnersLogsStoppedV030,
+		Bases:  map[string]string{"v0.0.1": runnersLogsStoppedV001},
+	}
+)
+
+//go:embed snapshots/v0.3.0/hosts-alloy.yaml
+var hostsAlloyRulesV030 string
+
+//go:embed snapshots/v0.3.0/v0.0.1/hosts-alloy.yaml
+var hostsAlloyRulesV001 string
+
+//go:embed snapshots/v0.3.0/alloy-logs-stopped-patch.yaml
+var runnersLogsStoppedV030 string
+
+//go:embed snapshots/v0.3.0/v0.0.1/alloy-logs-stopped-patch.yaml
+var runnersLogsStoppedV001 string
 
 // hostAlertLinks moves the runbook links of the hosts' alert rules from the platform repository's files to the website's pages.
 var hostAlertLinks = []Step{

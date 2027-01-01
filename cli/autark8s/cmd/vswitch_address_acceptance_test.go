@@ -125,12 +125,17 @@ func TestVSwitchAddressRemoveTakesOutTheBlocksNamed(t *testing.T) {
 
 // Scenario 5: a block outside the subnets, or not aligned, is refused and the file is unchanged.
 func TestVSwitchAddressAddRefusesABlockThatIsNotInASubnet(t *testing.T) {
-	for _, block := range []string{"203.0.113.3/32", "192.0.2.9/30", "192.0.2.0/27"} {
+	for block, want := range map[string]string{
+		"203.0.113.3/32": "203.0.113.3/32 is outside the vSwitch's subnets",
+		"192.0.2.9/30":   "192.0.2.9/30 is not aligned: the /30 there is 192.0.2.8/30",
+		"192.0.2.0/27": "192.0.2.0/27 is outside the vSwitch's subnets\n" +
+			"192.0.2.0/27 overlaps 192.0.2.2/32, which cluster small holds\n" +
+			"33 public addresses for cluster small: at most 31",
+	} {
 		root, file := addressProject(t, publicFile)
 
 		_, err := run(t, "--project", root, "vswitch", "address", "add", "public", "small", "192.0.2.2", block)
 
-		want := "small address " + block + " is not an aligned IPv4 block inside a subnet of the vSwitch"
 		if err == nil || err.Error() != want {
 			t.Errorf("%s: %v", block, err)
 		}

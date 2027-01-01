@@ -244,12 +244,13 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
 * [autark8s cluster bootstrap](#autark8s-cluster-bootstrap)	 - Install what a new cluster needs before Flux can run, and hand it to Flux
 * [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
+* [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 * [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
 * [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -275,7 +276,9 @@ Without `--modules` and `--tag` it takes this CLI's release. Given the modules o
 
 The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.
 
-In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
+Without `--api-hostname` the API's name is `k8s.<name>.<dns.infra.zone>`.
+
+In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing.
 
 ```text
 autark8s cluster add <name> [flags]
@@ -292,7 +295,7 @@ autark8s cluster add <name> [flags]
 **Options**
 
 ```text
-      --api-hostname string         the DNS name of the cluster's API
+      --api-hostname string         the DNS name of the cluster's API (default: k8s.<name>.<dns.infra.zone>)
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
       --digest string               the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release
@@ -396,16 +399,13 @@ Add an optional part of the platform to a cluster
 
 Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.
 
-Secrets are not written: the command says which files to add and which values to change. The exception is the list of users that the ingest accepts, which comes with `app:lgtm`: it has every cluster and the hosts that have a password already.
-
-With `app:lgtm` the command also writes the files that follow from it, as `autark8s cluster sync <cluster> --files-only` does: the cluster's own Alloy, and what the ingest knows of its tenants, in `apps/lgtm/generated/`.
+Secrets are not written: the command says which files to add and which values to change. LGTM is not added here: it comes with the project's ingest, which `autark8s observability set --cluster <cluster>` states.
 
 Components:
 
 - `app:arc-runners`: GitHub Actions runner scale sets, a lite and a heavy one
 - `app:buildkit`: BuildKit: image builds for the runners, with a cache on a volume
 - `app:forgejo`: Forgejo: a git forge, with its Postgres database and the database's backups
-- `app:lgtm`: LGTM: Mimir, Loki, Tempo, Grafana and Alertmanager, for the cluster that holds every cluster's signals
 - `app:radar`: Radar: a view of the cluster's resources and their health, behind single sign-on
 - `app:zot`: Zot: a pull-through cache of the registries the cluster pulls from
 - `infra:actions-runner-controller`: Actions Runner Controller: the controller for GitHub Actions runner sets, with its metrics
@@ -441,6 +441,97 @@ autark8s cluster component add <cluster> <component> [flags]
 **SEE ALSO**
 
 * [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
+
+## autark8s cluster dns
+
+Say how a cluster writes its DNS
+
+**Options**
+
+```text
+  -h, --help   help for dns
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
+
+## autark8s cluster dns writer
+
+Give a cluster what it writes its zones with
+
+**Options**
+
+```text
+  -h, --help   help for writer
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
+* [autark8s cluster dns writer add](#autark8s-cluster-dns-writer-add)	 - Give a cluster its DNS writer at a provider, or replace its credentials
+
+## autark8s cluster dns writer add
+
+Give a cluster its DNS writer at a provider, or replace its credentials
+
+**Synopsis**
+
+Writes the credentials that external-dns and the certificates' DNS-01 solver of the cluster use at the provider to `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, encrypted, and the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A file that is there is replaced, also one made by hand. The provider can be left out when the cluster writes its zones at one alone.
+
+The provider's driver says which credentials it takes. In a terminal the command asks for them, and does not show them as you type. `--credentials` takes them as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. `--same-credentials` copies the project's own, which needs an admin's age key; in production give a cluster credentials of its own, with fewer rights.
+
+`--writer` states the identity that sync grants the cluster's zones to, in `dns.writers` of the topology file, whose comments and layout may change. Leave it out for a writer that has its rights already, and for a Route 53 role. With only `--writer`, a cluster that has its credentials keeps them, and the driver can be one too old to say what it takes.
+
+It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and new credentials with a driver too old to say what it takes. It does not ask the provider whether the credentials work.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s cluster dns writer add <cluster> [<provider>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster dns writer add ci main
+  autark8s cluster dns writer add ci main --credentials writer.yaml
+  secret-tool lookup dns ci | autark8s cluster dns writer add ci main --credentials - --apply
+  autark8s cluster dns writer add ci main --writer arn:aws:iam::123456789012:user/autark8s-ci
+```
+
+**Options**
+
+```text
+      --apply                make the change without asking; outside a terminal the change is made only with it
+      --credentials string   the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them
+  -h, --help                 help for add
+      --same-credentials     copy the project's own credentials for the provider
+      --writer string        the identity that sync grants the cluster's zones to, in the form the driver takes
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
 
 ## autark8s cluster kubeconfig
 
@@ -776,7 +867,7 @@ autark8s cluster signal remove <cluster> <signal>... [flags]
 
 ## autark8s cluster snapshot
 
-Take a snapshot of a cluster's etcd, open one, and check one before a restore
+Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 **Options**
 
@@ -794,6 +885,7 @@ Take a snapshot of a cluster's etcd, open one, and check one before a restore
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster snapshot decrypt](#autark8s-cluster-snapshot-decrypt)	 - Write the plain snapshot beside an encrypted one
+* [autark8s cluster snapshot restore](#autark8s-cluster-snapshot-restore)	 - Start a cluster's etcd from a snapshot, on a control plane whose etcd waits
 * [autark8s cluster snapshot take](#autark8s-cluster-snapshot-take)	 - Save etcd's whole state in an encrypted file, in the current folder
 * [autark8s cluster snapshot verify](#autark8s-cluster-snapshot-verify)	 - Check that a snapshot is whole and the cluster's own, before a restore
 
@@ -831,7 +923,48 @@ autark8s cluster snapshot decrypt <file> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
+
+## autark8s cluster snapshot restore
+
+Start a cluster's etcd from a snapshot, on a control plane whose etcd waits
+
+**Synopsis**
+
+Starts etcd from a snapshot, encrypted or plain, on one control plane, and says whether etcd took it. Every change made after the snapshot is lost. It is a step of the runbooks for a control plane that failed, which bring the control plane to where its etcd waits: the command wipes nothing and makes no VM.
+
+It checks the file as `autark8s cluster snapshot verify` does. Then every control plane has to wait for a bootstrap, and it restores on the first by name, or on the one `--node` names; the others join it. It refuses beside an etcd that runs or has data, and beside a control plane that doesn't answer unless `--gone` names it, since a restore there makes a second cluster. It needs Talos 1.15 or newer on the nodes.
+
+In a terminal it asks before it restores; elsewhere it restores nothing without `--apply`. Sending the snapshot may take up to 30 minutes, and etcd then has five to start. When it says that the outcome is unknown, don't restore or wipe again: it names the commands that only look. It needs your age key. While it runs, the plain snapshot is in a folder of its own in `TMPDIR`, which only you can read. The file you give stays as it is.
+
+```text
+autark8s cluster snapshot restore <cluster> <file> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster snapshot restore ci ci-2026-12-30T12:15:00Z.snap.zst.age
+```
+
+**Options**
+
+```text
+      --apply              make the change without asking; outside a terminal the change is made only with it
+      --gone stringArray   a control plane that doesn't answer, whose VM and disk you checked are gone; repeat it
+  -h, --help               help for restore
+      --node string        restore on the control plane of that name
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster snapshot take
 
@@ -870,7 +1003,7 @@ autark8s cluster snapshot take <cluster> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster snapshot verify
 
@@ -906,7 +1039,7 @@ autark8s cluster snapshot verify <cluster> <file> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, open one, and check one before a restore
+* [autark8s cluster snapshot](#autark8s-cluster-snapshot)	 - Take a snapshot of a cluster's etcd, check one, open one, and restore one
 
 ## autark8s cluster sync
 
@@ -914,9 +1047,9 @@ Bring a cluster in line with its topology
 
 **Synopsis**
 
-Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `generated/observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/alloy/alloy-ingest.sops.yaml`, from sync when it has no password: the user is the cluster's name and the password is random. Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. It also writes how long every LGTM of the project keeps its telemetry, from `observability.retention` in `autark8s.yaml` and `telemetry.retention` in each cluster's topology file, and names each period that becomes shorter: older data is deleted for good once Flux applies it. While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. When the ingest's address is new, sync names every credential that will be sent there. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `generated/observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/alloy/alloy-ingest.sops.yaml`, from sync when it has no password: the user is the cluster's name and the password is random. Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. The cluster that `observability.ingest` names gets LGTM from sync. Sync writes the starter files of its folders, `apps/lgtm/` and `configs/platform-monitoring/lgtm/`, where there is none, and never over a file of yours. It lists them once the cluster has `infra:envoy-gateway`, every file the folder's kustomization names is there with its values, and no other cluster of the project lists an LGTM. Until then it lists nothing and says what is missing. Nothing takes an LGTM out. It also writes how long every LGTM of the project keeps its telemetry, from `observability.retention` in `autark8s.yaml` and `telemetry.retention` in each cluster's topology file, and names each period that becomes shorter: older data is deleted for good once Flux applies it. While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. When the ingest's address is new, sync names every credential that will be sent there. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.
 
-The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, marks an existing unmarked record whose values match what the cluster wants, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made after an upgrade, and before the files are written and the plan applied.
+The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. The zone of the domain, `dns.infra.zone`, is made at `dns.infra.provider` and delegated from `dns.infra.parent` first, when that is set and the provider's driver can make zones; otherwise it is yours to make, and sync stops before it changes anything while it is missing. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, marks an existing unmarked record whose values match what the cluster wants, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made after an upgrade, and before the files are written and the plan applied.
 
 A `dns.tf` in the cluster's OpenTofu root cannot be used alongside `dns.infra.provider`: `cluster sync` refuses before decrypting credentials, changing DNS, writing files, or running OpenTofu, and names the `v0.2` migration runbook and the manual `state rm` step. Without `dns.infra.provider`, a cluster's own `dns.tf` and its OpenTofu state stay untouched.
 
@@ -1104,6 +1237,8 @@ Say what serves the project's DNS
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+* [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
+* [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
 
 ## autark8s dns infra
 
@@ -1124,17 +1259,17 @@ Say which domain the clusters' names are under, and what serves it
 **SEE ALSO**
 
 * [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
-* [autark8s dns infra set](#autark8s-dns-infra-set)	 - Set the project's domain and the provider that serves it
+* [autark8s dns infra set](#autark8s-dns-infra-set)	 - Set the project's domain, the provider that serves it and the zone it is delegated from
 
 ## autark8s dns infra set
 
-Set the project's domain and the provider that serves it
+Set the project's domain, the provider that serves it and the zone it is delegated from
 
 **Synopsis**
 
-Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. A flag you leave out keeps its value.
+Sets `dns.infra` in `autark8s.yaml`: `--zone` is the domain every cluster's names are under, `<cluster>.<zone>`, and `--provider` the entry of `dns.providers` that serves it. `--parent` is the zone above the domain that `cluster sync` delegates the domain's zone from, when it makes that zone: a parent that `dns.zones` lacks is added at the domain's provider. A flag you leave out keeps its value. A new provider is also written to the domain's entry in `dns.zones`, if it has one: a zone is at one provider.
 
-It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. It writes no cluster's files: it ends with the clusters to sync. When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.
+It refuses a provider the project does not have, a zone that a cluster's `api_hostname` is not under, a change that leaves a cluster's `dns.writers` entry for a provider the cluster then writes to no zone of, and an app zone `<cluster>.<zone>` at another provider than the zone's. `--parent` is also refused when the provider's driver can't make zones. It writes no cluster's files: it ends with the clusters to sync. When the zone moves the ingest's address, it names every password the project has before it asks: the new address will be sent them.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
 
@@ -1147,6 +1282,7 @@ autark8s dns infra set [flags]
 ```text
   autark8s dns infra set --zone infra.example.com
   autark8s dns infra set --provider main
+  autark8s dns infra set --parent example.com
   autark8s dns infra set --zone infra.example.com --provider main --apply
 ```
 
@@ -1155,6 +1291,7 @@ autark8s dns infra set [flags]
 ```text
       --apply             make the change without asking; outside a terminal the change is made only with it
   -h, --help              help for set
+      --parent string     the zone above the domain that it is delegated from, such as example.com
       --provider string   the entry of dns.providers that serves the domain
       --zone string       the domain the clusters' names are under, such as infra.example.com
 ```
@@ -1168,6 +1305,145 @@ autark8s dns infra set [flags]
 **SEE ALSO**
 
 * [autark8s dns infra](#autark8s-dns-infra)	 - Say which domain the clusters' names are under, and what serves it
+
+## autark8s dns provider
+
+Say which DNS providers the project uses, and with which credentials
+
+**Options**
+
+```text
+  -h, --help   help for provider
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
+* [autark8s dns provider add](#autark8s-dns-provider-add)	 - Add a DNS provider with its driver and credentials, or replace one
+
+## autark8s dns provider add
+
+Add a DNS provider with its driver and credentials, or replace one
+
+**Synopsis**
+
+Adds `<name>` to `dns.providers` in `autark8s.yaml`, writes the project's credentials for it to `dns/<name>.sops.yaml`, encrypted, and pins its driver in `mise.toml` and `mise.lock`. A provider that is there is replaced whole, settings and credentials: what you leave out is dropped.
+
+`--driver` is one that autark8s publishes, azure, google, rfc2136, route53, or one of your own, which `mise.toml` pins already and which needs `--image`. mise installs the driver, and the driver says which settings and credentials it takes. In a terminal the command asks for them, and does not show the credentials as you type. Elsewhere give each setting with `--setting`, and the credentials with `--credentials`, as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. Never put a credential in `--setting`: the shell keeps it.
+
+`--infra-zone` and `--infra-parent` also have the provider serve the project's domain, and `--set-infra` alone does that for the zone that is stated. Without them, a terminal asks about the domain while no provider serves it, and a script leaves it as it is. `autark8s dns infra set` changes it later.
+
+It refuses a credentials file that another provider uses, a driver too old to say what it takes, `--infra-parent` when the driver can't make zones, and a driver that can't do what a cluster uses the provider for. It does not ask the provider whether the credentials work.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns provider add <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns provider add main --driver route53
+  autark8s dns provider add main --driver route53 --setting region=eu-central-1 --infra-zone infra.example.com --credentials admin.yaml
+  secret-tool lookup dns admin | autark8s dns provider add corp --driver rfc2136 --setting server=198.51.100.53 --set-infra --credentials - --apply
+  autark8s dns provider add acme --driver acme --image registry.example.com/acme/adi-driver-acme
+```
+
+**Options**
+
+```text
+      --apply                 make the change without asking; outside a terminal the change is made only with it
+      --credentials string    the file with the credentials as one JSON or YAML mapping, or - to read it from stdin; left out, a terminal asks for them
+      --driver string         the driver that speaks to the provider, such as route53
+  -h, --help                  help for add
+      --image string          the repository of the driver's image, without a tag; needed for a driver of your own
+      --infra-parent string   the zone above the domain that sync delegates it from, such as example.com
+      --infra-zone string     the domain the clusters' names are under, which this provider is to serve, such as infra.example.com
+      --set-infra             have this provider serve the project's domain
+      --setting stringArray   a setting of the driver, as key=value; repeat it for each one
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
+
+## autark8s dns zone
+
+Say which zones the project's apps get names in, and what serves them
+
+**Options**
+
+```text
+  -h, --help   help for zone
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
+* [autark8s dns zone add](#autark8s-dns-zone-add)	 - Add a zone that clusters can name their apps in
+
+## autark8s dns zone add
+
+Add a zone that clusters can name their apps in
+
+**Synopsis**
+
+Adds `<zone>` to `dns.zones` in `autark8s.yaml`, served by the entry of `dns.providers` that `--provider` names. A project with one provider needs no `--provider`; with several, a terminal asks for it.
+
+A zone without `--parent` exists at the provider already. With `--parent`, `cluster sync` makes the zone and delegates it from the parent, for a cluster that names it in `dns.app_zones`. A parent that `dns.zones` lacks is added at the same provider, and is taken to exist there.
+
+It refuses a provider the project does not have, a zone that is stated with another provider or parent, a parent that is not above the zone, and `--parent` when the provider's driver can't make zones.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s dns zone add <zone> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns zone add example.com --provider main
+  autark8s dns zone add apps.example.com --provider main --parent example.com --apply
+```
+
+**Options**
+
+```text
+      --apply             make the change without asking; outside a terminal the change is made only with it
+  -h, --help              help for add
+      --parent string     the zone above it that sync delegates it from, such as example.com
+      --provider string   the entry of dns.providers that serves the zone; needed when the project has several
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
 
 ## autark8s doctor
 
@@ -2173,9 +2449,11 @@ Every VM on the host needs a decision: `--move <cluster>/<vm>=<host>`, or `--des
 
 It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.
 
+A host without VMs that still answers is removed all the same, with a warning: wipe a retired server first, since `host wipe` does not work once its file is gone.
+
 It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.
 
-A run that was cut short is finished by the same command. It builds nothing: docs/runbooks/remove-a-host-that-is-gone-for-good.md has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
+A run that was cut short is finished by the same command. It builds nothing: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/ has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
 
 ```text
 autark8s host remove <host> [flags]
@@ -2451,6 +2729,8 @@ Sets `observability.ingest` in `autark8s.yaml`, where every host and cluster of 
 `--cluster` names the cluster of the project that is the ingest; it need not exist yet. Its address is `https://<cluster>.<dns.infra.zone>`, unless `--url` gives another. `--url` alone is an ingest outside the project. The command states the whole ingest: a `--url` you leave out is taken out.
 
 A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer and its credential file, `controllers/alloy/alloy-ingest.sops.yaml`. A cluster whose own kustomization lists Alloy is left as it is.
+
+The cluster `--cluster` names gets LGTM: the command writes the starter files of its folder, and lists it once nothing it waits for is missing. Until then it names each missing thing, and so does `autark8s cluster sync <cluster>`, which adds LGTM once you have filled the files in. An LGTM that is not the platform's is stated by its address alone, with `--url`.
 
 With `--cluster`, the command makes the password of every cluster that sends and has none, and of the hosts, and brings each into the list of users the ingest accepts. With `--url` alone you make them, and a cluster runs no Alloy until then. No password is printed.
 
@@ -2924,7 +3204,7 @@ Give a cluster on a vSwitch public address blocks
 
 **Synopsis**
 
-Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block that is not an aligned IPv4 block inside a subnet of the vSwitch is refused, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
+Appends each block to the cluster's `addresses` in `topology/vswitches/<vswitch>.yaml`. Write a block as <address>/<prefix>; a bare address is one address, /32. A block the cluster already has is named and left. A block is refused when it breaks an address rule, such as holding the gateway or overlapping another cluster's block, as is a cluster that is not on the vSwitch. It changes no server and nothing at a provider.
 
 The file is written anew: its spacing, comments and order may change.
 

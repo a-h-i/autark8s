@@ -68,6 +68,7 @@ func TestLookRefusesAWrongNameBeforeItReadsAState(t *testing.T) {
 
 // A misspelt region does not stop a repair.
 func TestLookTakesAHostWithAMisspeltRegion(t *testing.T) {
+	stubAnswers(t, false)
 	root := projectOf(t, map[string]string{"topology/hosts/atlas.yaml": "name: atlas\nregoin: fsn1.hetzner\naddress: 192.0.2.1\n"})
 	if _, err := hostremoval.Look(context.Background(), tool.Plain(root), model.Open(root), "atlas"); err != nil {
 		t.Error(err)

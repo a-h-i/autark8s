@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s dns provider add <name> --driver <driver>` gives a project a DNS provider: the driver's pin in `mise.toml` and `mise.lock`, the entry under `dns.providers`, and the credentials, encrypted, in `dns/<name>.sops.yaml`. You no longer look up a driver's key names or write its pin by hand. It asks for the settings and credentials that the driver takes, and does not show the credentials as you type. In a script, `--setting key=value` gives a setting, and `--credentials` takes the credentials from a file, or from stdin with `-`. For the first provider it also sets the project's domain, with `--infra-zone`, `--infra-parent` and `--set-infra`. Run again, it replaces the provider whole. It needs a driver that speaks ADI 1.2: azure, google and route53 from 0.3.0, rfc2136 from 0.2.0 ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#the-drivers-and-their-credentials)).
+custom:
+  Title: |-
+    `autark8s dns provider add` gives a project a DNS provider, its driver and its domain.

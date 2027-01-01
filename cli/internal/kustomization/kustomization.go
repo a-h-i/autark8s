@@ -250,7 +250,8 @@ func reaches(folder string, is func(entry string) bool, skip []string, seen map[
 	}
 	seen[folder] = true
 	file := File(folder)
-	for _, list := range []string{"resources", "components"} {
+	// kustomize reads the older bases as resources.
+	for _, list := range []string{"resources", "bases", "components"} {
 		values, err := Values(file, list)
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil

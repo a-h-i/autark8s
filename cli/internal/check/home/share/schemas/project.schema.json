@@ -104,13 +104,14 @@
           }
         },
         "infra": {
-          "description": "The domain every cluster's names are under, <cluster>.<zone>, which autark8s cluster sync writes to each cluster as DNS_DOMAIN, and the provider that serves it; without a provider autark8s cluster sync prints the infra records to make",
+          "description": "The domain every cluster's names are under, <cluster>.<zone>, which autark8s cluster sync writes to each cluster as DNS_DOMAIN, the provider that serves it, and the zone of dns.zones above it that autark8s cluster sync delegates it from when it makes the domain's zone; without a provider autark8s cluster sync prints the infra records to make, and without a parent the domain's zone is yours to make",
           "type": "object",
           "additionalProperties": false,
           "required": ["zone"],
           "properties": {
             "zone": { "$ref": "#/$defs/zoneName" },
-            "provider": { "$ref": "#/$defs/dnsProviderName" }
+            "provider": { "$ref": "#/$defs/dnsProviderName" },
+            "parent": { "$ref": "#/$defs/zoneName" }
           }
         },
         "providers": {

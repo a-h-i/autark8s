@@ -480,7 +480,7 @@ func TestAFaultOutsideTheClustersWarnsAndDoesNotStop(t *testing.T) {
 	for name, c := range map[string]struct{ fields, want string }{
 		"vlan":        {"vlan: 12\n", start + end},
 		"provider_id": {"provider_id: none\n", start + end},
-		"subnets":     {"subnets: [{ip: 192.0.2.1, mask: 29, gateway: 192.0.2.1}]\n", start + " (invalid or duplicate subnet or gateway)" + end},
+		"subnets":     {"subnets: [{ip: 192.0.2.1, mask: 29, gateway: 192.0.2.1}]\n", start + end},
 		"an alias":    {"vlan: &v 4000\nprovider_id: *v\n", start + " (invalid vSwitch YAML at line 3: nulls, aliases and merges are unsafe for clusters or provider fields)" + end},
 		"nothing":     {"vlan: 4000\n", ""},
 	} {

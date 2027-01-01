@@ -2,7 +2,7 @@
 
 `autark8s.yaml` sits at the root of your project beside `topology/`. `autark8s init` creates it, and CLI commands (`autark8s admin add`, `autark8s repo set`, `autark8s cluster add`) update it alongside your own edits. Every section is optional, except that a project with a cluster states `dns.infra.zone` and `repo.url`. `autark8s check` validates the file against the project schema.
 
-Correct a misspelt section by hand. The `admin`, `repo`, `observability`, `secret sync` and `cluster signal` commands, and `cluster component add` of `app:lgtm`, refuse a file with a section they don't know, such as `admns`, since they can't tell what it was meant to be. `admin remove` and `repo set` still change the file, but `admin remove` then leaves the secrets as they are until you correct the section and run `autark8s secret sync`.
+Correct a misspelt section by hand. The `admin`, `repo`, `observability`, `secret sync` and `cluster signal` commands refuse a file with a section they don't know, such as `admns`, since they can't tell what it was meant to be. `admin remove` and `repo set` still change the file, but `admin remove` then leaves the secrets as they are until you correct the section and run `autark8s secret sync`.
 
 ## `dns`: default resolvers and DNS automation
 
@@ -13,7 +13,7 @@ dns:
     cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
 ```
 
-The `dns` block also declares DNS providers, infra zones, and app zones; see [DNS](dns.md). Set the infra zone and its provider with `autark8s dns infra set --zone <domain> --provider <name>`.
+The `dns` block also declares DNS providers, infra zones, and app zones; see [DNS](dns.md). Set your domain and its provider with `autark8s dns infra set --zone <domain> --provider <name>`, and add app zones with `autark8s dns zone add <zone> --provider <name>`. With `dns.infra.parent`, a zone of `dns.zones` above your domain, `autark8s cluster sync` makes the domain's zone and delegates it from there, if the provider's driver can make zones (`autark8s dns infra set --parent <zone>` states it). Otherwise you make the zone and delegate it before the first sync.
 
 Resolvers follow two independent three-tier chains—one for hosts and one for clusters. A later tier wins, and a tier always specifies both `primary` and `secondary` (each an IPv4 or IPv6 address):
 

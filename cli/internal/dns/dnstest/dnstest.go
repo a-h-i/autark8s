@@ -7,6 +7,7 @@
 package dnstest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -28,6 +29,7 @@ const (
 	stateVar = "ADI_FAKE_STATE"
 	prefix   = "autark8s-dns-"
 	capsVar  = "ADI_FAKE_CAPABILITIES_"
+	saysVar  = "ADI_FAKE_DESCRIBES_"
 )
 
 // Serve runs the fake driver and exits when the test binary runs as one; a package's TestMain calls it first.
@@ -76,9 +78,47 @@ func Install(t *testing.T, names ...string) Fake {
 	return f
 }
 
+// Separate gives the driver name a state of its own, empty, as a provider that shares no zone with the others.
+func (f Fake) Separate(t *testing.T, name string) Fake {
+	t.Helper()
+	own := Fake{filepath.Join(t.TempDir(), "state.json")}
+	t.Setenv(stateVar+"_"+name, own.state)
+	own.Write(t, State{})
+	return own
+}
+
 // Capabilities sets the optional capabilities of the driver name.
 func Capabilities(t *testing.T, name string, capabilities ...string) {
 	t.Setenv(capsVar+name, strings.Join(capabilities, ","))
+}
+
+// Describes makes the driver name speak ADI 1.2: it takes the settings account and port, and an access key, a role or a key file. Without it, it is a driver too old for that.
+func Describes(t *testing.T, name string) { t.Setenv(saysVar+name, "yes") }
+
+type settings struct {
+	Account string `json:"account" help:"Name of the account"`
+	Port    uint16 `json:"port" adi:"optional" help:"Port of the server; 53 when absent"`
+}
+
+type credentials struct {
+	accessKey `type:"access key"`
+	role      `type:"role"`
+	keyFile   `type:"key file"`
+}
+
+type accessKey struct {
+	KeyID   string `json:"key_id" help:"ID of the key"`
+	Token   string `json:"token" help:"Secret of the key"`
+	Session string `json:"session" adi:"optional" help:"Session of a key that ends; none when absent"`
+}
+
+type role struct {
+	Role      string `json:"role" help:"Name of the role"`
+	TokenFile string `json:"token_file" help:"Path of the token's file where the driver runs"`
+}
+
+type keyFile struct {
+	JSON string `json:"key_json" adi:"multiline" help:"Text of the key's JSON file"`
 }
 
 // AddZone adds an empty zone, with name servers ns1 and ns2 of fake.test.
@@ -86,6 +126,14 @@ func (f Fake) AddZone(t *testing.T, name string) {
 	t.Helper()
 	s := f.Read(t)
 	s.Zones[name] = &Zone{NameServers: nameServers()}
+	f.Write(t, s)
+}
+
+// RemoveZone takes a zone away, with its sets.
+func (f Fake) RemoveZone(t *testing.T, name string) {
+	t.Helper()
+	s := f.Read(t)
+	delete(s.Zones, name)
 	f.Write(t, s)
 }
 
@@ -188,9 +236,14 @@ func (z *Zone) setSets(sets []*adiv1.RecordSet) {
 func nameServers() []string { return []string{"ns1.fake.test", "ns2.fake.test"} }
 
 func driver(name string) sdk.Driver {
+	var description *adiv1.DescribeResponse
+	if os.Getenv(saysVar+name) != "" {
+		description = sdk.Describe(settings{}, credentials{})
+	}
 	return sdk.Driver{
-		Name:    name,
-		Version: "1.2.3",
+		Name:        name,
+		Version:     "1.2.3",
+		Description: description,
 		Capabilities: func(map[string]any) ([]string, error) {
 			caps := os.Getenv(capsVar + name)
 			if caps == "" {
@@ -202,7 +255,7 @@ func driver(name string) sdk.Driver {
 			if credentials["token"] != Credential {
 				return nil, sdk.Errorf(sdk.Unauthenticated, "the token is not the fake's")
 			}
-			return &provider{state: os.Getenv(stateVar), argv: strings.Join(os.Args, " ")}, nil
+			return &provider{state: cmp.Or(os.Getenv(stateVar+"_"+name), os.Getenv(stateVar)), argv: strings.Join(os.Args, " ")}, nil
 		},
 	}
 }

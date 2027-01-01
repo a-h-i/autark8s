@@ -29,45 +29,78 @@ type Driver struct {
 	Provider string
 	// Name is the <driver> of autark8s-dns-<driver>, and Version the driver version it answers with.
 	Name, Version string
+	// Path is the executable's file.
+	Path string
 
-	capabilities []string
-	client       adiv1.DriverClient
-	account      *adiv1.Provider
+	protocols, capabilities []string
+
+	client  adiv1.DriverClient
+	account *adiv1.Provider
 }
 
 // Executable is the name of a driver's executable.
 func Executable(driver string) string { return "autark8s-dns-" + driver }
 
-// Open finds the provider's driver on the project's PATH and reads its version and its capabilities with the provider's
-// settings. It reaches no provider and reads no credentials.
+// Open is Find and Use. It reaches no provider and reads no credentials.
 func Open(ctx context.Context, env tool.Env, provider string, p project.DNSProvider) (*Driver, error) {
-	name := Executable(p.Driver)
+	d, err := Find(ctx, env, provider, p.Driver)
+	if err != nil {
+		return nil, err
+	}
+	return d, d.Use(ctx, p.Settings)
+}
+
+// Find finds the provider's driver on the project's PATH and reads its version. What the driver takes can be asked of it then; the
+// rest needs Use.
+func Find(ctx context.Context, env tool.Env, provider, driver string) (*Driver, error) {
+	name := Executable(driver)
 	path := env.Path(name)
 	if path == name {
 		return nil, fmt.Errorf("dns.providers.%s: %s is not installed: pin it in mise.toml and run `mise install`", provider, name)
 	}
-	settings, err := structpb.NewStruct(p.Settings)
-	if err != nil {
-		return nil, fmt.Errorf("dns.providers.%s.settings: %w", provider, err)
-	}
-	d := &Driver{Provider: provider, Name: p.Driver, client: adiv1.NewDriverClient(client.Exec(path)), account: &adiv1.Provider{Settings: settings}}
+	d := &Driver{Provider: provider, Name: driver, Path: path, client: adiv1.NewDriverClient(client.Exec(path))}
 	version, err := d.client.Version(ctx, &adiv1.VersionRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("%s version: %w", name, err)
 	}
-	if version.GetDriver() != p.Driver {
+	if version.GetDriver() != driver {
 		return nil, fmt.Errorf("%s says it is the driver %q", name, version.GetDriver())
 	}
-	d.Version = version.GetDriverVersion()
-	if !slices.Contains(version.GetProtocols(), sdk.Protocol) {
-		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, version.GetProtocols(), sdk.Protocol, sdk.Protocol)
+	d.Version, d.protocols = version.GetDriverVersion(), version.GetProtocols()
+	if !slices.Contains(d.protocols, sdk.Protocol) {
+		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, d.protocols, sdk.Protocol, sdk.Protocol)
 	}
+	return d, nil
+}
+
+// Use gives the driver the provider's settings, and reads the capabilities it has with them.
+func (d *Driver) Use(ctx context.Context, settings map[string]any) error {
+	given, err := structpb.NewStruct(settings)
+	if err != nil {
+		return fmt.Errorf("dns.providers.%s.settings: %w", d.Provider, err)
+	}
+	d.account = &adiv1.Provider{Settings: given}
 	caps, err := d.client.Capabilities(ctx, &adiv1.CapabilitiesRequest{Provider: d.account})
 	if err != nil {
-		return nil, fmt.Errorf("%s capabilities: %w", name, err)
+		return fmt.Errorf("%s capabilities: %w", Executable(d.Name), err)
 	}
 	d.capabilities = caps.GetCapabilities()
-	return d, nil
+	return nil
+}
+
+// ErrNoZones is a driver that can't make zones.
+var ErrNoZones = errors.New("can't make zones")
+
+// CheckMakesZones refuses a provider whose driver can't make zones, which a zone with a parent needs.
+func CheckMakesZones(ctx context.Context, env tool.Env, provider string, p project.DNSProvider) error {
+	d, err := Open(ctx, env, provider, p)
+	if err != nil {
+		return err
+	}
+	if !d.Has(sdk.Zones) {
+		return fmt.Errorf("the driver of %s %w", provider, ErrNoZones)
+	}
+	return nil
 }
 
 // Has says the driver declares the capability with the provider's settings.
@@ -190,16 +223,28 @@ func openAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluste
 		names[p] = true
 	}
 	drivers := map[string]*Driver{}
-	for _, name := range slices.Sorted(maps.Keys(names)) {
+	open := func(name string) error {
 		p, ok := d.Providers[name]
-		if !ok {
-			continue
+		if !ok || drivers[name] != nil {
+			return nil
 		}
 		driver, err := Open(ctx, env, name, p)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		drivers[name] = driver
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if err := open(name); err != nil {
+			return nil, err
+		}
+	}
+	// The parent of the zone of the domain is written only when sync can make that zone.
+	if parent := d.Infra.Parent; parent != "" && drivers[d.Infra.Provider] != nil && drivers[d.Infra.Provider].Has(sdk.Zones) {
+		if err := open(d.Zones[parent].Provider); err != nil {
+			return nil, err
+		}
 	}
 	return drivers, nil
 }

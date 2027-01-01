@@ -15,7 +15,7 @@ What [talos-backup](https://github.com/siderolabs/talos-backup) and the access o
 
 - **Talos 1.14 knows the document too** ([its source](https://github.com/siderolabs/talos/blob/release-1.14/pkg/machinery/config/types/k8s/talos_api_access.go)).
 
-- **It takes either kind of age recipient, and not both:** it is built with age 1.3.2 and gives all of them to one `age.Encrypt` ([`encryption.go`](https://github.com/siderolabs/talos-backup/blob/v0.1.0/pkg/encryption/encryption.go), from the source).
+- **It takes either kind of age recipient, and not both:** it is built with age 1.3.2 and gives all of them to one `age.Encrypt` ([`encryption.go`](https://github.com/siderolabs/talos-backup/blob/v0.1.0/pkg/encryption/encryption.go), from the source). [`snapshot-containers`](../../mise-tasks/tests/manage-clusters/snapshot-containers) runs it once with each kind.
 
 ## age with both kinds of key
 

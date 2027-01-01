@@ -72,11 +72,11 @@ func takeover(ctx context.Context, directory string, lasting time.Duration, name
 		go im.hold(ctx, address)
 	}
 	// It does not know the service's root, and does not need to.
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	unverified := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	answered := 0
 	var last error
 	for ctx.Err() == nil {
-		asked, err := im.order(ctx, client, directory, name)
+		asked, err := im.order(ctx, unverified, directory, name)
 		if err == nil {
 			return fmt.Errorf("another user got a certificate for %s", name)
 		}

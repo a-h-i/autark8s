@@ -56,7 +56,7 @@ func TestSettingTheZoneSaysWhatTheMovedIngestAddressIsSent(t *testing.T) {
 		root := settingsProject(t, twoProviders+"observability: { ingest: "+c.ingest+" }\n")
 		writeFile(t, root, project.HostsSecrets, project.HostsPasswordKey+": ENC[stub]\n")
 		_, s := openSettings(t, root)
-		change, err := s.SetInfra(c.zone, c.provider)
+		change, err := s.SetInfra(c.zone, c.provider, "")
 		if err != nil || change.Resent.Address != c.address || (c.address != "") != (len(change.Resent.Files) == 1) {
 			t.Errorf("%s, %q, %q: %+v, %v", c.ingest, c.zone, c.provider, change.Resent, err)
 		}

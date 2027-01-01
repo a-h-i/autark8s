@@ -50,7 +50,7 @@ e2e_full_driver() {
 }
 
 e2e_full_cluster() {
-  local p=$E2E_PROJECT gateway network key
+  local p=$E2E_PROJECT gateway network
   e2e_init_cluster
   e2e_full_driver
   yq -i '.node_pools.workers.nodes.small-worker-1 |= (.memory_mib = 16384 | .system_disk_gib = 40 | .data_disks.data = {"gib": 320, "storage_pool": "vms"})' \
@@ -62,9 +62,8 @@ e2e_full_cluster() {
   e2e_adopter autark8s vswitch address add public small "$network.$((${gateway##*.} + 1))/32"
   e2e_adopter autark8s cluster component add small infra:envoy-gateway
   e2e_adopter autark8s cluster signal add small traces --apply
-  key=$(e2e_service dns | jq -c .key)
-  e2e_full_secret external-dns/dns-main kubernetes/small/controllers/dns-main.sops.yaml \
-    tsig_key_name "$(jq -r .name <<<"$key")" tsig_secret "$(jq -r .secret <<<"$key")" tsig_algorithm "$(jq -r .algorithm <<<"$key")"
+  e2e_service dns | jq '.key | {tsig_key_name: .name, tsig_secret: .secret, tsig_algorithm: .algorithm}' \
+    | e2e_adopter autark8s cluster dns writer add small main --credentials - --apply
   e2e_adopter autark8s cluster sync small --files-only
   yq -i '.patches += [{"patch": "apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: any-disk, annotations: {storageclass.kubernetes.io/is-default-class: \"true\"}}\n"}]' \
     "$p/kubernetes/small/controllers/kustomization.yaml"
@@ -116,21 +115,16 @@ YAML
 }
 
 # Sign-in to Grafana: the namespace's issuer and its endpoints, and a user in the group admin.
-# In the stack's overlay: the issuer's port in Grafana's network policy and the trusted roots.
+# In the stack's overlay: the trusted roots.
 e2e_full_sign_in() {
-  local p=$E2E_PROJECT issuer host
+  local p=$E2E_PROJECT issuer
   autark8s-dev user add e2e-admin --role admin --email e2e-admin@example.invalid --namespace "$E2E_NS" >/dev/null
   autark8s-dev user add e2e-stranger --role stranger --email e2e-stranger@example.invalid --namespace "$E2E_NS" >/dev/null
   issuer=$(e2e_service oidc | jq -er .issuer)
-  host=$(yq -er .data.OIDC_HOST "$p/kubernetes/settings/operator-oidc-vars.yaml")
   e2e_wait 60 curl -fsS --max-time 10 -o "$E2E_WORK/issuer.json" "$issuer/.well-known/openid-configuration" || e2e_fail observability "the issuer does not answer"
   AUTH=$(jq -er .authorization_endpoint "$E2E_WORK/issuer.json") TOKEN=$(jq -er .token_endpoint "$E2E_WORK/issuer.json") USERINFO=$(jq -er .userinfo_endpoint "$E2E_WORK/issuer.json") yq -i '
     .data.GRAFANA_OIDC_AUTH_URL = strenv(AUTH) | .data.GRAFANA_OIDC_TOKEN_URL = strenv(TOKEN) | .data.GRAFANA_OIDC_USERINFO_URL = strenv(USERINFO)' \
     "$p/kubernetes/settings/operator-oidc-vars.yaml"
-  PATCH=$(jq -n --arg host "${host%:*}" --arg port "${host##*:}" '[
-    {op: "replace", path: "/spec/egress/0/toFQDNs/0/matchName", value: $host},
-    {op: "add", path: "/spec/egress/0/toPorts/0/ports/-", value: {port: $port, protocol: "TCP"}}]') \
-    yq -i '.patches += [{"target": {"kind": "CiliumNetworkPolicy", "name": "grafana"}, "patch": strenv(PATCH)}]' "$p/$F_LGTM/kustomization.yaml"
   cat >"$p/$F_LGTM/grafana-patch.yaml" <<'YAML'
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -154,14 +148,32 @@ e2e_full_alerting() {
   e2e_full_secret lgtm/alertmanager-dead-mans-switch "$F_LGTM/alertmanager-dead-mans-switch.sops.yaml" url "$F_ALERTS/watchdog"
 }
 
+# e2e_full_lists <kustomization>: whether it lists the stack.
+e2e_full_lists() {
+  yq -e '.resources // [] | any_c(. == "lgtm")' "$E2E_PROJECT/kubernetes/small/$1/kustomization.yaml" >/dev/null 2>&1
+}
+
+# e2e_full_waits <output>: the stack waits: nothing lists it, and the output names each thing it waits for.
+e2e_full_waits() {
+  local file layer
+  for layer in apps configs/platform-monitoring; do
+    ! e2e_full_lists "$layer" || e2e_fail observability "$layer lists a stack whose folder is not filled in"
+  done
+  for file in object-storage.yaml object-storage-egress.yaml observability-s3.sops.yaml grafana-oidc.sops.yaml alertmanager-dead-mans-switch.sops.yaml; do
+    grep -qE "^ *(lgtm: +)?$F_LGTM/$file " "$1" || e2e_fail observability "the output does not name $file, which the stack waits for"
+  done
+}
+
 # Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets. The commands make the hosts' password and the ingest's list.
 e2e_full_observability() {
-  local p=$E2E_PROJECT bucket endpoint
+  local p=$E2E_PROJECT bucket endpoint layer
   for bucket in "${F_BUCKETS[@]}"; do
     autark8s-dev bucket add "$bucket" --namespace "$E2E_NS" >/dev/null
   done
-  e2e_adopter autark8s observability set --cluster small --apply
-  e2e_adopter autark8s cluster component add small app:lgtm
+  e2e_adopter autark8s observability set --cluster small --apply | tee "$E2E_WORK/ingest-set.out"
+  e2e_full_waits "$E2E_WORK/ingest-set.out"
+  e2e_adopter autark8s cluster sync small --files-only | tee "$E2E_WORK/ingest-waits.out"
+  e2e_full_waits "$E2E_WORK/ingest-waits.out"
   endpoint=$(e2e_s3 .endpoint)
   endpoint=${endpoint#https://}
   ENDPOINT=$endpoint MIMIR=${F_BUCKETS[0]} LOKI=${F_BUCKETS[1]} TEMPO=${F_BUCKETS[2]} yq -i '.data = {
@@ -176,6 +188,9 @@ e2e_full_observability() {
   e2e_full_secret lgtm/grafana-oidc "$F_LGTM/grafana-oidc.sops.yaml" client-secret unused
   e2e_full_requests
   e2e_adopter autark8s cluster sync small --files-only
+  for layer in apps configs/platform-monitoring; do
+    e2e_full_lists "$layer" || e2e_fail observability "one sync does not list the stack in $layer once its folder is filled in"
+  done
   git -C "$p" add -A
   e2e_adopter autark8s check || e2e_fail observability "the project with observability fails its checks"
   if e2e_broken full:certificates; then
@@ -758,7 +773,7 @@ e2e_full_tempo_limits() {
     (.defaults | del(.ingestion["rate_strategy", "retry_info_enabled"], .read.max_condition_groups_per_tag_query,
       .metrics_generator["native_histogram_bucket_factor", "native_histogram_max_bucket_number", "native_histogram_min_reset_duration"])) as $want
     | (.overrides[$tenant] | del(.compaction)) as $got
-    | if $got == $want then true else {got: $got, want: $want} | error(tojson) end'
+    | if ([$got, $want] | map(.metrics_generator.processors |= sort) | .[0] == .[1]) then true else {got: $got, want: $want} | error(tojson) end'
 }
 
 # e2e_full_upgraded <seconds>: every store was upgraded after that time, and its pods are ready.

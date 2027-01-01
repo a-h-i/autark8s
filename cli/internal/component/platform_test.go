@@ -32,6 +32,7 @@ var notComponents = map[string]string{
 	"controllers/prometheus-operator-crds": "every cluster has the types of alert rules and monitors",
 
 	// Written by cluster sync from the project.
+	"apps/lgtm":                 "follows the project's observability.ingest",
 	"configs/letsencrypt-dns01": "follows the project's dns and certificates.issuers",
 	"controllers/adi-bridge":    "follows the project's dns and certificates.issuers",
 	"controllers/alloy":         "follows the project's observability.ingest and the cluster's telemetry.signals",

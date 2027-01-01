@@ -48,23 +48,7 @@ const (
 // hasLGTM adds LGTM to the cluster, the project's ingest, with every secret it needs but the Slack webhooks.
 func (p ingestProject) hasLGTM(t *testing.T, cluster string) {
 	t.Helper()
-	p.must(t, "cluster", "component", "add", cluster, "app:lgtm")
-	folder := "kubernetes/" + cluster + "/apps/lgtm/"
-	for name, keys := range map[string][]string{
-		"observability-s3":              {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"},
-		"grafana-oidc":                  {"client-secret"},
-		"alertmanager-dead-mans-switch": {"url"},
-		"ingest-htpasswd":               {".htpasswd"},
-	} {
-		file := folder + name + ".sops.yaml"
-		if _, err := os.Stat(p.path(file)); err == nil {
-			continue
-		}
-		p.must(t, append([]string{"secret", "new", "--k8s-secret", "lgtm/" + name, file}, keys...)...)
-		for _, key := range keys {
-			p.set(t, file, `["stringData"]["`+key+`"]`, "throwaway")
-		}
-	}
+	p.bringsUpLGTM(t, cluster)
 }
 
 // hasSlack makes the Slack file of the cluster's LGTM with the keys; an empty value is a key still to fill.
@@ -363,7 +347,7 @@ func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
 func TestTenantsAcceptanceLGTMComesLast(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "ci")
-	names(t, p.must(t, "cluster", "sync", "mon", "--files-only"), `(?i)\balloy\b`, addLGTMToMon)
+	names(t, p.must(t, "cluster", "sync", "mon", "--files-only"), `(?i)\balloy\b`, regexp.QuoteMeta(theStoresKey))
 	p.runs(t, "mon", noAlloy)
 	p.runs(t, "ci", remoteAlloy)
 

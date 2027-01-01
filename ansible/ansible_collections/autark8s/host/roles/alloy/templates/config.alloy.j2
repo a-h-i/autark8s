@@ -184,7 +184,7 @@ local.file_match "audit" {
 
 loki.source.file "audit" {
   targets    = local.file_match.audit.targets
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.write.audit.receiver]
 }
 
 prometheus.remote_write "default" {
@@ -194,11 +194,35 @@ prometheus.remote_write "default" {
       username = "{{ alloy_ingest_username }}"
       password = sys.env("ALLOY_INGEST_PASSWORD")
     }
+    queue_config {
+      min_backoff       = "30ms"
+      max_backoff       = "5s"
+      retry_on_http_429 = true
+    }
+  }
+  wal {
+    max_keepalive_time = "8h"
   }
   external_labels = { host = constants.hostname }
 }
 
 loki.write "default" {
+  endpoint {
+    url = "{{ alloy_ingest_url }}/loki/api/v1/push"
+    // 0 is no limit: a batch waits for the ingest however long it is down.
+    max_backoff_retries = 0
+    min_backoff_period  = "500ms"
+    max_backoff_period  = "5m"
+    basic_auth {
+      username = "{{ alloy_ingest_username }}"
+      password = sys.env("ALLOY_INGEST_PASSWORD")
+    }
+  }
+  external_labels = { host = constants.hostname }
+}
+
+// The audit log's own queue: a batch refused in the other writer doesn't hold it back.
+loki.write "audit" {
   endpoint {
     url = "{{ alloy_ingest_url }}/loki/api/v1/push"
     // 0 is no limit: a batch waits for the ingest however long it is down.

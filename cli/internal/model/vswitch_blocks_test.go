@@ -21,15 +21,15 @@ func TestBlocksAreAddedOnceAfterThoseTheClusterHas(t *testing.T) {
 	root := switchProject(t, map[string]string{"ingress": ingressFile})
 	v := taken(t, root, "ingress")
 
-	done, err := v.AddBlocks("production", block("192.0.2.3", 32), block("198.51.100.4", 30), block("198.51.100.4", 30))
+	done, err := v.AddBlocks("production", block("192.0.2.3", 32), block("198.51.100.4", 31), block("198.51.100.4", 31))
 	if err == nil {
 		err = v.Save()
 	}
 
-	if err != nil || !reflect.DeepEqual(done.Added, []string{"198.51.100.4/30"}) || !reflect.DeepEqual(done.Present, []string{"192.0.2.3/32"}) {
+	if err != nil || !reflect.DeepEqual(done.Added, []string{"198.51.100.4/31"}) || !reflect.DeepEqual(done.Present, []string{"192.0.2.3/32"}) {
 		t.Fatalf("%v, %+v", err, done)
 	}
-	want := []any{map[string]any{"ip": "192.0.2.3", "prefix": 32}, map[string]any{"ip": "198.51.100.4", "prefix": 30}}
+	want := []any{map[string]any{"ip": "192.0.2.3", "prefix": 32}, map[string]any{"ip": "198.51.100.4", "prefix": 31}}
 	if got := data(t, root, "ingress")["clusters"].(map[string]any)["production"].(map[string]any)["addresses"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("%v", got)
 	}
@@ -94,7 +94,7 @@ func TestABlockChangeIsRefused(t *testing.T) {
 func TestANewVSwitchsSubnetsAreChecked(t *testing.T) {
 	root := switchProject(t, nil)
 	_, err := Open(root).AddVSwitch(project.VSwitch{Name: "public", Subnets: []topology.Subnet{subnet("192.0.2.1", "192.0.2.1")}})
-	if err == nil || err.Error() != "invalid or duplicate subnet or gateway" {
+	if err == nil || err.Error() != "subnet 192.0.2.1/29 is not aligned: the /29 there is 192.0.2.0/29" {
 		t.Errorf("%v", err)
 	}
 }

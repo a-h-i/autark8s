@@ -57,11 +57,15 @@ func Look(ctx context.Context, env tool.Env, project *model.Project, host string
 				c.Name, err, c.Name, topology.ClusterFile("", c.Name), host)
 		}
 	}
-	if len(seen.VMs()) == 0 {
+	// Without VMs, a file that states no sound address does not stop the removal.
+	if len(seen.VMs()) > 0 {
+		if err := seen.readAddress(); err != nil {
+			return Seen{}, err
+		}
+	} else if stated, fault := topology.HostParts(topology.HostFile("", host), seen.host.Topology(), "address"); fault == nil {
+		seen.Address = stated.Address
+	} else {
 		return seen, nil
-	}
-	if err := seen.readAddress(); err != nil {
-		return Seen{}, err
 	}
 	seen.Answers, err = Answers(ctx, env, seen.Address)
 	return seen, err

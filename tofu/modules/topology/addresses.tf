@@ -82,8 +82,8 @@ locals {
     ]),
     [for c, n in local.cluster_sizes : "${c}: its blocks hold ${n} addresses, at most 31 (A6)" if n > 31],
     [
-      for s in local.ipv4_subnets : "subnet ${s.cidr}: the mask must be 24 to 29 (A7)"
-      if s.mask < 24 || s.mask > 29
+      for s in local.ipv4_subnets : "subnet ${s.cidr}: the mask must be 24 to 30 (A7)"
+      if s.mask < 24 || s.mask > 30
     ],
     [
       for s in local.ipv4_subnets : "subnet ${s.cidr}: ${s.ip} is not the network address for its mask (A7)"

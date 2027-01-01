@@ -3,9 +3,11 @@ kind: cli
 body: |-
   `autark8s cluster snapshot take <cluster>` saves etcd's whole state in one file in the current folder, `<cluster>-<time>.snap.zst.age`, encrypted to every admin's age key. It checks the snapshot first, and leaves no file when it fails. An etcd without a leader may hold old state, so it refuses one unless you name the control plane with `--node`.
 
-  `autark8s cluster snapshot verify <cluster> <file>` checks, before a restore, that a snapshot is whole and that the cluster's encryption key opens a Secret in it, so a damaged file or another cluster's is refused before anything is wiped. It asks no node, and takes a snapshot you took with `talosctl` too. `autark8s cluster snapshot decrypt <file>` writes the plain snapshot that `talosctl bootstrap --recover-from` takes. The runbooks that restore etcd use both.
+  `autark8s cluster snapshot verify <cluster> <file>` checks, before a restore, that a snapshot is whole and that the cluster's encryption key opens a Secret in it, so a damaged file or another cluster's is refused before anything is wiped. It asks no node, and takes a snapshot you took with `talosctl` too. `autark8s cluster snapshot decrypt <file>` writes the plain snapshot that `talosctl bootstrap --recover-from` takes.
+
+  `autark8s cluster snapshot restore <cluster> <file>` starts etcd from a snapshot on a control plane whose etcd waits, and says whether etcd took it. It refuses while another control plane may still run etcd, so that no second cluster starts. It needs Talos 1.15 or newer on the nodes. The runbooks that restore etcd use it, and keep the steps by hand for Talos 1.14.
 
   `autark8s update` adds `*.snap` and `*.snap.zst.age` to your project's `.gitignore`.
 custom:
   Title: |-
-    `autark8s cluster snapshot` takes, checks and decrypts a snapshot of etcd.
+    `autark8s cluster snapshot` takes, checks, decrypts and restores a snapshot of etcd.

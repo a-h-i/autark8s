@@ -72,8 +72,7 @@ jobs:
           cache: false
           install_args: --locked
       # For the traced run at night, a pull request's traced tasks, and the tests of scripts/traced itself.
-      - name: strace
-        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/strace
       # gpg-agent forbids others its memory: without the first, strace shows an address in place of each path it opens.
       # Without the second, it can't name the open folders of a container's process that has another user.
       - name: strace may read a process that protects its memory
@@ -185,8 +184,7 @@ jobs:
           cache: false
           install_args: --locked
       # For the traced run at night, and a pull request's traced tasks.
-      - name: strace
-        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/strace
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
       - name: The suite's tests
@@ -263,8 +261,7 @@ jobs:
           cache: false
           install_args: --locked
       # For the traced run.
-      - name: strace
-        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/strace
       # As in the check job, for the traced run.
       - name: strace may read a process that protects its memory
         run: sudo setcap cap_sys_ptrace,cap_dac_read_search+ep "$(readlink -f "$(command -v strace)")"

@@ -46,12 +46,14 @@ func syncCommand() *cobra.Command {
 			"A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/" + entail.CredentialFile + "`, from sync when it has no password: the user is the cluster's name and the password is random. " +
 			"Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. " +
 			"For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
+			"The cluster that `observability.ingest` names gets LGTM from sync. Sync writes the starter files of its folders, `apps/lgtm/` and `configs/platform-monitoring/lgtm/`, where there is none, and never over a file of yours. It lists them once the cluster has `infra:envoy-gateway`, every file the folder's kustomization names is there with its values, and no other cluster of the project lists an LGTM. Until then it lists nothing and says what is missing. Nothing takes an LGTM out. " +
 			"It also writes how long every LGTM of the project keeps its telemetry, from `observability.retention` in `autark8s.yaml` and `telemetry.retention` in each cluster's topology file, and names each period that becomes shorter: older data is deleted for good once Flux applies it. " +
 			"While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. " +
 			"When the ingest's address is new, sync names every credential that will be sent there. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
+			"The zone of the domain, `dns.infra.zone`, is made at `dns.infra.provider` and delegated from `dns.infra.parent` first, when that is set and the provider's driver can make zones; otherwise it is yours to make, and sync stops before it changes anything while it is missing. " +
 			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
 			"It writes a TXT marker beside each record it makes, marks an existing unmarked record whose values match what the cluster wants, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. " +
 			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made after an upgrade, and before the files are written and the plan applied.\n\n" +
@@ -93,19 +95,22 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			files, err := entail.For(used, c.Bridge())
+			if check {
+				files, err := entail.For(used, c.Bridge())
+				if err != nil {
+					return err
+				}
+				warn(cmd, p)
+				nameStack(cmd, files)
+				return checkFiles(cluster, files)
+			}
+			files, err := entail.ForSync(cmd.Context(), env, used, c.Bridge())
 			if err != nil {
 				return err
 			}
 			warn(cmd, p)
-			if check {
-				return checkFiles(cluster, files)
-			}
-			if err := files.WithIngestList(cmd.Context(), env); err != nil {
-				return err
-			}
 			if filesOnly {
-				return writeFiles(cmd, env, cluster, files)
+				return writeFiles(cmd, env, cluster, files, c.Unstated())
 			}
 			s := sync{cmd: cmd, env: env, cluster: cluster, topology: used.Cluster, files: files, dns: c}
 			return s.run()
@@ -141,9 +146,10 @@ func checkFiles(cluster string, files entail.Plan) error {
 	return fmt.Errorf("%s's files don't match its topology: run `autark8s cluster sync %s`%s", cluster, cluster, stale.String())
 }
 
-func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
+func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan, unstated []string) error {
 	nameRetention(cmd, files)
 	nameEffects(cmd, cluster, files)
+	nameUnstated(cmd, cluster, files, unstated)
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
@@ -155,6 +161,7 @@ func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.P
 // nothing.
 func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	nameUnwritten(cmd, cluster, files)
+	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
 	if files.RemovesTopoLVM {
 		nameRemoval(cmd, cluster)
@@ -163,6 +170,13 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
 	nameSnapshots(cmd, cluster, files.Snapshots, true)
 	nameTenants(cmd, files)
+}
+
+// nameStack says what the LGTM of the ingest's cluster waits for, or that the files add it.
+func nameStack(cmd *cobra.Command, files entail.Plan) {
+	for _, line := range report.Stack(files.Stack, files.Tenants) {
+		fmt.Fprintln(cmd.OutOrStdout(), "lgtm: "+line)
+	}
 }
 
 // nameTenants says which tenants leave the ingest, and what its Slack file leaves to do.
@@ -186,10 +200,20 @@ func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
 		what = "external-dns or DNS-01 solver"
 	}
 	for _, p := range files.Unwritten {
-		fmt.Fprintf(cmd.OutOrStdout(), "dns: no %s for %s: it has no kubernetes/%s/controllers/"+entail.WriterFile+" with its writer's credentials\n", what, p, cluster, p)
+		fmt.Fprintf(cmd.OutOrStdout(), "dns: no %s for %s: run `autark8s cluster dns writer add %s %s`\n", what, p, cluster, p)
 	}
 	if len(files.WaitingACMEIssuers) > 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "dns: no DNS-01 solver for %s: no DNS provider covers %s yet (configure dns.infra.provider or dns.app_zones and its writer file)\n", strings.Join(files.WaitingACMEIssuers, ", "), cluster)
+	}
+}
+
+// nameUnstated names the command that states an identity, for each writer the cluster has that sync could grant its zones to.
+func nameUnstated(cmd *cobra.Command, cluster string, files entail.Plan, unstated []string) {
+	for _, p := range unstated {
+		if slices.Contains(files.Unwritten, p) {
+			continue
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "info: dns.writers.%s is unset; grant zones automatically with `autark8s cluster dns writer add %s %s --writer <principal>` (leave unset if the writer already has its rights)\n", p, cluster, p)
 	}
 }
 
@@ -265,6 +289,8 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
+	nameUnstated(s.cmd, s.cluster, s.files, s.dns.Unstated())
+	nameStack(s.cmd, s.files)
 	nameAlloy(s.cmd, s.cluster, s.files)
 	nameTenants(s.cmd, s.files)
 	// This run needs an admin's key, so a list it does not open is worth a line.

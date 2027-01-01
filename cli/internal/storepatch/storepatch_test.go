@@ -54,7 +54,7 @@ patchesJson6902:
 	write(t, root, "kubernetes/mon/apps/lgtm/two.yaml", release("loki", "")+"---\n"+release("tempo", ""))
 	write(t, root, "kubernetes/mon/apps/lgtm/json.yaml", `[{ "op": "remove", "path": "/spec/values/b" }]`)
 
-	patches, err := Read(root, "mon", "kubernetes/mon/apps/lgtm/generated")
+	patches, err := Read(root, "kubernetes/mon/apps/lgtm/generated", "kubernetes/mon/apps")
 	if err != nil {
 		t.Fatal(err)
 	}

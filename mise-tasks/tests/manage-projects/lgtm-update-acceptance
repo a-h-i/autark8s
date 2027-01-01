@@ -1,0 +1,167 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Acceptance tests for the update of a v0.2 project whose ingest is one of its clusters, with and without LGTM"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/**",
+#MISE   "cli/**",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "tests/scripts/fixtures/ingest-update/**",
+#MISE   "tests/scripts/fixtures/lgtm-v0.2/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-lgtm-update-acceptance"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The acceptance tests of scenario 8 of design/plans/observability-from-the-project/iterations/11-lgtm-with-the-ingest-scenarios.md,
+# approved on 2026-12-31: a v0.2 project goes through the update. The other scenarios are in cli/tests/ingest/lgtm_acceptance_test.go.
+# Whoever builds the iteration does not change this file.
+
+setup_file() {
+  local repo fixture overlay
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  fixture=$repo/tests/scripts/fixtures/ingest-update
+  overlay=$BATS_FILE_TMPDIR/overlay.json
+  jq -n --arg at "$repo/cli/tests/ingestupdate/main.go" --arg is "$fixture/update/main.go" '{Replace: {($at): $is}}' >"$overlay"
+  cd "$repo/cli" || return
+  go build -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s
+  go build -trimpath -buildvcs=false -overlay "$overlay" -o "$BATS_FILE_TMPDIR/bin/update-project" ./tests/ingestupdate
+}
+
+# The project's cluster obs has the local writer, so the update states it as the ingest. It has no gateway.
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
+  export AUTARK8S_PLATFORM=$repo/kubernetes GIT_CONFIG_GLOBAL=/dev/null
+  export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  project=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/project
+  cp -R "$repo/tests/scripts/fixtures/ingest-update/project" "$project"
+  cd "$project" || return
+  # shellcheck source=../../../scripts/lib/lib.sh
+  source "$repo/scripts/lib/lib.sh"
+  apps=kubernetes/obs/apps
+  alerts=kubernetes/obs/configs/platform-monitoring
+  yq -i '(.components[] | select(. == "*/alloy/write/remote")) |= sub("remote$", "local") | del(.resources[] | select(. == "alloy/alloy-ingest.sops.yaml"))' \
+    kubernetes/obs/controllers/kustomization.yaml
+  rm -r kubernetes/obs/controllers/alloy
+}
+
+# has_lgtm: the stack's folder as v0.2 wrote it, which the caller lists.
+has_lgtm() { cp -R "$repo/tests/scripts/fixtures/lgtm-v0.2/obs" "$apps/lgtm"; }
+
+# updated: the project as v0.2 has it is committed and updated, and states obs as its ingest.
+updated() {
+  git init -q
+  git config user.name ada
+  git config user.email ada@example.com
+  git add -A
+  git commit -qm "A v0.2 project"
+  run update-project "$project"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(yq .observability.ingest.cluster autark8s.yaml)" = obs ]
+  # Without mise.toml the CLI runs its tools from PATH, not the project's pins.
+  git rm -q mise.toml
+  git commit -qm "Take the tools from PATH"
+}
+
+says() {
+  grep -Eq -- "$1" <<<"$output" || {
+    echo "nothing says $1 in: $output"; return 1
+  }
+}
+
+# lists <folder>: the entries of the folder's kustomization.
+lists() { yq '.resources[]' "$1/kustomization.yaml"; }
+
+builds() {
+  local tree
+  tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
+  REPO_ROOT=$project compose_cluster "$tree" || return 1
+  kustomize build "$tree/$1" >/dev/null || return 1
+  rm -r -- "${tree:?}"
+}
+
+checks() {
+  # tofu-validate fetches the modules and the providers.
+  run autark8s check --skip tofu-validate
+  [ "$status" -eq "$1" ] || {
+    echo "autark8s check ends with $status: $output"; return 1
+  }
+}
+
+# goes_through <entry>: the update and the first sync leave the stack as it is, which the apps of obs list as <entry>.
+goes_through() {
+  local before
+  before=$(lists "$alerts")
+  updated
+  [ "$(lists "$apps")" = "$1" ]
+  [ "$(lists "$alerts")" = "$before" ]
+  builds "$apps"
+  run autark8s cluster sync obs --files-only
+  [ "$status" -eq 0 ]
+  ! grep -E 'envoy-gateway|observability-s3|object-storage' <<<"$output" || return 1
+  run git status --porcelain
+  [ -z "$output" ] || {
+    echo "the first sync changed: $output"; return 1
+  }
+  checks 0
+}
+
+@test "the ingest's cluster runs LGTM: nothing changes" {
+  has_lgtm
+  yq -i '.resources = ["lgtm"]' "$apps/kustomization.yaml"
+  goes_through lgtm
+}
+
+@test "the ingest's cluster reaches LGTM through a folder of its own: nothing changes" {
+  has_lgtm
+  mkdir "$apps/mine"
+  cat >"$apps/mine/kustomization.yaml" <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../lgtm
+YAML
+  yq -i '.resources = ["mine"]' "$apps/kustomization.yaml"
+  goes_through mine
+}
+
+@test "the ingest's cluster runs no LGTM: the first sync writes the folder, lists nothing and names what is missing" {
+  local file before
+  before=$(
+    lists "$apps"
+    lists "$alerts"
+  )
+  updated
+  [ ! -e "$apps/lgtm" ]
+  [ ! -e "$alerts/lgtm" ]
+  builds "$apps"
+  checks 1
+  says 'autark8s cluster sync obs'
+  says "would create $apps/lgtm/kustomization\.yaml"
+
+  run autark8s cluster sync obs --files-only
+  [ "$status" -eq 0 ]
+  [ -f "$apps/lgtm/kustomization.yaml" ]
+  [ -f "$alerts/lgtm/kustomization.yaml" ]
+  [ "$(
+    lists "$apps"
+    lists "$alerts"
+  )" = "$before" ]
+  output=$(grep -Ev '^ *(created|changed|removed) ' <<<"$output")
+  for file in observability-s3.sops grafana-oidc.sops alertmanager-dead-mans-switch.sops object-storage object-storage-egress; do
+    says "$file\.yaml"
+  done
+  says 'autark8s cluster component add obs infra:envoy-gateway'
+  builds "$apps"
+  checks 0
+}

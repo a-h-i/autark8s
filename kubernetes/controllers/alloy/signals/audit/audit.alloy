@@ -12,5 +12,5 @@ local.file_match "audit" {
 
 loki.source.file "audit" {
   targets    = local.file_match.audit.targets
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.write.audit.receiver]
 }
