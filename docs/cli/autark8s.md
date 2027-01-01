@@ -2509,7 +2509,7 @@ Installs each host's packages, makes its drives match its `storage` block, and s
 
 Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are, except `--limit` and `-l`, which are refused: name the hosts instead.
 
 ```text
 autark8s host configure <host>... [-- <ansible-playbook args>] [flags]
@@ -2552,7 +2552,7 @@ The dry run prints, per host, the kickstart, the drives it would erase and what 
 
 Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are, except `--limit` and `-l`, which are refused: name the hosts instead.
 
 ```text
 autark8s host install <host>... [-- <ansible-playbook args>] [flags]
@@ -2725,7 +2725,7 @@ Reboots each host, unlocks it with `autark8s host unlock` when its system is enc
 
 The dry run lists, per host, the VMs that will stop. In a terminal it then asks; outside one it reboots only with `--apply`.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are, except `--limit` and `-l`, which are refused: name the hosts instead.
 
 ```text
 autark8s host reboot <host>... [-- <ansible-playbook args>] [flags]
@@ -2898,7 +2898,7 @@ Update every package of hosts
 
 Updates every package on each host to the newest its repositories have, and Alloy to the version the release names. An Alloy that runs is restarted when its version changed; one that is off stays off. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are, except `--limit` and `-l`, which are refused: name the hosts instead.
 
 ```text
 autark8s host update <host>... [-- <ansible-playbook args>] [flags]
@@ -2944,7 +2944,7 @@ It checks the server's SSH key only against the entry in your `~/.ssh/known_host
 
 It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. A host with a drive that could not be erased, or that the installer doesn't show, stays on, and the command fails and names the drive. A drive that only the host file names is a warning.
 
-Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are, except `--limit` and `-l`, which are refused: name the hosts instead.
 
 ```text
 autark8s host wipe <host>... [-- <ansible-playbook args>] [flags]

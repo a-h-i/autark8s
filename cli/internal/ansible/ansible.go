@@ -31,7 +31,7 @@ type Play struct {
 	Check bool
 	// Yes answers the warnings of the collection a project has pinned, which can be older than this command.
 	Yes bool
-	// Args go to ansible-playbook as they are.
+	// Args go to ansible-playbook as they are; a limit among them has no effect.
 	Args []string
 	// BeforeRun writes host and group variables after inventory preflight.
 	BeforeRun func() error
@@ -115,14 +115,17 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 	}
 	env = env.With("AUTARK8S_PROJECT", root)
 
-	args := []string{"autark8s.host." + p.Playbook, "--limit", strings.Join(p.Hosts, ",")}
+	args := []string{"autark8s.host." + p.Playbook}
 	if p.Yes {
 		args = append(args, "-e", `{"autark8s_yes": true}`)
 	}
 	if p.Check {
 		args = append(args, "--check")
 	}
-	cmd := env.Command(ctx, "ansible-playbook", append(args, p.Args...)...)
+	args = append(args, p.Args...)
+	// ansible-playbook takes the last --limit it is given.
+	args = append(args, "--limit", strings.Join(p.Hosts, ","))
+	cmd := env.Command(ctx, "ansible-playbook", args...)
 	// Paths in Args are relative to the caller's folder.
 	cmd.Dir, cmd.Stdout, cmd.Stderr = "", terminal.Raw(stdout), terminal.Raw(stderr)
 	if err := ctx.Err(); err != nil {

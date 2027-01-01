@@ -1,0 +1,9 @@
+component: Changed
+kind: host
+body: |-
+  With `autark8s host install`, `configure`, `update`, `reboot` and `wipe`, a limit after `--` replaced the hosts you named, so `autark8s host wipe host-1 --apply -- --limit host-2` erased `host-2`, which the command had not checked. The commands now stop before anything runs when they find `--limit`, a shortened form such as `--lim`, or `-l` there. Other arguments after `--` still go to `ansible-playbook`.
+custom:
+  Title: |-
+    The host commands refuse `--limit` and `-l` after `--`, and run only on the hosts you name.
+  Action: |-
+    in scripts, name only the hosts to run on. Instead of `autark8s host update host-1 host-2 -- --limit host-1`, write `autark8s host update host-1`.

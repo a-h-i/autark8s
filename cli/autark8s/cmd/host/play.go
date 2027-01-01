@@ -97,7 +97,7 @@ func playCommand(v playVerb) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:               v.name + " <host>... [-- <ansible-playbook args>]",
 		Short:             v.short,
-		Long:              v.long + "\n\nEach host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.",
+		Long:              v.long + "\n\nEach host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are, except `--limit` and `-l`, which are refused: name the hosts instead.",
 		Example:           v.example,
 		ValidArgsFunction: completion.Repeated(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -108,6 +108,9 @@ func playCommand(v playVerb) *cobra.Command {
 			hosts, extra := args, []string(nil)
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 				hosts, extra = args[:dash], args[dash:]
+			}
+			if limit, given := givenLimit(extra); given {
+				return fmt.Errorf("%s after -- is refused, and nothing ran: name only the hosts to run on, as in `autark8s host %s <host>...`", limit, v.name)
 			}
 			session := interact.New(cmd)
 			if len(hosts) == 0 && v.neverAsks {
@@ -264,6 +267,25 @@ const playbookValueFlags = "eiltfucTM"
 
 // playbookNoChange are ansible-playbook's flags that keep it from changing a host.
 var playbookNoChange = []string{"--check", "--syntax-check", "--list-hosts", "--list-tags", "--list-tasks", "--help", "--version"}
+
+// givenLimit finds the first argument that ansible-playbook reads as --limit, bundled (-vl) or shortened (--lim) too.
+func givenLimit(args []string) (limit string, given bool) {
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--") {
+			name, _, _ := strings.Cut(arg, "=")
+			// Anything shorter could also be --list-hosts, and ansible-playbook refuses it.
+			if strings.HasPrefix(name, "--lim") && strings.HasPrefix("--limit", name) {
+				return name, true
+			}
+			continue
+		}
+		flags, bundled := strings.CutPrefix(arg, "-")
+		if end := strings.IndexAny(flags, playbookValueFlags); bundled && end >= 0 && flags[end] == 'l' {
+			return "-l", true
+		}
+	}
+	return "", false
+}
 
 // asksForNoChange says whether the arguments for ansible-playbook keep it from changing a host, bundled (-Cv) or shortened (--che) as
 // it reads them.

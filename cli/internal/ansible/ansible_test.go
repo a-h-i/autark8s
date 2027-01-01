@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,8 +62,9 @@ func TestRunLimitsThePlaybookToTheHostsAndPassesTheRestOn(t *testing.T) {
 		play Play
 		want []string
 	}{
-		{Play{Playbook: "host", Hosts: []string{"a", "b"}, Check: true, Args: []string{"--diff"}}, []string{"autark8s.host.host", "--limit", "a,b", "--check", "--diff"}},
-		{Play{Playbook: "install", Hosts: []string{"a"}, Yes: true}, []string{"autark8s.host.install", "--limit", "a", "-e", `{"autark8s_yes": true}`}},
+		{Play{Playbook: "host", Hosts: []string{"a", "b"}, Check: true, Args: []string{"--diff"}}, []string{"autark8s.host.host", "--check", "--diff", "--limit", "a,b"}},
+		{Play{Playbook: "install", Hosts: []string{"a"}, Yes: true}, []string{"autark8s.host.install", "-e", `{"autark8s_yes": true}`, "--limit", "a"}},
+		{Play{Playbook: "wipe", Hosts: []string{"a"}, Args: []string{"--limit", "b"}}, []string{"autark8s.host.wipe", "--limit", "b", "--limit", "a"}},
 	} {
 		if err := Run(context.Background(), tooltest.Env(t, root), c.play, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
 			t.Fatal(err)
@@ -70,6 +72,30 @@ func TestRunLimitsThePlaybookToTheHostsAndPassesTheRestOn(t *testing.T) {
 		if got := lines(t, filepath.Join(records, "args")); !slices.Equal(got, c.want) {
 			t.Errorf("arguments %q, want %q", got, c.want)
 		}
+	}
+}
+
+func TestAnsibleSelectsTheNamedHostWhateverLimitTheArgumentsHold(t *testing.T) {
+	ansible, err := exec.LookPath("ansible-playbook")
+	if err != nil {
+		t.Skip("ansible-playbook is not installed")
+	}
+	root, _ := fakeAnsible(t)
+	collections, err := filepath.Abs("../../../ansible")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANSIBLE_COLLECTIONS_PATH", collections)
+	bin := t.TempDir()
+	tooltest.WriteProgram(t, filepath.Join(bin, "ansible-playbook"), "#!/bin/sh\nplaybook=$1\nshift\nexec '"+ansible+"' \"$playbook\" --list-hosts \"$@\"\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	play := Play{Playbook: "wipe", Hosts: []string{"a"}, Inventory: []byte("all: {hosts: {a: {}, b: {}}}\n"), Args: []string{"--limit", "b"}}
+	var out, errOut bytes.Buffer
+	if err := Run(t.Context(), tooltest.Env(t, root), play, &out, &errOut); err != nil {
+		t.Fatalf("%v: %s", err, errOut.String())
+	}
+	if _, hosts, _ := strings.Cut(out.String(), "hosts (1):"); strings.TrimSpace(hosts) != "a" {
+		t.Errorf("selected %s", out.String())
 	}
 }
 

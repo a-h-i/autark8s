@@ -128,7 +128,7 @@ func TestInventoryAcceptanceCustom(t *testing.T) {
 			if _, err := f.run(t, "update", "a", "--apply", "--", "--diff"); err != nil {
 				t.Fatal(err)
 			}
-			f.check(t, "autark8s.host.update --limit a --diff", cmp.Or(plugins, "script"))
+			f.check(t, "autark8s.host.update --diff --limit a", cmp.Or(plugins, "script"))
 			if raw, err := os.ReadFile(custom); err != nil || string(raw) != "[hosts]\na\n" {
 				t.Error("custom source changed")
 			}
@@ -155,7 +155,7 @@ func TestInventoryAcceptanceGenerated(t *testing.T) {
 			if _, err := f.run(t, "configure", "ab", "--", "-e", "x=1"); err != nil {
 				t.Fatal(err)
 			}
-			f.check(t, "autark8s.host.host --limit ab --check -e x=1", cmp.Or(plugins, "yaml"))
+			f.check(t, "autark8s.host.host --check -e x=1 --limit ab", cmp.Or(plugins, "yaml"))
 			f.compare(t, "hosts:\n"+
 				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 				"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
@@ -225,7 +225,7 @@ dns: {primary: 1.1.1.1, secondary: "2606:4700:4700::1111"}
 	if _, err := f.run(t, "configure", "a", "ab"); err != nil {
 		t.Fatal(err)
 	}
-	f.check(t, "autark8s.host.host --limit a,ab --check", "yaml")
+	f.check(t, "autark8s.host.host --check --limit a,ab", "yaml")
 	f.compare(t, "vars:\n"+
 		"  admin_ssh_keys: []\n"+
 		"  trust_roots_pem: |\n"+
@@ -298,7 +298,7 @@ func TestInventoryAcceptancePlaybookFailure(t *testing.T) {
 	if _, err := f.run(t, "update", "a"); err == nil {
 		t.Fatal("failed preview succeeded")
 	}
-	f.check(t, "autark8s.host.update --limit a --check", "yaml")
+	f.check(t, "autark8s.host.update --check --limit a", "yaml")
 	if _, err := os.Stat(filepath.Join(f.record, "observed")); err != nil {
 		t.Fatal("playbook did not receive static inventory")
 	}
@@ -385,7 +385,7 @@ func TestInventoryAcceptanceWholeTopology(t *testing.T) {
 				if _, err := f.run(t, "configure", "a"); err != nil {
 					t.Fatal(err)
 				}
-				f.check(t, "autark8s.host.host --limit a --check", "ini")
+				f.check(t, "autark8s.host.host --check --limit a", "ini")
 			})
 		})
 	}
@@ -609,7 +609,7 @@ func TestInventoryAcceptanceNodeNames(t *testing.T) {
 		if _, err := f.run(t, "configure", "a"); err != nil {
 			t.Fatal(err)
 		}
-		f.check(t, "autark8s.host.host --limit a --check", "ini")
+		f.check(t, "autark8s.host.host --check --limit a", "ini")
 	})
 	for _, tc := range []struct{ name, extra string }{
 		{"distinct", ""},
@@ -630,7 +630,7 @@ func TestInventoryAcceptanceNodeNames(t *testing.T) {
 				if _, err := f.run(t, "configure", "a"); err != nil {
 					t.Fatal(err)
 				}
-				f.check(t, "autark8s.host.host --limit a --check", "yaml")
+				f.check(t, "autark8s.host.host --check --limit a", "yaml")
 				f.compare(t, "hosts:\n"+
 					"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 					"  ab:\n"+
@@ -709,7 +709,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 				if _, err := f.run(t, "configure", "a"); err != nil {
 					t.Fatal(err)
 				}
-				f.check(t, "autark8s.host.host --limit a --check", "ini")
+				f.check(t, "autark8s.host.host --check --limit a", "ini")
 			})
 			t.Run("VM", func(t *testing.T) {
 				f := newInventoryFixture(t)
@@ -718,7 +718,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 				if _, err := f.run(t, "configure", "ab"); err != nil {
 					t.Fatal(err)
 				}
-				f.check(t, "autark8s.host.host --limit ab --check", "yaml")
+				f.check(t, "autark8s.host.host --check --limit ab", "yaml")
 				f.compare(t, "hosts:\n"+
 					"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 					"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: '02:00:00:00:00:02', resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: [{name: blue, bridge: br-local-3, vlan: null, mtu: 1400, api_hostname: api.blue.example.org, controlplanes: [{name: "+name+", out_ip: 10.33.3.10}], api_peers: []}]}\n"+
@@ -732,7 +732,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 			if _, err := f.run(t, "configure", name); err != nil {
 				t.Fatal(err)
 			}
-			f.check(t, "autark8s.host.host --limit "+name+" --check", "yaml")
+			f.check(t, "autark8s.host.host --check --limit "+name, "yaml")
 			f.compare(t, "hosts:\n"+
 				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 				"  "+name+": {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+

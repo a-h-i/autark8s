@@ -101,7 +101,7 @@ func TestHostConfigureIsADryRunOfEveryHostWithoutApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"autark8s.host.host --limit a,b --check"}
+	want := []string{"autark8s.host.host --check --limit a,b"}
 	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
 		t.Errorf("runs %q, want %q", got, want)
 	}
@@ -141,8 +141,8 @@ func TestHostUpdateAppliesOnAYesInATerminalAndOnApplyOutsideOne(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"yes", interact.AsTerminal(strings.NewReader("y\n")), nil, []string{"autark8s.host.update --limit a --check", "autark8s.host.update --limit a"}},
-		{"no", interact.AsTerminal(strings.NewReader("n\n")), nil, []string{"autark8s.host.update --limit a --check"}},
+		{"yes", interact.AsTerminal(strings.NewReader("y\n")), nil, []string{"autark8s.host.update --check --limit a", "autark8s.host.update --limit a"}},
+		{"no", interact.AsTerminal(strings.NewReader("n\n")), nil, []string{"autark8s.host.update --check --limit a"}},
 		{"apply in a terminal", interact.AsTerminal(strings.NewReader("")), []string{"--apply"}, []string{"autark8s.host.update --limit a"}},
 		{"apply outside one", noTerminal(), []string{"--apply"}, []string{"autark8s.host.update --limit a"}},
 	} {
@@ -176,7 +176,7 @@ func TestHostInstallMakesThePassphrasesOnlyWhenApplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`autark8s.host.install --limit a,b --check -e {"install_passphrase_planned":["a","b"]}`, `autark8s.host.install --limit a,b -e {"autark8s_yes": true} -e x=1`}
+	want := []string{`autark8s.host.install --check -e {"install_passphrase_planned":["a","b"]} --limit a,b`, `autark8s.host.install -e {"autark8s_yes": true} -e x=1 --limit a,b`}
 	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
 		t.Errorf("runs %q, want %q", got, want)
 	}
@@ -261,8 +261,8 @@ func TestHostInstallInATerminalAsksForAHostWhosePassphraseItWouldMake(t *testing
 	if _, err := os.Stat(secret); err != nil {
 		t.Errorf("no passphrase after the yes: %v", err)
 	}
-	dry := `autark8s.host.install --limit a --check -e {"install_passphrase_planned":["a"]}`
-	want := []string{dry, dry, `autark8s.host.install --limit a -e {"autark8s_yes": true}`}
+	dry := `autark8s.host.install --check -e {"install_passphrase_planned":["a"]} --limit a`
+	want := []string{dry, dry, `autark8s.host.install -e {"autark8s_yes": true} --limit a`}
 	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
 		t.Errorf("runs %q, want %q", got, want)
 	}
@@ -362,14 +362,39 @@ func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
 	}
 }
 
-func TestRebootForwardsPlaybookSourceAndLimit(t *testing.T) {
+func TestRebootForwardsPlaybookSourceAndVariables(t *testing.T) {
 	root, runs := hostProject(t, "a", "b")
-	_, err := runIn(t, noTerminal(), "--project", root, "host", "reboot", "b", "a", "--", "-i", "local.ini", "--limit", "b", "-e", "@vars.yaml")
+	_, err := runIn(t, noTerminal(), "--project", root, "host", "reboot", "b", "a", "--", "-i", "local.ini", "-e", "@vars.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.reboot --limit b,a --check -i local.ini --limit b -e @vars.yaml"}) {
+	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.reboot --check -i local.ini -e @vars.yaml --limit b,a"}) {
 		t.Fatal(got)
+	}
+}
+
+func TestALimitAfterTheDashesIsRefusedBeforeAnythingRuns(t *testing.T) {
+	root, runs := hostProject(t, "a", "b")
+	for _, limit := range [][]string{{"--limit", "a"}, {"--limit=a"}, {"--lim", "a"}, {"--limi=@file"}, {"-l", "a"}, {"-la"}, {"-vl", "a"}, {"--diff", "-Dvla"}} {
+		_, err := runIn(t, noTerminal(), append([]string{"--project", root, "host", "wipe", "a", "b", "--apply", "--"}, limit...)...)
+		if err == nil || !strings.Contains(err.Error(), "name only the hosts to run on, as in `autark8s host wipe <host>...`") {
+			t.Errorf("%q: %v", limit, err)
+		}
+	}
+	if got := playbookRuns(t, runs); len(got) != 0 {
+		t.Errorf("runs %q", got)
+	}
+}
+
+func TestArgumentsThatOnlyLookLikeALimitGoOn(t *testing.T) {
+	for _, extra := range []string{"-e x=-l", "-ex=-l", "-tl", "-vel=1", "--list-hosts", "--list-tasks", "--extra-vars=x=--limit", "--tags limit"} {
+		root, runs := hostProject(t, "a")
+		if _, err := runIn(t, noTerminal(), append([]string{"--project", root, "host", "wipe", "a", "--"}, strings.Fields(extra)...)...); err != nil {
+			t.Fatalf("%s: %v", extra, err)
+		}
+		if got, want := playbookRuns(t, runs), "autark8s.host.wipe --check "+extra+" --limit a"; !slices.Equal(got, []string{want}) {
+			t.Errorf("runs %q, want %s", got, want)
+		}
 	}
 }
 
@@ -425,7 +450,7 @@ func TestWipeNeverAsksAndErasesOnlyWithApply(t *testing.T) {
 	if strings.Contains(out, "[y/N]") {
 		t.Errorf("asked: %q", out)
 	}
-	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.wipe --limit a,b --check"}) {
+	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.wipe --check --limit a,b"}) {
 		t.Fatalf("the preview ran %q", got)
 	}
 	if _, err := runIn(t, noTerminal(), "--project", root, "host", "wipe", "a", "--apply"); err != nil {
