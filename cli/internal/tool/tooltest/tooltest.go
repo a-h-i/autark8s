@@ -76,9 +76,27 @@ fi
 exec cat "$made"
 `
 
-// standIns puts two scripts first on the process's PATH: talosctl, where there is one, and a mise whose `env` gives the
-// caller's PATH, trusting any mise.toml, and whose other commands are the real mise's. remove takes them away.
+// realTalosctl is the talosctl on PATH. It can't be mise's shim, which would find the stand-in on PATH and start it again,
+// without end.
+func realTalosctl() (string, error) {
+	const run = "run the tests with `mise x -- go test`"
+	found, err := exec.LookPath("talosctl")
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, run)
+	}
+	if file, err := filepath.EvalSymlinks(found); err != nil || filepath.Base(file) == "mise" {
+		return "", fmt.Errorf("%s is mise's shim, not talosctl itself: %s", found, run)
+	}
+	return found, nil
+}
+
+// standIns puts two scripts first on the process's PATH: talosctl, and a mise whose `env` gives the caller's PATH,
+// trusting any mise.toml, and whose other commands are the real mise's. remove takes them away.
 func standIns() (remove func(), err error) {
+	talosctlPath, err := realTalosctl()
+	if err != nil {
+		return nil, err
+	}
 	real, err := exec.LookPath("mise")
 	if err != nil {
 		real = "false"
@@ -89,10 +107,7 @@ func standIns() (remove func(), err error) {
 	}
 	script := "#!/bin/sh\ncase \" $* \" in\n*\" env --json \"*) printf '{\"PATH\":\"%s\"}' \"$PATH\" ;;\n*) exec '" + real + "' \"$@\" ;;\nesac\n"
 	path := os.Getenv("PATH")
-	scripts := map[string]string{"mise": script}
-	if real, err := exec.LookPath("talosctl"); err == nil {
-		scripts["talosctl"] = fmt.Sprintf(talosctl, real, bin)
-	}
+	scripts := map[string]string{"mise": script, "talosctl": fmt.Sprintf(talosctl, talosctlPath, bin)}
 	for name, script := range scripts {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			os.RemoveAll(bin)
