@@ -1,11 +1,9 @@
 component: Fixed
 kind: host
 body: |-
-  A host's clock can be set back by a second or more soon after a boot. If that happened while `autark8s host configure` wrote the roots of `trust.roots`, the next run rebuilt the trust store and restarted Alloy although nothing had changed. Logs that Alloy held while the ingest was down could be lost in that restart. With the store dated ahead of the clock, a rebuild that failed was also not repeated, so the host did not trust a new root. The run now goes by a checksum kept on the host in `/var/lib/autark8s-trust-roots`, not by the files' times.
-
-  The first `autark8s host configure` of a host after this update finds no checksum, so it rebuilds the trust store once and restarts Alloy once. Run it while the ingest answers, so that no logs are lost.
-
-  A certificate that you add yourself to `/etc/pki/ca-trust/source/anchors` no longer makes the run rebuild the store: run `update-ca-trust` after you add it.
+  A host's clock can be set back by a second or more soon after a boot. If that happened while the run wrote the roots of `trust.roots`, the next run rebuilt the trust store and restarted Alloy although nothing had changed. Logs that Alloy held while the ingest was down could be lost in that restart. With the store dated ahead of the clock, a rebuild that failed was also not repeated, so the host did not trust a new root. The run now goes by a checksum kept on the host in `/var/lib/autark8s-trust-roots`, not by the files' times. A certificate you add yourself to `/etc/pki/ca-trust/source/anchors` no longer makes it rebuild the store.
 custom:
   Title: |-
-    `autark8s host configure` rebuilds a host's trust store only when its trusted roots changed.
+    A clock that was set back no longer makes `autark8s host configure` rebuild a host's trust store and restart Alloy.
+  Action: |-
+    run the first `autark8s host configure` of each host after this update while the ingest answers, so that no logs are lost: it rebuilds the trust store once and restarts Alloy once. After you add a certificate of your own to a host's anchors, run `update-ca-trust` there.
