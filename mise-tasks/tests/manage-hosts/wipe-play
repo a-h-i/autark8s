@@ -103,16 +103,36 @@ not_wiped() {
   [[ "$output" == *"Overwritten from start to end: "*"$second"* ]]
 }
 
-@test "a drive of the host file that is missing is named, the others are erased, and the run fails" {
+@test "a drive of the host file that the server doesn't show is a warning, and the others are erased" {
   scenario host-1-rescue "del(.drives.\"$second\") | .extra_by_id = []"
   wipe --check
   [ "$status" -eq 0 ]
-  [[ "$output" == *"the drive $second isn't on the server: the others are erased, and the wipe then fails"* ]]
+  [[ "$output" == *"the host file names the drive $second, and the server doesn't show it: it can't be erased"* ]]
   wipe
+  [ "$status" -eq 0 ]
+  [ -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"Overwritten from start to end: $first."*"Warning: the host file names $second, and the server didn't show it, so it was not erased."* ]]
+}
+
+# unseen_is_refused: a wipe whose installer doesn't show the second drive fails, names it, and leaves the server on.
+unseen_is_refused() {
+  STUB_WIPE_UNSEEN=$second wipe
   [ "$status" -ne 0 ]
   [ -e "$STUB_SERVER/jumped" ]
   [ ! -e "$STUB_SERVER/off" ]
-  [[ "$output" == *"$second was not erased: the host file names it, and the installer did not see it"*"Erased: $first."* ]]
+  [[ "$output" == *"$second was not erased: the server showed it before the wipe, and the installer doesn't"*"Erased: $first."*"Don't wipe it again from the installer"* ]]
+  [[ "$output" != *"Every drive of host-1 was erased"* && "$output" != *"install_accept_new_host_key=true"* ]]
+}
+
+@test "a disk of the preview that the installer doesn't show fails the run, and the server stays on" {
+  scenario host-1-rescue
+  unseen_is_refused
+}
+
+@test "a disk of the preview that neither the host file names nor the installer shows fails the run, and the server stays on" {
+  yq -i "del(.hardware.drives[] | select(.id == \"$second\"))" "$fx/topology/hosts/host-1.yaml"
+  scenario host-1-rescue
+  unseen_is_refused
 }
 
 @test "a server that answers with another SSH key is refused, in the preview and for real" {
@@ -132,7 +152,7 @@ not_wiped() {
   [ "$status" -ne 0 ]
   [ -e "$STUB_SERVER/jumped" ]
   [ ! -e "$STUB_SERVER/off" ]
-  [[ "$output" == *"host-1 is not wiped:"*"$second was not erased: [Errno 5] Input/output error"*"Erased: $first."*"The server stays on"* ]]
+  [[ "$output" == *"host-1 is not wiped:"*"$second was not erased: [Errno 5] Input/output error"*"Erased: $first."*"The server stays on"*"install_accept_new_host_key=true"* ]]
   [[ "$output" != *"Every drive of host-1 was erased"* ]]
 }
 

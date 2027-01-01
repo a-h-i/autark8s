@@ -65,7 +65,7 @@ autark8s hetzner vswitch sync <vswitch> --apply
    - Expected: prints `Every drive of <host> was erased. The server was told to power off and no longer answers.`
    - If it fails, read what it prints: it says whether anything was erased. Don't cancel the server until every drive is.
    - It takes hours on a large hard disk.
-   - A drive it could not erase still holds data: have your provider erase or destroy it before you cancel. The same goes for an SSD that held a volume of yours without encryption, as it can keep old copies.
+   - A drive it could not erase, or that a warning at the end names, can still hold data: have your provider erase or destroy it before you cancel. The same goes for an SSD that held a volume of yours without encryption, as it can keep old copies.
    - Check at your provider that the server is off.
 
 ## 5. Remove its files

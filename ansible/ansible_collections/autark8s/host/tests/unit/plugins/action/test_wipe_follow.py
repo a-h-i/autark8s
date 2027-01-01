@@ -75,12 +75,30 @@ class Server:
         rc, out, err = self.listed or (0, listed + "/dev/zram0 disk\n/dev/loop0 loop\n/dev/sr0 rom\n", "")
         return subprocess.CompletedProcess(argv, rc, out, err)
 
-    def followed(self, declared):
-        """Wipes the server and returns what the workstation makes of the status the wipe left."""
+    def old_disks(self):
+        """What the old system showed of the disks there are now."""
+        links = [(link.name, link.resolve()) for link in sorted(self.by_id.iterdir())]
+        disks = [(path, [did for did, target in links if target == path]) for path in sorted(self.dev.iterdir())]
+        return [{"id": ids[0] if ids else str(path), "ids": ids, "size": path.stat().st_size} for path, ids in disks]
+
+    def followed(self, declared, disks=None):
+        """Wipes the server, whose old system showed these disks, and returns {erased, problems} or more, where not empty."""
+        disks = disks or self.old_disks()
         self.wipe.main()
         text = self.status.read_text()
         self.shown = []
-        return follow(["ssh", "host"], declared, 1, 1, lambda argv: (0, text, ""), lambda: 0, None, self.shown.append)
+        run = [lambda argv: (0, text, ""), lambda: 0, None, self.shown.append]
+        return brief(follow(["ssh", "host"], declared, disks, 1, 1, *run))
+
+
+def brief(verdict):
+    """The verdict without the lists that are only there when a disk is missing."""
+    return {key: value for key, value in verdict.items() if value or key in ("erased", "problems")}
+
+
+def old(did, *ids, size=SIZE):
+    """A disk as the old system showed it."""
+    return {"id": did, "ids": list(ids), "size": size}
 
 
 @pytest.fixture
@@ -111,13 +129,45 @@ def test_what_holds_the_disks_is_taken_down_before_they_are_listed(server):
     ]
 
 
-def test_a_drive_of_the_host_file_that_is_missing_is_named_and_the_others_are_erased(server):
+def test_a_drive_only_the_host_file_names_is_told_and_is_no_problem(server):
+    server.disk("sda", "ata-A")
+    assert server.followed(["ata-A", "ata-GONE"]) == {"erased": ["ata-A"], "problems": [], "absent": ["ata-GONE"]}
+
+
+@pytest.mark.parametrize("declared", [["ata-A"], ["ata-A", "ata-B"]])
+@pytest.mark.parametrize(
+    "gone", [old("ata-B", "ata-B", "wwn-2"), old("/dev/sdb", size=SIZE + 512), old("/dev/sdb", size=0)]
+)
+def test_a_disk_of_the_old_system_that_the_installer_lacks_is_a_problem(server, declared, gone):
     path = server.disk("sda", "ata-A")
-    assert server.followed(["ata-A", "ata-GONE"]) == {
-        "erased": ["ata-A"],
-        "problems": ["ata-GONE was not erased: the host file names it, and the installer did not see it"],
-    }
+    verdict = server.followed(declared, [old("ata-A", "ata-A"), gone])
+    assert verdict["erased"] == ["ata-A"]
+    assert verdict["unseen"] == [gone["id"]]
+    assert verdict["problems"] == [
+        f"{gone['id']} was not erased: the server showed it before the wipe, and the installer doesn't"
+    ]
     assert path.read_bytes() == bytes(SIZE)
+
+
+def test_a_disk_is_the_same_one_under_another_device_or_with_only_one_name_in_common(server):
+    server.disk("sda", "ata-B", "wwn-2")
+    server.disk("sdb", "ata-A")
+    disks = [old("ata-A", "ata-A", "scsi-A"), old("nvme-B", "nvme-B", "wwn-2")]
+    assert server.followed([], disks) == {"erased": ["ata-B", "ata-A"], "problems": []}
+
+
+def test_disks_without_a_name_are_told_apart_by_size_and_each_counts_once(server):
+    paths = [server.disk("sda"), server.disk("sdb", size=20 * MIB), server.disk("sdc", "ata-C")]
+    same = [old("/dev/sdx", size=20 * MIB), old("/dev/sdy"), old("ata-C", "ata-C")]
+    assert server.followed([], same) == {"erased": [*map(str, paths[:2]), "ata-C"], "problems": []}
+    verdict = server.followed([], [*same, old("/dev/sdz")])
+    assert verdict["unseen"] == ["/dev/sdz"]
+
+
+def test_a_disk_only_the_installer_shows_is_erased_and_no_problem(server):
+    server.disk("sda", "ata-A")
+    server.disk("sdb", "ata-NEW")
+    assert server.followed(["ata-A"], [old("ata-A", "ata-A")]) == {"erased": ["ata-A", "ata-NEW"], "problems": []}
 
 
 @pytest.mark.parametrize("at", [0, 20 * MIB, SIZE - 512])
@@ -197,7 +247,9 @@ def watch(answers, drives=("a",), wait=100, poll=10):
     def sleep(seconds):
         clock[0] += seconds
 
-    return follow(["ssh", "host"], list(drives), wait, poll, run, lambda: clock[0], sleep, shown.append), shown
+    disks = [old(did, did) for did in drives]
+    verdict = follow(["ssh", "host"], list(drives), disks, wait, poll, run, lambda: clock[0], sleep, shown.append)
+    return brief(verdict), shown
 
 
 @pytest.mark.parametrize(
@@ -243,7 +295,12 @@ def test_a_wipe_that_stops_moving_is_given_up_and_a_lost_connection_is_not():
     ]
 
 
-@pytest.mark.parametrize("change", [{"drives": "a"}, {"ssh": ["ssh"]}, {"extra": 1}])
+@pytest.mark.parametrize(
+    "change",
+    [{"drives": "a"}, {"ssh": ["ssh"]}, {"extra": 1}, {"disks": []}, {"disks": ["a"]}, {"disks": [{"id": "a"}]}],
+)
 def test_wrong_arguments_are_refused(change):
     with pytest.raises(ValueError):
-        check_arguments({"ssh": ["ssh", "host"], "drives": ["a"], "wait": 1, "poll": 1, **change})
+        check_arguments(
+            {"ssh": ["ssh", "host"], "drives": ["a"], "disks": [old("a", "a")], "wait": 1, "poll": 1, **change}
+        )

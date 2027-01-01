@@ -4,6 +4,7 @@
   autark8s.host.wipe_follow:
     ssh: "{{ install_ssh }}"
     drives: "{{ install_declared.hardware_drives }}"
+    disks: "{{ install_verdict.disks }}"
     wait: "{{ install_wipe_wait }}"
     poll: "{{ install_jump_poll }}"
   delegate_to: localhost
@@ -18,9 +19,15 @@
       {{ inventory_hostname }} is not wiped:
       {{ install_wipe_end.problems | join('\n') }}
       Erased: {{ install_wipe_end.erased | join(', ') or 'no drive that is known' }}.
-      The server stays on, in the installer, in memory: its old system is gone. Look at it with ssh root@{{ ansible_host }}, or run
+      The server stays on, in the installer, in memory: its old system is gone. Look at it with ssh root@{{ ansible_host }}.
+      {% if install_wipe_end.unseen | length > 0 %}
+      Don't wipe it again from the installer: that run can't see {{ install_wipe_end.unseen | join(', ') }} either, and would call the server erased.
+      Start a rescue system that shows it and wipe the server from there, or have your provider erase or destroy it.
+      {% else %}
+      Or run
       autark8s host wipe {{ inventory_hostname }} --apply -- -e install_accept_new_host_key=true
       again, which trusts the key it shows.
+      {% endif %}
     quiet: true
 
 # The connection can end before the command answers.
@@ -52,6 +59,12 @@
 
 - name: Say what was erased
   ansible.builtin.debug:
-    msg:
+    msg: "{{ install_wipe_said + (install_wipe_absent if install_wipe_end.absent | length > 0 else []) }}"
+  vars:
+    install_wipe_said:
       - "Every drive of {{ inventory_hostname }} was erased. The server was told to power off and no longer answers. Check at the provider that it is off."
       - "Overwritten from start to end: {{ install_wipe_end.erased | join(', ') }}."
+    install_wipe_absent:
+      - >-
+        Warning: the host file names {{ install_wipe_end.absent | join(', ') }}, and the server didn't show it, so it was not erased.
+        If it is still in the server, it may hold data: have your provider erase or destroy it before you cancel the server.

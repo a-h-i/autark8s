@@ -7,21 +7,32 @@
 import json
 
 READ = "cat /run/autark8s-wipe.json"
-ARGUMENTS = ("ssh", "drives", "wait", "poll")
+ARGUMENTS = ("ssh", "drives", "disks", "wait", "poll")
 # Seconds between two reports of a drive's progress; a change of its state is reported at once.
 REPORT_EVERY = 600
 
 
 def check_arguments(args):
-    """Returns (ssh, drives, wait, poll) from the task's arguments, or raises ValueError."""
+    """Returns (ssh, drives, disks, wait, poll) from the task's arguments, or raises ValueError."""
     if set(args) != set(ARGUMENTS):
         raise ValueError(f"the arguments are {', '.join(ARGUMENTS)}")
-    ssh, drives = args["ssh"], args["drives"]
+    ssh, drives, disks = args["ssh"], args["drives"], args["disks"]
     if not isinstance(ssh, list) or len(ssh) < 2:
         raise ValueError("ssh must be a list: the ssh command, its options and the host")
     if not isinstance(drives, list):
         raise ValueError("drives must be a list")
-    return [str(a) for a in ssh], [str(d) for d in drives], float(args["wait"]), float(args["poll"])
+    if not isinstance(disks, list) or not disks or not all(_is_disk(disk) for disk in disks):
+        raise ValueError("disks must be a list of at least one {id, ids, size}")
+    return [str(a) for a in ssh], [str(d) for d in drives], disks, float(args["wait"]), float(args["poll"])
+
+
+def _is_disk(disk):
+    return (
+        isinstance(disk, dict)
+        and isinstance(disk.get("id"), str)
+        and isinstance(disk.get("ids"), list)
+        and isinstance(disk.get("size"), int)
+    )
 
 
 def read_status(text):
@@ -42,10 +53,34 @@ def drive_name(device, ids, declared):
     return next((did for did in declared if did in ids), min(own, default=device))
 
 
-def judge(declared, status):
-    """Returns {erased, problems}: the disks that were overwritten, and everything that keeps the wipe from being one."""
+def unseen(disks, drives):
+    """Returns the disks of the old system that are none of the installer's: one without a by-id name is known by its size."""
+    left, nameless, missing = dict(drives), [], []
+    for disk in disks:
+        if not disk["ids"]:
+            nameless.append(disk)
+            continue
+        found = next((device for device, drive in left.items() if set(disk["ids"]) & set(drive["ids"])), None)
+        if found is None:
+            missing.append(disk)
+        else:
+            del left[found]
+    for disk in nameless:
+        found = next((device for device, drive in left.items() if drive.get("size", 0) == disk["size"]), None)
+        if found is None:
+            missing.append(disk)
+        else:
+            del left[found]
+    return missing
+
+
+def judge(declared, disks, status):
+    """Returns {erased, problems, unseen, absent}: the disks that were overwritten, everything that keeps the wipe from being
+    one, the old system's disks the installer lacks, and the host file's drives that neither of them showed."""
+    known = {did for disk in disks for did in disk["ids"]}
     if not status or not status["drives"]:
-        return {"erased": [], "problems": [*(status or {}).get("problems", []), "no disk is known to be erased"]}
+        problems = [*(status or {}).get("problems", []), "no disk is known to be erased"]
+        return {"erased": [], "problems": problems, "unseen": [], "absent": [d for d in declared if d not in known]}
     erased, problems, seen = [], [str(p) for p in status["problems"]], set()
     for device, drive in status["drives"].items():
         name = drive_name(device, drive["ids"], declared)
@@ -56,9 +91,12 @@ def judge(declared, status):
             problems.append(f"{name} was not erased: {drive.get('error') or 'no reason given'}")
         else:
             problems.append(f"{name} is not known to be erased: {drive['state']}")
-    missing = [did for did in declared if did not in seen]
-    problems += [f"{did} was not erased: the host file names it, and the installer did not see it" for did in missing]
-    return {"erased": erased, "problems": problems}
+    missing = [disk["id"] for disk in unseen(disks, status["drives"])]
+    problems += [
+        f"{name} was not erased: the server showed it before the wipe, and the installer doesn't" for name in missing
+    ]
+    absent = [did for did in declared if did not in seen | known]
+    return {"erased": erased, "problems": problems, "unseen": missing, "absent": absent}
 
 
 def _progress(name, drive):
@@ -66,7 +104,7 @@ def _progress(name, drive):
     return f"{name} {drive['state']}" + (f", {100 * done // size}%" if drive["state"] == "overwriting" and size else "")
 
 
-def follow(ssh, drives, wait, poll, run, now, sleep, show):
+def follow(ssh, drives, disks, wait, poll, run, now, sleep, show):
     """Reads the status until the wipe ends, or nothing changed for `wait` seconds; returns the judgement."""
     status, error = None, ""
     changed = shown_at = now()
@@ -85,9 +123,9 @@ def follow(ssh, drives, wait, poll, run, now, sleep, show):
                 named = [(drive_name(dev, drive["ids"], drives), drive) for dev, drive in latest["drives"].items()]
                 show("; ".join(_progress(name, drive) for name, drive in named))
             if latest["ended"]:
-                return judge(drives, latest)
+                return judge(drives, disks, latest)
         if now() - changed >= wait:
-            verdict = judge(drives, status)
+            verdict = judge(drives, disks, status)
             stalled = f"the wipe did not end, and nothing changed for {round(now() - changed)} seconds"
             verdict["problems"].insert(0, stalled + (f"; the last error: {error}" if error else ""))
             return verdict
