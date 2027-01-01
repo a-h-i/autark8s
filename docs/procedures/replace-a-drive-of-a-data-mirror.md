@@ -79,11 +79,11 @@ lsblk -o NAME,SIZE,LOG-SEC,SERIAL,MODEL,TYPE,MOUNTPOINTS
 - The array still has the good drive, `active sync`.
 - **The new drive is the only one that passes all of these.** When none does, or more than one, stop, and ask the provider for the new drive's serial.
   - None of its ids is under `hardware.drives` in the host file, as last committed.
-  - Its serial isn't in step 1's list, unless the swap came before step 1.
+  - Its serial isn't in step 1's list. When the swap came before step 1, that list doesn't help: get the new drive's serial from the provider first.
   - Its serial is the one the provider gave, if they gave one.
 - **`<new id>` is its id,** in the form that the good drive's has in the host file. An NVMe drive has more ids, which start with `nvme-nvme.` or end in `_1`: don't take those.
 - It is at least as big as the good drive, with the same `LOG-SEC`. If not, ask the provider for another: `mdadm` doesn't compare them with the good drive's.
-- **A blank drive has nothing below it in `lsblk`.** A used one may have partitions, and an array of its own that the host has started, such as `md127`. Stop if anything below it has a mount point.
+- **A blank drive has nothing below it in `lsblk`.** A used one may have partitions, and an array of its own that the host has started, such as `md127`. Stop if anything below it has a mount point, or is an array that the host file names. When that is `<array>` itself, it copies to the drive already: watch it in step 5.
 
 Only when there is an array below the new drive, stop it:
 
