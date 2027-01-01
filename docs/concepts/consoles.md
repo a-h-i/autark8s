@@ -38,6 +38,4 @@ A server shows its boot on a console, and asks there for what it needs from a pe
 
 ## Where to go next
 
-- [Installing a host](../procedures/install-a-host.md#1-a-system-to-start-from): adding `console=` for a server whose only console is a serial port.
 - [An encrypted root, and its unlock over SSH](encrypted-root.md): how normal boots unlock without a console.
-- [Host boot and unlock](../troubleshooting/host-boot-and-unlock.md): diagnosing a boot that stops before SSH answers.
