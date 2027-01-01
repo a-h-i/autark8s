@@ -12,8 +12,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,10 +32,20 @@ type Release struct {
 }
 
 // Unreachable is the error of a server that gave no answer: no connection, a fault of its own, or too many requests.
-type Unreachable struct{ Err error }
+type Unreachable struct {
+	Err error
+	// after is how long the server asked to be left alone.
+	after time.Duration
+}
 
 func (u Unreachable) Error() string { return u.Err.Error() }
 func (u Unreachable) Unwrap() error { return u.Err }
+
+// attempts is how often GitHub's API is asked a question that it does not answer.
+const attempts = 3
+
+// limits are how long one attempt may take, how long all of them with the waits between them, and the shortest first wait.
+var limits = struct{ attempt, total, wait time.Duration }{10 * time.Second, 45 * time.Second, time.Second}
 
 // Releases lists the releases of the platform's repository.
 type Releases interface {
@@ -77,6 +89,8 @@ func (g GitHub) BranchIn(ctx context.Context, repository, tag string) (string, s
 	if err != nil {
 		return "", "", err
 	}
+	ctx, cancel := context.WithTimeout(ctx, limits.total)
+	defer cancel()
 	for _, branch := range []string{"main", line} {
 		commit, on, err := g.commitOn(ctx, repository, branch, tag)
 		if err != nil {
@@ -188,9 +202,53 @@ func (g GitHub) HostKeys(ctx context.Context) ([]string, error) {
 	return body.Keys, nil
 }
 
-// get decodes the JSON GitHub's API answers at path into v, with GITHUB_TOKEN when it is set; it returns
-// the answer's status, and an error for any but 200.
+// get decodes the JSON GitHub's API answers at path into v; it returns the answer's status, and an error for any but 200.
+// It asks again when GitHub is Unreachable, within limits.
 func (g GitHub) get(ctx context.Context, path string, v any) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, limits.total)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		status, err := g.ask(ctx, path, v)
+		silent, ok := errors.AsType[Unreachable](err)
+		if !ok {
+			return status, err
+		}
+		if attempt < attempts && pause(ctx, max(backoff(attempt, rand.Float64()), silent.after)) {
+			continue
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return 0, ctx.Err()
+		}
+		if attempt > 1 {
+			silent.Err = fmt.Errorf("after %d attempts: %w", attempt, silent.Err)
+		}
+		return status, silent
+	}
+}
+
+// backoff is the wait after an attempt: the first wait, doubled after each one, and up to half as much again, as random, from 0 to 1, says.
+func backoff(attempt int, random float64) time.Duration {
+	wait := limits.wait << (attempt - 1)
+	return wait + time.Duration(random*float64(wait)/2)
+}
+
+// pause waits, and says whether it did: not when ctx would end, or ends, before.
+func pause(ctx context.Context, wait time.Duration) bool {
+	if deadline, limited := ctx.Deadline(); limited && time.Until(deadline) <= wait {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(wait):
+		return true
+	}
+}
+
+// ask is one attempt of get, with GITHUB_TOKEN when it is set.
+func (g GitHub) ask(ctx context.Context, path string, v any) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, limits.attempt)
+	defer cancel()
 	base := g.API
 	if base == "" {
 		base = "https://api.github.com"
@@ -205,13 +263,17 @@ func (g GitHub) get(ctx context.Context, path string, v any) (int, error) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, Unreachable{err}
+		return 0, Unreachable{Err: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return resp.StatusCode, refusal(resp)
 	}
-	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(v)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return resp.StatusCode, Unreachable{Err: fmt.Errorf("GitHub's answer stopped halfway: %w", err)}
+	}
+	return resp.StatusCode, json.Unmarshal(body, v)
 }
 
 // refusal is the error for an answer that is not a 200, Unreachable when asking later may help; one over GitHub's request limit says when to try again,
@@ -220,16 +282,25 @@ func refusal(resp *http.Response) error {
 	if resp.Header.Get("X-RateLimit-Remaining") != "0" || resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		err := fmt.Errorf("GitHub answered %s", resp.Status)
 		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
-			return Unreachable{err}
+			after, unsaid := strconv.Atoi(resp.Header.Get("Retry-After"))
+			if unsaid != nil {
+				return Unreachable{Err: err}
+			}
+			wait := time.Duration(after) * time.Second
+			return Unreachable{Err: fmt.Errorf("%w; try again %s", err, past(time.Now().Add(wait))), after: wait}
 		}
 		return err
 	}
-	wait := "later"
-	if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-		wait = "after " + time.Unix(reset+59, 0).Format("15:04")
+	wait, after := "later", time.Duration(0)
+	if seconds, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		reset := time.Unix(seconds, 0)
+		wait, after = past(reset), time.Until(reset)
 	}
 	if os.Getenv("GITHUB_TOKEN") == "" {
 		wait += ", or set GITHUB_TOKEN to a GitHub token, which has a higher limit"
 	}
-	return Unreachable{fmt.Errorf("GitHub answered %s: its limit on requests is reached; try again %s", resp.Status, wait)}
+	return Unreachable{Err: fmt.Errorf("GitHub answered %s: its limit on requests is reached; try again %s", resp.Status, wait), after: after}
 }
+
+// past is the first whole minute by which t has come, as "after 15:04".
+func past(t time.Time) string { return "after " + t.Add(59*time.Second).Format("15:04") }

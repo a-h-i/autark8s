@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
@@ -170,6 +171,7 @@ func TestLineBranchIsBuiltFromTheNumbersOfTheTag(t *testing.T) {
 }
 
 func TestGitHubIsUnreachableWhenAskingLaterMayHelp(t *testing.T) {
+	release.ShortenLimits(t, time.Second, 2*time.Second)
 	for status, want := range map[int]bool{http.StatusServiceUnavailable: true, http.StatusTooManyRequests: true, http.StatusNotFound: false, http.StatusForbidden: false} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
 		_, err := (release.GitHub{API: server.URL}).List()

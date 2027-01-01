@@ -34,6 +34,11 @@ func checkCommand() *cobra.Command {
 			"`NOT RUN` is a check that found no fault but could not read all it should, with the reason; the command then fails too. " +
 			"When nothing was printed for 10 seconds, it names the checks that still run.\n\n" +
 			"Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`. Of the built-in checks, only those that read these files wait for them.\n\n" +
+			"These checks need the network, and the others none:\n\n" +
+			"- Those that read a cluster's files, until its release is in the cache: `alert-rules`, `alertmanager-config`, `alloy-syntax`, `certificate-issuers`, `helm-values-refs`, `kustomize`, `lb-pools` and `substitution`. They ask `api.github.com`, `ghcr.io` and Sigstore.\n" +
+			"- `kustomize` and `lb-pools`, for schemas from `raw.githubusercontent.com`, until they are in `.cache/kubeconform`.\n" +
+			"- `tofu-validate`, on every run: the OpenTofu modules, which are not cached, from `ghcr.io`, and the providers, cached in `.cache/tofu-providers`, from `registry.opentofu.org` and `github.com`.\n\n" +
+			"A download that does not arrive is given up on after a limit, and its check is `NOT RUN`.\n\n" +
 			"`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder. Those wait for the clusters' files too, and one that finds no fault while some are missing is `NOT RUN`, whether it reads them or not.",
 		Example: "  autark8s check\n  autark8s check --only topology-schema --only host-capacity",
 		Args:    cobra.NoArgs,

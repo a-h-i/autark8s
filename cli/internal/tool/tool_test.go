@@ -129,3 +129,28 @@ func TestCancellingStopsAToolWhoseOutputIsRead(t *testing.T) {
 		t.Errorf("the tool ran on for %s", took)
 	}
 }
+
+func TestAFetchThatIgnoresSIGTERMIsKilled(t *testing.T) {
+	grace := *tool.FetchGrace
+	*tool.FetchGrace = 200 * time.Millisecond
+	t.Cleanup(func() { *tool.FetchGrace = grace })
+	dir, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
+	script(t, dir, "thing", "trap '' TERM\n: >"+started+"\nwhile :; do sleep 0.1; done")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env := forProject(t, t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for _, err := os.Stat(started); err != nil && ctx.Err() == nil; _, err = os.Stat(started) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+	begun := time.Now()
+	if _, err := env.Fetch(ctx, "thing"); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if took := time.Since(begun); took > 10*time.Second {
+		t.Errorf("the tool ran on for %s", took)
+	}
+}
