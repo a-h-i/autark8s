@@ -120,16 +120,25 @@ Make the backport by hand (`release-flow.md`, "Backporting a fix") when it chang
 
 ## 8. Patch the release lines
 
-Step 7 covers a fix `main` carries as the same bump. This step covers the rest: a line whose dependency has a newer patch upstream that `main` never had, because `main` is already on a later minor or major of it, or its bump does not cherry-pick.
+Step 7 sees only the open pull requests. This step covers what a line still lacks: a bump `main` has merged, and a newer patch upstream that `main` never had, because `main` is already on a later minor or major.
 
-For each line that still gets fixes (`SECURITY.md`, "Supported versions"), of the branches `scripts/board work renovate lines` gives:
+For each line that still gets fixes (`SECURITY.md`, "Supported versions"), of the branches `scripts/board work renovate lines` gives, from a checkout of `origin/main`:
 
 ```sh
 git worktree add ../deps-vX.Y origin/release/vX.Y
+scripts/outdated --pins >/tmp/main.pins
+AUTARK8S_PROJECT=../deps-vX.Y scripts/outdated --pins >/tmp/line.pins
+awk -F'\t' 'NR==FNR { at[$1,$3]=at[$1,$3]" "$2; if (!seen[$1,$2]++) all[$1]=all[$1]" "$2; next }
+  { main=($1,$3) in at ? at[$1,$3] : all[$1]; if (!index(main" ", " "$2" ")) print $1"\t"$2" ->"main"\t"$3 }' /tmp/main.pins /tmp/line.pins
 (cd ../deps-vX.Y && scripts/outdated)
 ```
 
-Take only the lines of kind **patch**, for a pin in a part the autark8s tag publishes (step 7's second rule). For each, read upstream's notes between the two versions, then keep it when:
+**What `main` has merged:** `awk` prints each pin where the line differs from `main`. Sort each by step 7's three rules. For one that passes, find `main`'s bumps with `git log --oneline -S'<version>' origin/main -- <file>`:
+
+- One bump that cherry-picks: add `backport/vX.Y` to its merged pull request.
+- Otherwise (several bumps since the line's version, a conflict, a hand backport as step 7 has it, or a version that came with a larger change): open one pull request into the line, straight to the version wanted, as below. A label with no pull request into the line is one the backport workflow failed on.
+
+**What `main` never had:** take only the lines `scripts/outdated` gives of kind **patch**, for a pin in a part the autark8s tag publishes (step 7's second rule). It names only the newest version: where step 7 bars that one, look in upstream's releases for a patch of the line's own too. For each, read upstream's notes between the two versions, then keep it when:
 
 - **It fixes a vulnerability,** in the newest line and an older line within its window (`SECURITY.md`, "Supported versions").
 - **It fixes data loss,** in the same lines.
@@ -137,7 +146,7 @@ Take only the lines of kind **patch**, for a pin in a part the autark8s tag publ
 
 Leave it out when the patch brings a changed default, a migration or anything an adopter must do beyond a step in the notes: a patch release carries none of those. When upstream no longer patches the version the line ships, or it is a vulnerability fix the line cannot take that way, file an issue as step 6 says, without the label, and say which newer line carries the fix.
 
-Drop one that an open pull request into the line already makes, and one step 7 has labelled. Then, one pull request per dependency and line:
+Drop one that an open pull request into the line already makes. Then, one pull request per dependency and line:
 
 ```sh
 git -C ../deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
