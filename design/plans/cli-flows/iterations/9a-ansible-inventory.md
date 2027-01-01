@@ -204,10 +204,13 @@ subprocess, secret reader, project write or new adopter interface.
   Check presence before computing. Test each independently outside a valid
   limit, including a renamed a alongside b where Ansible could silently run
   b alone. Name the input and cause without contents. Run matching custom
-  source bypass controls. Reject exact physical host names `all` and `hosts` anywhere
-  in generated inventory before rotation or launch. Report the file, name,
-  Ansible group collision and remedy. Keep `ungrouped`, VM names, custom
-  inventory and standalone validation unchanged. Pinned Ansible 2.22.1
+  source bypass controls. Reject exact physical host names `all`, `ungrouped`,
+  `hosts` and `localhost` anywhere in generated inventory before rotation or
+  launch. Report the file, name, collision with an Ansible group or the
+  workstation, and remedy. Keep VM names, custom inventory and standalone
+  validation unchanged. For a host named `ungrouped`, Ansible can lose
+  `ansible_host` and ask SSH to connect to `ungrouped` instead of the
+  configured address. Pinned Ansible 2.22.1
   with a limit of `x` and a host named `hosts` returned success with zero
   targets for the hosts group. A host named `all` made that limit fail.
   Test unrelated selections and unchanged encrypted files.

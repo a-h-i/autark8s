@@ -658,7 +658,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 		}
 		return f
 	}
-	for name, reason := range map[string]string{"hosts": "group", "all": "group", "localhost": "workstation"} {
+	for name, reason := range map[string]string{"all": "group", "ungrouped": "group", "hosts": "group", "localhost": "workstation"} {
 		t.Run(name, func(t *testing.T) {
 			for _, verb := range []string{"configure", "install"} {
 				t.Run(verb, func(t *testing.T) {
@@ -683,7 +683,8 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 						t.Fatal("accepted physical host named " + name)
 					}
 					diagnostic := strings.ToLower(out + "\n" + err.Error())
-					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !strings.Contains(diagnostic, reason) {
+					hasReason := regexp.MustCompile(`\b` + reason + `s?\b`).MatchString(diagnostic)
+					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !hasReason {
 						t.Errorf("expected host %s, Ansible and %s: %s", name, reason, diagnostic)
 					}
 				})
@@ -724,7 +725,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 			})
 		})
 	}
-	for _, name := range []string{"ungrouped", "hosts-east", "alloy"} {
+	for _, name := range []string{"alloy", "ungrouped-east", "hosts-east", "localhost-east"} {
 		t.Run(name, func(t *testing.T) {
 			f := host(t, name)
 			if _, err := f.run(t, "configure", name); err != nil {

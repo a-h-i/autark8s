@@ -1,0 +1,139 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/adi-published-image"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/adi-published-image",
+#MISE ]
+#MISE outputs=[".cache/test-notes/release-platform-adi-published-image"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/adi-published-image, in a git repo with the bridge's tag v0.1.0. A stub `oras` answers what
+# $REGISTRY says of the version, and a stub `cosign` verifies only what $SIGNED says: the workflow's identity, the
+# commit and the image.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_ACTIONS
+  export GITHUB_REPOSITORY=org/autark8s SIGNED='' REGISTRY=published
+  # As oras prints what ghcr.io answers.
+  missing='failed to find "ghcr.io/org/autark8s/adi-bridge:0.1.0": ghcr.io/org/autark8s/adi-bridge:0.1.0: not found'
+  denied='denied: requested access to the resource is denied'
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/oras" <<'STUB'
+#!/usr/bin/env bash
+[[ $* == "manifest fetch --descriptor ghcr.io/org/autark8s/adi-bridge:0.1.0" ]] || { echo "unexpected: oras $*" >&2; exit 64; }
+if [[ $REGISTRY == published ]]; then
+  echo '{"mediaType": "application/vnd.oci.image.index.v1+json", "digest": "sha256:aaaa", "size": 1}'
+else
+  echo "Error response from registry: $REGISTRY" >&2
+  exit 1
+fi
+STUB
+  cat >"$BATS_TEST_TMPDIR/bin/cosign" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == verify ]] || exit 64
+shift
+while (($# > 1)); do
+  case $1 in
+    --certificate-oidc-issuer) issuer=$2 ;;
+    --certificate-identity) identity=$2 ;;
+    --certificate-github-workflow-sha) sha=$2 ;;
+    *) echo "unknown flag: $1" >&2; exit 64 ;;
+  esac
+  shift 2
+done
+[[ "$issuer $identity $sha $1" == "$SIGNED" ]] || { echo "Error: no matching signatures" >&2; exit 1; }
+echo '[{"critical": {}}]'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/oras" "$BATS_TEST_TMPDIR/bin/cosign"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+
+  git init --quiet --initial-branch=main "$BATS_TEST_TMPDIR/work"
+  cd "$BATS_TEST_TMPDIR/work" || return 1
+  git config user.email test@example.com
+  git config user.name test
+  git commit --quiet --allow-empty -m one
+  git -c tag.gpgSign=false tag -a -m v0.1.0 adi/bridge/v0.1.0
+  sha=$(git rev-parse HEAD)
+  git commit --quiet --allow-empty -m "after the tag"
+}
+
+# signed_by <workflow> <ref> <commit> <image>: what the stub cosign verifies.
+signed_by() {
+  SIGNED="https://token.actions.githubusercontent.com https://github.com/org/autark8s/.github/workflows/$1@$2 $3 $4"
+}
+
+# published_image [--pushed]
+published_image() {
+  run --separate-stderr "$repo/scripts/adi-published-image" "$@" adi/bridge/v0.1.0 ghcr.io/org/autark8s/adi-bridge:0.1.0
+}
+
+@test "an image this workflow signed on the tag prints its digest" {
+  signed_by adi-release.yaml refs/tags/adi/bridge/v0.1.0 "$sha" ghcr.io/org/autark8s/adi-bridge@sha256:aaaa
+  published_image
+  [ "$status" -eq 0 ]
+  [ "$output" = sha256:aaaa ]
+}
+
+@test "a published image without a signature is refused, and its digest named" {
+  published_image
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"is already published as sha256:aaaa, and cosign did not verify"*"no matching signatures"* ]]
+}
+
+@test "a signature of another workflow, ref, commit or image does not count" {
+  local image=ghcr.io/org/autark8s/adi-bridge@sha256:aaaa tag=refs/tags/adi/bridge/v0.1.0
+  signed_by other.yaml "$tag" "$sha" "$image"
+  published_image
+  [ "$status" -eq 1 ]
+  signed_by adi-release.yaml refs/heads/main "$sha" "$image"
+  published_image
+  [ "$status" -eq 1 ]
+  signed_by adi-release.yaml "$tag" "$(git rev-parse HEAD)" "$image"
+  published_image
+  [ "$status" -eq 1 ]
+  signed_by adi-release.yaml "$tag" "$sha" ghcr.io/org/autark8s/adi-bridge@sha256:bbbb
+  published_image
+  [ "$status" -eq 1 ]
+}
+
+@test "a version that is not published, or a package that does not exist yet, prints nothing" {
+  for REGISTRY in "$missing" "name unknown: repository name not known" "$denied" "denied: permission_denied: read_package"; do
+    published_image
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "once the package was pushed to, a denial stops it, and a missing version still prints nothing" {
+  REGISTRY=$denied
+  published_image --pushed
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"can't tell whether ghcr.io/org/autark8s/adi-bridge:0.1.0 exists"* ]]
+  REGISTRY=$missing
+  published_image --pushed
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "a registry that does not answer stops it, and is not read as nothing published" {
+  for REGISTRY in "503 Service Unavailable" "open config.json: permission denied" "ghcr.io: host not found"; do
+    published_image
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"can't tell whether ghcr.io/org/autark8s/adi-bridge:0.1.0 exists"*"$REGISTRY"* ]]
+  done
+}
+
+@test "a tag the repository lacks is refused" {
+  run "$repo/scripts/adi-published-image" adi/bridge/v0.9.0 ghcr.io/org/autark8s/adi-bridge:0.9.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"no tag adi/bridge/v0.9.0"* ]]
+}
