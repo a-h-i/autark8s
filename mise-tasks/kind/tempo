@@ -36,7 +36,7 @@ object_store S3_BUCKET_TEMPO
 outside_names "$s3_host=$s3_address"
 copy_project
 # The tenant production gets a period of its own for traces, which no tenant of the sample project has.
-yq --inplace '.spec.defaultValues.tenants.production.traces = "30d"' \
+yq --inplace --expression '.spec.defaultValues.tenants.production.traces = "30d"' \
   "$work/project/kubernetes/observability/apps/lgtm/generated/retention-patch.yaml"
 build_store tempo
 mimir_stand_ins gateway:80
