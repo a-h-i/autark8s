@@ -51,6 +51,5 @@ Flux 2.10.0 ships image-reflector-controller 1.3.0, image-automation-controller 
 
 ## Flux's objects in Kubernetes' own roles (checked on 2027-01-01, operator 0.65.0, Flux 2.10.2)
 
-- **A FluxInstance makes `flux-edit-flux-system` and `flux-view-flux-system`.** The first adds writing every Flux kind to `edit` and `admin`, the second reading them to `view`, `edit` and `admin`. `spec.cluster` has no setting for it but `multitenant`. L (`flux-operator build instance`, and a kind cluster)
+- **A FluxInstance makes `flux-edit-flux-system` and `flux-view-flux-system`.** The first adds writing every Flux kind to `edit` and `admin`, the second reading them to `view`, `edit` and `admin`. `spec.cluster` has no setting for it: with `multitenant: true` the first still adds to both. L (`flux-operator build instance`, and a kind cluster)
 - **The chart's `rbac.createAggregation`** makes both `flux-operator-edit` and `flux-operator-view`, for ResourceSets and their input providers. `false` takes the reading from `view` too. L (`helm template`)
-- **helm-controller ignores a release's storage Secret that was changed by hand:** it upgrades the release from its chart and values, and applies nothing from the Secret. L (a kind cluster)

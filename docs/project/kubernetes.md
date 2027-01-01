@@ -125,10 +125,10 @@ subjects:
     name: "${OIDC_PREFIX}team-a"
 ```
 
-Both roles read Flux's objects and can't write them: Flux applies what they name with its own account, which is cluster-admin. Three things still lead out of the namespace:
+Both roles read Flux's objects and can't write them: Flux applies what they name with its own account, which is cluster-admin. Ways that still lead out of the namespace through Flux include:
 
 - **Flux's namespace or a component's.** In `flux-system`, `edit` is enough to act as Flux. In a component's namespace it is enough to act as that component. So give a team a namespace of its own, and never bind `edit` or `admin` with a ClusterRoleBinding.
-- **A HelmRelease in the team's namespace that reads `valuesFrom` a ConfigMap or Secret there.** The team can change those values, and many charts render any object from a value. Write the values in the HelmRelease itself, or set its `serviceAccountName` to an account that may do only what the chart needs.
+- **A Flux object in the team's namespace.** The team can change the ConfigMaps and Secrets it reads there, and Flux applies the result as cluster-admin. Keep Flux's objects out of the namespace, or give each a `serviceAccountName` whose rights the team may have: the team can use every right of that account.
 - **A right to write Flux's objects,** which you can give on purpose. **It gives the team the whole cluster:** nothing makes their objects name a `serviceAccountName`, and without one Flux applies them as cluster-admin. Add a RoleBinding like the one above for each role they need:
 
   | ClusterRole             | Writes                                                                    |

@@ -24,7 +24,6 @@ setup_file() {
   cluster=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)/kubernetes/cluster/flux-system
   cd "$BATS_FILE_TMPDIR" || return
   export HELM_CACHE_HOME=$PWD/helm HELM_CONFIG_HOME=$PWD/helm HELM_DATA_HOME=$PWD/helm
-  flux-operator build instance -f "$cluster/flux-instance.yaml" >instance.yaml || return
   # As helm-controller does: the chart with the release's values, then its postRenderers.
   flux-operator build rset -f "$cluster/flux-operator.yaml" | yq -o=json -I0 '.' >operator.json || return
   jq 'select(.kind == "HelmRelease") | .spec.values' operator.json >values.yaml || return
@@ -32,6 +31,8 @@ setup_file() {
     operator.json >kustomization.yaml || return
   url=$(jq -er 'select(.kind == "OCIRepository") | .spec.url' operator.json) || return
   version=$(jq -er 'select(.kind == "OCIRepository") | .spec.ref.semver' operator.json) || return
+  flux-operator build instance -f "$cluster/flux-instance.yaml" \
+    --distribution-artifact "oci://ghcr.io/controlplaneio-fluxcd/flux-operator-manifests:v$version" >instance.yaml || return
   helm template flux-operator "$url" --version "$version" --namespace flux-system --values values.yaml >chart.yaml || return
   kustomize build . >release.yaml || return
   yq -o=json -I0 'select(.kind == "ClusterRole")' instance.yaml release.yaml >roles.json
