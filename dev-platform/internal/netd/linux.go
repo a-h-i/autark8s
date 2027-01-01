@@ -90,10 +90,11 @@ func readSetting(path string) (string, error) {
 	return strings.TrimSpace(string(raw)), err
 }
 
-// SetDomainRouting also keeps systemd-resolved from asking the link for names by LLMNR and multicast DNS.
+// SetDomainRouting turns off LLMNR, multicast DNS, DNS over TLS and DNSSEC on the link: the resolver speaks plain DNS.
 func (l *Linux) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domain string) error {
 	for _, setting := range [][]string{
-		{"llmnr", link, "no"}, {"mdns", link, "no"}, {"default-route", link, "no"}, {"dns", link, resolver.String()}, {"domain", link, "~" + domain},
+		{"llmnr", link, "no"}, {"mdns", link, "no"}, {"dnsovertls", link, "no"}, {"dnssec", link, "no"},
+		{"default-route", link, "no"}, {"dns", link, resolver.String()}, {"domain", link, "~" + domain},
 	} {
 		if err := l.Run(ctx, "resolvectl", setting...); err != nil {
 			return fail(protocol.CodeUnsupported, "systemd-resolved does not take the names of %s: %v", link, err)
