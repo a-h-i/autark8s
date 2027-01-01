@@ -230,3 +230,24 @@ func TestPullWarnsOfAFaultItDoesNotUse(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
+
+func TestPullRefusesAnAddressOfACopiedHostFileBeforeSSHAndSops(t *testing.T) {
+	root, file := pullProject(t)
+	before := readFile(t, file)
+	write(t, filepath.Join(root, "topology/hosts/host-2.yaml"), before, 0o644)
+	bin := t.TempDir()
+	tooltest.WriteProgram(t, filepath.Join(bin, "sops"), "#!/bin/sh\ntouch "+filepath.Join(root, "decrypted")+"\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := runHost(t, "--project", root, "host", "pull", "host-1")
+	if err == nil || !strings.Contains(err.Error(), "topology/hosts/host-2.yaml: address 198.51.100.10 is also that of the host host-1") {
+		t.Errorf("got %v", err)
+	}
+	for _, marker := range []string{"asked", "decrypted"} {
+		if _, err := os.Stat(filepath.Join(root, marker)); !os.IsNotExist(err) {
+			t.Errorf("%s: %v", marker, err)
+		}
+	}
+	if now := readFile(t, file); now != before {
+		t.Errorf("the file changed:\n%s", now)
+	}
+}

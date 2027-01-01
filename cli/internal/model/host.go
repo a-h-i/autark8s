@@ -73,17 +73,24 @@ func (h *Host) ReadToReach(fields ...string) (topology.Host, error) {
 	}
 	var addresses []topology.Host
 	for _, name := range names {
-		other, err := h.project.Host(name)
+		rel := filepath.ToSlash(topology.HostFile("", name))
+		// Host refuses a file with a wrong name, whose address is still compared.
+		if _, err := h.project.Host(name); err != nil {
+			h.project.unused(rel, err)
+		}
+		raw, err := os.ReadFile(topology.HostFile(h.project.root, name))
 		if err != nil {
-			h.project.unused(filepath.ToSlash(topology.HostFile("", name)), err)
+			h.project.unused(rel, err)
 			continue
 		}
-		address, err := topology.ParseHostAddress(other.rel, other.now)
+		address, err := topology.ParseHostAddress(rel, raw)
 		if err != nil {
-			h.project.unused(other.rel, err)
+			h.project.unused(rel, err)
 			continue
 		}
-		addresses = append(addresses, address)
+		if address.Address != "" {
+			addresses = append(addresses, address)
+		}
 	}
 	return stated, errors.Join(h.project.sharedAddresses(addresses, []string{h.name})...)
 }

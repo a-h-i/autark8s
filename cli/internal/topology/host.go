@@ -63,6 +63,9 @@ type Volume struct {
 func ParseHostAddress(path string, raw []byte) (Host, error) {
 	host := Host{Name: strings.TrimSuffix(filepath.Base(path), ".yaml")}
 	document, err := yamledit.Parse(raw)
+	if err == nil && len(document.Docs()) > 1 {
+		err = errors.New("expected one YAML document")
+	}
 	if err == nil {
 		err = document.Docs()[0].Get("address").Decode(&host.Address)
 	}

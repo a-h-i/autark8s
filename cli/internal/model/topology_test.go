@@ -110,3 +110,35 @@ func TestAHostAboutToBeReachedIsRefusedForItsSharedAddressAlone(t *testing.T) {
 		}
 	}
 }
+
+// A copied host file keeps the name and the address of the host it was copied from.
+func TestACopiedHostFilesAddressIsComparedUnlessItCannotBeRead(t *testing.T) {
+	const refusal = "topology/hosts/b.yaml: address 192.0.2.1 is also that of the host a in topology/hosts/a.yaml"
+	const warning = "warning: this command does not use what is wrong in topology/hosts/b.yaml: run `autark8s check`"
+	for name, c := range map[string]struct{ other, warned, refused string }{
+		"a copy":                 {soundHost, "", refusal},
+		"a copy with a new name": {strings.Replace(soundHost, "name: a\n", "name: b\n", 1), "", refusal},
+		"two documents":          {soundHost + "---\nname: b\n", warning, ""},
+		"not YAML":               {"address: [192.0.2.1\n", warning, ""},
+		"an empty file":          {"", warning, ""},
+		"no address":             {"name: b\n", warning, ""},
+	} {
+		root := t.TempDir()
+		writeFile(t, root, "topology/hosts/a.yaml", soundHost)
+		writeFile(t, root, "topology/hosts/b.yaml", c.other)
+		p := Open(root)
+		h, err := p.Host("a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		warned, refused := "", ""
+		if _, err := h.ReadToReach("address"); err != nil {
+			refused = err.Error()
+		} else {
+			warned = p.Elsewhere()
+		}
+		if warned != c.warned || refused != c.refused {
+			t.Errorf("%s: warned %q and refused %q, want %q and %q", name, warned, refused, c.warned, c.refused)
+		}
+	}
+}

@@ -168,3 +168,19 @@ func TestUnlockWarnsOfAFaultItDoesNotUse(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
+
+func TestUnlockRefusesAnAddressOfACopiedHostFileBeforeSSHAndSops(t *testing.T) {
+	root, sshLog := unlockProject(t)
+	sopsLog := filepath.Join(filepath.Dir(sshLog), "sops.log")
+	tooltest.WriteProgram(t, filepath.Join(filepath.Dir(sshLog), "sops"), "#!/bin/sh\ntouch "+sopsLog+"\n")
+	write(t, filepath.Join(root, "topology/hosts/host-b.yaml"), readFile(t, filepath.Join(root, "topology/hosts/host-a.yaml")), 0o644)
+	_, err := runHost(t, "--project", root, "host", "unlock", "host-a")
+	if err == nil || !strings.Contains(err.Error(), "topology/hosts/host-b.yaml: address 192.0.2.7 is also that of the host host-a") {
+		t.Errorf("got %v", err)
+	}
+	for _, log := range []string{sshLog, sopsLog} {
+		if _, err := os.Stat(log); !os.IsNotExist(err) {
+			t.Errorf("%s: %v", filepath.Base(log), err)
+		}
+	}
+}
