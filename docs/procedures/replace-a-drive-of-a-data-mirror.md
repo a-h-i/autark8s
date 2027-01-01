@@ -17,15 +17,16 @@ Run the commands in a root shell on the host, except where a step says otherwise
 ```sh
 mdadm --detail /dev/md/<array>
 ls -l /dev/disk/by-id/<first id> /dev/disk/by-id/<second id>
-lsblk -d -o NAME,SIZE,LOG-SEC,SERIAL,MODEL
+lsblk -d -o NAME,SIZE,LOG-SEC,SERIAL,WWN,MODEL
 journalctl -k | grep -i -e md/raid -e "I/O error"
 ```
 
 - The table at the end of the first has a line for each drive. **The good drive's says `active sync` and its name,** such as `/dev/nvme1n1`.
-- `ls` shows which id that name belongs to, and `lsblk` its serial. An id that `ls` can't find is a drive that is gone; its serial is the last part of its id.
+- `ls` shows which id that name belongs to, and `lsblk` its serial. Keep the whole list of serials for step 4.
+- **An id that `ls` can't find** is a drive that is gone, when `lsblk` doesn't show it either. An id ends in the drive's serial, but one that starts with `wwn-` ends in its `WWN`. For such a drive, give the provider every serial in `lsblk`: the failed drive is the one that isn't among them.
 - **The failed drive** is `faulty` or `missing`, or is the id that isn't in the table. When both are `active sync`, it is the one with the errors.
 - **`spare rebuilding`:** the array is copying to that drive. Let it end.
-- **The drive is there but not in the table, and the kernel logged no error on it:** the array only lost it. [Add it back](../troubleshooting/host-storage.md#an-array-is-degraded) instead. The log starts at the last boot: after a reboot, errors from before it are gone, so replace the drive when the array loses it again.
+- **The drive is there but not in the table, and the kernel logged no error on it:** the array only lost it. [Add it back](../troubleshooting/host-storage.md#an-array-is-degraded) instead, unless `--re-add` was refused already. The log starts at the last boot: after a reboot, errors from before it are gone, so replace the drive when the array loses it again.
 
 Write down the id and the serial of both: `<bad id>` and `<good id>`.
 
@@ -80,8 +81,12 @@ lsblk -o NAME,SIZE,LOG-SEC,SERIAL,MODEL,TYPE,MOUNTPOINTS
 ```
 
 - The array still has the good drive, `active sync`.
-- **`<new id>` is the id with the new drive's serial,** in the form that the good drive's has in the host file. An NVMe drive has more ids, which start with `nvme-nvme.` or end in `_1`: don't take those.
-- It is at least as big as the good drive, with the same `LOG-SEC`. If not, ask the provider for another: `mdadm` refuses a smaller drive, but takes one with another `LOG-SEC`.
+- **The new drive is the only one that passes all of these.** When none does, or more than one, stop, and ask the provider for the new drive's serial.
+  - None of its ids is under `hardware.drives` in the host file, as last committed.
+  - Its serial isn't in step 1's list, unless the swap came before step 1.
+  - Its serial is the one the provider gave, if they gave one.
+- **`<new id>` is its id,** in the form that the good drive's has in the host file. An NVMe drive has more ids, which start with `nvme-nvme.` or end in `_1`: don't take those.
+- It is at least as big as the good drive, with the same `LOG-SEC`. If not, ask the provider for another: `mdadm` doesn't compare them with the good drive's.
 - **Nothing is below it in `lsblk`** on a blank drive. A used one may have partitions, and an array of its own that the host has started, such as `md127`. Nothing below it may have a mount point or be the host's.
 
 Only when `lsblk` shows an array below the new drive, stop that array:
@@ -101,7 +106,7 @@ wipefs -a /dev/disk/by-id/<new id>
 ```
 
 - It prints nothing for a blank drive, and a line for each signature it erased from a used one.
-- **`Device or resource busy`:** nothing was erased. The host uses that drive, so it is the wrong one, or something on it was started: go back to step 4.
+- **`probing initialization failed: Device or resource busy`:** it erased nothing. The host uses that drive, so it is the wrong one, or something on it was started: go back to step 4.
 
 ```sh
 mdadm /dev/md/<array> --add /dev/disk/by-id/<new id>
@@ -125,6 +130,6 @@ autark8s host configure <host>
 
 - The first writes the new drive into the `hardware` block.
 - The second is a dry run. Its storage plan has empty `actions`, `notes` and `refusals`: the host file and the drives agree. When it asks whether to apply, answer no: there is nothing to change.
-- **A note says that the array is degraded or recovering:** the copy hasn't ended. Nothing on the array changes meanwhile.
+- **A note says that the array is degraded or recovering:** look at `mdadm --detail /dev/md/<array>` on the host again. Wait only while it shows `spare rebuilding`. Otherwise a drive has failed: start again at step 1.
 
 Commit the host file in a pull request. The alert `ArrayDegraded` stops firing.

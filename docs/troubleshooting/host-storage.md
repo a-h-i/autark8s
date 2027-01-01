@@ -50,15 +50,18 @@ ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalc
 ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-part<n> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
 ```
 
-On a data mirror, the member is the whole other drive:
-
-```sh
-ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
-```
-
-- `mdadm: added` or `mdadm: re-added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS`, on BIOS and on UEFI.
+- `mdadm: added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS`, on BIOS and on UEFI.
 - **Don't reboot before `boot` and `esp` show `[UU]`.** GRUB and the firmware may read the member that isn't copied yet, and the host then stops at `grub rescue>`.
 - **`mdadm` can't add it, or the array loses it again:** treat the drive as failed.
+
+On a data mirror, the member is a whole drive. `<absent id>` is one of the two ids in the array's `drives` in the host file: the one whose drive `mdadm --detail /dev/md/<array>` doesn't show as `active sync`.
+
+```sh
+ssh root@<ip> 'mdadm /dev/md/<array> --re-add /dev/disk/by-id/<absent id> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
+```
+
+- `mdadm: re-added`, and then `[UU]`.
+- **`--re-add for <drive> to <array> is not possible`:** nothing was changed. Check the id. When it is the right one, the array can't take that drive back: [replace it](../procedures/replace-a-drive-of-a-data-mirror.md). Don't use `--add` instead: it overwrites the drive it is given, whichever that is.
 
 **Places that can't be read.** An array shows `[UU]` also when a drive has places it couldn't read or copy: it only lists them. On a mirrored system, `autark8s host prove mirror <host>` prints `WARNING: the array <array> lists places it can't read in <partition> on <drive>: <n>`, then still prints `PASS` and exits 0. Each line of `/sys/block/<array>/md/dev-<partition>/bad_blocks` is a first sector and a length; `<n>` is the number of such lines.
 
