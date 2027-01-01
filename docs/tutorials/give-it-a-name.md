@@ -76,7 +76,7 @@ certificates:
         # leave the other lines as they are
 ```
 
-Now put these settings into the cluster's files, and move its machines to the new network. The sync shows its plan and asks. The two things to destroy are again the tasks that write the machines' settings, and the disks stay. The cluster is away for a few minutes while the machines restart:
+Now put these settings into the cluster's files, and move its machines to the new network. The sync lists what it will do and asks first. Under `Machines` it restarts both machines, `RESTART`, to put them on the new network. Nothing there says `DELETE`: the disks stay. The cluster is away for a few minutes while the machines restart:
 
 ```sh
 autark8s cluster sync demo
