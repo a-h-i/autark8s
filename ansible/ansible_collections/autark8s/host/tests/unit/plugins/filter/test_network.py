@@ -376,6 +376,12 @@ def test_preflight_accepts_the_roles_own_bridge_and_port():
     assert network_preflight(healthy(*devices, connections=connections), declared(bridge()))["problems"] == []
 
 
+def test_preflight_accepts_a_device_that_networkmanager_made_for_the_roles_profile_and_left_down():
+    # As at a boot on the initramfs's profile with a saved profile that fits the card too.
+    o = healthy(dev("vlan4001", kind="vlan"), connections=[own("autark8s-vlan4001", type_="vlan")])
+    assert network_preflight(o, declared(bridge()))["problems"] == []
+
+
 def test_preflight_refuses_a_profile_on_a_device_ip_does_not_list():
     result = network_preflight(healthy(connections=[con("Stale", "eth9")]), declared())
     assert result["problems"] == ["the profile Stale is active on eth9, which ip doesn't list"]

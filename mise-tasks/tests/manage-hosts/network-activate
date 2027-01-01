@@ -397,13 +397,19 @@ saved_uuid() { inside /usr/bin/nmcli -g connection.uuid connection show uplink; 
   [[ "$output" == *"changed=0"* ]]
 }
 
-@test "a replaced card, and a run that was stopped once the saved profile had its MAC: the next run switches to it" {
+@test "a replaced card, and a run that was stopped once the saved profile had its MAC: after a reboot, the next run switches to it" {
+  play
+  passes
   new_card
   inside nmcli connection modify uplink ethernet.mac-address 00:00:5e:00:53:d1
+  # NetworkManager makes the VLAN port's device for the saved profile, and can't bring it up on the initramfs's.
+  inside sh -c 'nmcli connection down autark8s-vlan4000; ip link add link up0 name vlan4000 mtu 1400 type vlan id 4000' >/dev/null
+  [ -z "$(inside /usr/bin/nmcli -g GENERAL.CONNECTION device show vlan4000)" ]
   play
   passes
   [ "$(calls 'connection modify')" = 0 ]
   [ "$(uplink_profile)" = uplink ]
+  [ "$(devices)" = "$with_both_bridges" ]
 }
 
 @test "an uplink that runs on its saved profile, which names another MAC, gets the host file's" {

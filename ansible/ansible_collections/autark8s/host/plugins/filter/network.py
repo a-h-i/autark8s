@@ -219,6 +219,7 @@ def network_preflight(observed, declared):
             f"a NetworkManager checkpoint exists ({', '.join(observed['checkpoints'])}): a failed run's rollback may be pending; "
             "wait for it to finish, then run again"
         )
+    loaded = {c["filename"] for c in observed["connections"]}
     targets = []
     for b in declared["bridges"]:
         targets += [n for n in (b["name"], b["port"]) if n]
@@ -229,7 +230,9 @@ def network_preflight(observed, declared):
             problems.append(f"the interface name {name} is the uplink's")
         if name in devices:
             holders = [c["name"] for c in _active_on(observed, name)]
-            if holders != [PREFIX + name]:
+            # NetworkManager makes the device of a loaded profile also when it can't bring the profile up.
+            made_for_own = not holders and _profile_file(declared, PREFIX + name) in loaded
+            if holders != [PREFIX + name] and not made_for_own:
                 problems.append(
                     f"{name} exists and is held by {', '.join(holders) or 'no profile'}, not by the profile {PREFIX}{name}"
                 )
