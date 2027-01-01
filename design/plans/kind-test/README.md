@@ -5,6 +5,7 @@ Status: approved 2026-12-31. Progress is in [#2216](https://github.com/a-h-i/aut
 | File                                                                                                 | Holds                              |
 | ---------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | [iterations/1-cert-manager-and-mimir-scenarios.md](iterations/1-cert-manager-and-mimir-scenarios.md) | What the first iteration must show |
+| [iterations/2-loki-scenarios.md](iterations/2-loki-scenarios.md)                                     | What Loki's test must show         |
 
 ## How it works
 
