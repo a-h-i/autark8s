@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -140,5 +141,41 @@ func TestARequestWithADescriptorIsSentThoughTheDaemonClosesOnceItHasReadIt(t *te
 			_, _ = conn.Read(make([]byte, 1))
 		}
 		_ = conn.Close()
+	}
+}
+
+func TestARemovalNamedDotDotNeverRemovesTheNamespace(t *testing.T) {
+	path := socketPath(t)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var removed atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /v1/namespaces/{name}", func(http.ResponseWriter, *http.Request) { removed.Add(1) })
+	mux.HandleFunc("DELETE /v1/namespaces/{namespace}/{kind}/{name}", func(http.ResponseWriter, *http.Request) {})
+	server := &http.Server{Handler: mux}
+	go func() { _ = server.Serve(listener) }()
+	defer server.Close()
+
+	ctx := context.Background()
+	c := NewEngineClient(path)
+	removals := map[string]func() error{
+		"record":     func() error { _, err := c.RemoveRecord(ctx, "dev", ".."); return err },
+		"zone":       func() error { _, err := c.RemoveZone(ctx, "dev", ".."); return err },
+		"repository": func() error { _, err := c.RemoveRepository(ctx, "dev", ".."); return err },
+		"git key":    func() error { _, err := c.RemoveGitKey(ctx, "dev", ".."); return err },
+		"bucket":     func() error { _, err := c.RemoveBucket(ctx, "dev", ".."); return err },
+		"user":       func() error { _, err := c.RemoveUser(ctx, "dev", ".."); return err },
+		"service":    func() error { return c.RemoveService(ctx, "dev", "..") },
+	}
+	for what, remove := range removals {
+		err := remove()
+		if removed.Swap(0) != 0 {
+			t.Errorf("%s: removing \"..\" removed the namespace", what)
+		}
+		if err == nil || !strings.Contains(err.Error(), "HTTP 307") {
+			t.Errorf("%s: got %v, want the redirect as the failure", what, err)
+		}
 	}
 }
