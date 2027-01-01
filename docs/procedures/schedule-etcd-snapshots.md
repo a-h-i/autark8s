@@ -4,7 +4,8 @@ Gives a cluster a job that takes an etcd snapshot, encrypts it and uploads it to
 
 - **Needs:**
   - a running cluster with a worker that has no taint: the job runs only there;
-  - a bucket outside the cluster's own hosts, at an `https` endpoint that takes path-style addresses (`<endpoint>/<bucket>`), and a key that may write to it and not delete. Whoever takes over the cluster has that key.
+  - a bucket outside the cluster's own hosts, at an `https` endpoint that takes path-style addresses (`<endpoint>/<bucket>`), and a key that may write to it and not delete. Whoever takes over the cluster has that key;
+  - a way of your own to list and read the bucket, such as the provider's console: a restore starts there.
 - **Leaves:** snapshots named `etcd/<cluster>-<time>.snap.zst.age` in the bucket, with the time in UTC, and the alert `EtcdSnapshotMissing`.
 
 **The alert reaches someone only if** the cluster sends its metrics to an ingest that has alerts set up ([Observability](../capabilities/observability.md)). Without that, nobody is told when the snapshots stop: look in the bucket yourself.
@@ -59,11 +60,14 @@ Run every command from the project's root.
 
    - Expected: `READY` is `True` a few minutes after the push.
 
-6. **Take the first snapshot now,** as in the next section, and look for it in the bucket. It shows that the bucket, its key and the way there work, before you count on them. Neither the job nor the alert shows that a snapshot can be restored, so download one now and then, keep its name, and check it as [the snapshot by hand](take-an-etcd-snapshot.md) is checked:
+6. **Take the first snapshot now,** as in the next section. Download it from the bucket, keep its name, and check it:
 
    ```sh
    autark8s cluster snapshot verify <cluster> <file>
    ```
+
+   - Expected: the snapshot is whole, and a Secret in it opens with the cluster's key.
+   - Neither the job nor the alert shows that a snapshot can be restored, so check one again now and then.
 
 ## Before risky work
 

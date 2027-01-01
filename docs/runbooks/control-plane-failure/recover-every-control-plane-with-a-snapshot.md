@@ -100,6 +100,8 @@ The recovery then goes as on the same host.
 - `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
+Expected too: `terraform_data.vms` updated in place.
+
 If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
 
 On another host, or after removing one, the plan differs as step 2 says. The apply takes two to five minutes. **If it fails, stop.** Before it asks, sync says that it could not read the Kubernetes version of any node of the cluster: that is expected here. It checks nothing, and makes the control planes on the file's version: if a Kubernetes upgrade was not finished, `kubernetes_version` must be the version it was going to, since a kubelet must not be newer than an API server, and an older API server may not read what a newer one wrote to the snapshot; finish the upgrade once the cluster is back.

@@ -43,7 +43,7 @@ Nothing in the cluster changes in this step.
 
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. A Talos ISO is not one. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
 
-4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints, in [the bucket in `etcd.backups`](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) and wherever you or another admin keep copies. `autark8s cluster snapshot verify` said of each one you found that it is `not whole`, or that the cluster's key `opens none of its Secrets`. [Any other error](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) doesn't make a snapshot useless.
+4. **No snapshot is left to try.** You looked in the project's root, in the folder that `autark8s cluster runtime-folder <cluster>` prints, in [the bucket in `etcd.backups`](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) and wherever you or another admin keep copies. `autark8s cluster snapshot verify` said of each one you found that it is `not whole`, or that the cluster's key `opens none of its Secrets`. [Any other error](../../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot) doesn't make a snapshot useless.
 
    Otherwise:
    - **If one passes `verify` and nobody has tried it,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
@@ -61,7 +61,7 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
 
 - Expected: `db`, and its size is not 0.
 
-Copy it to a private place of your own, never the repository: its Secrets are encrypted, but everything else in it can be read.
+Copy it to a private place of your own, off this machine and the cluster's hosts, never the repository: its Secrets are encrypted, but everything else in it can be read.
 
 ## 3. Wipe etcd's data
 

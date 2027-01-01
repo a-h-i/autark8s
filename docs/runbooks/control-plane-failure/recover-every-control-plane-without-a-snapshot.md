@@ -47,6 +47,8 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 - `talos_cluster.this` is neither created nor replaced: that would start an etcd that step 3 then starts again.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
+Expected too: `terraform_data.vms` updated in place.
+
 If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
 
 **After [removing a host that is gone for good](../remove-a-host-that-is-gone-for-good.md)** this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
