@@ -59,6 +59,22 @@ func TestClusterDNSAddWithSeveralProviders(t *testing.T) {
 	}
 }
 
+func TestClusterDNSAddAsksOnlyWhatTheZoneNeeds(t *testing.T) {
+	t.Run("a zone the project states", func(t *testing.T) {
+		p := newWriterProject(t)
+		p.hasWriterByHand(t)
+		p.statesIdentity(t)
+		p.atTerminal(t, []string{"y"}, []string{"example.com is already in autark8s.yaml", "dns.writers.main is " + writerIdentity + "; sync grants it example.com"}, "ci", "example.com")
+	})
+	t.Run("a new zone whose provider's driver can't make zones", func(t *testing.T) {
+		p := newWriterProject(t)
+		p.write(t, "autark8s.yaml", strings.ReplaceAll(p.read(t, "autark8s.yaml"), ", parent: example.com", ""))
+		dnstest.Capabilities(t, "fake", "")
+		p.hasWriterByHand(t)
+		p.atTerminal(t, []string{"y", "y"}, []string{"would add dns.zones.apps.example.org (provider: main)"}, "ci", "apps.example.org")
+	})
+}
+
 // credentialsFile is a file of the adopter's own, outside the project.
 func (p writerProject) credentialsFile(t *testing.T) string {
 	t.Helper()
