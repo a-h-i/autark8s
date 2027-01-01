@@ -32,4 +32,4 @@ Every pin names the same release. `autark8s update` moves them all together, one
 ## Where to go next
 
 - [The quickstart](../quickstart.md): a first project and cluster.
-- [kubernetes.md](../project/kubernetes.md#how-the-platform-and-your-files-meet): how the artifact and your files meet in a cluster.
+- [The Kubernetes folder](../project/kubernetes.md#how-the-platform-and-your-files-meet): how the artifact and your files meet in a cluster.
