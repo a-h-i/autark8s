@@ -35,7 +35,7 @@ start() {
   {
     printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\n'
     printf 'networking: { disableDefaultCNI: true, kubeProxyMode: none, podSubnet: 10.200.0.0/16 }\n'
-    # One node holds every pod of a component: its images are pulled side by side.
+    # One node holds nearly every pod: its images are pulled side by side.
     printf 'kubeadmConfigPatches:\n  - "kind: KubeletConfiguration\\nserializeImagePulls: false%s"\n' "${kubelet_settings:-}"
     printf 'nodes:\n  - role: control-plane\n'
     if ${worker:-false}; then printf '  - role: worker\n'; fi

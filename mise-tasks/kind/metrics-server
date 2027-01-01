@@ -54,12 +54,16 @@ eventually 120 "kubectl top answers for each node and a pod" top_answers
 
 issued() { kubectl -n metrics-server get secret metrics-server -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256; }
 replicas() { kubectl -n metrics-server get pods -o jsonpath='{range .items[*]}{.metadata.name}{" restarts "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'; }
-a_new_one_is_issued() { [[ $(issued) != "$first" ]]; }
+a_new_one_is_issued() {
+  local now
+  now=$(issued) && [[ $now != "$first" ]]
+}
 # Each replica answers on its node's address.
 each_replica_serves_the_new_one() {
-  local address serves expected
+  local address addresses serves expected
   expected=$(issued) || return 1
-  for address in $(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'); do
+  addresses=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}') || return 1
+  for address in $addresses; do
     serves=$(openssl s_client -connect "$address:4443" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256) || return 1
     echo "$address serves $serves, cert-manager issued $expected"
     [[ $serves == "$expected" ]] || return 1
