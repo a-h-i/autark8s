@@ -490,7 +490,8 @@ def test_saved_cards_are_the_ethernet_profiles_that_outlive_a_reboot():
 @pytest.mark.parametrize("mac", ["", UPLINK_MAC.upper()])
 def test_switch_leaves_an_uplink_on_a_saved_profile_that_fits_its_card(mac):
     # A second saved profile with the address is no reason to stop a host that runs as it should.
-    assert switch(on_saved(), saved(mac=mac), saved("second"))["needed"] is False
+    got = switch(on_saved(), saved(mac=mac), saved("second"))
+    assert (got["needed"], got["problems"]) == (False, [])
 
 
 @pytest.mark.parametrize(

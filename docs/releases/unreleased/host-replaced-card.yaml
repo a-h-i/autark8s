@@ -1,0 +1,11 @@
+component: Changed
+kind: host
+body: |-
+  An encrypted host whose uplink's network card was replaced now comes back without shell pasted into it. Boot it with `rd.bootif=0`, then run `autark8s host unlock`, `autark8s host pull` and `autark8s host configure --apply`. The run puts the new card's MAC in the host's network profile and switches to it. If the host can't be reached on that profile, it goes back to the network it had ([the steps](https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-boot-and-unlock.md#after-a-replaced-card)).
+
+  A host gets this at its next `autark8s host configure`. One that wasn't configured before its card died needs one more command, which is on the same page.
+custom:
+  Title: |-
+    A host with a replaced network card is repaired by `host pull` and `host configure`.
+  Action: |-
+    run `autark8s host configure <host> --apply` on each encrypted host.
