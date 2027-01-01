@@ -129,7 +129,7 @@ It also judges, without a break of its own: the join (two voting members at one 
 
 With the old control plane reset and still in the topology, it reads sync's dry run, and fails unless the plan starts the VM again, as the runbook warns. It applies nothing.
 
-The etcd snapshot stays in the run's runtime folder and goes with it, unless `--keep`.
+The etcd snapshot stays in the run's copy of the project and goes with it, unless `--keep`.
 
 ### The `move3` stage
 
