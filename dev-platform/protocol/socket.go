@@ -66,7 +66,12 @@ func dialing(path string, file *os.File) socket {
 		},
 		DisableKeepAlives: true,
 	}
-	return socket{path: path, http: &http.Client{Transport: transport}}
+	return socket{path: path, http: &http.Client{Transport: transport, CheckRedirect: answerAsItIs}}
+}
+
+// answerAsItIs keeps the client from following a redirect, so a request only ever reaches the path it was sent to.
+func answerAsItIs(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 // passingConn sends a file's descriptor with the first bytes written.
