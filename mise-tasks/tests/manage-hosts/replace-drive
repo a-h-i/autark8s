@@ -346,6 +346,16 @@ filled() {
   untouched
 }
 
+@test "variables edited while a crash is waited for stop --new before any write" {
+  new_drive
+  echo resync >"$host/sys/block/md127/md/sync_action"
+  echo "echo idle >sys/block/md127/md/sync_action; echo 'mine: 1' >>'$fx/ansible/inventory/host_vars/m.yml'" >"$host/before-3"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "The server still compares its two drives" "ansible/inventory/host_vars/m.yml changed" "nothing was changed: run this again"
+  untouched
+}
+
 @test "a host file edited once the drive is being filled does not stop the filling" {
   new_drive
   echo "echo 'broken: [' >>'$fx/topology/hosts/m.yaml'" >"$host/before-3"
@@ -377,7 +387,7 @@ filled() {
   [ "$status" -ne 0 ]
   says "proc/swaps" "Done before that: stop the volume dm-9"
   [ "$(cat "$host/calls")" = "dmsetup dm-9 -> vdc" ]
-  [[ $output != *"othing was changed"* ]]
+  [[ $output != *"othing was changed"* && $output != *"The run was cut off"* ]]
 }
 
 @test "scenario 9: a later round that is refused does not say that nothing was changed" {
@@ -402,6 +412,19 @@ filled() {
   filled 11
   grep -q grub2-install "$host/calls"
   says "may be rebooted"
+}
+
+@test "a boot loader that stays different is written once, however many rounds the copies take" {
+  new_drive
+  echo 'printf other | dd of=dev/vdc1 bs=1 seek=512 conv=notrunc status=none' >"$host/after-grub2-install"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  says "Being copied: md126 (/boot) 25%" "Being copied: md127 (/) 25%"
+  [ "$(grep -c grub2-install "$host/calls")" -eq 1 ] || {
+    cat "$host/calls"; return 1
+  }
 }
 
 @test "scenario 5 and 9: what changes before the last reading is said to be left, and not that the server may be rebooted" {
