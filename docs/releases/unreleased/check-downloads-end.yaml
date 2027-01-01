@@ -1,0 +1,10 @@
+component: Changed
+kind: cli
+body: |-
+  Before, a server that accepted the connection and then said nothing could hold up `autark8s check` for ever. Each download now has a limit: 45 seconds for GitHub's API, 1 minute for the release's signature, 2 minutes for its files, and 60 seconds in which nothing arrives for schemas, OpenTofu modules and providers. A slow download that keeps moving is left to finish.
+
+  A check whose schemas, modules or providers do not arrive is `NOT RUN`, where it was a `FAIL`, and the command still fails. This holds too for a check of your own that calls `kubeconform_manifests`. A short fault of GitHub's API or of the modules' registry is tried again, up to three times.
+  `autark8s cluster bootstrap`, `update` and `repo host-keys` ask GitHub's API in the same way. `autark8s check --help` names the checks that need the network.
+custom:
+  Title: |-
+    Every download of `autark8s check` ends by a limit, and a message says what did not arrive.

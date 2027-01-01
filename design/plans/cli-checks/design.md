@@ -38,6 +38,9 @@ Four of the six already retry, so we add a retry only to the two that do not. Wh
 - **Modules are fetched by `tofu get`, before `tofu init`.** It fetches nothing else, so our retry never repeats the providers' own.
 - **60 s without a byte, not a limit on the whole download:** a provider archive on a slow line goes on as long as it moves. One function in `lib.sh` watches the folder the tool writes to, which is its own, and serves `kubeconform` and `tofu`.
 - **Never retried:** a bad signature or checksum.
+- **The CLI stops a `cosign` that still runs 5 s after its `--timeout`,** as an outage: the flag does not cover Sigstore.
+- **A check that gave up on a download starts no further one.** What it found before stays a `FAIL`. Two clusters share a release that could not be fetched, never one that was, and only when the address, the tag, the digest, `insecure` and `verify` are the same.
+- **`cosign` and `flux` are killed 5 s after a SIGTERM that they ignore.** `helm`, `kubectl` and `sops`, which the same code runs, are not.
 - **The help and the docs say** which hosts a run needs, what is cached, that modules are not, and which checks need no network. [git-hooks-and-ci.md](../../../docs/project/git-hooks-and-ci.md) has most of it, without the modules.
 
 ## Iterations

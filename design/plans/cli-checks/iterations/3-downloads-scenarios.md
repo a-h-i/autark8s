@@ -1,6 +1,6 @@
 # Iteration 3: the downloads, scenarios
 
-Status: draft
+Status: approved 2027-01-01, with the three proposals below
 
 ```text
 Scenario: a release that does not arrive holds up only the checks that read it
