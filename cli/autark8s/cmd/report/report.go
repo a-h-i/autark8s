@@ -7,14 +7,18 @@ package report
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
+	"text/tabwriter"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
@@ -103,4 +107,29 @@ func Secrets(w io.Writer, s project.SecretsSync) error {
 		fmt.Fprintln(w, "next: run `autark8s secret sync` as an admin who can decrypt them: it re-encrypts what is left")
 	}
 	return fmt.Errorf("could not re-encrypt %d file(s)", len(s.Failed))
+}
+
+// Table prints the rows under the header in aligned columns; a cell that could act on a terminal is quoted, and an empty one is "-".
+func Table(w io.Writer, header []string, rows [][]string) {
+	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, row := range append([][]string{header}, rows...) {
+		cells := make([]string, len(row))
+		for i, cell := range row {
+			cells[i] = "-"
+			if cell != "" {
+				cells[i] = topology.Printable(cell)
+			}
+		}
+		fmt.Fprintln(t, strings.Join(cells, "\t"))
+	}
+	_ = t.Flush()
+}
+
+// Broken prints why clusters were left out of a list, and then fails, if any were.
+func Broken(w io.Writer, broken []error) error {
+	if len(broken) == 0 {
+		return nil
+	}
+	fmt.Fprintf(w, "\nBroken clusters:\n%v\n", errors.Join(broken...))
+	return errors.New("the list leaves out the broken clusters above")
 }

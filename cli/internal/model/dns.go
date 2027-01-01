@@ -153,10 +153,8 @@ func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
 			uses = append(uses, fmt.Sprintf("%s names it in dns.app_zones: `autark8s cluster dns remove %s %s`", shown, shown, zone))
 		}
 	}
-	for _, child := range slices.Sorted(maps.Keys(dns.Zones)) {
-		if dns.Zones[child].Parent == zone {
-			uses = append(uses, fmt.Sprintf("%s has it as its parent: `autark8s dns zone remove %s`", child, child))
-		}
+	for _, child := range childZones(dns, zone) {
+		uses = append(uses, fmt.Sprintf("%s has it as its parent: `autark8s dns zone remove %s`", child, child))
 	}
 	if dns.Infra.Parent == zone {
 		uses = append(uses, fmt.Sprintf("dns.infra.parent names it: if `cluster sync` should no longer manage that delegation, take the line dns.infra.parent out of %s; "+
