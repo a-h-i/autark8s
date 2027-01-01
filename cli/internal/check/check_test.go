@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -171,6 +172,21 @@ func TestTheTemporaryFolderIsNotReadAsAPattern(t *testing.T) {
 	results := drain(p.start(t, t.Context(), map[string]string{"ours": `built=$(cluster_build "$(cluster_tree ci)/kubernetes/ci" 2>/dev/null) || return 0`}))
 	if want := []Result{{Name: "ours", Verdict: NotRun, Missing: []string{"kubernetes/ci does not build: Error: no space left"}}}; !reflect.DeepEqual(results, want) {
 		t.Errorf("results %+v, want %+v", results, want)
+	}
+}
+
+func TestAProviderCanOpenItsSocketInTheTemporaryFolderOfACheckOnAMac(t *testing.T) {
+	const macTemp, socket, longest = "/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T", "plugin4294967295", 103
+	p := newProject(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	results := drain(p.start(t, t.Context(), map[string]string{"ours": `echo "$TMPDIR"; return 1`}))
+	if len(results) != 1 || !strings.HasPrefix(results[0].Output, tmp+"/") {
+		t.Fatalf("results %+v, want one, with a folder in %s", results, tmp)
+	}
+	inTemp := regexp.MustCompile(`\d{4,}`).ReplaceAllString(strings.TrimPrefix(results[0].Output, tmp), "4294967295")
+	if path := filepath.Join(macTemp, inTemp, socket); len(path) > longest {
+		t.Errorf("a provider's socket would be %s, %d bytes, and macOS allows %d", path, len(path), longest)
 	}
 }
 
