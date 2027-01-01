@@ -1,0 +1,9 @@
+component: Breaking
+kind: host
+body: |-
+  `host add` and generated inventory refuse physical hosts named exactly `all`, `ungrouped`, `hosts` or `localhost`, even outside the play's limit. The first three are Ansible groups. Ansible uses `localhost` for the workstation. A host named `ungrouped` can lose its `ansible_host` to the group, so SSH can reach the wrong machine by resolving `ungrouped`. VM names are unaffected.
+custom:
+  Title: |-
+    `ungrouped` is now a reserved host name.
+  Action: |-
+    If the host runs VMs, first check which OpenTofu resources are keyed by host name in state. Applying a rename can destroy and recreate VMs. Change `name` in `topology/hosts/<host>.yaml`, rename the file to match and update all references. Rename the existing `ansible/inventory/host_vars/<host>.sops.yaml` to match, keeping its encrypted contents. Check the OpenTofu plan before applying changes.
