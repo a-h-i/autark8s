@@ -88,7 +88,7 @@ The proof reads structure. It doesn't show that the firmware will start the good
 
 **It is refused while something on it is in use:** mounted, swapped to or held open. The kernel's stack in sysfs, from the drive and its partitions upwards, shows what is on it. Mounts come from `/proc/self/mountinfo`, swaps from `/proc/swaps`, and the open count of each mapping from `dmsetup`. A holder of a kind that the command doesn't know counts as in use.
 
-- **The run without `--apply` lists what will be erased:** each partition with its size and signatures, and each array and volume that runs on it. This is information. It adds that content without a signature can't be shown.
+- **The dry run (which runs before `--apply` too) lists what will be erased:** each partition with its size and signatures, and each array and volume that runs on it. This is information. It adds that content without a signature can't be shown.
 - **A program that has the bare drive or a partition open without a mount isn't seen,** and the drive is erased. Shown in a VM. The platform's VMs are on LVM volumes, which are seen. A look through `/proc` could refuse a good drive that a monitoring tool holds open.
 - **Running isn't in use.** Arrays and volume groups can come up from a used drive by themselves. Those are stopped, and erased.
 - **What an earlier run did is set aside.** On a drive with the computed table, a partition that is in the same array as its partner on the good drive is this command's work, copied or not. That partition and everything on its array are never erased.
@@ -147,7 +147,7 @@ md copies past a place that the good drive can't read, notes it in the `bad_bloc
 - **It passes over a volume group's PVs and an array on the other drive.** For `--new`, the CLI passes the host file's other drive (`other`, the old id until the host file is edited). A used drive's group can have started in place of the host's own, and would fail the proof that has to pass before that group is erased. In any `--degraded` run (including `stays` and `fill`), `pvs --devices` scans only holders of the remaining drive, so a duplicate volume group on any other drive is excluded while the host's own stays checked. In `fill` mode, an array with no member on the drive that stays is skipped too, so a used drive's array doesn't fail the proof before it is erased (or once the host file names the new drive). `--old` still fails on an array that has no member on the good drive: there it would be the last copy. Shown in a VM.
 - **It never reads the drive that goes.** When a drive is named to be skipped, the remote script skips reading its holders, boot code, BIOS boot partition, and core image, and limits `pvs` to `--devices` on the remaining drives.
 - **A core image counts only when all of it was read,** at exactly the length its first sector declares: `core_image` reads the declared sectors once with `dd` piped to `sha256sum`, records both the digest and byte count, and `prove_bios_boot` requires `core_bytes` to equal `core_sectors * 512`.
-- **A limit on the whole answer, held on the operator's machine.** A background timer kills the SSH process after `MIRROR_LIMIT` seconds (default 180) and exits 3 in `stays` or `fill` mode (1 otherwise). A read that a failing drive never answers can't be stopped on the host. The next run finds the lock held, and says so.
+- **A limit on the whole answer, held on the operator's machine.** A background timer kills the SSH process after `MIRROR_LIMIT` seconds (default 180) and exits 3 in `stays` or `fill` mode (1 otherwise). A read that a failing drive never answers can't be stopped on the host. In `host replace-drive` (not `host prove mirror`), a hung write leaves `/run/autark8s-replace-drive.lock` held, and the next run says so.
 
 ## The layouts
 
@@ -161,7 +161,7 @@ A host of our own install has [the boot loaders of BIOS and UEFI](README.md#the-
 
 ## With a bitmap and without
 
-A write-intent bitmap tells md after an unclean shutdown which parts of an array may differ, so that it copies those alone. A new install's root has one, `installimage` gave one to every array, and a root that our own install made up to 2026-12-29 has none and isn't given one.
+A write-intent bitmap tells md after an unclean shutdown which parts of an array may differ, so that it copies those alone. A new install's root has one, `installimage` gave one to every array, and a root that our own install made with v0.2 or earlier has none and isn't given one.
 
 - **No step depends on it,** and a new drive is copied in full either way.
 - **Only the wait for a resync differs,** before `--old` and on a rerun of `--new`. With a bitmap it is short. Without one it is the whole root: for 40 GiB about five minutes at 150 MB/s (reckoned, not measured).
@@ -181,10 +181,10 @@ A write-intent bitmap tells md after an unclean shutdown which parts of an array
 - **The tasks, with stub tools that record each call.** The test follows every target, through its links and partitions, to the drive it is on in that reading. A drive that wasn't named may be read, and is written by nothing but md. Between the yes and a write the link moves to another drive that would pass every check, a read fails, a partition is mounted or a second run comes, and each time the run stops.
 - **Used drives, in a VM without a devices file,** laid out as `installimage` does: an old array, an old group started in place of the host's own, and an opened LUKS volume are erased while the host's own group stays whole. A mounted partition is refused.
 - **Places that can't be read, in a VM:** the good drive's member on a device that gives errors.
-- **One swap on BIOS and one on UEFI in a VM,** in the mirror jobs of `install-vm` if they fit:
-  - The VM is killed between two steps and during one, and the same command finishes: in the middle of erasing, after GRUB and before the first member, and during the first copy with `/boot` mounted.
-  - With the VM off, the good drive is compared with its copy from before, by its own sectors and not the image file's bytes: outside the arrays nothing differs.
-  - The host then starts from each drive alone, on copies, with its known data.
+- **One swap on BIOS and one on UEFI in a VM,** in `install-vm.yaml` (`bios-mirror` and `wipe`):
+  - Power is cut once while the root is copied, and the same command finishes; a second check waits for a root copy with a write error noted.
+  - The good drive is checked with `sfdisk --dump` and the sha256 of its first MiB: outside the arrays nothing differs.
+  - The host then starts from each drive alone, on qcow2 copies, in both firmware modes.
 - **What no test shows:** real firmware, a drive that answers slowly, and hours of rebuilding.
 
 ## What an operator sees
