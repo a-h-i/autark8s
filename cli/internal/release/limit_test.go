@@ -16,6 +16,7 @@ import (
 )
 
 func TestARequestOverGitHubsLimitSaysWhenToTryAgainAndHowToRaiseIt(t *testing.T) {
+	release.ShortenLimits(t, time.Second, 2*time.Second)
 	reset := time.Date(2026, time.December, 24, 12, 34, 1, 0, time.Local)
 	const at = "try again after 12:35"
 	for name, c := range map[string]struct{ remaining, token, want string }{

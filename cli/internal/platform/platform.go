@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -57,10 +58,14 @@ type source struct {
 	} `yaml:"spec"`
 }
 
+// Unreached holds why a release could not be fetched, by the key of its source, so that the next cluster with the same
+// source is told so and does not wait again.
+type Unreached map[string]error
+
 // Compose lays out in the new folder dir the tree Flux builds the cluster from: the project's kubernetes/ folder, with the
 // platform's files as kubernetes/autark8s/.
-func Compose(ctx context.Context, env tool.Env, github release.GitHub, cluster, dir string) error {
-	files, err := Dir(ctx, env, github, cluster)
+func Compose(ctx context.Context, env tool.Env, github release.GitHub, unreached Unreached, cluster, dir string) error {
+	files, err := Dir(ctx, env, github, unreached, cluster)
 	if err != nil {
 		return err
 	}
@@ -72,7 +77,7 @@ func Compose(ctx context.Context, env tool.Env, github release.GitHub, cluster, 
 
 // Dir is the folder that holds the platform's Kubernetes files for the cluster: the one FolderVar names, or the release the
 // cluster's entry file pins by digest, verified when the file has a verify block and pulled once into the user's cache.
-func Dir(ctx context.Context, env tool.Env, github release.GitHub, cluster string) (string, error) {
+func Dir(ctx context.Context, env tool.Env, github release.GitHub, unreached Unreached, cluster string) (string, error) {
 	if folder := env.Get(FolderVar); folder != "" {
 		if info, err := os.Stat(filepath.Join(folder, "cluster")); err != nil || !info.IsDir() {
 			return "", fmt.Errorf("%s (%s) is not the platform's kubernetes folder: it has no cluster/", FolderVar, folder)
@@ -106,10 +111,25 @@ func Dir(ctx context.Context, env tool.Env, github release.GitHub, cluster strin
 	if _, err := os.Stat(cache); err == nil {
 		return cache, nil
 	}
-	if err := s.verify(ctx, env, github); err != nil {
+	err = unreached[key]
+	if err == nil {
+		err = s.fetch(ctx, env, github, cache)
+	}
+	if err != nil {
+		if _, silent := errors.AsType[release.Unreachable](err); silent {
+			unreached[key] = err
+		}
 		return "", fmt.Errorf("%s: %w", rel, err)
 	}
-	return cache, s.pull(ctx, env, cache)
+	return cache, nil
+}
+
+// fetch puts the release in cache once it is verified.
+func (s source) fetch(ctx context.Context, env tool.Env, github release.GitHub, cache string) error {
+	if err := s.verify(ctx, env, github); err != nil {
+		return err
+	}
+	return s.pull(ctx, env, cache)
 }
 
 func readSource(file string) (source, error) {
@@ -191,6 +211,25 @@ func outage(tool string, err error) error {
 	return release.Unreachable{Err: errors.New(tool + ": " + final[1])}
 }
 
+const (
+	signatureLimit = time.Minute
+	pullLimit      = 2 * time.Minute
+)
+
+// overrun is how long cosign may go on after its --timeout, which does not cover the keys that it asks Sigstore for.
+var overrun = 5 * time.Second
+
+// cosign runs cosign within limit; one that goes on is stopped, and is an outage.
+func cosign(ctx context.Context, env tool.Env, limit time.Duration, args ...string) error {
+	limited, cancel := context.WithTimeout(ctx, limit+overrun)
+	defer cancel()
+	_, err := env.Fetch(limited, "cosign", args...)
+	if err != nil && ctx.Err() == nil && limited.Err() != nil {
+		return release.Unreachable{Err: fmt.Errorf("cosign did not end in %s: the registry or Sigstore does not answer", limit)}
+	}
+	return err
+}
+
 // verify checks the release with cosign against the identities of the verify block; without a block it checks nothing. A
 // release on ghcr.io must also be signed by the workflow run on its tag, at that tag's commit on main or its line's release branch.
 func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub) error {
@@ -221,8 +260,8 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 	var refused error
 	problem := "has no valid signature from the identities of its verify block"
 	for _, id := range v.Identities {
-		args := append([]string{"verify", "--certificate-oidc-issuer-regexp", id.Issuer, "--certificate-identity-regexp", id.Subject}, bound...)
-		if _, refused = env.Output(ctx, nil, "cosign", append(args, s.ref())...); refused == nil {
+		args := append([]string{"verify", "--timeout", signatureLimit.String(), "--certificate-oidc-issuer-regexp", id.Issuer, "--certificate-identity-regexp", id.Subject}, bound...)
+		if refused = cosign(ctx, env, signatureLimit, append(args, s.ref())...); refused == nil {
 			return nil
 		}
 		if ctx.Err() != nil {
@@ -233,7 +272,10 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 			continue
 		}
 		if silent := outage("cosign", refused); silent != nil {
-			return fmt.Errorf("%s could not be verified: %w", s.ref(), silent)
+			refused = silent
+		}
+		if _, silent := errors.AsType[release.Unreachable](refused); silent {
+			return fmt.Errorf("%s could not be verified: %w", s.ref(), refused)
 		}
 		problem = "could not be verified"
 	}
@@ -251,11 +293,11 @@ func (s source) pull(ctx context.Context, env tool.Env, cache string) error {
 	}
 	defer os.RemoveAll(tmp)
 	address := s.Spec.URL + "@" + s.Spec.Ref.Digest
-	args := []string{"pull", "artifact", address, "--output", tmp}
+	args := []string{"pull", "artifact", address, "--timeout", pullLimit.String(), "--output", tmp}
 	if s.Spec.Insecure {
 		args = append(args, "--insecure-registry")
 	}
-	if _, err := env.Output(ctx, nil, "flux", args...); err != nil {
+	if _, err := env.Fetch(ctx, "flux", args...); err != nil {
 		if silent := outage("flux", err); silent != nil {
 			err = silent
 		}

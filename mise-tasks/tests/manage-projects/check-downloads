@@ -1,0 +1,193 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The downloads that the checks of autark8s check make themselves"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "cli/internal/check/home/check.d/tofu-validate.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-check-downloads"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for kubeconform_manifests (cli/internal/check/home/lib/lib.sh) and check_tofu_validate, with a kubeconform and a
+# tofu that print what the real ones do (kubeconform 0.8.0 and OpenTofu 1.13.13). Each stub logs its runs in `ran`.
+
+setup() {
+  bats_require_minimum_version 1.5.0
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
+  cd "$BATS_TEST_TMPDIR" || return
+  source "$repo/cli/internal/check/home/lib/lib.sh"
+  source "$repo/cli/internal/check/home/check.d/tofu-validate.sh"
+  download_silence=2
+  mkdir bin tmp
+  export STATE=$BATS_TEST_TMPDIR REPO_ROOT=$BATS_TEST_TMPDIR TMPDIR=$BATS_TEST_TMPDIR/tmp
+  export CHECK_MISSED=$TMPDIR/.missed
+  : >"$CHECK_MISSED"
+  # CI names folders that its runs share.
+  unset KUBECONFORM_CACHE TF_PLUGIN_CACHE_DIR
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+# stub <tool>: a tool with the script on stdin.
+stub() {
+  {
+    printf '#!/usr/bin/env bash\necho "$*" >>"$STATE/ran"\n'
+    cat
+  } >"bin/$1"
+  chmod +x "bin/$1"
+}
+
+# no_waits: the retries wait no time, and note how long they would.
+no_waits() {
+  sleep() { [[ $1 != *.* ]] && command sleep "$1" || echo "$1" >>"$STATE/waits"; }
+}
+
+missed() { tr '\0' '\n' <"$CHECK_MISSED"; }
+runs() { grep -c -- "$1" ran; }
+validate() { kubeconform_manifests <<<$'apiVersion: v1\nkind: Namespace\nmetadata: { name: x }\n---\napiVersion: x.io/v1\nkind: X\nmetadata: { name: x }'; }
+
+kube_refused='stdin - Namespace x failed validation: failed downloading schema at https://raw.test/namespace.json: Get "https://raw.test/namespace.json": GET https://raw.test/namespace.json giving up after 3 attempt(s): dial tcp: connection refused'
+module_error=$'\nError: Failed to download module\n\n  on main.tf line 1:\n   1: module "x" {\n\nCould not download module "x" (main.tf:1) source code from\n"oci://ghcr.test/tofu?digest=sha256:aa": error downloading:'
+
+@test "a schema that does not arrive is recorded, and the check asks for no other" {
+  stub kubeconform <<<"echo '$kube_refused'; echo 'Summary: 1 resource found'; exit 1"
+  validate
+  validate
+  [ "$(runs strict)" -eq 1 ]
+  [ "$(missed)" = "schemas could not be fetched from raw.githubusercontent.com: https://raw.test/namespace.json: giving up after 3 attempt(s): dial tcp: connection refused. Check the network, or try again later." ]
+}
+
+@test "a fault in a manifest fails the check also when a schema does not arrive" {
+  stub kubeconform <<<"echo '$kube_refused'; echo 'stdin - Secret y is invalid: odd'; exit 1"
+  run validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Secret y is invalid: odd"* ]]
+}
+
+@test "a kind without a schema fails, and is no missing download" {
+  stub kubeconform <<<"echo 'stdin - X x failed validation: could not find schema for X'; exit 1"
+  run validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not find schema for X"* ]]
+  [ "$(missed)" = "" ]
+}
+
+@test "a schema that does not arrive fails where nothing keeps a record" {
+  stub kubeconform <<<"echo '$kube_refused'; exit 1"
+  unset CHECK_MISSED
+  run validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"schemas could not be fetched"* ]]
+}
+
+@test "a download that brings nothing is stopped, also when the tool ignores SIGTERM" {
+  stub kubeconform <<<$'trap "" TERM\necho $$ >"$STATE/pid"\nwhile :; do sleep 0.2; done'
+  validate
+  [ "$(missed)" = "schemas could not be fetched from raw.githubusercontent.com: nothing arrived for 2 seconds. Check the network, or try again later." ]
+  run ! kill -0 "$(<pid)"
+}
+
+@test "a download that keeps moving is left to finish" {
+  download_silence=4
+  stub kubeconform <<<$'while [[ $1 != -cache ]]; do shift; done\nfor i in 1 2 3; do sleep 2; printf x >>"$2/part"; done; cat >"$STATE/read"'
+  kubeconform_manifests <<<$'apiVersion: v1\nkind: Namespace\nmetadata: { name: x }'
+  [ "$(missed)" = "" ]
+  [ "$(cat .cache/kubeconform/part)" = xxx ]
+  grep -q 'kind: Namespace' read
+}
+
+@test "a module is asked for again after an outage" {
+  no_waits
+  mkdir -p tofu/clusters/a
+  stub tofu <<<"[[ \$2 != get || \$(grep -c get \"\$STATE/ran\") -ge 3 ]] || { echo '$module_error bad response code: 503'; exit 1; }"
+  check_tofu_validate
+  [ "$(runs ' get ')" -eq 3 ]
+  [ "$(runs ' validate ')" -eq 1 ]
+  [ "$(missed)" = "" ]
+  [ "$(cut -c1 waits | xargs)" = "1 2" ]
+}
+
+@test "each attempt at a silent module starts with nothing left of the one before" {
+  mkdir -p tofu/clusters/a
+  stub tofu <<<'if [[ -e $STATE/git ]] && kill -0 "$(<"$STATE/git")"; then echo "$*" >>"$STATE/beside"; fi
+bash -c "sleep 60 & echo \$! >\"\$STATE/git\"; wait" >/dev/null 2>&1 &
+wait'
+  check_tofu_validate
+  [ "$(runs ' get ')" -eq 3 ]
+  [ ! -e beside ]
+  run ! kill -0 "$(<git)"
+}
+
+@test "a module that does not arrive is recorded after three attempts, and nothing else is fetched" {
+  no_waits
+  mkdir -p tofu/clusters/{a,b}
+  stub tofu <<<"echo '$module_error Head
+\"https://ghcr.test/v2/\":
+dial tcp 127.0.0.1:1: connect: connection refused'; exit 1"
+  check_tofu_validate
+  [ "$(cat ran)" = "$(printf -- '-chdir=tofu/clusters/a get -no-color\n%.0s' 1 2 3)" ]
+  [[ "$(missed)" == "the OpenTofu modules of tofu/clusters/a could not be fetched, attempts made: 3. Failed to download module "*"oci://ghcr.test/tofu"*"connection refused. Check the network, or try again later." ]]
+}
+
+@test "providers that stop arriving are recorded with what tofu did last" {
+  mkdir -p tofu/clusters/a
+  stub tofu <<<"[[ \$2 == init ]] || exit 0
+echo '- Installing x/y v1.0.0...'; exec sleep 30"
+  check_tofu_validate
+  [ "$(missed)" = 'the OpenTofu providers of tofu/clusters/a could not be fetched, attempts made: 1. nothing arrived for 2 seconds after "- Installing x/y v1.0.0...". Check the network, or try again later.' ]
+}
+
+@test "a module that does not exist fails the check also when another one brings nothing" {
+  mkdir -p tofu/clusters/a
+  stub tofu <<<"trap 'echo \"\$said\"; exit 1' TERM
+said='Error: Module installation canceled
+
+Module installation was canceled by an interrupt signal.
+$module_error bad response code: 404
+$module_error context canceled'
+while :; do sleep 0.2; done"
+  run check_tofu_validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"bad response code: 404"* ]]
+  [ "$(runs .)" -eq 1 ]
+  [ "$(missed)" = "" ]
+}
+
+@test "a stopped tofu reports what it was waiting for, which is no fault" {
+  local said
+  for said in "$module_error context canceled" "$module_error error running /usr/bin/git: " \
+    $'Error: Failed to install provider\n\nError while installing x/y v1.0.0: provider download was interrupted'; do
+    _tofu_outage $'Error: Module installation canceled\n\nModule installation was canceled by an interrupt signal.\n\n'"$said"
+  done
+  run ! _tofu_outage "$module_error error running /usr/bin/git: permission denied"
+}
+
+@test "a git server that can't be reached is an outage" {
+  local said
+  for said in $'Failed to connect to\n127.0.0.1:1 after 0 ms: Could not connect to server' $'Could not resolve\nhost: git.test'; do
+    _tofu_outage "$module_error /usr/bin/git exited with 128: fatal: unable to access 'https://git.test/x.git/': $said"
+  done
+}
+
+@test "a fault in a root fails at the first attempt, in tofu's words" {
+  mkdir -p tofu/clusters/a
+  local fault
+  for fault in "$module_error ghcr.test/tofu@sha256:aa: not found" $'Error: Provider dependency changes detected\n\nthe lock file is read-only' \
+    "$module_error dial tcp: connection refused"$'\n\nError: Invalid block definition\n\nodd'; do
+    rm -f ran
+    stub tofu <<<"echo '$fault'; exit 1"
+    run check_tofu_validate
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"${fault##*$'\n'}"* ]]
+    [ "$(runs .)" -eq 1 ]
+    [ "$(missed)" = "" ]
+  done
+}
+
+@test "the wait before another attempt doubles, and grows by up to half" {
+  [ "$(_retry_wait 1 0) $(_retry_wait 1 500) $(_retry_wait 2 0) $(_retry_wait 2 1000)" = "1.000 1.500 2.000 3.000" ]
+}

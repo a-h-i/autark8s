@@ -195,6 +195,37 @@ func TestAnAdoptersCheckPassesWhenNothingIsMissing(t *testing.T) {
 	}
 }
 
+func TestAProviderThatCannotBeFetchedIsNoFaultOfTheProject(t *testing.T) {
+	p := newProject(t)
+	for _, cluster := range []string{"ci", "production"} {
+		if err := os.MkdirAll(filepath.Join(p.root, "tofu/clusters", cluster), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := `init) printf 'Error: Failed to resolve provider packages\n\nGet "https://registry.test": dial tcp: connection refused\n'; exit 1 ;;`
+	for name, c := range map[string]struct {
+		script string
+		want   Result
+	}{
+		"alone": {
+			"case $2 in " + refused + " esac",
+			Result{Name: "tofu-validate", Verdict: NotRun, Missing: []string{"the OpenTofu providers of tofu/clusters/ci could not be fetched, attempts made: 1. " +
+				`Failed to resolve provider packages Get "https://registry.test": dial tcp: connection refused. Check the network, or try again later.`}},
+		},
+		"after a fault": {
+			"case $1,$2 in *ci,validate) echo 'Error: odd'; exit 1 ;; *ci,*) exit 0 ;; esac\ncase $2 in " + refused + " esac",
+			Result{Name: "tofu-validate", Verdict: Fail, Output: "tofu/clusters/ci: tofu validate failed\n  Error: odd"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p.program(t, "tofu", c.script+"\n")
+			if results := drain(p.start(t, t.Context(), nil, "tofu-validate")); !reflect.DeepEqual(results, []Result{c.want}) {
+				t.Errorf("results %+v, want %+v", results, c.want)
+			}
+		})
+	}
+}
+
 func TestARunWithoutAReaderFetchesAndBuildsNothing(t *testing.T) {
 	p := newProject(t)
 	t.Setenv(platform.FolderVar, "")
@@ -291,6 +322,29 @@ func TestAnInterruptedCheckLeavesNoToolRunningThatIgnoredSIGTERM(t *testing.T) {
 		if time.Now().After(deadline) {
 			syscall.Kill(pid, syscall.SIGKILL)
 			t.Fatalf("the check's sleep, pid %d, outlived the run", pid)
+		}
+	}
+}
+
+func TestWhatACheckStartedEndsWithIt(t *testing.T) {
+	p := newProject(t)
+	pidFile := filepath.Join(p.state, "pid")
+	results := drain(p.start(t, t.Context(), map[string]string{"ours": `(trap '' TERM; exec sleep 60) >/dev/null 2>&1 & echo $! >` + pidFile}))
+	if want := []Result{{Name: "ours", Verdict: Pass}}; !reflect.DeepEqual(results, want) {
+		t.Errorf("results %+v, want %+v", results, want)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); alive(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("what the check started, pid %d, outlived it", pid)
 		}
 	}
 }

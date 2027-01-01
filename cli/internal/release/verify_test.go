@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
@@ -208,6 +209,7 @@ func TestAReleaseOnNeitherMainNorItsOwnLinesBranchIsRefusedNamingBoth(t *testing
 }
 
 func TestAReleaseIsRefusedWhenGitHubCannotSayWhereItIs(t *testing.T) {
+	release.ShortenLimits(t, time.Second, 2*time.Second)
 	for name, statuses := range map[string]map[string]string{
 		"main":         {"main": "error", "release/v0.0": "behind"},
 		"release/v0.0": {"main": "diverged", "release/v0.0": "error"},

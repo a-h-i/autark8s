@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/release/releasetest"
@@ -116,7 +117,7 @@ func (f *fixture) kept(t *testing.T) []string {
 
 func (f *fixture) dir(t *testing.T) (string, error) {
 	t.Helper()
-	return Dir(context.Background(), tooltest.Env(t, f.root), f.github, "p")
+	return Dir(context.Background(), tooltest.Env(t, f.root), f.github, Unreached{}, "p")
 }
 
 // refused checks that the release was neither pulled nor kept, for a reason that holds want.
@@ -141,7 +142,7 @@ func TestDirVerifiesAndPullsThePinnedReleaseOnce(t *testing.T) {
 			t.Fatalf("%q, %v", dir, err)
 		}
 	}
-	want := "verify --certificate-oidc-issuer-regexp ^https://issuer$ --certificate-identity-regexp ^good$ registry.test/autark8s/kubernetes@sha256:" + sum
+	want := "verify --timeout 1m0s --certificate-oidc-issuer-regexp ^https://issuer$ --certificate-identity-regexp ^good$ registry.test/autark8s/kubernetes@sha256:" + sum
 	if got := lines(t, f.log+"/verifies"); len(got) != 2 || got[1] != want {
 		t.Errorf("cosign ran as %v", got)
 	}
@@ -322,7 +323,7 @@ func TestDirSaysWhetherTheReleaseIsAtFault(t *testing.T) {
 func TestDirStopsWhenItsContextIsCancelledWhileGitHubStalls(t *testing.T) {
 	f := newFixture(t, ghcr, "v1.2.3", []string{"^good$"}, nil)
 	ctx, github := releasetest.StalledGitHub(t)
-	if _, err := Dir(ctx, tooltest.Env(t, f.root), github, "p"); !errors.Is(err, context.Canceled) {
+	if _, err := Dir(ctx, tooltest.Env(t, f.root), github, Unreached{}, "p"); !errors.Is(err, context.Canceled) {
 		t.Errorf("want the cancelled context's error, got %v", err)
 	}
 	if pulls := lines(t, f.log+"/pulls"); pulls != nil {
@@ -372,7 +373,7 @@ func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
 	f.refused(t, "has no cluster/")
 	write(t, filepath.Join(folder, "cluster", "kustomization.yaml"), "platform\n", 0o644)
 	tree := t.TempDir()
-	if err := Compose(context.Background(), tooltest.Env(t, f.root), f.github, "p", tree); err != nil {
+	if err := Compose(context.Background(), tooltest.Env(t, f.root), f.github, Unreached{}, "p", tree); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"p/p.autark8s.yaml", "autark8s/cluster/kustomization.yaml"} {
@@ -392,6 +393,54 @@ func TestDirRefusesAnEntryFileItCannotReadWhole(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f.entry(t, text)
 			f.refused(t, "p.autark8s.yaml: yaml: cannot read line")
+		})
+	}
+}
+
+func TestACosignThatIgnoresItsTimeoutIsStoppedAsAnOutage(t *testing.T) {
+	before := overrun
+	overrun = 100 * time.Millisecond
+	t.Cleanup(func() { overrun = before })
+	tooltest.Stub(t, "cosign", "exec sleep 20")
+	began := time.Now()
+	err := cosign(t.Context(), tooltest.Env(t, t.TempDir()), 100*time.Millisecond, "verify")
+	if _, silent := errors.AsType[release.Unreachable](err); !silent || time.Since(began) > 10*time.Second {
+		t.Errorf("after %s: %v, want an outage", time.Since(began), err)
+	}
+}
+
+func TestOnlyAnOutageIsSharedAndOnlyWithTheSameSource(t *testing.T) {
+	const outage = `Get "https://registry.test/v2/": dial tcp: connect: connection refused`
+	for name, c := range map[string]struct {
+		said, old, new string
+		runs           int
+	}{
+		"the same source":  {said: outage, runs: 1},
+		"another address":  {said: outage, old: "registry.test/", new: "other.test/", runs: 2},
+		"another tag":      {said: outage, old: "v1.2.3", new: "v1.2.4", runs: 2},
+		"another digest":   {said: outage, old: sum, new: strings.Repeat("b", 64), runs: 2},
+		"insecure":         {said: outage, old: "  ref:", new: "  insecure: true\n  ref:", runs: 2},
+		"another identity": {said: outage, old: "^good$", new: "^other$", runs: 2},
+		"no outage":        {said: "no matching signature", runs: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "oci://registry.test/kubernetes", "v1.2.3", []string{"^good$"}, nil)
+			ran := filepath.Join(f.log, "ran")
+			tooltest.Stub(t, "cosign", "echo run >>"+ran+"\necho 'Error: "+c.said+"' >&2\nexit 1")
+			entry, err := os.ReadFile(filepath.Join(f.root, "kubernetes", "p", "p.autark8s.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			unreached := Unreached{}
+			for _, text := range []string{string(entry), strings.Replace(string(entry), c.old, c.new, 1)} {
+				f.entry(t, text)
+				if _, err := Dir(t.Context(), tooltest.Env(t, f.root), f.github, unreached, "p"); err == nil || !strings.Contains(err.Error(), c.said) {
+					t.Errorf("error %v, want what cosign said", err)
+				}
+			}
+			if got := lines(t, ran); len(got) != c.runs {
+				t.Errorf("cosign ran %d times, want %d", len(got), c.runs)
+			}
 		})
 	}
 }

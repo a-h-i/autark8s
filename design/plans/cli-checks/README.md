@@ -8,6 +8,6 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 | File                         | Holds                                              |
 | ---------------------------- | -------------------------------------------------- |
-| [design.md](design.md)       | The parts, the downloads and the iterations left   |
+| [design.md](design.md)       | The parts and the iterations left                  |
 | [decisions.md](decisions.md) | What was decided, and what was left out            |
 | [findings.md](findings.md)   | What was run and measured, which the plan rests on |
