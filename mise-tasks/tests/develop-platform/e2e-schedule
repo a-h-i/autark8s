@@ -11,7 +11,7 @@
 #MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bats
-# shellcheck disable=SC1091,SC2034,SC2154 # setup and the variables come from the file `load` reads.
+# shellcheck disable=SC1091,SC2034,SC2154,SC2329 # setup and the variables come from the file `load` reads.
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.

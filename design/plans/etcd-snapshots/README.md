@@ -6,7 +6,7 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1029](https://github.com/a-h-i/autark8s/issues/1029).
 
-**Iterations 1 to 3 are built:** the commands ([why they are as they are](../../control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped)) and the schedule with its alert ([how it works](../../etcd-snapshots.md)). **Open:** a restore in CI, a live test across the three, and iteration 4, the walk of the runbooks.
+**Iterations 1 to 3 are built:** the commands ([why they are as they are](../../control-plane-recovery.md#a-snapshot-is-checked-before-anything-is-wiped)) and the schedule with its alert ([how it works](../../etcd-snapshots.md)). **Open:** a restore in CI, and iteration 4, the walk of the runbooks.
 
 | File                         | Holds                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------ |
