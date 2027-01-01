@@ -24,15 +24,9 @@ func listCluster(t *testing.T, name, extra string) string {
 func listProject(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "autark8s.yaml"), `dns:
-  infra: { zone: infra.example.com, provider: main }
-  providers:
-    main: { driver: fake, credentials: dns/main.sops.yaml }
-    gcp: { driver: absent, credentials: dns/gcp.sops.yaml }
-  zones:
-    example.com: { provider: main }
-    apps.example.com: { provider: main, parent: example.com }
-    eu.example.org: { provider: gcp }
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), `dns: { infra: { zone: infra.example.com, provider: main },
+providers: { main: { driver: fake, credentials: dns/main.sops.yaml }, gcp: { driver: absent, credentials: dns/gcp.sops.yaml } },
+zones: { example.com: { provider: main }, apps.example.com: { provider: main, parent: example.com }, eu.example.org: { provider: gcp } } }
 `)
 	for name, dns := range map[string]string{
 		"ci":   "dns: { app_zones: [apps.example.com, eu.example.org], writers: { main: autark8s-ci, gcp: ci@example.iam.gserviceaccount.com } }\n",
