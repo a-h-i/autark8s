@@ -17,6 +17,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -106,8 +107,12 @@ func AlloyOf(root string, c topology.Cluster, ingest project.Ingest) (Alloy, err
 		return Alloy{}, err
 	}
 	byHand, err := project.ListsAlloy(root, c.Name)
-	if err != nil || byHand {
-		return Alloy{ByHand: byHand}, err
+	if err != nil {
+		return Alloy{}, err
+	}
+	if byHand {
+		listed, err := handSignals(filepath.Join(root, "kubernetes", c.Name, "controllers"))
+		return Alloy{ByHand: true, HandSignals: listed}, err
 	}
 	lgtm, err := receives(root, ingest, false)
 	if err != nil {
@@ -157,15 +162,11 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		return parts, err
 	}
 	p.planPassword(c.Name, &parts)
+	if err := CheckAdditions(p.root, c, ingest, p.Alloy); err != nil {
+		return parts, err
+	}
 	if parts.writer == "" {
-		if err := p.refuseAdditions(controllers, c.Name); err != nil {
-			return parts, err
-		}
 		if err := p.noteRemoval(controllers); err != nil {
-			return parts, err
-		}
-	} else if !slices.Contains(signals, "traces") {
-		if err := p.refuseTracesFilter(controllers, c.Name); err != nil {
 			return parts, err
 		}
 	}
@@ -276,23 +277,42 @@ func platformParts(folder string) ([]string, error) {
 	return out, nil
 }
 
-// refuseAdditions refuses a cluster that adds to its derived Alloy in a kustomization of its own, for a plan that takes it away.
-func (p *Plan) refuseAdditions(controllers, cluster string) error {
-	if derived, err := runsDerived(p.root, controllers); err != nil || !derived {
+// CheckAdditions refuses a cluster whose own additions to Alloy need what its signals and the ingest no longer give it. alloy is what
+// AlloyOf or a plan says of the cluster. It reads the project alone.
+func CheckAdditions(root string, c topology.Cluster, ingest project.Ingest, alloy Alloy) error {
+	signals, err := c.Signals()
+	if err != nil {
 		return err
 	}
-	added, err := additionsOf(p.root, cluster)
+	lacks := alloy.Lacks != "" && ingest.Cluster == "" // a sync makes the password of the project's own ingest
+	controllers := path.Join("kubernetes", c.Name, "controllers")
+	if !ingest.Stated() || len(signals) == 0 || alloy.NoLGTM || lacks {
+		return refuseAdditions(root, controllers, c.Name, alloy)
+	}
+	if slices.Contains(signals, "traces") {
+		return nil
+	}
+	return refuseTracesFilter(root, controllers, c.Name)
+}
+
+// refuseAdditions refuses a cluster that adds to its derived Alloy in a kustomization of its own, where it would run none.
+func refuseAdditions(root, controllers, cluster string, alloy Alloy) error {
+	if derived, err := runsDerived(root, controllers); err != nil || !derived {
+		return err
+	}
+	added, err := additionsOf(root, cluster)
 	if err != nil || added == "" {
 		return err
 	}
+	added = printable.Text(added)
 	why := "it would run none"
-	if p.Alloy.NoSignals {
+	if alloy.NoSignals {
 		why = "it would run none without telemetry.signals in its topology file"
 	}
-	if p.Alloy.Lacks != "" {
-		why = "it would run none without its credential, " + p.Alloy.Lacks
+	if alloy.Lacks != "" {
+		why = "it would run none without its credential, " + alloy.Lacks
 	}
-	if p.Alloy.NoLGTM {
+	if alloy.NoLGTM {
 		return fmt.Errorf("the cluster %s adds to Alloy, and it would run none until it runs LGTM, which waits: take %s first, and put it back once `autark8s cluster sync %s` lists LGTM", cluster, added, cluster)
 	}
 	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s first", cluster, why, added)
@@ -323,9 +343,9 @@ func needsTraces(config string) bool {
 	})
 }
 
-// refuseTracesFilter refuses a cluster with a traces filter of its own that needs signals/traces, for a plan whose Alloy takes no traces.
-func (p *Plan) refuseTracesFilter(controllers, cluster string) error {
-	folder := filepath.Join(p.root, controllers)
+// refuseTracesFilter refuses a cluster with a traces filter of its own that needs signals/traces, where its Alloy takes no traces.
+func refuseTracesFilter(root, controllers, cluster string) error {
+	folder := filepath.Join(root, controllers)
 	k, err := readOverlay(folder)
 	if err != nil {
 		return err
@@ -342,7 +362,7 @@ func (p *Plan) refuseTracesFilter(controllers, cluster string) error {
 	if len(filters) == 0 {
 		return nil
 	}
-	return fmt.Errorf("the cluster %s has a filter of its own for its traces, and would send none: Alloy does not start with the filter alone. Take %s out of %s first, or keep traces in telemetry.signals of topology/clusters/%s.yaml", cluster, strings.Join(filters, ", "), path.Join(controllers, "kustomization.yaml"), cluster)
+	return fmt.Errorf("the cluster %s has a filter of its own for its traces, and would send none: Alloy does not start with the filter alone. Take %s out of %s first, or keep traces in telemetry.signals of topology/clusters/%s.yaml", cluster, printable.Text(strings.Join(filters, ", ")), path.Join(controllers, "kustomization.yaml"), cluster)
 }
 
 // filtersTraces says whether the kustomization in folder, or one it takes in, fills the traces filter with one that needs signals/traces. What can't be read does
