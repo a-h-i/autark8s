@@ -156,7 +156,7 @@ autark8s host reboot host-1
 
 ## 5. Build the cluster
 
-Create the virtual machines. The command shows its plan, and asks before it changes anything:
+Create the virtual machines. The command lists what it will do, and asks before it changes anything:
 
 ```sh
 autark8s cluster sync demo

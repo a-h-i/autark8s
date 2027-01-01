@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	wouldUpgrade   = "would upgrade ci from Kubernetes v1.36.8 to v1.37.4 first, one component and one node at a time, and then make this plan's changes\n"
+	wouldUpgrade   = " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n"
+	afterAFailure  = "If a step fails, those after it are not started.\n"
 	upgradeAndMake = "upgrade ci to Kubernetes v1.37.4 and then make these changes? [y/N] "
 	nowThePlan     = "all 4 nodes of ci are Ready on Kubernetes v1.37.4\nupgraded ci to Kubernetes v1.37.4: now the plan's changes\n"
 	stillRuns      = "nothing changed: ci still runs Kubernetes v1.36.8"
@@ -89,11 +90,22 @@ func TestOneSyncUpgradesAndThenAppliesThePlan(t *testing.T) {
 			if strings.Count(out, "[y/N]") != c.asked || c.asked == 1 && !strings.Contains(out, upgradeAndMake) {
 				t.Errorf("asked %d times:\n%s", strings.Count(out, "[y/N]"), out)
 			}
-			contains(t, out, "THE PLAN", wouldUpgrade, "skipped in dry-run", nowThePlan, "commit and push")
+			contains(t, out, "waiting for OpenTofu's plan of ci\n", "waiting for talosctl's dry run", wouldUpgrade, afterAFailure, nowThePlan, "commit and push")
+			showsNoTool(t, out)
 			if strings.Index(out, "upgraded ci") > strings.Index(out, "commit and push") {
 				t.Errorf("the files were written before the upgrade:\n%s", out)
 			}
 		})
+	}
+}
+
+// showsNoTool holds when neither OpenTofu's plan nor talosctl's dry run is in the output.
+func showsNoTool(t *testing.T, out string) {
+	t.Helper()
+	for _, said := range []string{"THE PLAN", "skipped in dry-run"} {
+		if strings.Contains(out, said) {
+			t.Errorf("it shows %q:\n%s", said, out)
+		}
 	}
 }
 
@@ -113,7 +125,8 @@ func TestANoOrADryRunChangesNoVersionAndNothingOfThePlan(t *testing.T) {
 			if err != nil || lastLine(out) != c.last {
 				t.Errorf("%v:\n%s", err, out)
 			}
-			contains(t, out, wouldUpgrade, "skipped in dry-run")
+			contains(t, out, wouldUpgrade, afterAFailure)
+			showsNoTool(t, out)
 			p.untouched(t, files, true)
 		})
 	}
@@ -124,7 +137,7 @@ func TestABumpAloneUpgradesWithinAMinorAndAcrossOne(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			p := on(t, version, "v1.36.8", bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
 			p.cluster().nodes(t, strings.ReplaceAll(testdata(t, "kubectl-get-nodes.json"), "v1.37.4", version))
-			out := p.upgrades(t, "would upgrade ci from Kubernetes v1.36.8 to "+version+" first, one component and one node at a time, and then make this plan's changes\n")
+			out := p.upgrades(t, "ci: 2 changes\n\n 1. Kubernetes v1.36.8 -> "+version+", one component and one node at a time\n 2. Machines    after 1\n")
 			contains(t, out, "upgraded ci to Kubernetes "+version+": now the plan's changes\n")
 		})
 	}
@@ -137,7 +150,7 @@ func TestASyncWithNothingToApplyUpgradesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	contains(t, out, "would upgrade ci from Kubernetes v1.36.8 to v1.37.4, one component and one node at a time\n",
+	contains(t, out, "ci: 1 change\n\n"+wouldUpgrade+"\n",
 		"upgrade ci to Kubernetes v1.37.4? [y/N] ", "upgraded ci to Kubernetes v1.37.4\n")
 	if strings.Contains(out, "plan's changes") || strings.Contains(out, "matches its topology") {
 		t.Errorf("got:\n%s", out)
@@ -163,7 +176,7 @@ func TestWhatIsNotHealthyIsNamedBeforeTheQuestion(t *testing.T) {
 		t.Fatalf("%v:\n%s", err, out)
 	}
 	named := "etcd is not healthy on small-cp-2 (10.32.1.12)\n" + halfwayLine
-	if at := strings.Index(out, named); at < strings.Index(out, "skipped in dry-run") || at > strings.Index(out, upgradeAndMake) {
+	if at := strings.Index(out, named); at < strings.Index(out, "waiting for talosctl's dry run") || at > strings.Index(out, upgradeAndMake) {
 		t.Errorf("not after the dry run and above the question:\n%s", out)
 	}
 }
@@ -558,7 +571,7 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 			t.Fatalf("%v:\n%s", err, out)
 		}
 		contains(t, out, "etcd of ci has no quorum, so this sync does not upgrade: run `autark8s cluster upgrade ci` once etcd is recovered\n")
-		if calls := p.calls(t); slices.Contains(calls, "upgrade:dry") || strings.Contains(out, "would upgrade") {
+		if calls := p.calls(t); slices.Contains(calls, "upgrade:dry") || strings.Contains(out, "one component and one node at a time") {
 			t.Errorf("ran %v:\n%s", calls, out)
 		}
 	})

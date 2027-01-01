@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -230,13 +231,72 @@ func (r Root) Init(ctx context.Context) (lockChanged bool, err error) {
 // Plan shows the plan on stdout, saves it to file, and says whether it has changes. What tofu writes to stderr follows once it ends.
 func (r Root) Plan(ctx context.Context, file string, stdout, stderr io.Writer) (changes bool, err error) {
 	var said bytes.Buffer
-	err = r.show(ctx, stdout, &said, "plan", "-input=false", "-detailed-exitcode", "-out="+file)
+	changes, err = r.plan(ctx, file, stdout, &said)
 	terminal.Raw(stderr).Write(said.Bytes())
+	return changes, err
+}
+
+// plan runs tofu plan with the arguments more.
+func (r Root) plan(ctx context.Context, file string, stdout, stderr io.Writer, more ...string) (changes bool, err error) {
+	err = r.show(ctx, stdout, stderr, append([]string{"plan", "-input=false", "-detailed-exitcode", "-out=" + file}, more...)...)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 2 {
 		return true, nil
 	}
 	return false, err
+}
+
+// PlanQuietly is Plan that shows only OpenTofu's warnings, on stderr, and all that it says where it fails.
+func (r Root) PlanQuietly(ctx context.Context, file string, stdout, stderr io.Writer) (changes bool, err error) {
+	log := file + ".log"
+	var shown, said bytes.Buffer
+	changes, err = r.plan(ctx, file, &shown, &said, "-json-into="+log)
+	warnings, unread := readWarnings(log)
+	if err != nil || unread != nil {
+		_, _ = terminal.Raw(stdout).Write(shown.Bytes())
+	} else {
+		_, _ = io.WriteString(stderr, warnings)
+	}
+	_, _ = terminal.Raw(stderr).Write(said.Bytes())
+	return changes, err
+}
+
+// readWarnings is the warnings in a log that OpenTofu wrote as JSON, one object a line.
+func readWarnings(log string) (string, error) {
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		return "", err
+	}
+	var text strings.Builder
+	for line := range bytes.Lines(raw) {
+		var entry struct {
+			Diagnostic struct {
+				Severity, Summary, Detail, Address string
+				Range                              struct {
+					Filename string
+					Start    struct{ Line int }
+				}
+			}
+		}
+		if err := json.Unmarshal(line, &entry); err != nil {
+			return "", err
+		}
+		d := entry.Diagnostic
+		if d.Severity != "warning" {
+			continue
+		}
+		fmt.Fprintf(&text, "OpenTofu warns: %s\n", d.Summary)
+		if d.Address != "" {
+			fmt.Fprintf(&text, "  with %s\n", d.Address)
+		}
+		if d.Range.Filename != "" {
+			fmt.Fprintf(&text, "  on %s line %d\n", d.Range.Filename, d.Range.Start.Line)
+		}
+		for detail := range strings.Lines(d.Detail) {
+			fmt.Fprintf(&text, "  %s\n", strings.TrimRight(detail, "\n"))
+		}
+	}
+	return text.String(), nil
 }
 
 // Apply makes the changes of the plan saved in file.

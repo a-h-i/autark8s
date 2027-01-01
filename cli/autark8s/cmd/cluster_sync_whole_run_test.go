@@ -62,17 +62,25 @@ func (s *stream) Write(p []byte) (int, error) {
 		if !ended {
 			return len(p), nil
 		}
-		s.to.text.WriteString(s.name + "| " + string(line) + "\n")
+		shown := s.name + "|"
+		if len(line) > 0 {
+			shown += " " + string(line)
+		}
+		s.to.text.WriteString(shown + "\n")
 		s.part = bytes.Clone(rest)
 	}
 }
 
 func TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream(t *testing.T) {
-	for name, args := range map[string][]string{"sync-dry-run.txt": nil, "sync-apply.txt": {"--apply"}} {
+	for name, args := range map[string][]string{"sync-dry-run.txt": nil, "sync-apply.txt": {"--apply"}, "sync-verbose.txt": {"--verbose"}} {
 		t.Run(name, func(t *testing.T) {
 			p, _ := everythingProject(t)
 			p.plans(t, append(patchedAll(), volumeMade(wk1, "delete", "create"))...)
 			p.answer(t, "stderr", "a warning of tofu\n")
+			p.answer(t, "warning", "Warning: Check block assertion failed\n")
+			p.answer(t, "log.json", `{"type":"version"}
+{"type":"diagnostic","diagnostic":{"severity":"warning","summary":"Check block assertion failed","detail":"the check says so\nin two lines","address":"terraform_data.a","range":{"filename":"main.tf","start":{"line":7}}}}
+`)
 			p.answer(t, "lock", "")
 			p.silence(cp3)
 			p.cluster().unhealthyEtcd(t, "10.32.1.12")

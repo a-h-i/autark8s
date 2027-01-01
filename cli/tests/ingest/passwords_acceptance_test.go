@@ -238,7 +238,7 @@ func TestPasswordsAcceptanceANewClusterIsAccepted(t *testing.T) {
 				t.Errorf("--check does not fail on a writer without a password and name its file: %v\n%s", err, out)
 			}
 
-			out, before := p.agree(t, question, "cluster", "sync", "ci")
+			out, before := p.agree(t, question, "cluster", "sync", "ci", "--verbose")
 			wouldWrite(t, before, p.credential("ci"), ingestList)
 			password := p.passwordOf(t, "ci")
 			isMade(t, "ci", password, out)
@@ -328,7 +328,7 @@ func TestPasswordsAcceptanceAShowingRunWritesNoSecret(t *testing.T) {
 	for _, c := range []struct {
 		args, files []string
 	}{
-		{[]string{"cluster", "sync", "ci"}, []string{p.credential("ci"), ingestList}},
+		{[]string{"cluster", "sync", "ci", "--verbose"}, []string{p.credential("ci"), ingestList}},
 		{[]string{"observability", "set", "--cluster", "mon"}, []string{p.credential("ci"), hostsPasswordFile, ingestList}},
 		{[]string{"host", "configure", "host-1"}, []string{hostsPasswordFile, ingestList}},
 	} {
@@ -390,7 +390,7 @@ func TestPasswordsAcceptanceTheIngestFollowsTheWriter(t *testing.T) {
 					want["hosts"] = hostsByHand
 				}
 				credential := p.secretsOf(t)[p.path(p.credential("ci"))]
-				_, before := p.agree(t, question, "cluster", "sync", synced)
+				_, before := p.agree(t, question, "cluster", "sync", synced, "--verbose")
 				wouldWrite(t, before, ingestList)
 				p.accepts(t, want)
 				if p.secretsOf(t)[p.path(p.credential("ci"))] != credential {

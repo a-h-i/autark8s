@@ -62,10 +62,10 @@ Run every command from the project's root, in one shell.
 ## 2. Sync
 
 ```sh
-autark8s cluster sync <cluster>
+autark8s cluster sync <cluster> --verbose
 ```
 
-It shows a plan and asks `make these changes to <cluster>?`. **Answer yes only when the plan's changes are exactly these five and no DNS record changes:**
+It shows OpenTofu's whole plan, then a short list, and asks `make these changes to <cluster>?`. **Answer yes only when the plan's changes are exactly these five and no DNS record changes:**
 
 ```text
 module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place

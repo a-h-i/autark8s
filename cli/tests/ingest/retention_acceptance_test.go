@@ -564,7 +564,8 @@ func TestRetentionAcceptanceAShorterPeriod(t *testing.T) {
 		p := project.copied(t)
 		p.retains(t, "prod", map[string]any{"logs": "7d"})
 		all, before := p.agree(t, asks, "cluster", "sync", "prod")
-		informs(t, before, "logs", 30, 7, []string{"prod"}, "dev")
+		_, below, _ := strings.Cut(before, "\nprod: ")
+		informs(t, below, "logs", 30, 7, []string{"prod"}, "dev")
 		if n := strings.Count(all, "[y/N]"); n != 1 {
 			t.Errorf("the sync asks %d questions, want its own alone:\n%s", n, all)
 		}

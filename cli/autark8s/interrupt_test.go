@@ -303,7 +303,8 @@ esac`
 	run := start(t, cmd)
 	run.await(t, reached)
 	run.ctrlC(t)
-	run.ends(t, "autark8s: interrupted: c is upgraded to Kubernetes v1.33.0\n")
+	run.ends(t, "waiting for OpenTofu's plan of c\nwaiting for talosctl's dry run, which pulls the images of Kubernetes v1.33.0 to every node of c\n"+
+		"autark8s: interrupted: c is upgraded to Kubernetes v1.33.0\n")
 }
 
 // secretOutOfLine gives the project two admins, one with an age key, and one secret that is not encrypted to it.

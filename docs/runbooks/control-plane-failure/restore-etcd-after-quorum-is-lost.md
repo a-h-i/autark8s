@@ -169,13 +169,13 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
 ## 5. Make the lost control planes again
 
-Skip this if none was lost and you did not drop one. `cluster sync` shows a plan and asks:
+Skip this if none was lost and you did not drop one. `--verbose` shows OpenTofu's whole plan, then a short list and the question:
 
 ```sh
-autark8s cluster sync <cluster>
+autark8s cluster sync <cluster> --verbose
 ```
 
-OpenTofu may first say that something of the lost ones `has been deleted`: that is the loss. **Answer yes only when all of this is true of the plan below it.** Otherwise answer no and stop here: keep `<running>` as it is and the snapshot. There are no steps for another plan yet.
+OpenTofu may first say that something of the lost ones `has been deleted`: that is the loss. **Answer yes only when all of this is true of the plan that follows.** Otherwise answer no and stop here: keep `<running>` as it is and the snapshot. There are no steps for another plan yet.
 
 - Each lost control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
 - Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a lost control plane.
@@ -229,7 +229,7 @@ kubectl delete node <dropped>
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: `<cluster> matches its topology: nothing changed`, or only changes that have nothing to do with the loss. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md), asking `upgrade <cluster> to Kubernetes <version>?` or adding `and then make these changes`: answer `no` to either question (it ends with `nothing changed: <cluster> still runs Kubernetes <old>`). If the plan has no changes, or only changes that have nothing to do with the loss, the restore is done: take the new snapshot below, then upgrade. Otherwise stop.
-   - **A line that creates or replaces `talos_cluster`:** never answer yes, it would start an empty etcd. There are no steps for this yet.
+   - Expected: `<cluster> matches its topology: nothing changed`, or only changes that have nothing to do with the loss. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md), asking `upgrade <cluster> to Kubernetes <version>?` or adding `and then make these changes`: answer `no` to either question (it ends with `nothing changed: <cluster> still runs Kubernetes <old>`). If the list has no other step, or only changes that have nothing to do with the loss, the restore is done: take the new snapshot below, then upgrade. Otherwise stop.
+   - **A line `BOOTSTRAP the cluster, with a new etcd`:** never answer yes, it would start an empty etcd. There are no steps for this yet.
 
 **The restore is done.** Inspect your apps, and make again what was lost. Then [take a new snapshot](../../procedures/take-an-etcd-snapshot.md), and only after that delete the old one and its copies, a plain one too.

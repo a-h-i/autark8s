@@ -31,6 +31,8 @@ type Kubernetes struct {
 	Again string
 	// FailedDry is said after a dry run that failed or took too long, when not empty.
 	FailedDry string
+	// Quiet shows talosctl's dry run only where it fails.
+	Quiet bool
 	// Docs is the website's documentation for this CLI.
 	Docs string
 
@@ -55,10 +57,18 @@ func NewKubernetes(ctx context.Context, env tool.Env, c topology.Cluster, dir st
 	}}, nil
 }
 
-// Preview shows talosctl's dry run and checks etcd and the nodes; it fails where the upgrade can't be offered. It returns what
+// Preview runs talosctl's dry run and checks etcd and the nodes; it fails where the upgrade can't be offered. It returns what
 // the check read.
 func (k Kubernetes) Preview(ctx context.Context) (upgrade.State, error) {
-	shown, err := k.run.Do(ctx, true)
+	dry := k.run
+	var quiet held
+	if k.Quiet {
+		dry.Out, dry.ErrOut = quiet.streams(k.run.Out, k.run.ErrOut)
+	}
+	shown, err := dry.Do(ctx, true)
+	if err != nil || !shown.Followed() {
+		quiet.show()
+	}
 	if err != nil {
 		stopped := k.stopped("the dry run", shown, err, k.Kept)
 		found := k.run.Check(ctx, k.cluster, k.dir)

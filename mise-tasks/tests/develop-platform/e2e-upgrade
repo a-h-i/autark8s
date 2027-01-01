@@ -57,3 +57,27 @@ load ../../../tests/scripts/e2e_run
   run e2e_upgrade_changes "$(grep -v '^ > update kubelet' <<<"$out")"
   [ "$status" -eq 1 ]
 }
+
+@test "upgrade takes the list of a sync, and refuses one without a step or with what a tool prints" {
+  source "$repo/tests/e2e/upgrade.sh"
+  list="small: 2 changes
+
+ 1. Kubernetes v1.36.8 -> v1.37.3, one component and one node at a time
+ 2. Machines    after 1
+      change the config of small-cp-1, small-cp-2, small-cp-3 and small-worker-1
+
+If a step fails, those after it are not started."
+  [[ -z $(e2e_upgrade_listed "$list" v1.36.8 v1.37.3) ]]
+  [[ $(e2e_upgrade_listed "$list" v1.36.8 v1.37.4) == "missing:  1. Kubernetes"* ]]
+  [[ $(e2e_upgrade_listed "${list/, small-cp-3/}" v1.36.8 v1.37.3) == *"missing: "*"change the config of"* ]]
+  [[ $(e2e_upgrade_listed "$list"$'\n > update kubelet: 1.36.8 -> 1.37.3' v1.36.8 v1.37.3) == "it shows what a tool prints" ]]
+}
+
+@test "upgrade waits for each static pod that is not Ready, and for no other pod" {
+  source "$repo/tests/e2e/upgrade.sh"
+  pod() {
+    echo '{"metadata":{"name":"'"$1"'","ownerReferences":[{"kind":"'"$2"'"}]},"status":{"conditions":[{"type":"Ready","status":"'"$3"'"}]}}'
+  }
+  pods='{"items":['$(pod up Node True),$(pod crashed Node False),$(pod other ReplicaSet False),'{"metadata":{"name":"new","ownerReferences":[{"kind":"Node"}]}}]}'
+  [[ $(e2e_upgrade_unready "$pods") == "crashed"$'\n'"new" ]]
+}

@@ -40,7 +40,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 ## 2. Make the VMs again
 
-`cluster sync` shows a plan and asks. OpenTofu first says that VMs and volumes `has been deleted`: that is the loss. **Answer `yes` only when all of this is true of the plan below it.** Otherwise answer `no` and stop.
+`--verbose` shows OpenTofu's whole plan, then a short list and the question. OpenTofu first says that VMs and volumes `has been deleted`: that is the loss. **Answer `yes` only when all of this is true of the plan that follows.** Otherwise answer `no` and stop.
 
 - Each lost control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
 - Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a lost control plane.
@@ -56,7 +56,7 @@ If `kubernetes_version` is not what the last sync applied, the plan also updates
 The apply takes two to five minutes. **If it fails, stop.** If you come from [recreating a cluster](recreate-a-cluster.md), what that page says of a Kubernetes upgrade holds, and not the rest of this paragraph. Before it asks, sync says that it could not read the Kubernetes version of any node of the cluster: that is expected here. It checks nothing, and makes the control planes on the file's version: if a Kubernetes upgrade was not finished, `kubernetes_version` must be the version it was going to, since a kubelet must not be newer than an API server; finish the upgrade once the cluster is back.
 
 ```sh
-autark8s cluster sync <cluster>
+autark8s cluster sync <cluster> --verbose
 ```
 
 The new VMs install Talos and restart once. Repeat these for a minute or two. Expected, all three at once:

@@ -242,7 +242,10 @@ func (p skewProject) refused(t *testing.T, want string) string {
 		if slices.Contains(p.calls(t), "tofu:apply") || p.files(t) != before {
 			t.Errorf("%s: it changed something: %v", how, p.calls(t))
 		}
-		contains(t, out, "THE PLAN")
+		contains(t, out, "waiting for OpenTofu's plan of ci\n")
+		if strings.Contains(out, afterAFailure) {
+			t.Errorf("%s: it lists what it would do:\n%s", how, out)
+		}
 	}
 	return out
 }
@@ -356,7 +359,7 @@ func TestSyncFindsAnotherMinorInEachComponentAlone(t *testing.T) {
 			versions := slices.Repeat([]string{"v1.37.4"}, 4)
 			versions[i] = "v1.36.8"
 			p.components(t, cp1, versions...)
-			p.upgrades(t, "from Kubernetes v1.36.8 to v1.37.4 first")
+			p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
 		})
 	}
 }
@@ -369,13 +372,13 @@ func TestSyncUpgradesAheadOfAReplacedMachineOfARunningNodeAcrossAMinor(t *testin
 func TestSyncUpgradesWhileANodeThePlanLeavesIsAMinorBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patched(cp1))
 	p.runs(t, "v1.37.3", cp1)
-	p.upgrades(t, "from Kubernetes v1.36.8 and v1.37.3 to v1.37.4 first")
+	p.upgrades(t, " 1. Kubernetes v1.36.8 and v1.37.3 -> v1.37.4, one component and one node at a time\n")
 }
 
 func TestSyncUpgradesBeforeAnAddedNodeJoins(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.upgrades(t, "would upgrade ci from Kubernetes v1.36.8 to v1.37.4 first")
+	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
 	if got := p.asked(t); slices.Contains(got, addresses[wk2]) {
 		t.Errorf("it asked the node that is not made yet: %v", got)
 	}
@@ -385,7 +388,7 @@ func TestSyncUpgradesBeforeAMadeNodeWithOneAPIServerStillBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.4", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
 	p.components(t, cp2, "v1.36.8", "v1.36.7", "v1.36.8", "v1.36.8")
-	p.upgrades(t, "from Kubernetes v1.36.7 and v1.36.8 to v1.37.4 first")
+	p.upgrades(t, " 1. Kubernetes v1.36.7 and v1.36.8 -> v1.37.4, one component and one node at a time\n")
 }
 
 // without is the way on a refusal names where no upgrade can run.
@@ -416,7 +419,7 @@ func TestSyncLetsALostNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
 	p := halfway(t, remade(cp3)...)
 	p.silence(cp3)
 	out := p.passes(t, notBrought("small-cp-1, small-cp-2 and small-worker-1", "v1.37.4"))
-	if strings.Contains(out, "would upgrade") || slices.Contains(p.calls(t), "upgrade:dry") {
+	if strings.Contains(out, "one component and one node at a time") || slices.Contains(p.calls(t), "upgrade:dry") {
 		t.Errorf("it upgraded:\n%s", out)
 	}
 }
@@ -424,12 +427,12 @@ func TestSyncLetsALostNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
 func TestSyncFinishesAStoppedUpgradeBeforeAnAddedNode(t *testing.T) {
 	p := halfway(t, added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.upgrades(t, "from Kubernetes v1.36.8 to v1.37.4 first")
+	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
 }
 
 func TestSyncFinishesAStoppedUpgradeBeforeAConfigChange(t *testing.T) {
 	p := halfway(t, patchedAll()...)
-	p.upgrades(t, "from Kubernetes v1.36.8 to v1.37.4 first")
+	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
 }
 
 func TestSyncOfMixedMinorsWithTheFileBehindHasTheUpgradeRunBeforeTheSync(t *testing.T) {
@@ -505,7 +508,7 @@ func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
 func TestSyncDecidesByTheNodesThatAnswerAndNamesThoseThatDoNot(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patchedAll()...)
 	p.silence(wk1)
-	p.upgrades(t, worker1Unread+"\n", "from Kubernetes v1.36.8 to v1.37.4 first")
+	p.upgrades(t, worker1Unread+"\n", " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
 }
 
 func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {

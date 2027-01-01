@@ -7,6 +7,7 @@ package cluster
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,7 +34,7 @@ import (
 )
 
 func syncCommand() *cobra.Command {
-	var check, filesOnly bool
+	var check, filesOnly, verbose bool
 	cmd := &cobra.Command{
 		Use:   "sync <cluster>",
 		Short: "Bring a cluster in line with its topology",
@@ -50,7 +51,9 @@ func syncCommand() *cobra.Command {
 			"While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. " +
 			"When the ingest's address is new, sync names every credential that will be sent there. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
-			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
+			"Then shows one numbered list of what it will do to these files, the cluster's DNS, its Kubernetes version and its machines, in the order it does it. What is deleted is written `DELETE`, a node that restarts `RESTART`, a VM that is shut off and would run again `START`, " +
+			"and a change sync has no words for has its address in OpenTofu. What can cost data follows the list, just above the question. " +
+			"`--verbose` first shows the name of each file, each DNS change, OpenTofu's whole plan and `talosctl`'s dry run; without it, OpenTofu's plan and the dry run are shown only when they fail.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
 			"The zone of the domain, `dns.infra.zone`, is made at `dns.infra.provider` and delegated from `dns.infra.parent` first, when that is set and the provider's driver can make zones; otherwise it is yours to make, and sync stops before it changes anything while it is missing. " +
 			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
@@ -62,7 +65,7 @@ func syncCommand() *cobra.Command {
 			"Don't edit the project while a sync runs. It makes the changes it showed, also over an edit of a file it writes, and an edit of the topology waits for the next sync.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
-			"Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run, checks and listing, and then applies the plan it showed. " +
+			"Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run and the checks, and then applies the plan it showed. " +
 			"It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. " +
 			"It starts no upgrade beside a lost node or without etcd's quorum, never runs an upgrade to an older version and skips no minor. " +
 			"Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy, and one that makes and changes no node while a node is newer than the file, and says the way on. Within a minor it refuses no change of a node, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.\n\n" +
@@ -70,7 +73,7 @@ func syncCommand() *cobra.Command {
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
 			"`--check` needs no age key, so it does not see an ingest's list that is behind. `--files-only` needs one only to add a provider's key to TSIG files that exist, to copy one TSIG file's key into the other, or to fill in a credential file with empty values; without one it leaves the ingest's list to an admin's `autark8s cluster sync <ingest>`, and says so when it made a password.",
-		Example:           "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
+		Example:           "  autark8s cluster sync ci\n  autark8s cluster sync ci --verbose\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -112,14 +115,16 @@ func syncCommand() *cobra.Command {
 			if filesOnly {
 				return writeFiles(cmd, env, cluster, files, c.Unstated())
 			}
-			s := sync{cmd: cmd, env: env, cluster: cluster, topology: used.Cluster, files: files, dns: c}
+			s := sync{cmd: cmd, env: env, cluster: cluster, topology: used.Cluster, files: files, dns: c, verbose: verbose}
 			return s.run()
 		},
 	}
 	interact.AddApply(cmd)
 	cmd.Flags().BoolVar(&check, "check", false, "only check the rendered files: name each that doesn't match the topology, and exit 1 when one doesn't")
 	cmd.Flags().BoolVar(&filesOnly, "files-only", false, "only write the rendered files, without asking")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "also show the name of each file, each DNS change, OpenTofu's whole plan and talosctl's dry run, before the list")
 	cmd.MarkFlagsMutuallyExclusive("check", "files-only", "apply")
+	cmd.MarkFlagsMutuallyExclusive("check", "files-only", "verbose")
 	return cmd
 }
 
@@ -164,10 +169,10 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
 	if files.RemovesTopoLVM {
-		nameRemoval(cmd, cluster)
+		nameRemoval(cmd.OutOrStdout(), cluster)
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
-	nameTrustRoots(cmd, cluster, files.TrustRoots)
+	nameTrustRoots(cmd.OutOrStdout(), cluster, files.TrustRoots)
 	nameSnapshots(cmd, cluster, files.Snapshots, true)
 	nameTenants(cmd, files)
 }
@@ -244,19 +249,19 @@ const bundleWarning = "the ConfigMap and the Secret autark8s-trust-roots leave e
 const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"
 
 // nameRemoval says that the files take TopoLVM out of the cluster.
-func nameRemoval(cmd *cobra.Command, cluster string) {
-	fmt.Fprintf(cmd.OutOrStdout(), "this removes TopoLVM from %s: its storage classes and its node pods\n", cluster)
-	fmt.Fprintln(cmd.OutOrStdout(), "  remove your own patches of its storage classes too, such as the one that makes a class the default")
+func nameRemoval(out io.Writer, cluster string) {
+	fmt.Fprintf(out, "this removes TopoLVM from %s: its storage classes and its node pods\n", cluster)
+	fmt.Fprintln(out, "  remove your own patches of its storage classes too, such as the one that makes a class the default")
 }
 
 // nameTrustRoots says that the files add the trusted roots' part to the cluster, or take it out.
-func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
+func nameTrustRoots(out io.Writer, cluster string, action entail.Action) {
 	switch action {
 	case entail.Create:
-		fmt.Fprintf(cmd.OutOrStdout(), "this adds trust-manager to %s, with a bundle of the public roots and the project's in every namespace\n", cluster)
+		fmt.Fprintf(out, "this adds trust-manager to %s, with a bundle of the public roots and the project's in every namespace\n", cluster)
 	case entail.Remove:
-		fmt.Fprintf(cmd.OutOrStdout(), "this removes trust-manager and its bundle from %s, and the platform's patches that read it from the controllers and apps layers\n", cluster)
-		fmt.Fprintln(cmd.OutOrStdout(), "  "+bundleWarning)
+		fmt.Fprintf(out, "this removes trust-manager and its bundle from %s, and the platform's patches that read it from the controllers and apps layers\n", cluster)
+		fmt.Fprintln(out, "  "+bundleWarning)
 	}
 }
 
@@ -280,13 +285,13 @@ type sync struct {
 	topology topology.Cluster
 	files    entail.Plan
 	dns      dns.Cluster
+	verbose  bool
 }
 
 func (s sync) run() error {
 	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
-	nameRetention(s.cmd, s.files)
-	for _, c := range s.files.Changes {
-		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
+	if s.verbose {
+		s.nameFiles(s.files.Changes)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
 	nameUnstated(s.cmd, s.cluster, s.files, s.dns.Unstated())
@@ -301,24 +306,21 @@ func (s sync) run() error {
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	dnsPlan.Print(out)
+	s.nameDNS(dnsPlan)
 	ca, err := access.KubernetesCA(ctx, s.env, s.cluster)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	shown := len(s.files.Changes)
+	named := len(s.files.Changes)
 	if err := s.files.WithCA(access.CAFile(s.cluster), ca); err != nil {
-		return err
+		return s.withoutPlan(err)
 	}
-	for _, c := range s.files.Changes[shown:] {
-		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
+	if s.verbose {
+		s.nameFiles(s.files.Changes[named:])
 	}
-	if s.files.RemovesTopoLVM {
-		nameRemoval(s.cmd, s.cluster)
-	}
-	nameTrustRoots(s.cmd, s.cluster, s.files.TrustRoots)
 	nameSnapshots(s.cmd, s.cluster, s.files.Snapshots, false)
 
+	fmt.Fprintf(errOut, "waiting for OpenTofu's plan of %s\n", s.cluster)
 	root, err := tofu.OpenCluster(ctx, s.env, s.cluster)
 	if err != nil {
 		return s.withoutPlan(err)
@@ -337,19 +339,14 @@ func (s sync) run() error {
 		return s.withoutPlan(err)
 	}
 	defer remove()
-	if s.files.RemovesTopoLVM {
-		s.nameVolumes(ctx, private)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-	}
 
 	changes := clustersync.Changes{DNS: dnsPlan, Files: s.files, VMs: root, PlanFile: filepath.Join(private, "plan"), Out: out, ErrOut: errOut,
 		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) }}
-	vms, plan, err := clustersync.GatherVMs(ctx, root, s.cluster, changes.PlanFile, out, errOut)
+	vms, plan, err := clustersync.GatherVMs(ctx, root, s.cluster, changes.PlanFile, s.verbose, out, errOut)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
+	changes.Machines = plan
 	facts, err := clustersync.GatherVersions(ctx, s.env, s.topology, private,
 		clustersync.Facts{DNS: !dnsPlan.Empty(), Files: len(s.files.Changes) > 0, VMs: vms, Machines: plan.Machines()})
 	if err != nil {
@@ -362,8 +359,12 @@ func (s sync) run() error {
 	if err != nil {
 		return err
 	}
-	s.nameDeleted(plan.DeletedVolumes())
+	warnings, err := s.warnings(ctx, private, plan)
+	if err != nil {
+		return err
+	}
 	if len(steps) == 0 {
+		fmt.Fprint(out, warnings)
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -376,6 +377,7 @@ func (s sync) run() error {
 		if changes.Kubernetes, err = newKubernetes(s.cmd, s.env, s.topology, private); err != nil {
 			return err
 		}
+		changes.Kubernetes.Quiet = !s.verbose
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, s.topology.KubernetesVersion)
 		if len(steps) > 1 {
 			question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, s.topology.KubernetesVersion)
@@ -386,22 +388,31 @@ func (s sync) run() error {
 	if err != nil {
 		return err
 	}
-	return s.make(todo, question, nothing)
+	return s.make(todo, warnings, question, nothing)
 }
 
-// make previews the plan, asks, runs it, and says what it leaves to do.
-func (s sync) make(plan syncplan.Plan, question, unchanged string) error {
-	ctx := s.cmd.Context()
+// make previews the plan, lists it with the warnings below it, asks, runs it, and says what it leaves to do.
+func (s sync) make(plan syncplan.Plan, warnings, question, unchanged string) error {
+	ctx, out := s.cmd.Context(), s.cmd.OutOrStdout()
 	if err := plan.Preview(ctx); err != nil {
 		return err
 	}
+	changes := "1 change"
+	if n := plan.Len(); n > 1 {
+		changes = fmt.Sprintf("%d changes", n)
+	}
+	fmt.Fprintf(out, "\n%s: %s\n\n%s\n\n", s.cluster, changes, strings.Join(plan.List(), "\n"))
+	if plan.Len() > 1 {
+		fmt.Fprint(out, "If a step fails, those after it are not started.\n\n")
+	}
+	fmt.Fprint(out, warnings)
 	yes, err := interact.New(s.cmd).Confirm(question, unchanged)
 	if err != nil || !yes {
 		return err
 	}
 	ended := plan.Execute(ctx)
 	if ended.Done(clustersync.FilesStep) {
-		fmt.Fprintln(s.cmd.OutOrStdout(), "commit and push these files: Flux applies them")
+		fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	}
 	err = ended.Err()
 	if err != nil && ended.Done(clustersync.KubernetesStep) {
@@ -410,9 +421,41 @@ func (s sync) make(plan syncplan.Plan, question, unchanged string) error {
 	return err
 }
 
+// nameFiles names the files that would change.
+func (s sync) nameFiles(changes []entail.Change) {
+	for _, c := range changes {
+		fmt.Fprintf(s.cmd.OutOrStdout(), "would %s %s\n", c.Action, c.Path)
+	}
+}
+
+// nameDNS prints what the DNS leaves to the operator, and with --verbose each change, which the list sums up.
+func (s sync) nameDNS(plan dns.Plan) {
+	var printed strings.Builder
+	plan.Print(&printed)
+	for line := range strings.Lines(printed.String()) {
+		if s.verbose || !strings.HasPrefix(line, "dns: would ") {
+			fmt.Fprint(s.cmd.OutOrStdout(), line)
+		}
+	}
+}
+
+// warnings are what the plan can cost: telemetry, what a component takes with it, and volumes.
+func (s sync) warnings(ctx context.Context, private string, plan tofu.Plan) (string, error) {
+	var lines strings.Builder
+	for _, line := range report.Retention(s.files.Retention) {
+		fmt.Fprintln(&lines, line)
+	}
+	if s.files.RemovesTopoLVM {
+		nameRemoval(&lines, s.cluster)
+		s.nameVolumes(ctx, &lines, private)
+	}
+	nameTrustRoots(&lines, s.cluster, s.files.TrustRoots)
+	s.nameDeleted(&lines, plan.DeletedVolumes())
+	return lines.String(), ctx.Err()
+}
+
 // nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.
-func (s sync) nameDeleted(deleted []tofu.DeletedVolume) {
-	out := s.cmd.OutOrStdout()
+func (s sync) nameDeleted(out io.Writer, deleted []tofu.DeletedVolume) {
 	for _, group := range []struct {
 		replaced       bool
 		title, warning string
@@ -443,17 +486,19 @@ func (s sync) nameDeleted(deleted []tofu.DeletedVolume) {
 	}
 }
 
-// withoutPlan is the error of a run that ends before it has a plan; it says how to write the files all the same.
+// withoutPlan is the error of a run that ends before it has a plan; it names the files and says how to write them all the same.
 func (s sync) withoutPlan(err error) error {
 	if len(s.files.Changes) > 0 && s.cmd.Context().Err() == nil {
+		if !s.verbose {
+			s.nameFiles(s.files.Changes)
+		}
 		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu\n", s.cluster)
 	}
 	return err
 }
 
 // nameVolumes lists the cluster's TopoLVM volumes with a warning, or says why it can't.
-func (s sync) nameVolumes(ctx context.Context, private string) {
-	out := s.cmd.OutOrStdout()
+func (s sync) nameVolumes(ctx context.Context, out io.Writer, private string) {
 	volumes, err := clustersync.GatherVolumes(ctx, s.env, s.topology, private)
 	switch {
 	case ctx.Err() != nil:

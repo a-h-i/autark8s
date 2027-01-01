@@ -13,7 +13,7 @@ For a control plane whose VM is `shut off`, on a host that answers. If its disk 
 
 If one has, the old VM can bring the old cluster back beside the new one, and writes are lost.
 
-**Ask everyone who can run a recovery,** and have them begin none until you are done. If one has begun, or you can't be sure, stop, whatever the cluster says below: keep `<vm>` off, and keep its disk. There are no steps yet for a control plane that was off during a recovery.
+**Ask everyone who can run a recovery,** and have them begin none until you are done. If one has begun, or you can't be sure, stop, whatever the cluster says below: keep `<vm>` off, and keep its disk. A `cluster sync` would start it: answer no when its list says `START <vm> on <host>`. There are no steps yet for a control plane that was off during a recovery.
 
 Open the shell from [a control plane has failed](control-plane-failed.md#1-does-etcd-name-a-leader): this step and step 4 use it. Then ask each control plane that runs. If none does, go to step 2.
 

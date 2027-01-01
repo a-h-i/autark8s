@@ -141,7 +141,7 @@ e2e_survivor_named() {
 # e2e_survivor_dry <name>: a sync that applies nothing, its output in a file for the plan's rule. It says whether sync made a plan or failed.
 e2e_survivor_dry() {
   local log=$E2E_WORK/sync-$1.log status=0
-  e2e_runbook "autark8s cluster sync small" >"$log" 2>&1 || status=$?
+  e2e_runbook "autark8s cluster sync small --verbose" >"$log" 2>&1 || status=$?
   cat "$log"
   e2e_plain "$log"
   e2e_say "finding: sync with $1 ends with $status: $(grep -E '^Plan: |^  # [a-z]|^Error|nothing changed' "$log.plain" | tr -s ' ' | tr '\n' ';')"

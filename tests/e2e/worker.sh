@@ -321,12 +321,12 @@ e2e_worker_sync() {
   e2e_select_host "$W_GONE_HOST"
   extents=$(e2e_worker_extents) || e2e_fail overwritten "cannot list the volumes of $W_GONE"
   [[ $(wc -l <<<"$extents") -ge 2 ]] || e2e_fail overwritten "$W_GONE should have two volumes: $extents"
-  e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$dry"
+  e2e_runbook "autark8s cluster sync $W_CLUSTER --verbose" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   stops=$(e2e_worker_plan_refused "$dry.plain" "$W_GONE_HOST" "$W_GONE" "$W_ALONE" "$W_GONE_DISK")
   [[ -z $stops ]] || e2e_fail sync "step 6 answers no to this plan: $stops"
-  e2e_runbook "autark8s cluster sync $W_CLUSTER --apply" >"$applied" || e2e_fail sync "the apply failed, and the page stops here (log $applied)"
+  e2e_runbook "autark8s cluster sync $W_CLUSTER --verbose --apply" >"$applied" || e2e_fail sync "the apply failed, and the page stops here (log $applied)"
   cat "$applied"
   e2e_plain "$applied"
   stops=$(e2e_worker_plan_refused "$applied.plain" "$W_GONE_HOST" "$W_GONE" "$W_ALONE" "$W_GONE_DISK")

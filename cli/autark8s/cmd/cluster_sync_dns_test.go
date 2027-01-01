@@ -42,7 +42,7 @@ func newDNSProject(t *testing.T) (syncProject, dnstest.Fake) {
 func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 	p, fake := newDNSProject(t)
 	dnstest.Capabilities(t, "fake", "zones")
-	out, err := p.sync(t, noTerminal())
+	out, err := p.sync(t, noTerminal(), "--verbose")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -64,7 +64,7 @@ func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 		t.Errorf("example.com holds %v", got)
 	}
 
-	out, err = p.sync(t, noTerminal())
+	out, err = p.sync(t, noTerminal(), "--verbose")
 	if err != nil || strings.Contains(out, "dns: would") {
 		t.Errorf("a second run would change DNS: %v\n%s", err, out)
 	}
@@ -115,7 +115,7 @@ func TestSyncMakesTheZoneOfTheDomainBeforeTheClustersZone(t *testing.T) {
 			dnstest.Capabilities(t, "fake", "zones")
 			p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "app_zones: [dev.example.com]", "app_zones: ["+c.appZone+"]", 1))
 			before := zones(t, fake)
-			out, err := p.sync(t, noTerminal())
+			out, err := p.sync(t, noTerminal(), "--verbose")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -141,7 +141,7 @@ func TestSyncMakesTheZoneOfTheDomainBeforeTheClustersZone(t *testing.T) {
 				t.Errorf("infra.example.com holds %v, want %v", got, want)
 			}
 
-			out, err = p.sync(t, noTerminal())
+			out, err = p.sync(t, noTerminal(), "--verbose")
 			if err != nil || len(dnsLines(out, "dns: would ")) > 0 {
 				t.Errorf("a second run would change DNS: %v\n%s", err, out)
 			}
@@ -302,7 +302,7 @@ func TestSyncAdoptsUnmarkedRecordWithoutV01OwnershipNote(t *testing.T) {
 	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}})
 	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "a-grafana.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{legacyTXT}})
 
-	out, err := p.sync(t, noTerminal())
+	out, err := p.sync(t, noTerminal(), "--verbose")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -501,7 +501,7 @@ func TestSyncLeavesDNSTFAndItsStateAloneWhenAnAppZoneIsAtAProviderButTheInfraZon
 	if !strings.Contains(out, "dns: no dns.infra.provider: tofu/clusters/ci/dns.tf makes k8s.ci.infra.example.com A 203.0.113.6\n") {
 		t.Errorf("sync doesn't say dns.tf is left because no dns.infra.provider is stated:\n%s", out)
 	}
-	contains(t, out, "dns: done: mark dev.example.com NS", "THE PLAN")
+	contains(t, out, "dns: done: mark dev.example.com NS", "waiting for OpenTofu's plan of ci\n")
 	if !slices.Contains(p.calls(t), "tofu:plan") {
 		t.Errorf("did not plan OpenTofu when keeping dns.tf without dns.infra.provider: %v", p.calls(t))
 	}

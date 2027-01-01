@@ -88,6 +88,7 @@ func (w *world) sync(t *testing.T, apply bool) (string, error) {
 	}
 	var out bytes.Buffer
 	plan.Print(&out)
+	wantEachPrintedChange(t, plan, out.String())
 	if plan.Empty() {
 		fmt.Fprintln(&out, "(the plan is empty)")
 	}

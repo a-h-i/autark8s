@@ -86,6 +86,34 @@ e2e_upgrade_kept() {
   diff <(echo "$2") <(echo "$now") || e2e_fail "$1" "no Kubernetes component may restart"
 }
 
+# e2e_upgrade_unready <pods as JSON>: the static pods that are not Ready.
+e2e_upgrade_unready() {
+  jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "Node")) |
+    select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not) | .metadata.name' <<<"$1"
+}
+
+# Every static pod is Ready, and no component restarted within a minute.
+e2e_upgrade_rests() {
+  local before after pods
+  before=$(e2e_upgrade_instances) || return 1
+  sleep 60
+  pods=$(kubectl --request-timeout=30s -n kube-system get pods -o json) || return 1
+  [[ -z $(e2e_upgrade_unready "$pods") ]] || return 1
+  after=$(e2e_upgrade_instances) || return 1
+  [[ $before == "$after" ]]
+}
+
+# e2e_upgrade_listed <output> <from> <to>: what the list of a sync that upgrades every node and changes its config lacks, or has too much.
+e2e_upgrade_listed() {
+  local line
+  for line in " 1. Kubernetes $2 -> $3, one component and one node at a time" \
+    "      change the config of small-cp-1, small-cp-2, small-cp-3 and small-worker-1" \
+    "If a step fails, those after it are not started."; do
+    grep -qxF -- "$line" <<<"$1" || echo "missing: $line"
+  done
+  ! grep -qE '^ > update |^Plan: |will be updated in-place' <<<"$1" || echo "it shows what a tool prints"
+}
+
 e2e_upgrade_restart_a_kubelet() {
   e2e_adopter talosctl -n "$(e2e_node_address small-worker-1)" service kubelet restart
   e2e_wait 180 e2e_nodes_ready
@@ -109,9 +137,9 @@ e2e_upgrade_patched() {
   if [[ $1 == yes ]]; then ((set == ${#E2E_UPGRADE_NODES[@]})); else ((set == 0)); fi
 }
 
-# A sync without --apply, with a patch of every node and the file a minor ahead, shows the plan and the dry run.
+# A sync without --apply, with a patch of every node and the file a minor ahead, lists the upgrade and the patch.
 e2e_judge_upgrade_preview() {
-  local before out args=()
+  local before out faults args=()
   before=$(e2e_upgrade_instances) || e2e_fail preview "the running components could not be read"
   V=$E2E_FROM yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
   printf 'machine:\n  sysctls:\n    fs.inotify.max_user_watches: "1234567"\n' >"$E2E_PROJECT/talos/small/patches/all/e2e-first.yaml"
@@ -123,8 +151,8 @@ e2e_judge_upgrade_preview() {
     e2e_fail preview "the sync failed"
   }
   echo "$out"
-  grep -qF "would upgrade small from Kubernetes $E2E_BUILT to $E2E_FROM first, one component and one node at a time, and then make this plan's changes" <<<"$out" \
-    || e2e_fail preview "it must say that it upgrades first"
+  faults=$(e2e_upgrade_listed "$out" "$E2E_BUILT" "$E2E_FROM")
+  [[ -z $faults ]] || e2e_fail preview "the list is not that of an upgrade and a patch: $faults"
   grep -qF "dry run: nothing changed: small still runs Kubernetes $E2E_BUILT; pass --apply to make the change" <<<"$out" \
     || e2e_fail preview "it must say that nothing changed"
   e2e_upgrade_run_at preview "$E2E_BUILT"
@@ -158,9 +186,11 @@ e2e_judge_upgrade_carried() {
   e2e_upgrade_patched yes || e2e_fail carried "the patch must be on every node"
 }
 
-# A bump alone within a minor, without --apply: the sync shows the upgrade it would run.
+# A bump alone within a minor, without --apply: the sync lists the upgrade it would run, and with --verbose shows each component's change.
+# The patch of the step before restarts the control planes, so this one starts once they rest.
 e2e_judge_upgrade_sync() {
-  local before out
+  local before out faults
+  e2e_wait 900 e2e_upgrade_rests || e2e_fail sync "the control planes do not come to rest after the step before"
   before=$(e2e_upgrade_instances) || e2e_fail sync "the running components could not be read"
   V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
   out=$(e2e_adopter autark8s cluster sync small 2>&1) || {
@@ -171,7 +201,14 @@ e2e_judge_upgrade_sync() {
   if e2e_broken upgrade:sync; then
     e2e_upgrade_restart_a_kubelet
   fi
-  grep -qF "would upgrade small from Kubernetes $E2E_FROM to $E2E_TO first" <<<"$out" || e2e_fail sync "it must say that it upgrades first"
+  faults=$(e2e_upgrade_listed "$out" "$E2E_FROM" "$E2E_TO")
+  [[ -z $faults ]] || e2e_fail sync "the list is not that of an upgrade: $faults"
+  out=$(e2e_adopter autark8s cluster sync small --verbose 2>&1) || {
+    echo "$out"
+    e2e_fail sync "the sync with --verbose failed"
+  }
+  echo "$out"
+  grep -qF " 1. Kubernetes $E2E_FROM -> $E2E_TO, one component and one node at a time" <<<"$out" || e2e_fail sync "with --verbose it must list the upgrade too"
   e2e_upgrade_changes "$out" || e2e_fail sync "the dry run must show each component's change on each node"
   sleep 60
   e2e_upgrade_run_at sync "$E2E_FROM"

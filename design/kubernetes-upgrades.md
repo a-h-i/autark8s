@@ -46,7 +46,7 @@ flowchart TD
   kubelet -- "fails" --> stop3
   read -- "a kubelet on another version" --> stop4["Exit 1. Upgrade: run it again. Sync: plan not applied; run cluster upgrade, then cluster sync"]
   read -- yes --> sync["autark8s cluster sync: writes the version to each node's config ISO, restarts nothing"]
-  bump --> sync2["autark8s cluster sync: OpenTofu's plan, shown"]
+  bump --> sync2["autark8s cluster sync: OpenTofu's plan, read"]
   sync2 --> read2["Reads the version each node's machine config names, unless the plan creates the cluster"]
   read2 -- "no node answers" --> unchecked["Says it could not check, and applies the plan"]
   read2 --> due{"Does only the upgrade keep the cluster from the file's version?"}
@@ -63,7 +63,7 @@ flowchart TD
 
 ## The dry run
 
-It is `talosctl`'s own, image pre-pull included: it prints each component's change on each node and shows that every image can be pulled. It is not read-only: it pulls the images onto every node and applies each control plane's machine config again. Without the pre-pull, an image that can't be pulled would be found only when the upgrade starts.
+It is `talosctl`'s own, image pre-pull included. `cluster upgrade` shows it, and `cluster sync` only with `--verbose` or when it fails ([the list](cluster-plans.md#the-list)). It prints each component's change on each node and shows that every image can be pulled. It is not read-only: it pulls the images onto every node and applies each control plane's machine config again. Without the pre-pull, an image that can't be pulled would be found only when the upgrade starts.
 
 It fails on a feature gate, flag, admission plugin or API version that the new minor removes. A second run can miss one: `talosctl` reads the version it starts from off the control planes, never the kubelets ([`detect.go`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/detect.go)), so once the control planes are on the new minor it checks nothing, though kubelets are still on the old one. A setting added after the first dry run is then found only when a kubelet does not come back.
 
@@ -113,7 +113,7 @@ The command reads once more, with the version each node's kubelet reports, and s
 
 ## What sync does with a version
 
-A sync judges its whole plan, after it shows it and before it asks. It never splits it.
+A sync judges its whole plan before it lists it and asks. It never splits it.
 
 | The plan, by what the nodes that answer run                                                                                   | Sync                                                                                    |
 | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |

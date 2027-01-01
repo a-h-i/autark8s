@@ -4,7 +4,7 @@ How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they 
 
 | Package                    | Holds                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------ |
-| `cli/internal/syncplan`    | The step, the plan, its order, what runs it, and middleware. It knows no cluster           |
+| `cli/internal/syncplan`    | The step, the plan, its order, its list, what runs it, and middleware. It knows no cluster |
 | `cli/internal/clustersync` | The facts and what gathers them, the guards, how each change is made, and a command's plan |
 | `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the question, the exit                                |
 
@@ -13,7 +13,7 @@ A sync goes through them in this order:
 1. **Gather:** the gatherers read the DNS, OpenTofu's plan and the nodes' versions, and the answers become the facts.
 2. **Decide:** `Decide` takes the facts and gives the steps, or a guard's refusal. It reads nothing, so a test gives it values.
 3. **Build:** `Sync` gives each step its functions, and `syncplan.New` puts them in order.
-4. **Preview, ask, run:** the command does this with the plan, and prints and exits by the results.
+4. **Preview, list, ask, run:** the command does this with the plan, and prints and exits by the results.
 
 `--check` and `--files-only` have no plan of steps.
 
@@ -23,6 +23,7 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 
 | Part      | When                            | For Kubernetes                                                                                                        |
 | --------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `Title`   | in the list                     | the versions it goes from and to. `Lines` below it name the parts that have a line of their own                       |
 | `Preview` | before the question             | `talosctl`'s dry run, then [the check](kubernetes-upgrades.md#the-check-of-etcd-and-the-nodes)                        |
 | `Guard`   | just before the command         | in a sync, [that its files can still be written](#the-files-of-a-sync)                                                |
 | `Run`     | after the yes                   | `talosctl upgrade-k8s`; where it stops, what this run finished, the check, and how to carry on                        |
@@ -49,6 +50,35 @@ A step has an ID, the steps it needs, one command, and what comes before and aft
 - **Every step needs all those before it,** so a step that fails or is held stops the rest.
 - **The order is in the command's own plan,** not in the builder. `cluster sync` and `cluster upgrade` share the upgrade and differ in what is around it.
 - **A lost node and etcd without its quorum are no refusal.** They leave the `kubernetes` step out, and sync says so and goes on: the `vms` step is what makes a lost node again.
+
+## The list
+
+Before the question a sync prints one numbered list of its steps, in the order they run, and nothing a tool prints:
+
+```text
+ci: 4 changes
+
+ 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
+ 2. DNS: app zone shop.example.net made and delegated    after 1
+ 3. Files: 2 written                                     after 2
+ 4. Machines                                             after 3
+      make worker-2 on host-4
+      change the config of worker-1
+      DELETE worker-1's data disk `fast` on host-1
+
+If a step fails, those after it are not started.
+```
+
+- **It is drawn from data by pure functions:** `syncplan.Plan.List` from the steps, `tofu.Plan.Lines` from OpenTofu's plan as JSON, and the titles and DNS lines in `clustersync` from `dns.Plan.Changes`. None reads what a tool prints for people.
+- **`after` names only the nearest steps,** and not those that they wait for.
+- **Files are counted.** `--verbose` names them, and so does a sync that ends before it has a plan, with `--files-only` as the way on.
+- **DNS:** what becomes of a zone is one line. Each record that is written or changed, and each that is deleted, has its own.
+- **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `START` a VM that is shut off and would run again, whatever else changes on it, `BOOTSTRAP` a new etcd, `CUT OFF` a host whose VMs lose their way out until they restart, and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
+- **A change without words is named by its address in OpenTofu,** a resource of the project's own included, so none is hidden. What only keeps an order between the VMs, and an output that is saved, is named where there is nothing else.
+- **What can cost data follows the list, just above the question:** a period of telemetry that becomes shorter, TopoLVM or the trusted roots going away, each volume that is deleted or replaced, and a control plane whose etcd member is lost.
+- **A tool's own output is held back and shown where the tool fails,** and so is a dry run that shows no step the command knows. OpenTofu's warnings are always shown, read from the log it writes as JSON: it prints them in the middle of the plan.
+- **`--verbose` shows all of it first,** then the same list. `--check` and `--files-only` take no `--verbose`.
+- **Before a slow read,** a line on standard error says what sync waits for.
 
 ## The facts
 

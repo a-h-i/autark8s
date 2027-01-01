@@ -112,7 +112,7 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
 
 ## 6. Delete the VM
 
-**This can't be undone.** Answer yes only when the plan's lines that start with `# module.` are exactly these:
+**This can't be undone.** `--verbose` shows OpenTofu's whole plan, then the list and the question. Answer yes only when the plan's lines that start with `# module.` are exactly these:
 
 ```text
 module.cluster.module.talos_cluster.terraform_data.vms                     updated in-place
@@ -128,10 +128,10 @@ Plan: 0 to add, 1 to change, ...
 ```
 
 ```sh
-autark8s cluster sync <cluster>
+autark8s cluster sync <cluster> --verbose
 ```
 
-- Below it, `this deletes volumes of <cluster>` names the same disks and ISOs.
+- Below the list, `this deletes volumes of <cluster>` names the same disks and ISOs.
 - **Answer no and stop** if a line is missing, or anything else would change: another node, `talos_cluster.this`, a DNS record (`dns: would`), or something created or replaced.
 - Expected: `Apply complete!`. Each disk is overwritten with zeros before it is deleted.
 - **If it fails with `was not deleted`,** the disk is still there: do what the message says. If it fails otherwise, stop.
