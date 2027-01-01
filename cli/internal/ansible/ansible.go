@@ -62,7 +62,7 @@ func configSetsExtraArgs(env tool.Env) bool {
 	return false
 }
 
-var extraArgsSetting = regexp.MustCompile(`(?m)^\s*ssh_extra_args\s*[=:]`)
+var extraArgsSetting = regexp.MustCompile(`(?mi)^\s*ssh_extra_args\s*[=:]`)
 
 // Run lays out the inventory and runs the playbook from the caller's folder.
 func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (err error) {
