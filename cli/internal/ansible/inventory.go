@@ -69,7 +69,7 @@ func inventory(p *model.Project, selected []string, writesPeers bool) ([]byte, e
 func checkNames(hosts, selected []string) error {
 	for _, name := range project.AnsibleGroups {
 		if slices.Contains(hosts, name) {
-			return fmt.Errorf("topology/hosts/%s.yaml: host %q conflicts with an Ansible group and can change target selection; rename the host and update its references", name, name)
+			return fmt.Errorf("topology/hosts/%s.yaml: host %q conflicts with an Ansible group and can change which machines a play reaches; rename the host and update its references", name, name)
 		}
 	}
 	if slices.Contains(hosts, project.AnsibleWorkstation) {

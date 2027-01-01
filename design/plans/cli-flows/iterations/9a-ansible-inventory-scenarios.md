@@ -45,9 +45,9 @@ Given I select a valid host outside the affected cluster, when I run a host comm
 
 Given any of these errors and a nonempty `ANSIBLE_INVENTORY`, when I select a valid project host, then the playbook uses the custom source and requested limit. When I select a host present only in that source, the CLI still refuses the missing project host before launch. Unrelated project settings stay outside inventory validation.
 
-Given a physical host named exactly `hosts` or `all`, when I configure another valid host or apply an install, then generated inventory names the offending host and explains the Ansible group collision before passphrase rotation or playbook launch. The standalone topology check still passes. An explicit custom source bypasses this restriction while retaining project host selection and limits.
+Given a physical host named exactly `all`, `ungrouped`, `hosts` or `localhost`, when I configure another valid host or apply an install, then inventory generation stops before passphrase rotation or playbook launch. The error names the host and explains that Ansible uses the name for a group or, for `localhost`, the workstation. The standalone `topology-schema` check still passes. An explicit custom source bypasses this restriction while retaining project host selection and limits.
 
-Given a physical host named `ungrouped`, `hosts-east` or `alloy`, or a VM named `hosts` or `all`, when I generate inventory, then it succeeds with the original names.
+Given a physical host named `alloy`, `ungrouped-east`, `hosts-east` or `localhost-east`, or a VM named `all`, `ungrouped`, `hosts` or `localhost`, when I generate inventory, then it succeeds with the original names.
 
 Given two pools in cluster `blue` both define node `primary`, when I configure another host or apply an install, then generated inventory identifies the duplicate node and cluster before any passphrase rotation or playbook launch. The standalone `topology-schema` check reports the same duplicate node and cluster. An explicit inventory source still bypasses generation.
 
