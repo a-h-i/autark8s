@@ -34,7 +34,7 @@ When the proxies are healthy and every server is down because the control plane'
 
 ## Causes seen
 
-- **A control plane's etcd is healthy, but its kubelet is `Failed`** with `failed to rename: ... file exists`, so no API server starts there. A node killed at the wrong moment can come back like this, and Talos doesn't try again by itself. Seen with Talos in containers, not on a VM. Look, with `<node ip>` the control plane's address:
+- **A control plane's etcd is healthy, but its kubelet is `Failed`** with `failed to rename: ... file exists`, so no API server starts there. A node killed at the wrong moment can come back like this, and Talos doesn't try again by itself. It is rare: the kill has to hit while an image is unpacked. Look, with `<node ip>` the control plane's address:
 
   ```sh
   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
