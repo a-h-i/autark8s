@@ -124,14 +124,15 @@ To turn on Grafana's own admin login, for example before the provider works or w
 ## 4. Alert delivery
 
 - **With no destination, alerts show in Grafana and are sent nowhere.** That is how each tenant starts.
-- **Slack:** each tenant posts to its own incoming webhook. The Secret `lgtm/alertmanager-slack` has one key per tenant, with the webhook's URL. Make the file with the tenants you want to hear from, fill it in, and sync:
+- **Slack:** each tenant posts to its own incoming webhook. Once the cluster runs LGTM, give the tenants you want to hear from a place for theirs, fill each in with the `sops edit` the command prints, and sync:
 
   ```sh
-  autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>...
+  autark8s observability slack add <tenant>...
+  sops edit kubernetes/<cluster>/apps/lgtm/alertmanager-slack.sops.yaml
   autark8s cluster sync <cluster>
   ```
 
-  Sync lists the file and sends a tenant's alerts there once its key has a value. It names a key that is empty and one that is no tenant's.
+  The webhooks are in the Secret `lgtm/alertmanager-slack`, a key per tenant. A tenant's alerts go to Slack once its key has a value and a sync has followed; until it has one, `autark8s check` fails and names it. `autark8s observability slack list` shows who sends to Slack, and `autark8s observability slack remove <tenant>...` stops it. Making the first place and listing need no age key; changing the file later needs an admin's.
 
 - **Anything else:** a file `apps/lgtm/alertmanager/<tenant>.yaml` is that tenant's own config, and takes the place of the derived one. Alertmanager's other receivers, such as email, PagerDuty or a webhook, go there, with the receiver's host in `alertmanager-egress.yaml`. Copy `generated/alertmanager/<tenant>.yaml` to start from, and sync after a change. The ingest cluster's own config must keep the route of `Watchdog`.
 - **The dead man's switch:** the Watchdog alert pings a URL at a service that notifies you when the pings stop, so a silent Alertmanager is noticed. The Secret `lgtm/alertmanager-dead-mans-switch` has the key `url`. Write that URL's host into `alertmanager-egress.yaml`, which lets Alertmanager reach it.

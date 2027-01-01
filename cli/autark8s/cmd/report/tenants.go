@@ -24,7 +24,7 @@ func Tenants(t entail.Tenants) []string {
 		lines = append(lines, fmt.Sprintf("the alerts of %s go nowhere: its key in %s, the Slack webhooks, is empty. Fill it in with `sops edit %s`, and run `autark8s cluster sync %s`", tenant, t.Slack, t.Slack, t.Ingest))
 	}
 	for _, key := range t.Unknown {
-		lines = append(lines, fmt.Sprintf("%s has a key in %s, the Slack webhooks, and is no tenant of the ingest: correct its name or take it out with `sops edit %s`", key, t.Slack, t.Slack))
+		lines = append(lines, fmt.Sprintf("%s has a key in %s, the Slack webhooks, and is no tenant of the ingest: correct its name with `sops edit %s`, or take it out with `autark8s observability slack remove %s`", key, t.Slack, t.Slack, key))
 	}
 	return lines
 }
