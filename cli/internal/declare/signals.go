@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
@@ -38,7 +38,7 @@ func refuseSignals(root string, c *model.Cluster, ingest project.Ingest) error {
 		return err
 	}
 	if alloy.ByHand {
-		return errors.New("telemetry.signals decides nothing here: " + printable.Text(strings.Join(report.Alloy(c.Name(), alloy), " ")))
+		return errors.New("telemetry.signals decides nothing here: " + printable.Text(strings.Join(effects.Alloy(c.Name(), alloy), " ")))
 	}
 	return entail.CheckAdditions(root, states, ingest, alloy)
 }
