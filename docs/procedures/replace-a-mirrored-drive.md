@@ -45,13 +45,14 @@ Ask the provider to replace the drive with that serial, by one at least as big. 
 
 ## 4. Fill the new drive
 
+**`--new` erases that drive, whatever is on it.** It first shows which drive it copies from, which one it fills, and what will be erased, and asks. Read all three.
+
 ```sh
 autark8s host replace-drive <host>
 autark8s host replace-drive <host> --new <id of the new drive>
 ```
 
 - The first names each drive that could be the new one. Compare the serial with what the provider says.
-- **The second erases that drive, whatever is on it.** It first shows which drive it copies from, which one it fills, and what will be erased, and asks. Read all three.
 - It copies the system, which takes minutes, and shows how far it is. Ctrl-C is safe.
 - **Don't reboot the host before it says that you may.**
 - Large volumes may take hours more. The host works meanwhile, and a reboot only pauses the copy.
