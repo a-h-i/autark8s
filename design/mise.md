@@ -30,6 +30,7 @@ For a development project, build the CLI on PATH, run `mise run collection-build
 - **It verifies what it downloads:** by checksum, and by signature or build attestation where a tool publishes one ([aqua backend](https://mise.jdx.dev/dev-tools/backends/aqua.html)).
 - **The lock file pins what was resolved,** so a version means one file, on every machine ([mise.lock](https://mise.jdx.dev/dev-tools/mise-lock.html)).
 - **It runs the repo's tasks and installs its hook,** so one tool gives a new machine everything: `mise run check`, `mise run test`, `mise run format`, `mise run diagrams`, and the pre-push hook on entering the repo ([testing.md](../docs/contributing/testing.md)).
+- **Rejected:** the CLI installing its tools itself, which rebuilds what mise does, or only checking the versions it finds, which gives up `mise.lock`.
 
 ## 3. Working with it
 

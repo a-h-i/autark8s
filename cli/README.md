@@ -54,6 +54,7 @@ cli/
 - **A command is one file in `cmd/`,** named after it.
 - **A command with subcommands is a folder in `cmd/`,** named after it: the command in `<name>.go`, and each subcommand in a file of its own. A subcommand that gets subcommands becomes a folder inside it, the same way.
 - **A command's file holds its wiring only:** its name, its help, its flags, and one call into `internal/`. What the command does to a project is in `internal/`, where it is tested without a command line.
+- **A command takes the project's files from `internal/model`,** changes them in memory and saves them; `update` reads old layouts by itself. A rule across files goes in `internal/topology`, what a setting means in `internal/project`, and a rule that has to ask a DNS driver in `internal/dns`, since `model` can't import that. Rejected: the facade in `project` itself, beside its SSH, `sops` and templates.
 - **A flag more than one command takes** is in `cmd/flags/`.
 - **An argument that names something of the project** is completed by `cmd/completion/`: the command sets `ValidArgsFunction: completion.Names(<kind>)`, or `completion.Repeated(<kind>)` where it takes several names without duplicates; a flag's value takes the same through `cmd.RegisterFlagCompletionFunc`, or a helper of its own such as `completion.VM`.
 - **A command names the files it wrote with `cmd/report/`:** `created` and `changed` lines, each path relative to the project's root, so the output is the same from any folder.
@@ -71,12 +72,15 @@ The help is the command's reference: `--help` prints it, and `mise run cli-docs`
 
 ## What every command holds to
 
+- **It is `autark8s <noun> <verb>`,** and the project's own verbs, such as `check`, sit at the top, so `autark8s <noun> --help` lists what can be done to one thing. A provider's API is a noun of its own, such as `hetzner`. Rejected: the verb first, which lists nothing for one cluster; and a command for each step or script, which makes every flow as long as its steps.
+- **`<noun> prove` reads the live host or cluster,** where `check` reads the project's files.
 - **It never replaces a file that exists.** A command that would write a new file where one exists stops and says so. The project's shared files it edits in place: `autark8s.yaml` gains or loses the entries the command is about, a cluster's `kustomization.yaml` files gain a component's entries and keep the rest, and `.sops.yaml` is rewritten from `autark8s.yaml`.
 - **What it writes is valid.** A starter file passes its schema as written, and names only hosts, volume groups and IDs the project has. A command asks for the facts it cannot write a valid file without.
 - **It decides from the files, not from what a run just changed.** A command that was interrupted finishes when it runs again.
 - **It writes all or nothing.** A command that fails leaves nothing behind, or what it needs to go on.
 - **Each format has one owner in `internal/`:** the project's folders and the host files in `topology`, the module sources and the releases in `release`.
 - **It asks through `interact`,** which owns `--apply`, the terminal check and the answer.
+  - **Every value has a flag or an argument,** and a prompt only fills one that is missing. Outside a terminal, one error names all that are missing, so a script never hangs.
 - **It prints to `cmd.OutOrStdout()` and `cmd.ErrOrStderr()`,** and gives the same two to a script or a tool it runs. `internal/terminal` owns both streams, set once on the root command: a control character shows as `?`, line breaks, tabs and ordinary Unicode stay, and a carriage return before a line break is dropped. The `lint:terminal-output` check refuses `os.Stdout`, `os.Stderr` and `fmt.Print` elsewhere.
   - **Text from a host, a provider or a file inside a line of ours goes through `printable.Text`:** the stream can't tell its line break from ours.
   - **What needs the stream as it is asks for it with `terminal.Raw`:** `ansible-playbook`, `tofu plan` and `tofu apply`, the `autark8s` of another release that `update` starts, the orange line of `host capacity`, the bell of `hetzner auction watch` and the secret of `host passphrase`, which is printed as it is. `autark8s tofu` and `cluster tofu` become `tofu`. What Ansible and OpenTofu print is not filtered, text of a host or a provider in it included.

@@ -18,7 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
-// The acceptance tests of design/plans/dns-provider-commands/iterations/7-remove-verbs-scenarios.md, whose cluster "demo" is ci here.
+// The acceptance tests of `cluster dns remove`, `cluster dns writer remove` and `dns zone remove`, on the cluster ci.
 
 const (
 	otherWriterFile = "kubernetes/ci/controllers/dns-other.sops.yaml"

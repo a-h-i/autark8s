@@ -25,7 +25,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-// The acceptance tests of design/plans/dns-provider-commands/iterations/4-dns-provider-add-scenarios.md.
+// The acceptance tests of `dns provider add`: a provider with its driver's pin, its settings and its credentials.
 
 const (
 	pipedCredentials = `{"key_id":"` + firstID + `","token":"` + firstToken + `"}`
