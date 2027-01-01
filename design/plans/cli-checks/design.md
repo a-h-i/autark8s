@@ -6,7 +6,6 @@ Why it is so, and what was rejected, is in [decisions.md](decisions.md).
 
 ## Goals
 
-- The topology faults that [iteration 1](#iterations) names are refused by `autark8s check` and by the commands they matter to, and no longer only by OpenTofu.
 - `PASS` means that the check looked at everything it should.
 - A slow or dead network holds up only the checks that need it, and ends in a message that says what to do.
 
@@ -14,12 +13,9 @@ Why it is so, and what was rejected, is in [decisions.md](decisions.md).
 
 | Part                                                 | Does                                                                                                   |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `cli/internal/topology`                              | Holds the rules. The facade, `cli/internal/model`, runs them in the validation it has                  |
 | The runner, `cli/internal/check`                     | Prepares what the chosen checks read, runs them within a limit, and hands each result to one collector |
 | The collector, in `cli/autark8s/cmd/check.go`        | Is the only one that prints                                                                            |
 | The downloads, in `release`, `platform` and `lib.sh` | Each have a time limit and one owner of the retry                                                      |
-
-A command asks the facade. It never names a check or calls the runner.
 
 ## The runner
 
@@ -46,32 +42,9 @@ Four of the six already retry, so we add a retry only to the two that do not. Wh
 
 ## Iterations
 
-Each is one pull request. 1 stands alone, and 3 builds on 2.
+Each is one pull request, and 3 builds on 2.
 
-1. **Topology rules through the facade.**
-   - **Outcome:** a fault that only a plan refuses today is refused while the operator edits, or before a command changes anything.
-   - **Holds:** these rules. `check` refuses them all. A command refuses what the table says, and gives the warning line of [#2254](https://github.com/a-h-i/autark8s/pull/2254) for the rest.
-
-     | Fault                                                          | `cluster sync` and `cluster add` refuse it when | A host playbook command refuses it when it acts on |
-     | -------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------- |
-     | A cluster's exclusive vCPUs outnumber a host's exclusive cores | it is this cluster                              | that host                                          |
-     | A host's core is exclusive and shared                          | this cluster has a VM there                     | that host                                          |
-     | A VM's disk is in a pool its host does not have                | it is this cluster's VM                         | that host                                          |
-     | A cluster has VMs on two hosts and is on no vSwitch            | it is this cluster                              | one of those hosts                                 |
-     | Two hosts have one `libvirt_uri`                               | this cluster lists one of them                  | one of them                                        |
-     | Two clusters have exclusive VMs on one host                    | this cluster is one of them                     | that host                                          |
-
-   - **Pages corrected:** [topology.md](../../../docs/project/topology.md) ("Rules the module checks" and "Rules the checks enforce"), [hosts.md](../../hosts.md) (the row on cores) and [add-a-host-to-a-cluster.md](../../../docs/runbooks/add-a-host-to-a-cluster.md). OpenTofu keeps its own rules as the last guard.
-   - **Release note:** it says what a project may have to change before its next sync: where two clusters have exclusive VMs on one host, set those of one cluster to `cpu_pool: shared`; where two hosts have one `libvirt_uri`, give each its own.
-   - **Shown by:** [its scenarios](iterations/1-topology-rules-scenarios.md).
-   - **Watch:**
-     - It starts from #2254, which changes the same function.
-     - The edits of a cluster's DNS and signals, and the `observability` commands, read the cluster through the same function as sync. They only warn.
-     - The vSwitch rule counts the hosts that have VMs, not those listed: a move lists two for a while.
-     - `host pull` repairs a host file, so the overlap rule must not stop it.
-     - A file with a fault of its own is not compared with others, or a broken host file reads as "no such pool".
-     - A cluster without VMs is on its way out ([#932](https://github.com/a-h-i/autark8s/issues/932)). None of these rules may refuse it.
-     - Shared test data breaks two rules: several hosts with `qemu:///system`, and VMs in `vms` on hosts without a `storage` block.
+1. **Topology rules through the facade.** Built, as [topology.md](../../../docs/project/topology.md#rules-on-where-the-vms-are) says.
 2. **The runner.** Built, as [project-checks.md](../../project-checks.md) says.
 3. **The downloads.**
    - **Outcome:** no download waits for ever, and each ends in a message that says what to do.

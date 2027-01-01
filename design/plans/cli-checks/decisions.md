@@ -2,27 +2,9 @@
 
 ## Checks and commands
 
-### The facade is the interface for commands
-
-- **Decided (the maintainer, 2026-12-31):** the rules live in `topology` and run in its existing validation. A command never names a check and never calls the runner.
-- **Rejected:** checks that a command can call by name. A command would then have to know which checks matter to it.
-
 ### An outside tool's answer is a method of the facade
 
 - **Decided (the maintainer, 2026-12-31):** when a command first needs one, it is a method of the facade, with its code in a package below. None is built now.
-
-## Topology rules
-
-### Two clusters with exclusive VMs on one host are refused
-
-- **Decided (the maintainer, 2027-01-01):** one of the clusters must use shared cores there.
-- **Why:** OpenTofu gives cores out per cluster, so both get [the same ones](findings.md#topology), and a count of vCPUs does not see it.
-- **Rejected:** giving cores out across clusters in the module. A change in one cluster could then move the cores of another's running VMs.
-
-### Two hosts with one `libvirt_uri` are refused
-
-- **Decided (the maintainer, 2027-01-01).**
-- **Why:** the plan sends the VMs of both hosts to one server. Nothing but tests shares one.
 
 ## Downloads
 
