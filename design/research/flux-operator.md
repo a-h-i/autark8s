@@ -48,3 +48,9 @@ Flux 2.10.0 ships image-reflector-controller 1.3.0, image-automation-controller 
 - **Values from `valuesFrom` are merged first, and the release's own `spec.values` over them.** Maps merge and lists are replaced. Ran its merge function.
 - **A missing ConfigMap** holds the release back, unless its entry is `optional`: then the chart's own values apply. V (code): the same package.
 - **A change to the ConfigMap reconciles the release at once** when the ConfigMap carries `reconcile.fluxcd.io/watch: Enabled`, and otherwise at the release's interval. V (code): helm-controller's manager.
+
+## Flux's objects in Kubernetes' own roles (checked on 2027-01-01, operator 0.65.0, Flux 2.10.2)
+
+- **A FluxInstance makes `flux-edit-flux-system` and `flux-view-flux-system`.** The first adds writing every Flux kind to `edit` and `admin`, the second reading them to `view`, `edit` and `admin`. `spec.cluster` has no setting for it but `multitenant`. L (`flux-operator build instance`, and a kind cluster)
+- **The chart's `rbac.createAggregation`** makes both `flux-operator-edit` and `flux-operator-view`, for ResourceSets and their input providers. `false` takes the reading from `view` too. L (`helm template`)
+- **helm-controller ignores a release's storage Secret that was changed by hand:** it upgrades the release from its chart and values, and applies nothing from the Secret. L (a kind cluster)
