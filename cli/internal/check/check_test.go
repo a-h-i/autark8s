@@ -202,16 +202,16 @@ func TestNoMoreChecksRunAtOnceThanThereArePlaces(t *testing.T) {
 	for i := range 12 {
 		// Each waits until four have run together, then a moment longer, and fails when a fifth is there.
 		scripts[fmt.Sprintf("c%d", i)] = `local me=` + active + `/$RANDOM$RANDOM seen
-  : >"$me"
-  until [[ -e ` + p.state + `/four ]]; do
-    seen=$(find ` + active + ` -type f | wc -l)
-    ((seen < 4)) || : >` + p.state + `/four
-  done
-  sleep 0.05
-  seen=$(find ` + active + ` -type f | wc -l)
-  rm "$me"
-  echo "$seen at once"
-  ((seen <= 4))`
+	: >"$me"
+	until [[ -e ` + p.state + `/four ]]; do
+		seen=$(find ` + active + ` -type f | wc -l)
+		((seen < 4)) || : >` + p.state + `/four
+	done
+	sleep 0.05
+	seen=$(find ` + active + ` -type f | wc -l)
+	rm "$me"
+	echo "$seen at once"
+	((seen <= 4))`
 	}
 	results := drain(p.start(t, t.Context(), scripts))
 	for _, r := range results {
