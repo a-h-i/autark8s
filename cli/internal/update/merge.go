@@ -8,13 +8,11 @@ package update
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/textfile"
@@ -140,7 +138,7 @@ const (
 // mergeFile merges ours with theirs from base, by the first rule that settles it: ours equal to theirs, ours equal
 // to the base, then git merge-file, whose merge of a YAML file must pass checkYAML. When none does, it returns git's
 // merge with its conflict markers, labelled with the base's release and theirs, or the whole of each side between
-// markers when git merged it. The merge is by lines, each with its owner (markOwners): a
+// markers when git merged it. The merge is by lines, each marked with its owner (markOwners): a
 // structural YAML merge brings back an entry ours deleted, drops an explicit null, and loses a change to a list whose
 // entries share a name.
 func mergeFile(path, ours, base, theirs, baseTag, theirsTag string) (string, mergedBy, error) {
@@ -180,64 +178,6 @@ func withNewline(s string) string {
 	return s + "\n"
 }
 
-var (
-	ownerMark       = regexp.MustCompile(`(?m)^\x01[0-9a-f]{16}`)
-	trailingComment = regexp.MustCompile(`\s#.*$`)
-)
-
-// markOwners puts a mark of fixed length before each line of text, so that git matches only lines of the same owner: the
-// list item around the line, and each other line it is indented below that shared has.
-func markOwners(text string, shared map[string]bool) string {
-	type parent struct {
-		indent int
-		line   string
-	}
-	var parents []parent
-	var out strings.Builder
-	for line := range strings.Lines(text) {
-		content := strings.TrimSpace(line)
-		depth := len(line) - len(strings.TrimLeft(line, " \t"))
-		for content != "" && len(parents) > 0 && parents[len(parents)-1].indent >= depth {
-			parents = parents[:len(parents)-1]
-		}
-		owner, inItem := "", false
-		for i := len(parents) - 1; i >= 0; i-- {
-			p := parents[i].line
-			nearestItem := !inItem && strings.HasPrefix(p, "- ")
-			inItem = inItem || nearestItem
-			if nearestItem || shared[p] {
-				owner += p + "\n"
-			}
-		}
-		fmt.Fprintf(&out, "\x01%.8x%s", sha256.Sum256([]byte(owner)), line)
-		if content != "" && !strings.HasPrefix(content, "#") {
-			parents = append(parents, parent{depth, withoutComment(content)})
-		}
-	}
-	return out.String()
-}
-
-func withoutComment(line string) string {
-	return strings.TrimSpace(trailingComment.ReplaceAllString(line, ""))
-}
-
-// sharedLines are the lines that every text has, without their indentation and trailing comment.
-func sharedLines(texts ...string) map[string]bool {
-	in := map[string]int{}
-	for i, text := range texts {
-		for line := range strings.Lines(text) {
-			if line = withoutComment(strings.TrimSpace(line)); in[line] == i {
-				in[line]++
-			}
-		}
-	}
-	shared := map[string]bool{}
-	for line, n := range in {
-		shared[line] = n == len(texts)
-	}
-	return shared
-}
-
 // gitMergeFile runs git merge-file on copies of the three, their lines marked with their owners, and returns its output
 // without the marks, and whether it merged cleanly.
 func gitMergeFile(ours, base, theirs, baseTag, theirsTag string) (string, bool, error) {
@@ -247,9 +187,8 @@ func gitMergeFile(ours, base, theirs, baseTag, theirsTag string) (string, bool, 
 	}
 	defer os.RemoveAll(dir)
 	files := []string{filepath.Join(dir, "ours"), filepath.Join(dir, "base"), filepath.Join(dir, "theirs")}
-	shared := sharedLines(ours, base, theirs)
-	for i, content := range []string{ours, base, theirs} {
-		if err := os.WriteFile(files[i], []byte(markOwners(content, shared)), 0o600); err != nil {
+	for i, content := range markOwners(ours, base, theirs) {
+		if err := os.WriteFile(files[i], []byte(content), 0o600); err != nil {
 			return "", false, err
 		}
 	}
@@ -260,9 +199,9 @@ func gitMergeFile(ours, base, theirs, baseTag, theirsTag string) (string, bool, 
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
-		return ownerMark.ReplaceAllString(out.String(), ""), true, nil
+		return withoutMarks(out.String()), true, nil
 	case errors.As(err, &exit) && exit.ExitCode() > 0 && exit.ExitCode() < 128:
-		return ownerMark.ReplaceAllString(out.String(), ""), false, nil
+		return withoutMarks(out.String()), false, nil
 	default:
 		return "", false, fmt.Errorf("git merge-file: %w: %s", err, bytes.TrimSpace(errOut.Bytes()))
 	}

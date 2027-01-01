@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  This could happen when you had copied one of our alerts and also changed ours: the copy got the release's change, ours kept the old text, and the update reported no conflict. `autark8s update` now keeps your copy as it is. Where it can't settle ours, it stops with a conflict for you to resolve. If you renamed one of our alerts, a release's change to it may now be a conflict too.
+  This could happen when you had copied one of our alerts, or a whole group of them, and also changed ours: the copy got the release's change, ours kept the old text, and the update reported no conflict. `autark8s update` now tells the two apart. Where it can't settle ours, it stops with a conflict for you to resolve. If you renamed one of our alerts, a release's change to it may now be a conflict too.
 custom:
   Title: |-
     `autark8s update` no longer puts a release's change to an alert into your own copy of that alert.

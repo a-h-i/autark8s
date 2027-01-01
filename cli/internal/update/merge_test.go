@@ -182,10 +182,56 @@ func TestAReleasesChangeNeverGoesIntoTheAdoptersCopyOfAnItem(t *testing.T) {
 			base:   hostsAlloyRulesV001,
 			theirs: hostsAlloyRulesV030,
 		},
+		{
+			name:   "an item that starts as others do",
+			ours:   "- op: add\n  path: /a\n  v: 1\n- op: replace\n  path: /own\n  v: 1\n- op: replace\n  path: /b\n  v: 5\n",
+			base:   "- op: replace\n  path: /a\n  v: 1\n- op: replace\n  path: /b\n  v: 5\n",
+			theirs: "- op: replace\n  path: /a\n  v: 2\n- op: replace\n  path: /b\n  v: 5\n",
+		},
+		{
+			name:   "an item with its name on the second line",
+			ours:   "- c: 1\n  a: X\n  d: 9\n  v: 1\n- c: 1\n  a: Own\n  d: 1\n  v: 1\n",
+			base:   "- c: 1\n  a: X\n  d: 1\n  v: 1\n",
+			theirs: "- c: 1\n  a: X\n  d: 1\n  v: 2\n",
+		},
+		{
+			name:   "names that differ after a # in quotes",
+			ours:   "- a: \"Disk #1\"\n  c: 9\n  v: 1\n- a: \"Disk #2\"\n  c: 1\n  v: 1\n",
+			base:   "- a: \"Disk #1\"\n  c: 1\n  v: 1\n",
+			theirs: "- a: \"Disk #1\"\n  c: 1\n  v: 2\n",
+		},
+		{
+			name:   "an item with a comment at the start of a line",
+			ours:   "- a: X\n  c: 9\n# note\n  v: 1\n- a: Own\n  c: 1\n# note\n  v: 1\n",
+			base:   "- a: X\n  c: 1\n# note\n  v: 1\n",
+			theirs: "- a: X\n  c: 1\n# note\n  v: 2\n",
+		},
+		{
+			name:   "an entry of a map",
+			ours:   "hosts:\n  a:\n    c: 9\n    v: 1\n  own:\n    c: 1\n    v: 1\n",
+			base:   "hosts:\n  a:\n    c: 1\n    v: 1\n",
+			theirs: "hosts:\n  a:\n    c: 1\n    v: 2\n",
+		},
+		{
+			name:   "an entry of a map indented with tabs",
+			ours:   "hosts:\n\ta:\n\t\tc: 9\n\t\tv: 1\n\town:\n\t\tc: 1\n\t\tv: 1\n",
+			base:   "hosts:\n\ta:\n\t\tc: 1\n\t\tv: 1\n",
+			theirs: "hosts:\n\ta:\n\t\tc: 1\n\t\tv: 2\n",
+		},
+		{
+			name:   "an item in a list of an item",
+			ours:   "- name: X\n  ports:\n    - port: 80\n      c: 9\n      v: 1\n- name: Own\n  ports:\n    - port: 80\n      c: 1\n      v: 1\n",
+			base:   "- name: X\n  ports:\n    - port: 80\n      c: 1\n      v: 1\n",
+			theirs: "- name: X\n  ports:\n    - port: 80\n      c: 1\n      v: 2\n",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, by, err := mergeFile("alerts.yaml", c.ours, c.base, c.theirs, "v0.2.0", "v0.3.0")
+			path := "alerts.yaml"
+			if strings.Contains(c.ours, "\t") {
+				path = "notes.txt"
+			}
+			got, by, err := mergeFile(path, c.ours, c.base, c.theirs, "v0.2.0", "v0.3.0")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -205,10 +251,11 @@ func TestAReleasesChangeNeverGoesIntoTheAdoptersCopyOfAnItem(t *testing.T) {
 func TestAnEditOfALineAboveManyOthersLeavesThemToMerge(t *testing.T) {
 	t.Parallel()
 	for name, e := range map[string][]string{
-		"a comment on the group":   {"- name: alloy\n", "- name: alloy # Ours.\n"},
-		"a comment on the list":    {"rules:\n", "rules: # Ours.\n"},
-		"a comment on the alert":   {"- alert: AlloyLogsStopped\n", "- alert: AlloyLogsStopped # Ours.\n"},
-		"a comment above an alert": {"        - alert: AlloyConfigNotLoaded\n", "        # Ours.\n        - alert: AlloyConfigNotLoaded\n"},
+		"a comment on the group":           {"- name: alloy\n", "- name: alloy # Ours.\n"},
+		"a comment on the list":            {"rules:\n", "rules: # Ours.\n"},
+		"a comment on the alert":           {"- alert: AlloyLogsStopped\n", "- alert: AlloyLogsStopped # Ours.\n"},
+		"a comment at the start of a line": {"  groups:\n", "# Ours.\n  groups:\n"},
+		"a comment above an alert":         {"        - alert: AlloyConfigNotLoaded\n", "        # Ours.\n        - alert: AlloyConfigNotLoaded\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, by, err := mergeFile("alerts.yaml", edit(t, hostsAlloyRulesV001, e...), hostsAlloyRulesV001, hostsAlloyRulesV030, "v0.2.0", "v0.3.0")
@@ -228,6 +275,19 @@ func TestAnEditOfALineAboveManyOthersLeavesThemToMerge(t *testing.T) {
 			t.Errorf("the conflict has %d lines, want the 11 around the last change:\n%s", n, got)
 		}
 	})
+}
+
+func TestABlankLineAfterAnEditedItemKeepsItApartFromAnAddedOne(t *testing.T) {
+	t.Parallel()
+	base := "rules:\n  - a: X\n    v: 1\n\n  - a: Y\n    v: 1\n"
+	ours := edit(t, base, "v: 1", "v: 9")
+	added := []string{"\n  - a: Y\n", "\n  - a: New\n    v: 3\n\n  - a: Y\n"}
+
+	got, by, err := mergeFile("alerts.yaml", ours, base, edit(t, base, added...), "v0.2.0", "v0.3.0")
+
+	if want := edit(t, ours, added...); err != nil || by != mergedByGit || got != want {
+		t.Errorf("merged by rule %d (%v):\n%s\nwant:\n%s", by, err, got, want)
+	}
 }
 
 func TestACleanMergeKeepsEveryByteOfTheLines(t *testing.T) {
