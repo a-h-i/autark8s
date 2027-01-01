@@ -5,3 +5,5 @@ body: |-
 custom:
   Title: |-
     `autark8s cluster talosconfig --role` no longer replaces the admin's talosconfig.
+  Action: |-
+    in a script that runs it with `--role`, use the path it prints. One that copies `talosconfig` by name would now hand out the admin's.
