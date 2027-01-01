@@ -112,6 +112,13 @@ func clusterStubs(t *testing.T) map[string]string {
 	}
 }
 
+func TestAPassphraseIsPrintedAsItIs(t *testing.T) {
+	cmd, _ := command(t, project(t), map[string]string{"sops": `printf 'example\302\240pass'`}, "host", "passphrase", "a")
+	if out, err := cmd.Output(); err != nil || string(out) != "example\u00a0pass\n" {
+		t.Errorf("got %q, %v", out, err)
+	}
+}
+
 func TestAToolThatHadTheTerminalGivesItsExitCode(t *testing.T) {
 	code, stderr := run(t, project(t), map[string]string{"ansible-playbook": "echo its own words >&2; exit 4"}, "host", "configure", "a")
 	if code != 4 || stderr != "its own words\n" {

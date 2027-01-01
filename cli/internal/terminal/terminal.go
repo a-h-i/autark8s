@@ -20,7 +20,7 @@ import (
 // They are one stream where both lead to one place: a program that is given both then has one pipe, and its lines keep their order.
 var Stdout, Stderr = streams(os.Stdout, os.Stderr)
 
-// Raw is the file under Stdout or Stderr, for a program that needs the terminal itself or a control character of our own.
+// Raw is the file under Stdout or Stderr, for a program that needs the terminal itself, a control character of our own, or a secret printed as it is.
 // Any other writer is returned as it is.
 func Raw(w io.Writer) io.Writer {
 	if s, ok := w.(*stream); ok {
