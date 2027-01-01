@@ -32,8 +32,8 @@ func dnsCommand() *cobra.Command {
 		Use:   "writer",
 		Short: "Give a cluster what it writes its zones with",
 	}
-	writer.AddCommand(writerAddCommand())
-	cmd.AddCommand(dnsAddCommand(), writer)
+	writer.AddCommand(writerAddCommand(), writerRemoveCommand())
+	cmd.AddCommand(dnsAddCommand(), dnsRemoveCommand(), writer)
 	return cmd
 }
 
