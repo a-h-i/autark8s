@@ -78,7 +78,7 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## The files of a sync
 
-- **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing guards against it. Sync writes what it showed, over an edit.
+- **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing guards against overwriting an edit. Sync writes what it showed, over an edit.
 - **Two things are refused before the upgrade and before the DNS:** a file to create that is there by then, and two paths to change that are one file.
 - **That holds for encrypted files too, as long as sync can read them.** Some are read again just before they are written: the ingest's list of users, so that two commands that add a user at once both keep their line, a file whose password is missing, and the TSIG file that a missing key is copied from.
 - **Such a file that can't be read by then stops sync at its files,** after the upgrade and the DNS, and so does a TSIG file that is gone. No file is written then, and the next sync goes on from there once the file is back.
