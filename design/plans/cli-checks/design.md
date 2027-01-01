@@ -72,7 +72,7 @@ Each is one pull request. 1 stands alone, and 3 builds on 2.
      - A file with a fault of its own is not compared with others, or a broken host file reads as "no such pool".
      - A cluster without VMs is on its way out ([#932](https://github.com/a-h-i/autark8s/issues/932)). None of these rules may refuse it.
      - Shared test data breaks two rules: several hosts with `qemu:///system`, and VMs in `vms` on hosts without a `storage` block.
-2. **The runner.** Built, as [project-checks.md](../../project-checks.md) says. [Its scenarios](iterations/2-runner-scenarios.md).
+2. **The runner.** Built, as [project-checks.md](../../project-checks.md) says.
 3. **The downloads.**
    - **Outcome:** no download waits for ever, and each ends in a message that says what to do.
    - **Holds:** the table above, the watch on silence, `NOT RUN` for schemas, modules and providers, the help and the docs.

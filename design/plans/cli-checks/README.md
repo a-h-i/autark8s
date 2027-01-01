@@ -12,4 +12,3 @@ A plan, not a description of the repo: it holds what is not built yet.
 | [decisions.md](decisions.md)                                                         | What was decided, and what was left out            |
 | [findings.md](findings.md)                                                           | What was run and measured, which the plan rests on |
 | [iterations/1-topology-rules-scenarios.md](iterations/1-topology-rules-scenarios.md) | The scenarios of iteration 1                       |
-| [iterations/2-runner-scenarios.md](iterations/2-runner-scenarios.md)                 | The scenarios of iteration 2                       |
