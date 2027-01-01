@@ -41,7 +41,7 @@ You restore the state it still holds, saved first.
 
 **etcd has no data or can't start**
 
-You restore your snapshot. A move's `etcd-before-move.snapshot` isn't one to use: a restore from it isn't tested.
+You restore your snapshot.
 
 1. **Find out why etcd doesn't run:**
 

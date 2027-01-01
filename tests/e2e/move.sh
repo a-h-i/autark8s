@@ -14,7 +14,6 @@ e2e_move_names() {
   M_OLD_ADDR=$(e2e_host_address) M_NEW_ADDR=$(e2e_host_address 5)
   M_API=$(yq -er .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")
   M_TOPOLOGY=topology/clusters/small.yaml
-  M_SNAPSHOT=etcd-before-move.snapshot
   M_AFTER_ADDRS=$M_NEW_ADDR
   export M_NEW_OCTET=12 M_NEW_MEM_MIB=5120
 }
@@ -142,9 +141,8 @@ $M_NEW false" ]] || e2e_fail joined "etcd must have two members, $M_OLD and $M_N
 }
 
 e2e_move_snapshot() {
-  e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $M_CLUSTER)\" &&
-  talosctl -n $M_OLD_IP etcd snapshot \"\$folder/$M_SNAPSHOT\""
-  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $M_CLUSTER)\" && test -s \"\$folder/$M_SNAPSHOT\"" || e2e_fail snapshot "the snapshot is empty or missing"
+  e2e_take_snapshot snapshot
+  e2e_check_snapshot snapshot
 }
 
 e2e_move_domain_state() {
