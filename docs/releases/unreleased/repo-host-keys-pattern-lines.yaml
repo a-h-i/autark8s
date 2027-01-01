@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s repo host-keys` said a host's keys were current, and `autark8s repo set` said nothing, while a pattern line of `repo.known_hosts` in `autark8s.yaml`, such as `*.example.com <key>`, still held a key the host no longer has. Flux takes the first key of each type that matches a host, so such a line can make it trust the old key for the host, and refuse the new one. Both commands leave a pattern line as it is, as before, and now name each one that holds a key the host did not answer with. If you renewed a host key and wrote such a line yourself, run `autark8s repo host-keys`, take the line it names out of `autark8s.yaml` when the host no longer has that key, then run `autark8s cluster bootstrap <cluster> --only flux` for each cluster that runs already.
+custom:
+  Title: |-
+    `autark8s repo host-keys` names a pattern line that holds a key the host no longer has.

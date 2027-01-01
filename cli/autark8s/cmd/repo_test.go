@@ -212,3 +212,29 @@ func TestRepoSetRefusesBeforeTheFirstWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoHostKeysNamesAPatternLineThatStillTrustsTheOldKey(t *testing.T) {
+	root := repoProject(t, forgeKey)
+	if out, err := run(t, "--project", root, "repo", "set", forge, "--apply"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	_, oldKey, _ := strings.Cut(forgeKey, " ")
+	held := "    - \"" + forgeKey + "\"\n"
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), strings.Replace(projectFile(t, root), held, held+"    - \"[*.example.com]:2222 "+oldKey+"\"\n", 1))
+	hostAnswers(t, newKey)
+	const still = "stay as they are, and hold a key [git.example.com]:2222 did not answer with:\n    [*.example.com]:2222 ssh-ed25519 SHA256:dlY0CzUT8CwhJKqoG967xwmCzp8AYFbYtxvZ5w8178M\n"
+	out, err := run(t, "--project", root, "repo", "host-keys", "--apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, still)
+	out, err = run(t, "--project", root, "repo", "host-keys", "--check")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "are current", still)
+	if out, err = run(t, "--project", root, "repo", "set", forge); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, still)
+}

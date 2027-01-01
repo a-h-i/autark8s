@@ -272,3 +272,29 @@ func TestRemoteTakesOriginElseTheBranchsUpstream(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateNamesTheLinesItLeavesThatStillTrustAnotherKeyForTheHost(t *testing.T) {
+	old, now := newKey(t, 1), newKey(t, 2)
+	u := parse(t, "ssh://git@git.example.com/o/p")
+	c, err := Update(u, []string{
+		"git.example.com " + old.text(),
+		"*.example.com " + old.text(),
+		"git.example.com,!x.example.com\t" + old.text(),
+		"*.example.com " + now.text(),
+		"*.example.org " + old.text(),
+		"@cert-authority git.example.com " + old.text(),
+	}, []Key{now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, l := range c.Left {
+		left = append(left, l.String())
+	}
+	if want := []string{"*.example.com " + old.String(), "git.example.com,!x.example.com " + old.String()}; !slices.Equal(left, want) {
+		t.Errorf("left %q, want %q", left, want)
+	}
+	if c.Changed() != true || len(c.Removed) != 1 {
+		t.Errorf("changed %+v", c)
+	}
+}

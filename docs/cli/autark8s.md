@@ -3452,7 +3452,7 @@ Compare the Git host's SSH host keys with the project's, and renew them
 
 **Synopsis**
 
-Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `autark8s.yaml`. Only the lines of this host change; those for other hosts, patterns and lines with a marker stay.
+Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `autark8s.yaml`. Only the lines of this host change; those for other hosts, patterns and lines with a marker stay. A pattern that stays and holds a key the host did not answer with is named: Flux can go on trusting that key for the host.
 
 A repository on github.com with no key of it in `repo.known_hosts` is compared with the keys this release ships, which the bootstrap then uses.
 

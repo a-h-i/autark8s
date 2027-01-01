@@ -49,6 +49,19 @@ func showKeys(cmd *cobra.Command, title string, keys []gitrepo.Key) {
 	}
 }
 
+// showLeft names the lines that stay and hold a key the host did not answer with.
+func showLeft(cmd *cobra.Command, name string, left []gitrepo.KnownHost) {
+	if len(left) == 0 {
+		return
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "these lines of repo.known_hosts stay as they are, and hold a key %s did not answer with:\n", name)
+	for _, l := range left {
+		fmt.Fprintf(cmd.OutOrStdout(), "    %s\n", l)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Flux takes the first key of each type that matches a host, so such a line can make it trust that key for %s and refuse the host's own. "+
+		"Take the line out of `%s` yourself when %s no longer has its key\n", name, project.File, name)
+}
+
 // write makes repo of the project file r, with the settings file rendered from it, once the person agrees.
 func write(cmd *cobra.Command, session *interact.Session, p *model.Project, root string, settings *model.Settings, r project.Repo) error {
 	files, err := entail.ForRepo(root, r)
