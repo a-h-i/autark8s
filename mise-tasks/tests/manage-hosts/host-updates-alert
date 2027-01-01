@@ -14,7 +14,7 @@
 setup_file() {
   local repo
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  yq '.spec' "$repo/cli/internal/component/starters/lgtm-monitoring/hosts/host.yaml" >"$BATS_FILE_TMPDIR/rules.yaml"
+  yq --expression .spec "$repo/cli/internal/component/starters/lgtm-monitoring/hosts/host.yaml" >"$BATS_FILE_TMPDIR/rules.yaml"
 }
 
 # series <metric> <values>: one series of the host, in promtool's notation, a sample per 5 minutes.
