@@ -54,10 +54,11 @@ eventually 120 "kubectl top answers for each node and a pod" top_answers
 
 issued() { kubectl -n metrics-server get secret metrics-server -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256; }
 replicas() { kubectl -n metrics-server get pods -o jsonpath='{range .items[*]}{.metadata.name}{" restarts "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'; }
+a_new_one_is_issued() { [[ $(issued) != "$first" ]]; }
 # Each replica answers on its node's address.
 each_replica_serves_the_new_one() {
   local address serves expected
-  expected=$(issued) && [[ $expected != "$first" ]] || return 1
+  expected=$(issued) || return 1
   for address in $(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'); do
     serves=$(openssl s_client -connect "$address:4443" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256) || return 1
     echo "$address serves $serves, cert-manager issued $expected"
@@ -69,6 +70,9 @@ first=$(issued)
 started=$(replicas)
 kubectl -n metrics-server patch certificate metrics-server --subresource=status --type=json --patch \
   '[{"op":"add","path":"/status/conditions/-","value":{"type":"Issuing","status":"True","reason":"KindTest","message":"renew","lastTransitionTime":"'"$(date -u +%FT%TZ)"'"}}]'
+eventually 60 "cert-manager issues a new one" a_new_one_is_issued
+# The kubelet writes a changed Secret into a pod within about a minute, or at once when the pod changes.
+kubectl -n metrics-server annotate pods --all kind-test=renewed >/dev/null
 eventually 240 "each replica serves the new certificate" each_replica_serves_the_new_one
 step "no replica was restarted for it"
 diff <(echo "$started") <(replicas) >"$work/last" || exit 1
