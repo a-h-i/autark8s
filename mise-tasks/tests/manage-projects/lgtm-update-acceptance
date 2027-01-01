@@ -19,9 +19,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The acceptance tests of scenario 8 of design/plans/observability-from-the-project/iterations/11-lgtm-with-the-ingest-scenarios.md,
-# approved on 2026-12-31: a v0.2 project goes through the update. The other scenarios are in cli/tests/ingest/lgtm_acceptance_test.go.
-# Whoever builds the iteration does not change this file.
+# The acceptance tests of LGTM coming to the ingest's cluster, as the maintainer approved its scenarios: a v0.2 project
+# goes through the update. The other scenarios are in cli/tests/ingest/lgtm_acceptance_test.go.
 
 setup_file() {
   local repo fixture overlay

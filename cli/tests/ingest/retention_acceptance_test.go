@@ -21,11 +21,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
-// The acceptance tests of scenarios 1 to 7 of
-// design/plans/observability-from-the-project/iterations/10-retention-scenarios.md. Scenario 8, the update, is in
+// The acceptance tests of retention stated in the project, as the maintainer approved its scenarios. The update's are in
 // mise-tasks/tests/manage-projects/retention-update-acceptance.
 // They read the periods in force and what the commands say, not the names of the derived files, the input or its keys.
-// Whoever builds the iteration does not change this file.
 
 // partner is a writer of another project, which the project says nothing about.
 const partner = "partner"

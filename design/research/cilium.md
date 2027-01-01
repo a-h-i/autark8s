@@ -67,6 +67,14 @@ Read for the option in [direct-server-return.md](../networking/direct-server-ret
 - **Geneve dispatch needs UDP 6081 open in Talos's firewall** on every node, from the node network. The Geneve packet is addressed to the backend node's own address, so after WireGuard decrypts it, it goes up the host stack, where Talos's input chain drops it. The packet shows on `cilium_wg0` and never on `cilium_geneve`, and neither Hubble nor `cilium-dbg monitor --type drop` shows the drop. A connection then answers only when Envoy runs on the announcing node. V: observed on a cluster, 2026-11-23; fixed by a `NetworkRuleConfig` for UDP 6081, applied without a reboot
 - **Under DSR the reply leaves Envoy's node, not the announcing one:** the SYN arrives on the lease holder's `enp1s0`, and the SYN-ACK leaves Envoy's node's `enp1s0` for the same gateway MAC. `autark8s-prove-public-reply` captures both nodes for this. V: observed on a cluster, 2026-11-23 and 2026-11-30
 
+## In a rootless container
+
+Tried on 2026-12-26 with Cilium 1.20.6 on Talos nodes in rootless podman 6.2.1, on Fedora 45 with kernel 7.3.10.
+
+- **The kernel refuses every eBPF map and program in a rootless container,** with every capability given: `mount bpffs` is denied, a map gives `map create failed: Operation not permitted`, and a program load ends in `-EPERM`. V (tried)
+- **The agent stops in `mount-bpf-fs`,** and with every optional eBPF feature off it still exits. No Helm value changes it. V (tried)
+- **Not tried:** rootful podman, a BPF token, a cluster on flannel without Cilium.
+
 ## WireGuard encryption
 
 - **Port:** UDP 51871 on every node; "all Cilium cluster nodes" must reach each other on it. V: https://docs.cilium.io/en/v1.20/security/network/encryption-wireguard/

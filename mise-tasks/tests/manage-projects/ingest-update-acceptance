@@ -20,8 +20,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Scenario 10 of design/plans/observability-from-the-project/iterations/1-alloy-follows-the-ingest-scenarios.md: the update
-# states the ingest a v0.2 project has today, and no cluster changes. Whoever builds the iteration does not change this file.
+# The acceptance test of the update to a stated ingest, as the maintainer approved its scenario: the update
+# states the ingest a v0.2 project has today, and no cluster changes.
 # Its row on a v0.1 project is the update journey's.
 
 setup_file() {

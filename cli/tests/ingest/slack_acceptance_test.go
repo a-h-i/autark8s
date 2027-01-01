@@ -17,10 +17,8 @@ import (
 	"testing"
 )
 
-// The acceptance tests of the scenarios of
-// design/plans/observability-from-the-project/iterations/6-slack-by-command-scenarios.md, approved on 2027-01-01.
+// The acceptance tests of `autark8s observability slack`, as the maintainer approved its scenarios.
 // They read what the commands say, what the ingest's cluster applies and where Alertmanager then sends.
-// Whoever builds the iteration does not change this file.
 
 const (
 	slackAdd    = "autark8s observability slack add"

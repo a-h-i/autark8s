@@ -12,7 +12,7 @@
 
 ### The writer `cluster add` gives a cluster
 
-- **Decided (maintainer, 2026-12-24):** none. A cluster's Alloy follows from the project's ingest, in [a plan of its own](../observability-from-the-project/decisions.md).
+- **Decided (maintainer, 2026-12-24):** none. A cluster's Alloy follows from the project's ingest, as [the observability design](../../observability/observability.md#what-decides-a-clusters-alloy) describes.
 - **Rejected:** `write-remote` with a generated credential, decided here on 2026-12-22: a new project would send to an ingest it does not have.
 
 ### What closes #149
