@@ -46,6 +46,7 @@ Each download ends by a limit, in a message that says what did not arrive. The l
 - **As many checks and builds at once as the machine has threads, and at least 4.** Only three checks download by themselves, so one place is always free for the others. A check takes its place once its input is ready, so waiting for the release costs none.
 - **Rejected: `errgroup`.** A check that waits for a download would hold a place.
 - **Rejected: groups of checks that may not run together.** No two of the checks were found that can't. The first such pair would bring them back.
+- **What a check started ends with it.** The runner kills the check's process group, because a tool that is stopped can leave a child behind, as `tofu` leaves its `git`.
 - **Each result is printed as it ends, and the findings follow in name order.** A reason that held up several checks is printed once, with their names.
 - **After 10 s in which nothing was printed, the checks still running are named on stderr.** That covers every wait, also a retry inside a tool, which we can't see.
 - **After Ctrl-C the findings of the checks that ended are printed.** One that was interrupted has no result.
