@@ -70,6 +70,12 @@ func wantEachPrintedChange(t *testing.T, plan dns.Plan, out string) {
 // changes are those of the world's plan as it is now.
 func (w *world) changes(t *testing.T) []dns.Change {
 	t.Helper()
+	return w.plan(t).Changes()
+}
+
+// plan is the world's plan as it is now.
+func (w *world) plan(t *testing.T) dns.Plan {
+	t.Helper()
 	env, err := tool.For(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +95,7 @@ func (w *world) changes(t *testing.T) []dns.Change {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan.Changes()
+	return plan
 }
 
 func TestChangesAreThoseOfThePlan(t *testing.T) {
