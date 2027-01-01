@@ -132,7 +132,7 @@ func (s *Settings) RemoveZone(name string) (project.DNSZone, bool, error) {
 	return zone, true, err
 }
 
-// zoneUses names what uses the zone, each with the command that frees it.
+// zoneUses names what uses the zone, each with how to free it.
 func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
 	clusters, err := p.Clusters()
 	if err != nil {
@@ -159,7 +159,8 @@ func (p *Project) zoneUses(dns project.DNS, zone string) ([]string, error) {
 		}
 	}
 	if dns.Infra.Parent == zone {
-		uses = append(uses, "dns.infra.parent names it: `autark8s dns infra set --parent <zone>` names another")
+		uses = append(uses, fmt.Sprintf("dns.infra.parent names it: if `cluster sync` should no longer manage that delegation, take the line dns.infra.parent out of %s; "+
+			"the delegation at the provider stays as it is. To choose another parent: `autark8s dns infra set --parent <zone>`", project.File))
 	}
 	return uses, nil
 }

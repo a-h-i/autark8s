@@ -143,7 +143,7 @@ Each shows what it would change and asks. After a cluster's change, commit and p
 - **No command deletes anything at a provider.** Zones, delegations, records, credentials and grants stay there, and the command names them. Remove and revoke them at the provider.
 - **`cluster dns remove`** takes the zone out of `dns.app_zones`. With the cluster's last zone at a provider, its `dns.writers` entry and its external-dns go too. The writer file stays until `cluster dns writer remove`.
 - **`cluster dns writer remove`** removes the writer file, its line in `controllers/kustomization.yaml` and the `dns.writers` entry. While the cluster still writes zones there, their external-dns and certificates stop: the command names the zones before it asks. To have them again, run [`cluster dns writer add`](#the-clusters-writer). That is also how to drop a writer's identity: remove the writer, then add it without `--writer`.
-- **`dns zone remove`** refuses a zone that a cluster names, that another zone has as its parent or that `dns.infra.parent` names, and says which command frees it.
+- **`dns zone remove`** refuses a zone that a cluster names, that another zone has as its parent or that `dns.infra.parent` names, and says how to free it.
 
 ## The drivers and their credentials
 

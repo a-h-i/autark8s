@@ -167,7 +167,7 @@ func TestScenarioAWriterTheClusterStillWritesAZoneWith(t *testing.T) {
 		"external-dns and certificates",
 		"dev.example.com",
 		"ci.infra.example.com",
-		"stays at main",
+		"stays at main: the credentials and the grants to " + writerIdentity,
 		"would remove " + writerFile,
 	}, "cluster", "dns", "writer", "remove", "ci", "main")
 	appZones, writers := p.clusterDNS(t, "ci")
@@ -210,7 +210,8 @@ func TestScenarioAZoneSomethingUses(t *testing.T) {
 	p.write(t, "autark8s.yaml", strings.Replace(p.read(t, "autark8s.yaml"), "provider: main },", "provider: main, parent: example.com },", 1))
 	for zone, named := range map[string][]string{
 		"dev.example.com": {"ci", "autark8s cluster dns remove ci dev.example.com"},
-		"example.com":     {"autark8s dns zone remove dev.example.com", "dns.infra.parent", "autark8s dns infra set --parent"},
+		"example.com": {"autark8s dns zone remove dev.example.com", "take the line dns.infra.parent out of autark8s.yaml",
+			"the delegation at the provider stays as it is", "To choose another parent: `autark8s dns infra set --parent"},
 	} {
 		before := projectTree(t, p.root)
 		out, err := runIn(t, noTerminal(), "--project", p.root, "dns", "zone", "remove", zone, "--apply")
@@ -221,5 +222,12 @@ func TestScenarioAZoneSomethingUses(t *testing.T) {
 		if !maps.Equal(before, projectTree(t, p.root)) {
 			t.Error("a refused run changed the project")
 		}
+	}
+	p.remove(t, "cluster", "dns", "remove", "ci", "dev.example.com", "--apply")
+	p.remove(t, "dns", "zone", "remove", "dev.example.com", "--apply")
+	p.write(t, "autark8s.yaml", strings.Replace(p.read(t, "autark8s.yaml"), "provider: main, parent: example.com}", "provider: main}", 1))
+	p.remove(t, "dns", "zone", "remove", "example.com", "--apply")
+	if _, zones := statedDNS(t, p.root); zones["example.com"].Provider != "" {
+		t.Errorf("the project states %v", zones)
 	}
 }

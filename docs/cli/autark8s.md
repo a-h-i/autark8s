@@ -1586,7 +1586,7 @@ Take a zone out of the project
 
 **Synopsis**
 
-Takes `<zone>` out of `dns.zones` in `autark8s.yaml`. It refuses a zone that a cluster names in `dns.app_zones`, that another zone has as its `parent` or that `dns.infra.parent` names, and says who uses it and which command frees it. A zone the project does not state is said and left.
+Takes `<zone>` out of `dns.zones` in `autark8s.yaml`. It refuses a zone that a cluster names in `dns.app_zones`, that another zone has as its `parent` or that `dns.infra.parent` names, and says who uses it and how to free it. A zone the project does not state is said and left.
 
 It deletes nothing at the provider: the zone, its delegation, records and grants stay there.
 

@@ -58,7 +58,7 @@ Scenario: a zone nothing uses
 Scenario: a zone something uses
   Given "demo" names "dev.example.com", and "example.com" is its parent and the zone the domain is delegated from
   When the adopter removes either from the project with `--apply`
-  Then the command refuses, names who uses it and the command that frees it, and the project is as it was
+  Then the command refuses, names who uses it and how to free it, and the project is as it was
 ```
 
 **For the adopter:** they can't break a cluster or a delegation by removing a zone, and learn what to do first.
