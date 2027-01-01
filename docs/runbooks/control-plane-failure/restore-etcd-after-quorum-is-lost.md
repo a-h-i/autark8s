@@ -37,7 +37,7 @@ You restore the state it still holds, saved first.
    - Expected: a warning that its etcd has no leader, then the file's path.
    - **An error:** you have no snapshot. Stop.
 
-2. **Copy the file to a private place of your own,** off this machine, and keep its name.
+2. **Copy the file to a private place of your own,** off this machine and the cluster's hosts, and keep its name.
 
 **etcd has no data or can't start**
 

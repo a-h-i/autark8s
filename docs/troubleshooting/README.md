@@ -20,7 +20,7 @@ Run `autark8s`, `curl` against mirrors, and `ssh root@<ip>` commands from your w
 
 ## Clusters and workloads
 
-Run these commands from your workstation, with `eval "$(autark8s cluster kubeconfig <cluster>)"` where the page asks for it.
+Run these commands from your workstation, with `eval "$(autark8s cluster kubeconfig <cluster>)"` where the page asks for it. While no control plane answers, that command keeps trying for more than five minutes: you can end it with Ctrl-C.
 
 | Page                                                               | When                                                                                                           |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |

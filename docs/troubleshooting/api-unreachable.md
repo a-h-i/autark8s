@@ -34,7 +34,20 @@ When the proxies are healthy and every server is down because the control plane'
 
 ## Causes seen
 
-None yet.
+- **A control plane's etcd is healthy, but its kubelet is `Failed`** with `failed to rename: ... file exists`, so no API server starts there. A node killed at the wrong moment can come back like this, and Talos doesn't try again by itself. Seen with Talos in containers, not on a VM. Look, with `<node ip>` the control plane's address:
+
+  ```sh
+  export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+  talosctl -n <node ip> service kubelet
+  ```
+
+  If it shows that error, start the kubelet. This is not read only:
+
+  ```sh
+  talosctl -n <node ip> service kubelet start
+  ```
+
+  Expected: the first command then shows `STATE` `Running`.
 
 ## Likely causes
 

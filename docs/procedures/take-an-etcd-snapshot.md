@@ -14,7 +14,7 @@ Take one before anything that can lose etcd's data, such as a reboot or an upgra
    ```
 
    - Expected: which control plane it is from, then the file's path.
-   - **If it prints an error, you have no snapshot:** don't start the work you wanted it for.
+   - **If it prints an error, you have no snapshot:** don't start the work you wanted it for. Fix what it names, and run it again.
 
 2. **Check that this project can restore it.** `<file>` is that path:
 
@@ -23,7 +23,7 @@ Take one before anything that can lose etcd's data, such as a reboot or an upgra
    ```
 
    - Expected: the snapshot is whole, and a Secret in it opens with the cluster's key.
-   - **If it prints an error,** don't count on this snapshot, and don't start the work you wanted it for.
+   - **If it prints an error,** don't count on this snapshot, and don't start the work you wanted it for. See [what the error means](../troubleshooting/control-plane-failed.md#3-do-you-have-a-snapshot).
 
 3. **Move the file to a private place of your own,** off this machine and the cluster's hosts, and keep its name: only that says when it was taken. Git ignores it in the project. Delete it when it has served.
 

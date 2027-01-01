@@ -172,21 +172,11 @@ Nothing changes in this step.
 
    - It ends with `401`.
 
-2. **Take a snapshot,** a last copy of etcd before its member is wiped:
+2. **Take a snapshot,** a last copy of etcd before its member is wiped: follow all of [taking an etcd snapshot](../procedures/take-an-etcd-snapshot.md) in this shell, then come back for 3.3.
 
-   ```sh
-   autark8s cluster snapshot take <cluster>
-   ```
+   - **Without a snapshot that passes its check,** don't reset: keep `<old>` and `<new>` running.
 
-   - **You should see** which control plane it is from, then the file's path. `<file>` is that path.
-
-   ```sh
-   autark8s cluster snapshot verify <cluster> '<file>'
-   ```
-
-   - **You should see** that it is whole, and that a Secret in it opens with the cluster's key.
-
-3. **Reset the old control plane. This can't be undone:** it leaves etcd, its disk is wiped and its VM shuts down. Go on only if you saw every result of 3.1 and 3.2. The command returns at once, and 3.4 shows its result.
+3. **Reset the old control plane. This can't be undone:** it leaves etcd, its disk is wiped and its VM shuts down. Go on only if you saw every result of 3.1, and the snapshot of 3.2 passed its check and is off this machine and the cluster's hosts. The command returns at once, and 3.4 shows its result.
 
    ```sh
    talosctl -n <old ip> reset --wait=false
@@ -296,11 +286,7 @@ Nothing changes in this step.
 
    - **You should see** every node `Ready`, every Kustomization `True`, `<n>` members, and in `dns_records` `<new-host address>` but not `<old-host address>`.
 
-3. **Delete the snapshot:**
-
-   ```sh
-   rm -- '<file>'
-   ```
+3. **Delete the snapshot** of 3.2, where you moved it.
 
 **The move is done.** Keep `<old-host>` running until you [take it out of the cluster](../procedures/take-a-host-out-of-a-cluster.md).
 

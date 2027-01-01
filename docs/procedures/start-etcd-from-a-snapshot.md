@@ -89,6 +89,7 @@ Run every command from the project's root, in the shell the caller's page set up
 
    - Flux's controllers, cert-manager and trust-manager can crash while the API is away. They come back by themselves, within about six minutes of the restore.
    - A Kustomization that says `dependency … is not ready` becomes `True` by itself within a few minutes.
+   - In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done.
    - What else you find is yours to judge.
 
 If a runbook sent you here, go back to it for its next step.
