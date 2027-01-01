@@ -150,7 +150,7 @@ members() {
     mdadm --detail \$md | sed -n '/Number/,\$p'; mdadm --examine --scan --verbose | grep -A1 '[:/]$2\b'" >&2 || true
 }
 
-# dropped <array> <drive's number>: puts the dropped drive back into the array as the troubleshooting page says.
+# put_back <array> <drive's number>: puts the dropped drive back into the array as the troubleshooting page says.
 put_back() {
   vm_ssh "mdadm /dev/md/$1 --re-add $(by_id "$2"); mdadm --wait /dev/md/$1; udevadm settle; cat /sys/block/\$(basename \$(readlink -e /dev/md/$1))/md/degraded" >&2 || true
 }
