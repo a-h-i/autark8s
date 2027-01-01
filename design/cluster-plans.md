@@ -6,7 +6,7 @@ How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they 
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `cli/internal/syncplan`    | The step and its messages, the part and the order among parts, the plan, its list, what runs it, and middleware. It knows no cluster |
 | `cli/internal/clustersync` | The facts and what gathers them, the guards, a strategy for each kind of change, and those of the two commands                       |
-| `cli/internal/declare`     | The strategies of the commands that declare, and the change of a topology file that they share |
+| `cli/internal/declare`     | The strategies of the commands that declare, and the change of a topology file that they share                                       |
 | `cli/internal/effects`     | The words for what the files that follow from the topology do in a cluster, and for what they leave to the operator                  |
 | `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                                                               |
 | `cli/autark8s/cmd/planrun` | Showing a plan, the question, the run, and the closing lines, for any command with a plan                                            |
