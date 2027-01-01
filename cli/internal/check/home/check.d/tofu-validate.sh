@@ -69,7 +69,7 @@ _retry_wait() {
 _tofu_outage() {
   local errors error first=''
   local stopped='context canceled|download was interrupted|error running [^ ]+: *$'
-  local silent='dial tcp|Could not connect to server|connection reset|[Tt]imeout|deadline exceeded|unexpected EOF|giving up after|code:? (429|5[0-9][0-9])|(429|5[0-9][0-9]) (Too Many|Internal Server|Bad Gateway|Service Unavailable|Gateway Timeout)'
+  local silent='dial tcp|Could not connect to server|Could not resolve host|connection reset|[Tt]imeout|deadline exceeded|unexpected EOF|giving up after|code:? (429|5[0-9][0-9])|(429|5[0-9][0-9]) (Too Many|Internal Server|Bad Gateway|Service Unavailable|Gateway Timeout)'
   errors=$(tr -s ' \n' ' ' <<<"$1")
   [[ $errors == *'Error: '* ]] || return 1
   errors=${errors#*Error: }

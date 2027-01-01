@@ -155,9 +155,11 @@ while :; do sleep 0.2; done"
   run ! _tofu_outage "$module_error error running /usr/bin/git: permission denied"
 }
 
-@test "a git server that refuses the connection is an outage" {
-  _tofu_outage "$module_error /usr/bin/git exited with 128: fatal: unable to access 'http://127.0.0.1:1/x.git/': Failed to connect to
-127.0.0.1:1 after 0 ms: Could not connect to server"
+@test "a git server that can't be reached is an outage" {
+  local said
+  for said in $'Failed to connect to\n127.0.0.1:1 after 0 ms: Could not connect to server' $'Could not resolve\nhost: git.test'; do
+    _tofu_outage "$module_error /usr/bin/git exited with 128: fatal: unable to access 'https://git.test/x.git/': $said"
+  done
 }
 
 @test "a fault in a root fails at the first attempt, in tofu's words" {
