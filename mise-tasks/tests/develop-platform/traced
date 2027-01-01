@@ -858,6 +858,17 @@ os.execv("./program", ["program"])' '"data/sub/program"'
   [[ $output == *"tests:a:one: skipped: off (no reason given)"* ]]
 }
 
+@test "a bats task shows what a failed test's last run printed, and nothing of a passing test's" {
+  echo 'printed by the failed test' >data/one
+  echo 'printed by the passing test' >data/two
+  bats_task '"data/one", "data/two"' '@test "passes" { run cat data/two; }
+@test "fails" { run cat data/one; false; }'
+  run mise run tests:a:one
+  [ "$status" -ne 0 ]
+  [[ $output == *"printed by the failed test"* ]]
+  [[ $output != *"printed by the passing test"* ]]
+}
+
 @test "a bats task that does not declare its notes as an output fails" {
   bats_task '"data/one"' '@test "a" { true; }'
   sed -i 's/^#MISE outputs=.*/#MISE outputs=[]/' mise-tasks/tests/a/one
