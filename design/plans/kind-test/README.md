@@ -2,9 +2,9 @@
 
 Status: approved 2026-12-31. Progress is in [#2216](https://github.com/a-h-i/autark8s/issues/2216).
 
-| File                                                             | Holds                      |
-| ---------------------------------------------------------------- | -------------------------- |
-| [iterations/2-loki-scenarios.md](iterations/2-loki-scenarios.md) | What Loki's test must show |
+| File                                                               | Holds                       |
+| ------------------------------------------------------------------ | --------------------------- |
+| [iterations/3-tempo-scenarios.md](iterations/3-tempo-scenarios.md) | What Tempo's test must show |
 
 ## How it works
 
@@ -28,5 +28,6 @@ Status: approved 2026-12-31. Progress is in [#2216](https://github.com/a-h-i/aut
 ## Iterations
 
 1. cert-manager and Mimir: built.
-2. Loki.
-3. The other components, one issue each.
+2. Loki: built.
+3. Tempo.
+4. The other components, one issue each.

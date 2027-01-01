@@ -11,7 +11,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
 - **Assert the whole result the test is about,** such as the full list of problems or steps, so that an extra or a missing item fails it. An error matched by one word passes for the wrong error.
 - **Test behaviour, never structure.** No test asserts who imports what, and none greps or parses the source to check how it is written: such a test breaks on a refactor and passes on a fault. Holding files to a rule is the work of a check ([§8](#8-writing-a-check)).
 - **The subject of a test is our code.**
-  - None has a metric as its subject, neither a definition nor a value. The code around a recording call keeps its normal tests, and the `alert-rules` check holds the alert rules.
+  - None has a metric as its subject, neither a definition nor a value. The code around a recording call keeps its normal tests, and the `alert-rules` check holds the alert rules. The one agreed exception: Loki's kind test checks that the two numbers the alert `LokiTenantNearStreamLimit` compares, a tenant's active streams and its limit, are there, because without them the alert stays silent.
   - None only proves that a cascade or a key works in a store we don't implement. A test of our behaviour around one is fine.
   - None asserts what one cluster or app was configured to do, such as a cluster's default StorageClass. A test covers the platform's own machinery, in the general case. It may copy real topology files into its fixture to test generic behaviour.
 - **Test each behaviour once, at the lowest layer that shows it.** A test exists to cover a behaviour, not to raise a count of tests or assertions. Testing a path again gives the illusion of safety, and slows every run and every later change. So does asserting a path, an output line or a file's content that nothing depends on. Code that composes other code is tested for the composition: `project.Init` for writing every file in `starterFiles` and walking `starter/dashboards`, and `starterFile.write` for how it writes each one.
@@ -201,7 +201,7 @@ A component's test is the file task `mise-tasks/kind/<its folder's name>` ([test
 - **Its sources** are every folder it reads, whole. A folder left out replays a pass the change broke.
 - **The job is what an adopter gets from the component,** not that its pods are ready.
 - **An outside service is a `container` beside the cluster,** under the name the sample project gives it. Secrets are made for the run.
-- **Another component that it sends to is a stand-in:** a pod with that component's name, labels and port names, so the real network policies apply, as Mimir's is in [mise-tasks/kind/loki](../../mise-tasks/kind/loki).
+- **Another component that it sends to is a stand-in:** a pod with that component's name, labels and port names, so the real network policies apply, as Mimir's are, which `mimir_stand_ins` of [tests/kind/lib.sh](../../tests/kind/lib.sh) makes.
 - **A test that needs much of a 16 GB runner's memory,** or times out beside another, runs by itself: `#MISE tags=["alone"]` in its file.
 - **Take its line out** of [tests/kind/left-out](../../tests/kind/left-out).
 

@@ -5,7 +5,6 @@ apps/forgejo: #2235
 apps/lgtm/grafana: #2221
 apps/lgtm/ingest: #2222
 apps/lgtm/retention: part of Mimir, Loki and Tempo, whose periods it renders
-apps/lgtm/tempo: #2220
 apps/radar: #2238
 apps/zot: #2236
 controllers/actions-runner-controller: #2234

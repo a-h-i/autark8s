@@ -34,44 +34,10 @@ start loki lgtm trust-manager cert-manager
 project_root
 object_store S3_BUCKET_LOKI
 outside_names "$s3_host=$s3_address"
+copy_project
 build_store loki
 
-# stand_in <component> <service port>: takes what Loki sends to that component of Mimir, under the name, labels and port
-# name that the network policies select by.
-stand_in() {
-  cat <<YAML
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: mimir-$1
-  namespace: lgtm
-  labels: { app.kubernetes.io/name: mimir, app.kubernetes.io/instance: mimir, app.kubernetes.io/component: $1 }
-spec:
-  automountServiceAccountToken: false
-  containers:
-    - name: receiver
-      image: $receiver_image
-      command: [python, -u, /receiver/receiver.py, "8080"]
-      ports: [{ name: http-metrics, containerPort: 8080 }]
-      volumeMounts: [{ name: receiver, mountPath: /receiver }]
-  volumes: [{ name: receiver, configMap: { name: receiver } }]
----
-apiVersion: v1
-kind: Service
-metadata: { name: mimir-$1, namespace: lgtm }
-spec:
-  selector: { app.kubernetes.io/name: mimir, app.kubernetes.io/instance: mimir, app.kubernetes.io/component: $1 }
-  ports: [{ port: $2, targetPort: http-metrics }]
-YAML
-}
-step "a stand-in for Mimir runs"
-kubectl -n lgtm create configmap receiver --from-file=tests/kind/receiver.py >/dev/null
-{
-  stand_in alertmanager 8080
-  stand_in gateway 80
-} >"$work/stand-in.yaml"
-apply_file "$work/stand-in.yaml" >/dev/null
+mimir_stand_ins alertmanager:8080 gateway:80
 install_store loki
 
 forward lgtm statefulset/loki http-metrics
