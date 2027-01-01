@@ -6,4 +6,4 @@ custom:
   Title: |-
     Nine names are reserved, and no host, cluster or vSwitch can have one.
   Action: |-
-    before updating, look for a file with one of these names in `topology/hosts/`, `topology/clusters/` and `topology/vswitches/`. Rename the host, cluster or vSwitch, and update its references. A cluster that runs can't be renamed in place: stay on the release you have, move to a cluster with an allowed name, then update.
+    before updating, look for a file with one of these names in `topology/hosts/`, `topology/clusters/` and `topology/vswitches/`. Rename by hand only what was never built, and update its references. Don't rename a host that runs VMs: OpenTofu knows them by the host's name, and the next `autark8s cluster sync` would delete them and their volumes to make them anew. Stay on the release you have, move its VMs to a host with an allowed name, then update. A cluster that runs can't be renamed in place either: on the release you have, move to a cluster with an allowed name, then update. A vSwitch with a `provider_id` gets its new name in Robot too.

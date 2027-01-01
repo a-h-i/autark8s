@@ -345,8 +345,8 @@ func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
 				if err == nil || len(playbookRuns(t, runs)) > 0 {
 					t.Fatalf("bad setup reached playbook: %v", err)
 				}
-				if collision && (!strings.Contains(err.Error(), "topology/hosts/"+other+".yaml") || !strings.Contains(err.Error(), "Ansible group")) {
-					t.Errorf("missing group collision diagnostic: %v", err)
+				if collision && !strings.Contains(err.Error(), `"`+other+`"`+reservedHost) {
+					t.Errorf("missing the reserved name's diagnostic: %v", err)
 				}
 				if _, err := os.Stat(marker); !os.IsNotExist(err) {
 					t.Error("SOPS ran")

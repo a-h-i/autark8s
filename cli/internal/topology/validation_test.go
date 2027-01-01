@@ -7,6 +7,8 @@ package topology
 import (
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 func TestInvalidProjectValuesArePrivate(t *testing.T) {
@@ -85,5 +87,26 @@ func TestAFileHoldsOneYAMLDocument(t *testing.T) {
 				t.Errorf("second document %q: got %v, want %q", second, err, want)
 			}
 		}
+	}
+}
+
+func TestAReferenceToAReservedNameIsRefusedAsReserved(t *testing.T) {
+	cluster := topologytest.Cluster(t, "name: ci\nnode_pools: { cp: { role: controlplane, nodes: { cp-1: { host: all } } } }\n")
+	const want = "topology/clusters/ci.yaml:\n" +
+		"  - at '/hosts/0': is a reserved name, which no host can have\n" +
+		"  - at '/node_pools/cp/nodes/cp-1/host': is a reserved name, which no host can have"
+	if _, err := Validate("topology/clusters/ci.yaml", []byte(cluster)); err == nil || err.Error() != want {
+		t.Errorf("a cluster's hosts: got %v, want %s", err, want)
+	}
+	_, err := Validate("topology/vswitches/blue.yaml", []byte("name: blue\nvlan: 4000\nclusters: { hosts: { addresses: [] } }\n"))
+	if err == nil || !strings.Contains(err.Error(), "'hosts' is a reserved name, which no cluster can have") {
+		t.Errorf("a vSwitch's cluster: got %v", err)
+	}
+}
+
+func TestAVMAndItsPoolMayHaveAReservedName(t *testing.T) {
+	cluster := topologytest.Cluster(t, "name: ci\nnode_pools: { all: { role: controlplane, nodes: { localhost: { host: host-1 } } } }\n")
+	if _, err := Validate("topology/clusters/ci.yaml", []byte(cluster)); err != nil {
+		t.Error(err)
 	}
 }
