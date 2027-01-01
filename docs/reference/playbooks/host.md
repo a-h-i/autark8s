@@ -1,7 +1,8 @@
 # The host playbook
 
 Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, the BIOS boot loader,
-libvirt, bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
+libvirt, bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, the daily look
+whether the host is due for updates or a reboot, and Alloy.
 A dry run (`--check`) shows the storage plan first, complete on a host that lacks packages the other roles use.
 
 This page is generated from `playbooks/host.yml` in the host collection and the task files it runs: their header comments, task names and modules.
@@ -43,9 +44,10 @@ flowchart TB
   r14["diagnostics"]:::step
   r15["libvirt_exporter"]:::step
   r16["smartctl_exporter"]:::step
-  r17["selinux"]:::step
-  r18["alloy"]:::step
-  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17 --> r18
+  r17["host_updates"]:::step
+  r18["selinux"]:::step
+  r19["alloy"]:::step
+  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17 --> r18 --> r19
 ```
 
 ## autark8s_repo
@@ -669,6 +671,23 @@ flowchart TB
   n8 --> n9
   n9 --> n10
   n10 --> n11
+```
+
+## host_updates
+
+From `roles/host_updates/tasks/main.yml`.
+
+A daily look whether security updates wait and whether a reboot is due, as metrics in a file that Alloy reads. Installs no update.
+
+```mermaid
+flowchart TB
+  n1["Install dnf needs-restarting"]:::step
+  n2["Install the program that looks whether the host is due"]:::step
+  n3["Write the units that run it"]:::step
+  n4["Run the timer"]:::step
+  n1 --> n2
+  n2 --> n3
+  n3 --> n4
 ```
 
 ## selinux

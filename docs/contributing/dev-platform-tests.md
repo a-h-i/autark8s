@@ -28,7 +28,7 @@ autark8s-dev namespace rm <name>
 - **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. Logs of failed runs go after three days. Both need `XDG_RUNTIME_DIR` to be set.
 - **A run started with `--keep` is left.** The next run names its namespace as kept, with the command that removes the namespace only.
 - **A run it can't identify is left too:** `XDG_RUNTIME_DIR` is unset, or the run left no record, as after a reboot. The next run names the namespace and the command that removes it.
-- **What a run leaves may hold an etcd snapshot with every Secret of the cluster:** remove its copy of the project, `e2e.*` under `$TMPDIR` or `/tmp`, and `autark8s-e2e/cp-<namespace>`, under `$XDG_RUNTIME_DIR` or `/tmp`, as well. The next run names it for a run it can't identify, not for a kept one.
+- **What a run leaves may hold an etcd snapshot or database file, and the keys that open its Secrets:** remove the `e2e.*` folder under `$TMPDIR` or `/tmp` (which holds the project copy, the age key and the Talos secrets file) and `autark8s-e2e/cp-<namespace>` under `$XDG_RUNTIME_DIR` or `/tmp` as well. The next run names it for a run it can't identify, not for a kept one.
 
 ### The `host` stage
 

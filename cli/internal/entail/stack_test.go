@@ -106,6 +106,40 @@ func TestAStackWaitsForThePlatforms(t *testing.T) {
 	}
 }
 
+func TestAStackWaitsForEachValueOfItsStoreThatIsEmptyOrTheStarters(t *testing.T) {
+	root := waiting(t)
+	write(t, root, stackOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm, object-storage.yaml]\n")
+	file := stackFolder + storeFile
+	write(t, root, file, "data: { S3_ENDPOINT: s3.mine.example.net, S3_REGION: region-1, S3_BUCKET_MIMIR: \"\", S3_BUCKET_LOKI: example-observability-loki }\n")
+	want := []Missing{{Lack: StartersValue, File: file, Keys: []string{"S3_BUCKET_LOKI", "S3_BUCKET_MIMIR", "S3_BUCKET_TEMPO"}}}
+	if got := waitsFor(t, root); !reflect.DeepEqual(got, want) {
+		t.Errorf("waits for %+v, want %+v", got, want)
+	}
+}
+
+func TestAStackDoesNotWaitForASlackFileThatIsListedAndGone(t *testing.T) {
+	root := waiting(t)
+	write(t, root, stackOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm, "+SlackFile+"]\n")
+	if got := waitsFor(t, root); len(got) != 0 {
+		t.Errorf("waits for %+v", got)
+	}
+}
+
+func TestWithoutAKeyTheMissingListIsForAnAdminOnceAWriterHasAPassword(t *testing.T) {
+	root := waiting(t)
+	addCluster(t, root, "app", sendMetrics)
+	for _, want := range []Lack{NoPassword, NeedsAdmin} {
+		s, err := StackNotes(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list := (Missing{Lack: want, File: noSuchList}); !reflect.DeepEqual(s.Missing, []Missing{list}) {
+			t.Errorf("waits for %+v, want %+v", s.Missing, list)
+		}
+		write(t, root, credentialOf("app"), "stringData: { username: app, password: \"ENC[x]\" }\n")
+	}
+}
+
 func TestTheStartersHostInACommentIsNoValue(t *testing.T) {
 	root := waiting(t)
 	write(t, root, stackOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm, object-storage-egress.yaml]\n")

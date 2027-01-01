@@ -1,0 +1,12 @@
+# Managed by Ansible.
+[Unit]
+Description=Look daily whether the host is due for updates or a reboot
+
+[Timer]
+# Within an hour of a start, then a day after each look, plus up to an hour so that hosts don't ask the mirrors at once.
+OnBootSec=5min
+OnUnitActiveSec=1d
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
