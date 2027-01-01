@@ -30,6 +30,13 @@ setup_file() {
   source "$repo/scripts/lib/lib.sh"
   (cd "$repo/cli" && go build -trimpath -buildvcs=false -ldflags "-X main.version=v0.2.0" -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s)
   (cd "$repo/adi/drivers/route53" && go build -trimpath -buildvcs=false -ldflags "-X main.version=$FIXTURE_DNS_DRIVER_VERSION" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53)
+  # The reference project's DNS is synced with the driver version its mise.lock has.
+  local version
+  version=$(yq -p toml -oy '.tools."autark8s-dns-route53"[0].version // ""' "$repo/examples/reference/mise.lock")
+  [ -n "$version" ] || {
+    echo "examples/reference/mise.lock has no autark8s-dns-route53 entry"; return 1
+  }
+  (cd "$repo/adi/drivers/route53" && go build -trimpath -buildvcs=false -ldflags "-X main.version=$version" -o "$BATS_FILE_TMPDIR/reference-driver/autark8s-dns-route53" ./cmd/autark8s-dns-route53)
 }
 
 setup() {
@@ -229,6 +236,7 @@ generated_dns() {
 
 @test "the reference project is on the stated way: no v0.1 DNS entry, no difference from sync, and its layers build" {
   copy_project reference
+  PATH=$BATS_FILE_TMPDIR/reference-driver:$PATH
   # The reference project takes a release's update once the release is out: it states its ingest here, as the update does, and
   # its settings follow. The update also derives the periods telemetry is kept for.
   yq -i '.observability.ingest.cluster = "observability"' autark8s.yaml

@@ -252,48 +252,48 @@ url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/983757508
 provenance = "github-attestations"
 
 [[tools.autark8s-dns-route53]]
-version = "0.2.0"
+version = "0.3.0"
 backend = "github:a-h-i/autark8s"
-specifiers = ["0.2"]
+specifiers = ["0.3"]
 
 [tools.autark8s-dns-route53.options]
 matching_regex = "^autark8s-dns-route53-"
 version_prefix = "adi/drivers/route53/v"
 
 [tools.autark8s-dns-route53."platforms.linux-arm64"]
-checksum = "sha256:a996166f4a3eb6cac92e27a82e6fab9ef89e61aa825451a5296d9ffef33aee16"
-url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.2.0/autark8s-dns-route53-0.2.0-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/907200808"
+checksum = "sha256:84f16bda0f213235e4d3c82b24d0bdab7687344027e20bc5d119c5f92ff1cf5a"
+url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.3.0/autark8s-dns-route53-0.3.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/978667651"
 provenance = "github-attestations"
 
 [tools.autark8s-dns-route53."platforms.linux-arm64-musl"]
-checksum = "sha256:a996166f4a3eb6cac92e27a82e6fab9ef89e61aa825451a5296d9ffef33aee16"
-url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.2.0/autark8s-dns-route53-0.2.0-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/907200808"
+checksum = "sha256:84f16bda0f213235e4d3c82b24d0bdab7687344027e20bc5d119c5f92ff1cf5a"
+url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.3.0/autark8s-dns-route53-0.3.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/978667651"
 provenance = "github-attestations"
 
 [tools.autark8s-dns-route53."platforms.linux-x64"]
-checksum = "sha256:1330a177d86f973931968f4c999a77085ce1ae4b8781755c8a282313124b0b00"
-url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.2.0/autark8s-dns-route53-0.2.0-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/907200817"
+checksum = "sha256:90d5f9d6e98036a250a5ffc0e54cd4049a851b86006960dee0ece9687f302e22"
+url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.3.0/autark8s-dns-route53-0.3.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/978667643"
 provenance = "github-attestations"
 
 [tools.autark8s-dns-route53."platforms.linux-x64-musl"]
-checksum = "sha256:1330a177d86f973931968f4c999a77085ce1ae4b8781755c8a282313124b0b00"
-url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.2.0/autark8s-dns-route53-0.2.0-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/907200817"
+checksum = "sha256:90d5f9d6e98036a250a5ffc0e54cd4049a851b86006960dee0ece9687f302e22"
+url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.3.0/autark8s-dns-route53-0.3.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/978667643"
 provenance = "github-attestations"
 
 [tools.autark8s-dns-route53."platforms.macos-arm64"]
-checksum = "sha256:0bfbf9baec736690d761c16e74c18e267499a455d50cab3c750f1aa253913add"
-url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.2.0/autark8s-dns-route53-0.2.0-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/907200819"
+checksum = "sha256:d5a60ecf36c48e77fa5996fe083a0f3dd2346789643677bd71b297d5e20fb28c"
+url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.3.0/autark8s-dns-route53-0.3.0-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/978667646"
 provenance = "github-attestations"
 
 [tools.autark8s-dns-route53."platforms.macos-x64"]
-checksum = "sha256:0d7a0261de7b922dc8529021595dee64dc72c5e8e058325adbc70aaed5944f87"
-url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.2.0/autark8s-dns-route53-0.2.0-darwin-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/907200821"
+checksum = "sha256:e16c405788d1ecccd1520ffced34e685205a4e2631dae81ad6667406385b2fa5"
+url = "https://github.com/a-h-i/autark8s/releases/download/adi/drivers/route53/v0.3.0/autark8s-dns-route53-0.3.0-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/978667648"
 provenance = "github-attestations"
 
 [[tools.cosign]]
