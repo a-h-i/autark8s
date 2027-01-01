@@ -201,6 +201,11 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 				return writeSecrets(cmd.Context(), out, env, password, passphrases)
 			}
 		}
+		env := env
+		if v.playbook == "host" && env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
+			// An overwrite is silent for hours. The limit outlasts the network role's rollback.
+			env = env.With("ANSIBLE_SSH_EXTRA_ARGS", "-o ServerAliveInterval=30 -o ServerAliveCountMax=20")
+		}
 		if err := ansible.Run(cmd.Context(), env, run, out, cmd.ErrOrStderr()); err != nil {
 			return err
 		}

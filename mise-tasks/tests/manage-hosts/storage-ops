@@ -35,7 +35,7 @@ setup() {
   mkdir -p "$HOME" "$TMPDIR"
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-local
   ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
-  export ANSIBLE_REMOTE_TEMP=$BATS_TEST_TMPDIR/ansible-remote ANSIBLE_ASYNC_DIR=$BATS_TEST_TMPDIR/ansible-async ANSIBLE_PYTHON_INTERPRETER
+  export ANSIBLE_REMOTE_TEMP=$BATS_TEST_TMPDIR/ansible-remote ANSIBLE_PYTHON_INTERPRETER
   export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_NOCOLOR=1
   : >"$ANSIBLE_CONFIG"
   stub=$BATS_TEST_TMPDIR/stub
@@ -236,7 +236,7 @@ EOF
 
 # op <op file> <storage_action as JSON>: runs that real op file once; $output is Ansible's, $stub/calls the commands.
 op() {
-  printf '{"storage_test_op": "%s", "storage_overwrite_poll": 1, "storage_plan_result": {"root_vg_uuid": "vg-root"}, "storage_action": %s}\n' "$1" "$2" \
+  printf '{"storage_test_op": "%s", "storage_plan_result": {"root_vg_uuid": "vg-root"}, "storage_action": %s}\n' "$1" "$2" \
     >"$BATS_TEST_TMPDIR/vars.json"
   : >"$stub/calls"
   run env PATH="$stub/bin:$stub/basics" "$(command -v ansible-playbook)" -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \

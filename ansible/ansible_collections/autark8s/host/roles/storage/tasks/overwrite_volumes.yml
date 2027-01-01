@@ -15,8 +15,6 @@
 - name: "Overwrite the logical volumes with zeros, which can take hours: {{ storage_action.vg }}"
   ansible.builtin.command:
     argv: "{{ ['sh', '-euc', storage_overwrite, 'sh', storage_device] + storage_ranges | flatten }}"
-  async: "{{ storage_overwrite_limit }}"
-  poll: "{{ storage_overwrite_poll }}"
   changed_when: true
   when: storage_ranges | length > 0
   vars:
