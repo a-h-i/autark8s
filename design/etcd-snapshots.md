@@ -33,7 +33,7 @@ A cluster has a schedule while `etcd.backups` is in its topology file, and nothi
 - **A patch of the project that opens the Talos API too is merged, not refused.** Every namespace then gets every role, and the procedure says so; a refusal would keep a project from having both the schedule and a tool of its own on that API.
 - **The recipients are fixed when sync runs.** The job can't read `autark8s.yaml`, so a change of admins needs a sync, and `autark8s check` fails until then.
 - **The job has a deadline of an hour.** `talos-backup` has no time limit, and a run that hangs would hold up every later one.
-- **A run tries seven times, over about ten minutes.** One that came due while the cluster was down starts right after a restore, before pods reach the cluster's DNS: with three tries it gave up within a minute. The alert doesn't show that, since the restored job's success is newer than the time that run was due, so the next snapshot would come with the schedule's next run.
+- **A run tries seven times, over about ten minutes.** One that came due while the cluster was down starts right after a restore, before pods reach the cluster's DNS: with three tries it gave up within a minute. After a restore from a scheduled snapshot the alert doesn't show that, since the restored job's success is newer than the time that run was due. The next snapshot would then come with the schedule's next run.
 - **The manifest states that the job is not suspended,** so Flux undoes a suspension.
 - **No default schedule,** so that a file says what runs.
 - **The bucket decides how long a snapshot is kept.** The job's key then needs no right to delete.
