@@ -1,0 +1,24 @@
+component: Fixed
+kind: cli
+body: |-
+  Security fix, low severity. `autark8s-check` and `autark8s-cluster-bootstrap` took a platform release from `~/.cache/autark8s/kubernetes` without calling `cosign`, also when it was fetched while the cluster's `OCIRepository` had no `verify` block, or another block, address or tag. So a release whose signature is missing or wrong could pass the check and be bootstrapped. Affected: v0.1.0 to v0.1.8 and v0.2.0 to v0.2.6. A release now counts as verified only for the source and `verify` block it was verified with. What earlier versions cached is not used, so the first run after the update needs the network.
+
+  Run `autark8s-check` once after the update, with the network up and `AUTARK8S_PLATFORM` unset.
+
+  **Check a cluster only if** you bootstrapped it with a release that was pinned while its `OCIRepository` had no `verify` block, or one that accepts a signer other than autark8s's release workflow:
+
+  1. Take `tag` and `digest` from `kubernetes/<cluster>/<cluster>.autark8s.yaml` at the commit you bootstrapped from.
+  2. With the network up, check them against the release workflow, whatever `verify` block or mirror that commit has (for a fork, put its owner and repository in both addresses):
+
+     ```sh
+     mise exec cosign@3.1.6 -- cosign verify \
+       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+       --certificate-identity https://github.com/a-h-i/autark8s/.github/workflows/release.yaml@refs/tags/<tag> \
+       ghcr.io/a-h-i/autark8s/kubernetes@<digest>
+     ```
+
+  3. `The cosign claims were validated` means that the release is signed, and you are done. An error with `no signatures found` or `no matching` means that the signature is refused. Any other error, such as `dial tcp`, is no answer: run it again once the network works.
+  4. Only if a second run is refused too, rebuild the cluster and replace its deploy key and age key.
+custom:
+  Title: |-
+    A cached platform release is verified again when its source or `verify` block changes.
