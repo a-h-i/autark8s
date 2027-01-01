@@ -15,6 +15,7 @@ import (
 
 // Scenario 4: the project or the cluster is not ready to send.
 func TestASignalAddedBeforeTheClusterCanSendIsKept(t *testing.T) {
+	t.Parallel()
 	project := newIngestProject(t, []string{"mon", "ci"})
 	for name, c := range map[string]struct {
 		given func(*testing.T, ingestProject)
@@ -40,6 +41,7 @@ func TestASignalAddedBeforeTheClusterCanSendIsKept(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
 			p.listByHand(t, "ci", []any{"metrics"})
@@ -62,6 +64,7 @@ func (p ingestProject) givenCredential(t *testing.T, cluster string) {
 
 // Scenario 6: infra:alloy:traces names the command.
 func TestTheTracesComponentNamesTheSignalCommand(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci"})
 	p.unchanged(t, func() {
 		out, err := p.says(t, neverAsked{t}, "cluster", "component", "add", "ci", "infra:alloy:traces")
@@ -73,6 +76,7 @@ func TestTheTracesComponentNamesTheSignalCommand(t *testing.T) {
 
 // Scenario 7: I see what each cluster sends, and why one sends nothing.
 func TestSignalListShowsWhatEachClusterSendsAndWhyNot(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"byhand", "empty", "lacks", "missing", "sends"}, "sends")
 	p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
 	p.listByHand(t, "sends", []any{"logs", "metrics"})
@@ -103,6 +107,7 @@ func TestSignalListShowsWhatEachClusterSendsAndWhyNot(t *testing.T) {
 }
 
 func TestAMisspeltSectionOfTheSettingsRefusesWhatReadsTheIngest(t *testing.T) {
+	t.Parallel()
 	p := newSendingProject(t)
 	p.edit(t, "autark8s.yaml", func(file map[string]any) { file["certficates"] = map[string]any{} })
 	want := "autark8s.yaml:\n  - at '': additional properties 'certficates' not allowed"
@@ -122,6 +127,7 @@ func TestAMisspeltSectionOfTheSettingsRefusesWhatReadsTheIngest(t *testing.T) {
 
 // A fault in a section the signals' files are made from refuses the change; one in another section is warned of.
 func TestASignalChangeJudgesTheSectionsItsFilesAreMadeFrom(t *testing.T) {
+	t.Parallel()
 	project := newSendingProject(t)
 	add := []string{"cluster", "signal", "add", "ci", "traces", "--apply"}
 	p := project.copied(t)
@@ -138,6 +144,7 @@ func TestASignalChangeJudgesTheSectionsItsFilesAreMadeFrom(t *testing.T) {
 }
 
 func TestSignalListSaysOnceThatNoIngestMeansNothingIsSent(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci", "empty", "missing"})
 	p.listByHand(t, "empty", []any{})
 	p.listByHand(t, "missing", nil)
@@ -154,6 +161,7 @@ func TestSignalListSaysOnceThatNoIngestMeansNothingIsSent(t *testing.T) {
 
 // Scenario 9: a hand edit still does the same.
 func TestAHandEditOfTheSignalsGivesTheFilesTheCommandWrites(t *testing.T) {
+	t.Parallel()
 	project := newSendingProject(t)
 	for name, c := range map[string]struct {
 		args []string
@@ -165,6 +173,7 @@ func TestAHandEditOfTheSignalsGivesTheFilesTheCommandWrites(t *testing.T) {
 		"remove the last": {[]string{"remove", "ci", "metrics", "logs", "audit"}, []any{}, noAlloy},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			command, byHand := project.copied(t), project.copied(t)
 			command.must(t, append(append([]string{"cluster", "signal"}, c.args...), "--apply")...)
 			byHand.listByHand(t, "ci", c.list)
@@ -186,6 +195,7 @@ func (p ingestProject) applied(t *testing.T) map[string]string {
 }
 
 func TestASignalChangeGivesTheWarningsOfASync(t *testing.T) {
+	t.Parallel()
 	p := newSendingProject(t)
 	disks := func(disks map[string]any) {
 		p.edit(t, topology("ci"), func(c map[string]any) {
@@ -206,6 +216,7 @@ func TestASignalChangeGivesTheWarningsOfASync(t *testing.T) {
 }
 
 func TestASignalNamedTwiceOrNotListedIsSaidAndPasses(t *testing.T) {
+	t.Parallel()
 	p := newSendingProject(t)
 	saysAll(t, p.must(t, "cluster", "signal", "add", "ci", "metrics", "traces", "traces", "--apply"), "ci lists metrics already")
 	p.lists(t, "ci", "metrics", "logs", "audit", "traces")
@@ -217,6 +228,7 @@ func TestASignalNamedTwiceOrNotListedIsSaidAndPasses(t *testing.T) {
 
 // Scenario 8: the topology file is replaced whole, so a write that fails leaves the old one, and it keeps its permissions.
 func TestASignalChangeReplacesTheTopologyFileWhole(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci"})
 	file := filepath.Join(p.root, "topology/clusters/ci.yaml")
 	if err := os.Chmod(file, 0o640); err != nil {
@@ -243,6 +255,7 @@ func TestASignalChangeReplacesTheTopologyFileWhole(t *testing.T) {
 
 // Scenario 8: a topology file that is a link stays one, and the file it points to gets the change.
 func TestASignalChangeGoesToTheFileALinkedTopologyFilePointsTo(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci"})
 	link := filepath.Join(p.root, "topology/clusters/ci.yaml")
 	target := filepath.Join(p.root, "ci-shared.yaml")
@@ -260,6 +273,7 @@ func TestASignalChangeGoesToTheFileALinkedTopologyFilePointsTo(t *testing.T) {
 }
 
 func TestASignalChangeRefusesAMisspeltDataDiskAndPlansNoRemoval(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"ci"})
 	p.edit(t, topology("ci"), func(c map[string]any) {
 		pool := c["node_pools"].(map[string]any)["controlplane"].(map[string]any)
@@ -277,6 +291,7 @@ func TestASignalChangeRefusesAMisspeltDataDiskAndPlansNoRemoval(t *testing.T) {
 }
 
 func TestASignalWhoseFilesCannotFollowLeavesTheTopologyAsItWas(t *testing.T) {
+	t.Parallel()
 	p := newSendingProject(t)
 	writeFile(t, p.path("kubernetes/settings/kustomization.yaml"), "kind: Kustomization\nresources: bad\n")
 	for _, args := range [][]string{{"signal", "add", "ci", "traces", "--apply"}, {"sync", "ci", "--files-only"}} {

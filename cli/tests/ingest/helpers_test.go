@@ -13,43 +13,103 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"filippo.io/age"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
+// A parallel test can't set the environment, so every test shares one. A test that needs another sets it and stays serial.
 func TestMain(m *testing.M) {
 	dnstest.Serve()
+	dir, err := shareEnvironment()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	code := tooltest.Run(m)
-	os.RemoveAll(cliFolder)
+	os.RemoveAll(dir)
 	os.Exit(code)
 }
 
-// cliFolder holds only the CLI builtCLI built; it is empty until a test asks for it.
+// shareEnvironment sets the environment of every test, and returns the folder that holds what it names.
+func shareEnvironment() (string, error) {
+	dir, err := os.MkdirTemp("", "autark8s-ingest.")
+	if err != nil {
+		return "", err
+	}
+	cliFolder = filepath.Join(dir, "cli")
+	bin, runtimeFolder := filepath.Join(dir, "bin"), filepath.Join(dir, "runtime")
+	for _, folder := range []string{cliFolder, bin, runtimeFolder} {
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			return dir, err
+		}
+	}
+	// No test here reaches a cluster or its state, and OpenTofu has nothing to change.
+	stubs := maps.Clone(tooltest.RuntimeDirStubs)
+	stubs["tofu"] = "#!/bin/sh\nexit 0\n"
+	for name, script := range stubs {
+		// Nothing starts a process yet, so no child can hold the script open.
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			return dir, err
+		}
+	}
+	key, err := age.GenerateX25519Identity()
+	if err != nil {
+		return dir, err
+	}
+	repo, err := filepath.Abs("../../..")
+	if err != nil {
+		return dir, err
+	}
+	env := map[string]string{
+		"PATH":                      strings.Join([]string{bin, cliFolder, os.Getenv("PATH")}, string(os.PathListSeparator)),
+		"SOPS_AGE_KEY":              key.String(),
+		"AUTARK8S_PLATFORM":         filepath.Join(repo, "kubernetes"),
+		"XDG_RUNTIME_DIR":           runtimeFolder,
+		"ANSIBLE_INVENTORY":         "",
+		"ANSIBLE_INVENTORY_ENABLED": "",
+	}
+	if os.Getenv("KUBECONFORM_CACHE") == "" {
+		env["KUBECONFORM_CACHE"] = filepath.Join(repo, ".cache", "kubeconform")
+	}
+	for name, value := range env {
+		if err := os.Setenv(name, value); err != nil {
+			return dir, err
+		}
+	}
+	return dir, nil
+}
+
+// cliFolder is where builtCLI builds, on every test's PATH.
 var cliFolder string
 
-// builtCLI is the path of the CLI built from this source: linking it takes seconds, so all tests share one build.
+// buildCLI builds the CLI from this source, once: linking it takes seconds.
+var buildCLI = sync.OnceValues(func() (string, error) {
+	cli := filepath.Join(cliFolder, "autark8s")
+	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", cli, "../../autark8s").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build the CLI: %w\n%s", err, out)
+	}
+	return cli, nil
+})
+
+// builtCLI is the path of the CLI built from this source.
 func builtCLI(t *testing.T) string {
 	t.Helper()
-	if cliFolder == "" {
-		dir, err := os.MkdirTemp("", "autark8s-ingest.")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, "autark8s"), "../../autark8s").CombinedOutput(); err != nil {
-			os.RemoveAll(dir)
-			t.Fatalf("build the CLI: %v\n%s", err, out)
-		}
-		cliFolder = dir
+	cli, err := buildCLI()
+	if err != nil {
+		t.Fatal(err)
 	}
-	return filepath.Join(cliFolder, "autark8s")
+	return cli
 }
 
 // fakeVerifier verifies every artifact as fakeDigest(version), but the versions in refuse.

@@ -22,6 +22,7 @@ global: {max_bytes_per_trace: 5000000}
 `
 
 func TestAClusterWithItsOwnTracePeriodKeepsTemposLimits(t *testing.T) {
+	t.Parallel()
 	p := newRetentionProject(t, "mon", "dev")
 	p.retains(t, "dev", map[string]any{"traces": "3d"})
 	p.syncs(t, "dev")
@@ -39,6 +40,7 @@ func TestAClusterWithItsOwnTracePeriodKeepsTemposLimits(t *testing.T) {
 }
 
 func TestEveryCommandThatDerivesThePeriodsNamesAShorterOne(t *testing.T) {
+	t.Parallel()
 	project := newRetentionProject(t, "mon", "dev")
 	project.retains(t, "clusters", map[string]any{"logs": "7d"})
 	for name, args := range map[string][]string{
@@ -49,6 +51,7 @@ func TestEveryCommandThatDerivesThePeriodsNamesAShorterOne(t *testing.T) {
 		"cluster signal remove": {"cluster", "signal", "remove", "dev", "audit", "--apply"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			out := p.must(t, args...)
 			saysAll(t, out, "retention: logs of dev: from 30 days to 7 days\n", "retention: data older than that is deleted for good once the change reaches mon\n")
@@ -61,6 +64,7 @@ func TestEveryCommandThatDerivesThePeriodsNamesAShorterOne(t *testing.T) {
 }
 
 func TestCheckSaysThatAPeriodWithoutLGTMHasNoEffect(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"})
 	p.retains(t, "clusters", map[string]any{"logs": "7d"})
 	out, err := exec.Command(p.cli, "--project", p.root, "check", "--only", "cluster-files").CombinedOutput()

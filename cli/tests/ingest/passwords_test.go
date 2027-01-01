@@ -30,6 +30,7 @@ func keyless(t *testing.T) (admin func()) {
 }
 
 func TestNoClusterTakesTheHostsName(t *testing.T) {
+	t.Parallel()
 	p := newIngestProject(t, nil)
 	p.unchanged(t, func() {
 		out, err := p.says(t, noTerminal(), ingestClusterArgs("hosts")...)
@@ -63,6 +64,7 @@ func TestAStackReadyButForItsListWaitsForAnAdminsKey(t *testing.T) {
 }
 
 func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasCredential(t, "ci", "ci", ciByHand)
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon", "ci")
@@ -74,6 +76,7 @@ func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
 }
 
 func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
 	p.hasGateway(t, "mon")
@@ -92,6 +95,7 @@ func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
 }
 
 func TestAHostIsNotAddedBesideAClusterNamedHosts(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, map[string]string{"hosts": ciByHand})
 	p.renamed(t, "ci", "hosts")
@@ -189,6 +193,7 @@ func TestASetThatBrokeOffIsFinishedByTheNext(t *testing.T) {
 	}
 
 	t.Run("before the settings have the new address", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.hasCredential(t, "ci", "ci", ciByHand)
 		p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
@@ -206,6 +211,7 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 	project.hasReceiver(t, users)
 
 	t.Run("cluster add", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		out := p.must(t, ingestClusterArgs("ci")...)
 		password := p.passwordOf(t, "ci")
@@ -225,6 +231,7 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 	})
 
 	t.Run("cluster signal add", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.must(t, ingestClusterArgs("ci")...)
 		p.sendsNothing(t, "ci")
@@ -277,6 +284,7 @@ func TestAMissingListIsMadeWholeOrNotAtAll(t *testing.T) {
 	}
 
 	t.Run("by a sync of one cluster", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.must(t, "cluster", "sync", "ci", "--files-only")
 		p.accepts(t, map[string]string{"ci": ciByHand, "hosts": hostsByHand})
@@ -424,6 +432,7 @@ if [ "$(wc -l <'`+reads+`')" -eq 2 ]; then '`+sops+`' "$@"; e=$?; cp '`+other.pa
 }
 
 func TestAUserHasOneLineInTheList(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword, "ci": "an-older-password-of-ci"})
 	p.hasCredential(t, "ci", "ci", ciByHand)
@@ -437,6 +446,7 @@ func TestAUserHasOneLineInTheList(t *testing.T) {
 }
 
 func TestTheHostsPasswordHasNoNewlineAtItsEnd(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, map[string]string{"hosts": hostsByHand})
 	p.hasCredential(t, "ci", "ci-old", ciByHand)
@@ -453,6 +463,7 @@ func TestAStackIsListedWithItsListOrNotAtAll(t *testing.T) {
 	add := []string{"cluster", "sync", "mon", "--files-only"}
 
 	t.Run("a broken credential stops it before it writes", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.encrypted(t, p.credential("ci"), "alloy", "alloy-ingest", "data", map[string]string{"username": "Y2k=", "password": "not-base64-plain"})
 		p.unchanged(t, func() {
@@ -474,6 +485,7 @@ func TestAStackIsListedWithItsListOrNotAtAll(t *testing.T) {
 }
 
 func TestASecretThatIsNotBase64StopsTheCommand(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
 	for file, broken := range map[string]func(ingestProject){
@@ -486,6 +498,7 @@ func TestASecretThatIsNotBase64StopsTheCommand(t *testing.T) {
 		},
 	} {
 		t.Run(file, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			broken(p)
 			p.unchanged(t, func() {
@@ -499,10 +512,12 @@ func TestASecretThatIsNotBase64StopsTheCommand(t *testing.T) {
 }
 
 func TestACredentialWithoutAPassword(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, nil)
 
 	t.Run("and with another user stops the command", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.hasCredential(t, "ci", "ci-old", "")
 		p.unchanged(t, func() {
@@ -513,6 +528,7 @@ func TestACredentialWithoutAPassword(t *testing.T) {
 		})
 	})
 	t.Run("is filled in where its keys are", func(t *testing.T) {
+		t.Parallel()
 		p := project.copied(t)
 		p.encrypted(t, p.credential("ci"), "alloy", "alloy-ingest", "data", map[string]string{"username": "", "password": ""})
 		p.must(t, "cluster", "sync", "ci", "--files-only")
@@ -593,11 +609,13 @@ func TestAWriteCutShortLeavesTheListAsItWas(t *testing.T) {
 }
 
 func TestABrokenFileIsNotTakenForAMissingKey(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, nil)
 	project.hasCredential(t, "ci", "ci", ciByHand)
 	for _, file := range []string{ingestList, project.credential("ci")} {
 		t.Run(file, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			writeFile(t, p.path(file), "")
 			p.keepsSecrets(t, func() {
@@ -658,6 +676,7 @@ func TestTwoWritersWithOneUserStopTheCommand(t *testing.T) {
 }
 
 func TestAClusterWithoutADerivedAlloyGetsNoPassword(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	for name, given := range map[string]func(p ingestProject){
 		"it sends nothing": func(p ingestProject) { p.sendsNothing(t, "ci") },
@@ -668,6 +687,7 @@ func TestAClusterWithoutADerivedAlloyGetsNoPassword(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.hostsHavePassword(t, hostsByHand)
 			p.hasReceiver(t, map[string]string{"hosts": hostsByHand})
@@ -684,11 +704,13 @@ func (p ingestProject) sendsNothing(t *testing.T, cluster string) {
 }
 
 func TestAFileOfTwoSecretsIsRefused(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, nil)
 	project.hasCredential(t, "ci", "ci", ciByHand)
 	for _, file := range []string{ingestList, project.credential("ci")} {
 		t.Run(file, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			encrypt := exec.Command("sops", "--config", p.path(".sops.yaml"), "encrypt", "--filename-override", file, "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
 			encrypt.Stdin = strings.NewReader("kind: Secret\nmetadata: { name: another }\nstringData: { a: b }\n---\nkind: Secret\nstringData: { .htpasswd: \"x:y\", username: ci, password: p }\n")
@@ -730,6 +752,7 @@ func TestACheckAskedOfAnsibleIsADryRun(t *testing.T) {
 }
 
 func TestSecretsWrittenAsDataAreRead(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, nil)
 	p.asData(t, p.credential("ci"), "alloy", "alloy-ingest", map[string]string{"username": "ci", "password": ciByHand})
@@ -793,6 +816,7 @@ func TestAHostRunNamesTheIngestsListOnlyWhenItWritesIt(t *testing.T) {
 }
 
 func TestACredentialWithAnotherUserSaysWhereItsAlertsGo(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
 	p.hasCredential(t, "ci", "farm", ciByHand)
@@ -803,9 +827,11 @@ func TestACredentialWithAnotherUserSaysWhereItsAlertsGo(t *testing.T) {
 }
 
 func TestACredentialWithTheUserOfATenantNeedsNoConfig(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci", "prod")
 	for _, user := range []string{"prod", "hosts"} {
 		t.Run(user, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.hostsHavePassword(t, ciByHand)
 			p.hasCredential(t, "prod", "prod", ciByHand)

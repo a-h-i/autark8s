@@ -46,13 +46,7 @@ func newPasswordProject(t *testing.T, clusters ...string) ingestProject {
 	if runtime.GOOS != "linux" {
 		t.Skip("findmnt is Linux's")
 	}
-	p := newIngestProject(t, clusters)
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	t.Setenv("ANSIBLE_INVENTORY", "")
-	t.Setenv("ANSIBLE_INVENTORY_ENABLED", "")
-	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
-	stubTool(t, "tofu", "#!/bin/sh\nexit 0\n")
-	return p
+	return newIngestProject(t, clusters)
 }
 
 // hasIngest states the ingest in autark8s.yaml by hand, and brings the files of the clusters named in line.
@@ -223,6 +217,7 @@ func (p ingestProject) agree(t *testing.T, asks string, args ...string) (all, be
 
 // Scenario 1: a new cluster gets its password, and the ingest accepts it.
 func TestPasswordsAcceptanceANewClusterIsAccepted(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
 	for state, given := range map[string]func(ingestProject){
@@ -232,6 +227,7 @@ func TestPasswordsAcceptanceANewClusterIsAccepted(t *testing.T) {
 		},
 	} {
 		t.Run(state, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			given(p)
 			if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(out, p.credential("ci")) {
@@ -348,12 +344,14 @@ func TestPasswordsAcceptanceAShowingRunWritesNoSecret(t *testing.T) {
 
 // Scenario 6: a credential with a user of its own stays in a person's hands, with its line, also when the user is the hosts'.
 func TestPasswordsAcceptanceAUserOfItsOwnIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	for user, users := range map[string]map[string]string{
 		"ci-old": {strangersUser: strangersPassword, "ci-old": "the-password-the-ingest-has-for-ci-old"},
 		"hosts":  {strangersUser: strangersPassword, "hosts": hostsByHand},
 	} {
 		t.Run(user, func(t *testing.T) {
+			t.Parallel()
 			p := project.copied(t)
 			p.hostsHavePassword(t, hostsByHand)
 			p.hasCredential(t, "ci", user, ciByHand)
@@ -373,6 +371,7 @@ func TestPasswordsAcceptanceAUserOfItsOwnIsLeftAlone(t *testing.T) {
 
 // Scenario 7: the ingest follows the writer, from a sync of the writer or of the ingest's cluster.
 func TestPasswordsAcceptanceTheIngestFollowsTheWriter(t *testing.T) {
+	t.Parallel()
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasCredential(t, "ci", "ci", ciByHand)
 	project.hostsHavePassword(t, hostsByHand)
@@ -382,6 +381,7 @@ func TestPasswordsAcceptanceTheIngestFollowsTheWriter(t *testing.T) {
 	} {
 		for _, synced := range []string{"ci", "mon"} {
 			t.Run(line+", sync "+synced, func(t *testing.T) {
+				t.Parallel()
 				p := project.copied(t)
 				p.hasReceiver(t, given)
 				want := maps.Clone(given)
@@ -403,6 +403,7 @@ func TestPasswordsAcceptanceTheIngestFollowsTheWriter(t *testing.T) {
 
 // Scenario 8, but for what the tests of a host's Alloy hold: an ingest outside the project gets no made-up password.
 func TestPasswordsAcceptanceAnIngestOutsideGetsNone(t *testing.T) {
+	t.Parallel()
 	p := newPasswordProject(t, "ci")
 	p.hasIngest(t, map[string]any{"url": ingestOutside}, "ci")
 	p.keepsSecrets(t, func() {
