@@ -30,7 +30,7 @@ flowchart TB
   q2c -->|"one runs and says<br>no leader, the<br>others are gone"| restore
   q2c -->|"shut off"| stopped
   q2c -->|"its host is<br>gone for good"| dead
-  q2c -->|"one runs, and etcd has<br>no data or can't start"| q3a
+  q2c -->|"one runs, and etcd has<br>no data or can't start;<br>the others are gone"| q3a
   q2c -->|"all are gone"| q3b
   q2c -->|"anything else"| help
   q2b -->|"shut off"| stopped
