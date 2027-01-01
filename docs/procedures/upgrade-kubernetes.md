@@ -95,7 +95,7 @@ Fix what they show, then run the command again. If they show nothing you can fix
 Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feature gate, flag, admission plugin or API version, and prints a table with the node's address, the component and the setting, or the API version and how many objects use it. Nothing has changed at that point.
 
 - **Objects of a removed API version:** move them to a newer one, then run the sync again.
-- **A setting from a patch of yours** can't be taken out by the next sync alone: the plan that holds the fix waits for the upgrade, which the old setting fails. Where the plan changes a machine config, sync says so under the dry run's failure.
+- **A setting from a patch of yours** can't be taken out by the next sync alone: the plan that holds the fix waits for the upgrade, which the old setting fails. Where the plan changes a machine config and the answering nodes all run one version, sync says so under the dry run's failure.
 
   1. Set `kubernetes_version` back to what the nodes run, and commit it.
   2. Take the setting out of the patch, commit it, and run `autark8s cluster sync <cluster>`.
