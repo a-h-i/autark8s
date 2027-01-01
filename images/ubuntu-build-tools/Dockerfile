@@ -8,7 +8,7 @@ ARG RELEASE=resolute
 FROM docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS release-resolute
 
 # Go at images/go/mise.lock's pin, not Ubuntu's.
-FROM ghcr.io/jdx/mise:2026.12.19-debian@sha256:f6de56e25a9d34c087a78ab53a4832c6aded259fe48a5763d6d9da5771902ee1 AS go
+FROM ghcr.io/jdx/mise:2026.12.22-debian@sha256:a72fb7f95454e00d68ee063456b62ef714d6d23a962247c2a92d6f4a2f501bd0 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=images/go/mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=images/go/mise.lock,target=/src/mise.lock \
