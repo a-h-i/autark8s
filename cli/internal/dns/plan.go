@@ -47,8 +47,8 @@ type planner struct {
 	lists   listings
 	// wanted are the sets the cluster wants in each zone.
 	wanted map[place][]owned
-	// makes and delegates are the IDs of the actions that make and delegate a zone.
-	makes, delegates map[place]string
+	// makes and delegates are the IDs of the actions that make and delegate a zone, by its name: each is at one provider.
+	makes, delegates map[string]string
 	// own is the zone that holds the cluster's own records, and writes are the IDs of the actions that write them.
 	own    string
 	writes []string
@@ -87,7 +87,7 @@ type setChange struct {
 
 // newPlan lists what the providers hold for each zone of w, through drivers, by provider, each logged in.
 func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, error) {
-	p := planner{Plan: Plan{manual: w.Manual}, cluster: w.Cluster, drivers: drivers, wanted: map[place][]owned{}, makes: map[place]string{}, delegates: map[place]string{}}
+	p := planner{Plan: Plan{manual: w.Manual}, cluster: w.Cluster, drivers: drivers, wanted: map[place][]owned{}, makes: map[string]string{}, delegates: map[string]string{}}
 	if w.Domain != nil {
 		p.domain = w.Domain.Name
 	}
@@ -117,22 +117,15 @@ func (p *planner) needAbove() {
 	}
 }
 
-// nearest are the IDs of the zone with the longest name that is name or above it, wherever a provider holds it. A zone
-// between the two that has no ID does not hide it.
-func nearest(name string, ids map[place]string) []string {
-	var found []string
-	longest := ""
-	for at, id := range ids {
-		if at.zone != name && !strings.HasSuffix(name, "."+at.zone) || len(at.zone) < len(longest) {
-			continue
+// nearest is the ID of the first zone that has one, of name and the zones above it, or nothing.
+func nearest(name string, ids map[string]string) []string {
+	for name != "" {
+		if id := ids[name]; id != "" {
+			return []string{id}
 		}
-		if at.zone != longest {
-			longest, found = at.zone, nil
-		}
-		found = append(found, id)
+		_, name, _ = strings.Cut(name, ".")
 	}
-	slices.Sort(found)
-	return found
+	return nil
 }
 
 // owned is a set and its owner, as markerOwner reads it.
@@ -215,8 +208,8 @@ func (p *planner) addZone(ctx context.Context, z Zone, principal string) error {
 	made := &madeZone{}
 	var zone []string
 	if t.create {
-		p.makes[at] = p.add(makeZone(z, driver, app, made))
-		zone = []string{p.makes[at]}
+		p.makes[z.Name] = p.add(makeZone(z, driver, app, made))
+		zone = []string{p.makes[z.Name]}
 	}
 	written := slices.Clone(zone)
 	for _, c := range records {
@@ -234,7 +227,7 @@ func (p *planner) addZone(ctx context.Context, z Zone, principal string) error {
 		} else {
 			a = delegated.delegates(z, t.delegate, app)
 		}
-		p.delegates[at] = p.add(a, written...)
+		p.delegates[z.Name] = p.add(a, written...)
 	}
 	if !granted {
 		p.add(grant(z, driver, app, principal), zone...)

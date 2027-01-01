@@ -198,6 +198,41 @@ func TestEachActionNamesWhatItWaitsFor(t *testing.T) {
 	}
 }
 
+func TestTheClustersOwnZoneThatIsAnAppZoneTooIsPlannedOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		capabilities []string
+		zone         string
+		stated       project.DNSZone
+		// made is whether the DNS is made before the writer and the app zone are stated.
+		made bool
+		want []string
+	}{
+		"a zone in place": {[]string{"zones", "writer-grants"}, "ci.infra.example.com", project.DNSZone{Provider: "main"}, true, []string{grantInfra}},
+		"a zone to make": {[]string{"zones", "writer-grants"}, "ci.infra.example.com", project.DNSZone{Provider: "main", Parent: "infra.example.com"}, false,
+			[]string{makeInfra, writeAPI, delegateInfra, grantInfra}},
+		"the infra zone, with a driver that can't make zones": {[]string{"writer-grants"}, "infra.example.com", project.DNSZone{Provider: "main"}, true,
+			[]string{"grant a zone: infra.example.com at main"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			dnstest.Capabilities(t, "fake", tc.capabilities...)
+			if tc.made {
+				w.mustSync(t, true)
+			}
+			if tc.zone != "infra.example.com" {
+				w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main"}
+			}
+			w.dns.Zones[tc.zone] = tc.stated
+			w.cluster.DNS.AppZones = []string{tc.zone}
+			w.cluster.DNS.Writers = map[string]string{"main": "writer-ci"}
+			wantLines(t, ids(w.plan(t).Actions()), tc.want...)
+			w.mustSync(t, true)
+			wantLines(t, w.fake.Read(t).Zones[tc.zone].Grants, "writer-ci")
+			wantLines(t, ids(w.plan(t).Actions()))
+		})
+	}
+}
+
 func TestAnActionKeepsItsIDOnceOthersAreDone(t *testing.T) {
 	w := newZones(t)
 	w.putMarked(t, "infra.example.com", "old.ci.infra.example.com", "198.51.100.7")
