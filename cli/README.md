@@ -37,6 +37,7 @@ cli/
 │       ├── interact/            the rules every command follows for prompts, flags and `--apply`
 │       └── report/              prints the files a command wrote, relative to the project's root
 ├── gendocs/                     writes docs/cli/autark8s.md from the commands' help: `mise run cli-docs`
+├── tests/                       integration test suites (`hostremove/`, `ingest/`, `update/`) and `updatejourney/`
 └── internal/                    what the commands do: a package per subject, described in its package comment
     ├── project/                 creates a project, its hosts and its clusters, and finds the one a path is in
     ├── component/               the components a cluster can add, one file each
