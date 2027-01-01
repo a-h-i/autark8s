@@ -208,47 +208,47 @@ url = "https://github.com/santhosh-tekuri/jsonschema/releases/download/v6.0.3/jv
 url_api = "https://api.github.com/repos/santhosh-tekuri/jsonschema/releases/assets/503737560"
 
 [[tools.autark8s]]
-version = "0.2.6"
+version = "0.2.7"
 backend = "github:a-h-i/autark8s"
-specifiers = ["v0.2.6"]
+specifiers = ["v0.2.7"]
 
 [tools.autark8s.options]
 matching_regex = "^autark8s-[0-9]"
 
 [tools.autark8s."platforms.linux-arm64"]
-checksum = "sha256:330fa1666cc23fe7cf9616ac15616e122293ef9ad204ba4c529ef335ee975b1e"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.6/autark8s-0.2.6-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/977264907"
+checksum = "sha256:f62a8aeaa6294ca2f04fde1cf46011c8ee2688448658ff50a25cd22e51092873"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.7/autark8s-0.2.7-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/983757527"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-arm64-musl"]
-checksum = "sha256:330fa1666cc23fe7cf9616ac15616e122293ef9ad204ba4c529ef335ee975b1e"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.6/autark8s-0.2.6-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/977264907"
+checksum = "sha256:f62a8aeaa6294ca2f04fde1cf46011c8ee2688448658ff50a25cd22e51092873"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.7/autark8s-0.2.7-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/983757527"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64"]
-checksum = "sha256:43598232b54afcfd97de7bd60bea109cf39db17d110558d01dbb6ab62458a4bd"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.6/autark8s-0.2.6-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/977264930"
+checksum = "sha256:ee29e7185815b00454c4a676bf9da636770455534504563f2afe35f8534c49a1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.7/autark8s-0.2.7-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/983757510"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64-musl"]
-checksum = "sha256:43598232b54afcfd97de7bd60bea109cf39db17d110558d01dbb6ab62458a4bd"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.6/autark8s-0.2.6-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/977264930"
+checksum = "sha256:ee29e7185815b00454c4a676bf9da636770455534504563f2afe35f8534c49a1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.7/autark8s-0.2.7-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/983757510"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-arm64"]
-checksum = "sha256:d0663124895bd07f8b336b51b9d6ed30bc844d7a6d96f04ce121394c228413f3"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.6/autark8s-0.2.6-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/977264908"
+checksum = "sha256:ebec3a782cb40b3c72f7b6810c5a3aac3796597c7b0c076292e6fb434c663409"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.7/autark8s-0.2.7-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/983757513"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-x64"]
-checksum = "sha256:24bd0618dd71fe57ae3bae6391d64531a01deab5ab9e98aaa14772399d3af295"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.6/autark8s-0.2.6-darwin-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/977264917"
+checksum = "sha256:a4a08573171b46f6fab34bc693d0c5b6b7e10677e906a2eea221ed476970beea"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.7/autark8s-0.2.7-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/983757508"
 provenance = "github-attestations"
 
 [[tools.autark8s-dns-route53]]
