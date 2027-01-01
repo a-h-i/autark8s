@@ -8,6 +8,7 @@ package syncplan
 import (
 	"context"
 	"slices"
+	"strings"
 )
 
 // Step is one change: a command and the queries around it. A part that is nil does nothing.
@@ -91,9 +92,19 @@ type Result struct {
 // Results are those of every step, in the order of the plan.
 type Results []Result
 
-// Done says whether the step with the ID is in the plan and done.
-func (r Results) Done(id string) bool {
-	return slices.ContainsFunc(r, func(one Result) bool { return one.ID == id && one.State == Done })
+// Done says whether every step at the path or below it was done. It is false where there is none.
+func (r Results) Done(path string) bool {
+	found := false
+	for _, one := range r {
+		if one.ID != path && !strings.HasPrefix(one.ID, path+"/") {
+			continue
+		}
+		if one.State != Done {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // Err is the first error, or nil where every step is done.

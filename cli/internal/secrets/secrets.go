@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -26,10 +27,19 @@ import (
 // sopsConfig is the project's SOPS configuration, relative to its root.
 const sopsConfig = ".sops.yaml"
 
+// oneSops has one sops run at a time: each can ask for a passphrase at the terminal.
+var oneSops sync.Mutex
+
+func sops(ctx context.Context, env tool.Env, stdin []byte, args ...string) ([]byte, error) {
+	oneSops.Lock()
+	defer oneSops.Unlock()
+	return env.Output(ctx, stdin, "sops", args...)
+}
+
 // Encrypt returns plain, a YAML document, encrypted by the rule of the project's .sops.yaml that matches rel, the
 // path it will have in the project.
 func Encrypt(ctx context.Context, env tool.Env, rel string, plain []byte) ([]byte, error) {
-	out, err := env.Output(ctx, plain, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "encrypt",
+	out, err := sops(ctx, env, plain, "--config", filepath.Join(env.Root(), sopsConfig), "encrypt",
 		"--filename-override", filepath.ToSlash(rel), "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
 	if err != nil {
 		return nil, fmt.Errorf("encrypt %s: %w", rel, err)
@@ -244,7 +254,7 @@ func StageWithout(ctx context.Context, env tool.Env, rel string, was []byte, key
 			if err != nil {
 				return err
 			}
-			if _, err := env.Output(ctx, nil, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "unset", s.file(), path); err != nil {
+			if _, err := sops(ctx, env, nil, "--config", filepath.Join(env.Root(), sopsConfig), "unset", s.file(), path); err != nil {
 				return fmt.Errorf("take %s out of %s: %w", strings.Join(key, "."), rel, err)
 			}
 		}
@@ -303,7 +313,7 @@ func setField(ctx context.Context, env tool.Env, staged, rel string, f Field) er
 	if err != nil {
 		return err
 	}
-	if _, err := env.Output(ctx, quoted, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "set", "--value-stdin", staged, path); err != nil {
+	if _, err := sops(ctx, env, quoted, "--config", filepath.Join(env.Root(), sopsConfig), "set", "--value-stdin", staged, path); err != nil {
 		return fmt.Errorf("set %s in %s: %w", strings.Join(f.Key, "."), rel, err)
 	}
 	return nil
@@ -371,7 +381,7 @@ func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte
 	if err != nil {
 		return nil, err
 	}
-	out, err := env.Output(ctx, nil, "sops", "decrypt", "--extract", path, filepath.ToSlash(rel))
+	out, err := sops(ctx, env, nil, "decrypt", "--extract", path, filepath.ToSlash(rel))
 	if err != nil {
 		return nil, decryptError(strings.Join(key, ".")+" from "+rel, err)
 	}
@@ -380,7 +390,7 @@ func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte
 
 // Open decrypts the encrypted YAML file at rel in the project into memory.
 func Open(ctx context.Context, env tool.Env, rel string) ([]byte, error) {
-	out, err := env.Output(ctx, nil, "sops", "decrypt", filepath.ToSlash(rel))
+	out, err := sops(ctx, env, nil, "decrypt", filepath.ToSlash(rel))
 	if err != nil {
 		return nil, decryptError(rel, err)
 	}
@@ -389,7 +399,7 @@ func Open(ctx context.Context, env tool.Env, rel string) ([]byte, error) {
 
 // Values decrypts the encrypted file at rel in the project, a mapping of strings, into memory.
 func Values(ctx context.Context, env tool.Env, rel string) (map[string]string, error) {
-	out, err := env.Output(ctx, nil, "sops", "decrypt", "--output-type", "json", filepath.ToSlash(rel))
+	out, err := sops(ctx, env, nil, "decrypt", "--output-type", "json", filepath.ToSlash(rel))
 	if err != nil {
 		return nil, fmt.Errorf("decrypt %s: %w", rel, err)
 	}

@@ -5,9 +5,12 @@
 package syncplan
 
 import (
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // one is a leaf with one step.
@@ -135,16 +138,82 @@ func TestAnOrderThatCannotHoldIsRefused(t *testing.T) {
 		"a circle of a part and its own": {with(map[string][]string{"names": {"names/deletes"}}), "no step of names, names/deletes can start: each waits for another"},
 		"a circle without a step": {Part{Name: "sync", Parts: []Part{{Name: "a"}, {Name: "b"}}, After: map[string][]string{"a": {"b"}, "b": {"a"}}},
 			"no step of a, b can start: each waits for another"},
-		"two parts of one name": {Part{Name: "sync", Parts: []Part{{Name: "a"}, {Name: "a"}}}, `sync: it has two parts "a"`},
-		"a part without a name": {Part{Name: "sync", Parts: []Part{{}}}, `sync: "" can't be the name of a part`},
-		"a name that is a path": {Part{Name: "sync", Parts: []Part{{Name: "a/b"}}}, `sync: "a/b" can't be the name of a part`},
-		"a step and a part at one place": {Part{Name: "sync", Parts: []Part{{Name: "a", Steps: []Step{{ID: "b"}}, Parts: []Part{{Name: "b", Steps: []Step{{}}}}}}},
-			"the plan has two steps a/b"},
+		"steps and parts in one": {Part{Name: "sync", Parts: []Part{{Name: "a", Steps: []Step{{}}, Parts: []Part{{Name: "b"}}}}}, "sync/a: it has both steps and parts"},
+		"two parts of one name":  {Part{Name: "sync", Parts: []Part{{Name: "a"}, {Name: "a"}}}, `sync: it has two parts "a"`},
+		"a part without a name":  {Part{Name: "sync", Parts: []Part{{}}}, `sync: "" can't be the name of a part`},
+		"a name that is a path":  {Part{Name: "sync", Parts: []Part{{Name: "a/b"}}}, `sync: "a/b" can't be the name of a part`},
+		"two steps of one ID":    {Part{Name: "sync", Parts: []Part{{Name: "a", Steps: []Step{{ID: "b"}, {ID: "b"}}}}}, "the plan has two steps a/b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := New(c.whole); err == nil || err.Error() != c.want {
 				t.Errorf("got %v\nwant %s", err, c.want)
 			}
 		})
+	}
+}
+
+func TestAStepNeedsOnlyTheNearestStepsBeforeIt(t *testing.T) {
+	n := &noted{}
+	plan, err := New(Part{Name: "sync",
+		Parts: []Part{one(n, "kubernetes"), {Name: "dns", Parts: []Part{one(n, "zone"), one(n, "api"), one(n, "deletes")}}, one(n, "vms")},
+		After: map[string][]string{"dns/api": {"kubernetes"}, "vms": {"kubernetes", "dns/api"}, "dns/deletes": {"kubernetes", "dns/api", "vms"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	needs := map[string][]string{}
+	for _, s := range plan.steps {
+		needs[s.ID] = s.Needs
+	}
+	want := map[string][]string{"kubernetes": nil, "dns/zone": nil, "dns/api": {"kubernetes"}, "vms": {"dns/api"}, "dns/deletes": {"vms"}}
+	if !maps.EqualFunc(needs, want, slices.Equal) {
+		t.Errorf("got %q, want %q", needs, want)
+	}
+}
+
+func TestALongChainOfPartsIsListedAtOnce(t *testing.T) {
+	const parts = 300
+	whole := Part{Name: "all", After: map[string][]string{}}
+	for i := range parts {
+		name := strconv.Itoa(i)
+		whole.Parts = append(whole.Parts, Part{Name: name, Steps: []Step{{Title: name}}})
+		if i > 0 {
+			whole.After[name] = []string{strconv.Itoa(i - 1)}
+		}
+	}
+	listed := make(chan []string, 1)
+	go func() {
+		plan, err := New(whole)
+		if err != nil {
+			t.Error(err)
+		}
+		listed <- plan.List()
+	}()
+	select {
+	case lines := <-listed:
+		if last := lines[len(lines)-1]; len(lines) != parts || !strings.HasSuffix(last, " after 299") {
+			t.Errorf("%d lines, the last %q", len(lines), last)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("not listed after 10 seconds")
+	}
+}
+
+func TestAPartIsDoneOnceEveryStepInItIs(t *testing.T) {
+	for fails, want := range map[string]map[string]bool{
+		"":               {"names": true, "names/a.example": true, "names/a.example/make": true, "names/b.example": true, "x": true, "name": false, "none": false},
+		"make b.example": {"names": false, "names/a.example": true, "names/b.example": false, "names/deletes": false, "x": true},
+	} {
+		n := &noted{fails: fails}
+		plan, err := New(Part{Name: "all", Parts: []Part{names(n), one(n, "x"), {Name: "none"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := plan.Execute(t.Context(), nil)
+		for path, done := range want {
+			if ended.Done(path) != done {
+				t.Errorf("failing %q: %s done is %t", fails, path, !done)
+			}
+		}
 	}
 }

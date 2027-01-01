@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Part is what a strategy returns: steps, or parts with the order among them. One without a step keeps its place in the order.
+// Part is what a strategy returns: steps, or parts with the order among them, never both. One without a step keeps its place in the order.
 type Part struct {
 	// Name is the part's name among those beside it. That of the whole plan is only for errors.
 	Name string
@@ -28,8 +28,9 @@ type node struct {
 	name  string
 	step  *Step
 	after []*node
-	// needs are the IDs of the nearest steps that it waits for, once it is settled.
-	needs   []string
+	// Once it is settled, needs are the nearest steps that it waits for, and behind are all those that they wait for.
+	needs   []*node
+	behind  map[*node]bool
 	settled bool
 }
 
@@ -59,6 +60,9 @@ func (g *graph) add(p Part, whole, path string) (place, error) {
 	here := place{&node{name: path}, &node{name: path}, map[string]place{}}
 	here.end.after = []*node{here.begin}
 	*g = append(*g, here.begin)
+	if len(p.Steps) > 0 && len(p.Parts) > 0 {
+		return here, fmt.Errorf("%s: it has both steps and parts", at)
+	}
 	if err := g.addSteps(p.Steps, here, at); err != nil {
 		return here, err
 	}
@@ -99,6 +103,9 @@ func (g *graph) addSteps(steps []Step, here place, at string) error {
 	own := map[string]*node{}
 	for _, s := range steps {
 		n := &node{name: below(here.begin.name, s.ID), step: &s, after: []*node{here.begin}}
+		if own[s.ID] != nil {
+			return fmt.Errorf("the plan has two steps %s", n.name)
+		}
 		own[s.ID] = n
 		here.end.after = append(here.end.after, n)
 		*g = append(*g, n)
@@ -125,20 +132,27 @@ func (n *node) settle(way []*node) error {
 	if i := slices.Index(way, n); i >= 0 {
 		return circle(way[i:])
 	}
+	n.behind = map[*node]bool{}
 	for _, before := range n.after {
 		if err := before.settle(append(way, n)); err != nil {
 			return err
 		}
-		needs := before.needs
-		if before.step != nil {
-			needs = []string{before.name}
+		maps.Copy(n.behind, before.behind)
+		if before.step == nil {
+			n.needs = append(n.needs, before.needs...)
+			continue
 		}
-		for _, id := range needs {
-			if !slices.Contains(n.needs, id) {
-				n.needs = append(n.needs, id)
-			}
+		n.needs = append(n.needs, before)
+		for _, further := range before.needs {
+			n.behind[further] = true
 		}
 	}
+	nearest := map[*node]bool{}
+	n.needs = slices.DeleteFunc(n.needs, func(s *node) bool {
+		drop := n.behind[s] || nearest[s]
+		nearest[s] = true
+		return drop
+	})
 	n.settled = true
 	return nil
 }
@@ -168,7 +182,6 @@ func (whole Part) steps() ([]Step, error) {
 		return nil, err
 	}
 	var steps []Step
-	used := map[string]bool{}
 	for _, n := range g {
 		if err := n.settle(nil); err != nil {
 			return nil, err
@@ -176,12 +189,11 @@ func (whole Part) steps() ([]Step, error) {
 		if n.step == nil {
 			continue
 		}
-		if used[n.name] {
-			return nil, fmt.Errorf("the plan has two steps %s", n.name)
-		}
-		used[n.name] = true
 		s := *n.step
-		s.ID, s.Needs = n.name, n.needs
+		s.ID, s.Needs = n.name, nil
+		for _, before := range n.needs {
+			s.Needs = append(s.Needs, before.name)
+		}
 		steps = append(steps, s)
 	}
 	return steps, nil

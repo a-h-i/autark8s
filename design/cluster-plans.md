@@ -22,17 +22,18 @@ A sync goes through them in this order:
 
 | Reads                                                    | How                                                                              |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| The DNS and the Kubernetes CA                            | At once: neither needs the other, and neither writes                             |
+| The DNS and the Kubernetes CA                            | At once: neither needs the other, and neither writes. `sops` runs one at a time  |
 | `tofu init`, then OpenTofu's plan                        | After both, in order: `init` can change the lock file, and the plan needs `init` |
 | The versions of the nodes, each asked at once            | After the plan, which says which nodes it makes: those are not asked             |
 | etcd's quorum where an upgrade is due, TopoLVM's volumes | After the versions, and the volumes only once no guard refuses                   |
 
 - **A sync that can't read the DNS or the CA runs no OpenTofu,** so it leaves the lock file as it was.
+- **One `sops` runs at a time,** by a lock in `cli/internal/secrets`: an age key can come from a command that asks for a passphrase, and two at one terminal would share the keystrokes.
 - **Each answer is kept with its own error, and looked at in a fixed order** once both are there: the DNS, then the CA. So what is printed, and which error is shown, doesn't depend on which read ends first.
 
 ## A strategy
 
-A strategy is a function from the facts to a `syncplan.Part`, which is data. A part holds steps, or other parts and the order among them, to any depth. `Sync` and `Upgrade` are the strategies of the two commands, and a command gives its own to `syncplan.New`.
+A strategy is a function from the facts to a `syncplan.Part`, which is data. A part holds steps, or other parts and the order among them, never both, to any depth. `Sync` and `Upgrade` are the strategies of the two commands, and a command gives its own to `syncplan.New`.
 
 - **The part that composes holds the order.** `After` names, for a part, the parts that all have to be done before it starts. A name can be a path further in, so a part can go between two parts of another:
 
@@ -42,8 +43,8 @@ A strategy is a function from the facts to a `syncplan.Part`, which is data. A p
 
 - **A leaf knows nothing of its neighbours.** A step's `Needs` name steps of the same part only. So another strategy can use the leaf in another order.
 - **A part without a step keeps its place.** Each part has a beginning and an end in the graph. Where C waits for B and B for A, C waits for A when B has no step in this run.
-- **In the plan, a step needs the nearest steps it reaches that way,** and its ID is the path of its part with its own ID after it. The only step of a part needs no ID: it has the path alone, such as `dns`.
-- **`syncplan.New` refuses** a circle, also one across levels or of parts without a step, a name that no part or step has, two parts of one name beside each other, and two steps of one ID. The error names the part that said it: `sync: "vms" waits for "dns/clster", which is no part of it`.
+- **In the plan, a step needs only the nearest steps it reaches that way,** and none that another of them waits for. Its ID is the path of its part with its own ID after it. The only step of a part needs no ID: it has the path alone, such as `dns`. `Results.Done` takes such a path too, and is true once every step at it or below it is done.
+- **`syncplan.New` refuses** a circle, also one across levels or of parts without a step, a part with both steps and parts, a name that no part or step has, two parts of one name beside each other, and two steps of one ID. The error names the part that said it: `sync: "vms" waits for "dns/clster", which is no part of it`.
 - **What a leaf can't know, `Sync` tells it:** whether changes follow the upgrade, which its words depend on, and the check of the files before the upgrade and the DNS.
 - **A new kind of change takes** its strategy with its tests, its gatherer, its field in the facts with a line in the trace, what it makes its change with in `Changes`, and its part and order in `Sync`.
 
