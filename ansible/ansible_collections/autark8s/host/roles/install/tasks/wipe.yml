@@ -22,7 +22,11 @@
       The server stays on, in the installer, in memory. Look at it with ssh root@{{ ansible_host }}.
       Another run starts from the installer and erases only the disks that shows. Preview it first, which trusts the key it shows:
       autark8s host wipe {{ inventory_hostname }} -- -e install_accept_new_host_key=true
-      Add --apply only when the preview lists each of: {{ install_verdict.disks | map(attribute='id') | join(', ') }}.
+      Add --apply only when the preview lists each of these disks, with its size:
+      {% for disk in install_verdict.targets %}
+      - {{ disk.id }}, {{ disk.gib }} GiB
+      {% endfor %}
+      A name such as /dev/sda can be another disk there: go by the size and what you know of the server.
       For one it doesn't list, start a rescue system that shows it and wipe the server from there, or have your provider erase or destroy it.
     quiet: true
 

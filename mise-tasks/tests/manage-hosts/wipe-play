@@ -120,7 +120,7 @@ unseen_is_refused() {
   [ "$status" -ne 0 ]
   [ -e "$STUB_SERVER/jumped" ]
   [ ! -e "$STUB_SERVER/off" ]
-  [[ "$output" == *"$second was not erased: the server showed it before the wipe, and the installer doesn't"*"Erased: $first."*"Add --apply only when the preview lists each of: $first, $second."* ]]
+  [[ "$output" == *"$second was not erased: the server showed it before the wipe, and the installer doesn't"*"Erased: $first."*"Add --apply only when the preview lists each of these disks, with its size:"*"- $first, 953 GiB"*"- $second, 953 GiB"* ]]
   [[ "$output" != *"Every drive that host-1 showed was erased"* ]]
 }
 
@@ -161,7 +161,7 @@ unseen_is_refused() {
   STUB_WIPE=never wipe
   [ "$status" -ne 0 ]
   [ ! -e "$STUB_SERVER/off" ]
-  [[ "$output" == *"host-1 is not wiped:"*"the wipe did not end, and nothing changed for"*"Add --apply only when the preview lists each of: $first, $second."* ]]
+  [[ "$output" == *"host-1 is not wiped:"*"the wipe did not end, and nothing changed for"*"Add --apply only when the preview lists each of these disks, with its size:"*"- $first, 953 GiB"*"- $second, 953 GiB"* ]]
 }
 
 @test "a server that still answers after its power off is not called off, and a drive only the host file names is still told" {
