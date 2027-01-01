@@ -2,19 +2,21 @@
 
 How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they read, a plan of steps, and the code that makes each change. What an upgrade does, and why, is in [kubernetes-upgrades.md](kubernetes-upgrades.md).
 
-| Package                    | Holds                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `cli/internal/syncplan`    | The step, the part and the order among parts, the plan, its list, what runs it, and middleware. It knows no cluster |
-| `cli/internal/clustersync` | The facts and what gathers them, the guards, a strategy for each kind of change, and those of the two commands      |
-| `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                                              |
-| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the question, the exit                                                         |
+| Package                    | Holds                                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `cli/internal/syncplan`    | The step and its messages, the part and the order among parts, the plan, its list, what runs it, and middleware. It knows no cluster |
+| `cli/internal/clustersync` | The facts and what gathers them, the guards, a strategy for each kind of change, and those of the two commands                       |
+| `cli/internal/effects`     | The words for what the files that follow from the topology do in a cluster, and for what they leave to the operator                  |
+| `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                                                               |
+| `cli/autark8s/cmd/planrun` | Showing a plan, the question, the run, and the closing lines, for any command with a plan                                            |
+| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the words of the question and the closing lines, the exit                                       |
 
 A sync goes through them in this order:
 
 1. **Gather:** the gatherers read the DNS, the Kubernetes CA, OpenTofu's plan and the nodes' versions, and the answers become [the facts](#the-facts).
 2. **Refuse:** `Facts.Refusal` asks [the guards](#the-guards) about the facts as an upgrade leaves them.
 3. **Build:** `Sync` composes the parts that [the strategies](#a-strategy) give for the facts, and `syncplan.New` makes one plan of them. Neither reads anything, so a test gives them values.
-4. **Preview, list, ask, run:** the command does this with the plan, and prints and exits by the results.
+4. **Preview, list, ask, run:** [`planrun.Run`](#the-run) does this with the plan, and the command exits by the results.
 
 `--check` and `--files-only` have no plan of steps.
 
@@ -29,6 +31,9 @@ A sync goes through them in this order:
 
 - **A sync that can't read the DNS or the CA runs no OpenTofu,** so it leaves the lock file as it was.
 - **One `sops` runs at a time,** by a lock in `cli/internal/secrets`: an age key can come from a command that asks for a passphrase, and two at one terminal would share the keystrokes.
+- **The reads are a short, known list, on channels and goroutines of the standard library.**
+  - **Rejected:** `errgroup`. It cancels the other reads at the first error, and a silent node is no failure.
+  - **Rejected:** a circuit breaker. Sync asks each node once, so a time limit does its work. Reopen when sync becomes a controller that keeps running.
 - **Each answer is kept with its own error, and looked at in a fixed order** once both are there: the DNS, then the CA. So what is printed, and which error is shown, doesn't depend on which read ends first.
 
 ## A strategy
@@ -42,10 +47,12 @@ A strategy is a function from the facts to a `syncplan.Part`, which is data. A p
   ```
 
 - **A leaf knows nothing of its neighbours.** A step's `Needs` name steps of the same part only. So another strategy can use the leaf in another order.
+  - **Rejected:** that each strategy names the steps it waits for. The order is then spread over the parts, and none can be used without its neighbours.
 - **A part without a step keeps its place.** Each part has a beginning and an end in the graph. Where C waits for B and B for A, C waits for A when B has no step in this run.
 - **In the plan, a step needs only the nearest steps it reaches that way,** and none that another of them waits for. Its ID is the path of its part with its own ID after it. The only step of a part needs no ID: it has the path alone, such as `dns`. `Results.Done` takes such a path too, and is true once every step at it or below it is done.
 - **`syncplan.New` refuses** a circle, also one across levels or of parts without a step, a part with both steps and parts, a name that no part or step has, two parts of one name beside each other, and two steps of one ID. The error names the part that said it: `sync: "vms" waits for "dns/clster", which is no part of it`.
 - **What a leaf can't know, `Sync` tells it:** whether changes follow the upgrade, which its words depend on, and the check of the files before the upgrade and the DNS.
+- **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans. One sync can need DNS, files and an upgrade together, and a rollout over the nodes has dozens of steps.
 - **A new kind of change takes** its strategy with its tests, its gatherer, its field in the facts with a line in the trace, what it makes its change with in `Changes`, and its part and order in `Sync`.
 
 ## A step
@@ -68,6 +75,31 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
 - **Ctrl-C reads nothing more from the cluster.** Every read is under the run's context, so the list of what is done comes from what `talosctl` had shown.
 - **Middleware is a decorator around each step.** `syncplan.New` takes it, and no command gives it any. Facts, guards and strategies are not decorated: behaviour in a wrapper is hidden from their tests.
+
+## Messages
+
+What the operator is told of a change belongs to the strategy that makes it, so every command that uses the strategy says the same. Such a command prints no message of its own about a change.
+
+- **A message is a line, with those below it that belong to it,** such as the volumes below the warning that they go. It is a warning, where the operator has something to do, to check or to lose, or else information.
+- **What is known before the question is in `Step.Messages`,** and is shown between the list and the question, in the order of the plan.
+- **What comes out of the run is told as it comes.** The upgrade gets a `tell` function for it, which `planrun.Tell` gives: what its checks find, what it finished, and how to carry on.
+- **A step with messages and nothing to run is no change.** It has no number, nothing waits for it, and it can't fail or be held. A plan with nothing else asks nothing. `syncplan.New` refuses a step that needs one, or one that needs a step.
+- **A sync shows some messages before it has its plan:** what the files, the DNS, the snapshots, the lock file and the versions leave to the operator. What is read next is slow and can end the sync, so each is shown once it is known, as a plan of its own that changes nothing. These strategies are in `clustersync/notes.go`.
+- **A title, a line and a message are one line each.** A control character in them, a line break included, is shown as `?`, so a name that was read from outside draws no false line.
+- **Messages never enter [the trace](#the-trace).**
+- **What a command does print itself:** what it waits for, what `--verbose` adds, the way on after an error before there is a plan, and its closing lines. `--check` and `--files-only` have no plan, and print the words of `effects` themselves.
+- **Rejected:** warnings as a second kind of value beside the steps. Everything that handles a plan would then handle two.
+
+## The run
+
+`planrun.Run` previews a plan, lists it, asks, runs it and ends with the closing lines. What differs between commands is given to it:
+
+- **The subject** heads the list. It need not be a cluster.
+- **The question,** and what a no leaves.
+- **The closing lines,** from how the steps ended. They come after the run, well or not.
+- **A trace,** or none.
+
+`cluster upgrade` asks without a list, so it previews and runs its plan itself.
 
 ## The plan of `cluster sync`
 
@@ -100,6 +132,7 @@ ci: 4 changes
 If a step fails, those after it are not started.
 ```
 
+- **Rejected:** an ASCII graph. With hosts, DNS, machines and the bootstrap in it, most joins no longer fit the drawing.
 - **It is drawn from data by pure functions:** `syncplan.Plan.List` from the steps, `tofu.Plan.Lines` from OpenTofu's plan as JSON, and the titles and DNS lines in `clustersync` from `dns.Plan.Changes`. None reads what a tool prints for people.
 - **`after` names only the nearest steps,** and not those that they wait for.
 - **Files are counted.** `--verbose` names them, and so does a sync that ends before it has a plan, with `--files-only` as the way on.
@@ -115,7 +148,7 @@ If a step fails, those after it are not started.
 
 `cluster sync --trace <file>` records the run, to find out later what happened or to send to someone who helps. In order, each with its time in UTC:
 
-- the files that would change, the facts, the list, and the question with its answer. The warnings above the question are not in it;
+- the files that would change, the facts, the list, and the question with its answer. The [messages](#messages) are not in it;
 - each step as it starts, and how it ended and why;
 - the health of etcd and the nodes, at each check of an upgrade, and what an upgrade that stopped had finished on each node;
 - each command as it starts, with its arguments, and its exit code and duration once it ends;
@@ -173,4 +206,4 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 - **It always has the Kubernetes step, and asks nothing about an upgrade being due.** After a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
 - **The command holds the private folder,** with the admin certificate of 12 hours, and removes it however the run ends.
-- **The step prints as it goes,** since an upgrade takes long and the operator follows it. What it prints to standard output and to standard error is given to it.
+- **The step prints as it goes,** since an upgrade takes long and the operator follows it. Where `talosctl`'s output goes, and who shows its messages, is given to it.

@@ -4,11 +4,6 @@ Status: approved 2027-01-01, by the line lead under the mandate in [#2249](https
 
 When a step of `cluster sync` fails, only what needs it is held, and the rest goes on. The end of the output says what was done, what failed and why, what was held and by what, and how to go on.
 
-It comes in two pull requests:
-
-- **3a, a refactor,** needs no scenario: every test and every live stage of today passes unchanged.
-- **3b, the behaviour,** is what the scenarios below are for.
-
 ## Scenarios
 
 ### 1. The end says what happened

@@ -11,5 +11,4 @@ A plan, not a description of the repo: it holds what is not built yet.
 | [outline.md](outline.md)                                                                 | What is wanted and why                                |
 | [design.md](design.md)                                                                   | The parts, what the operator sees, and the iterations |
 | [decisions.md](decisions.md)                                                             | What was decided, why, and what was rejected          |
-| [iterations/1-the-core-scenarios.md](iterations/1-the-core-scenarios.md)                 | The scenarios of iteration 1                          |
 | [iterations/3-steps-that-go-on-scenarios.md](iterations/3-steps-that-go-on-scenarios.md) | The scenarios of iteration 3                          |

@@ -2,18 +2,6 @@
 
 ## The planner
 
-### Every strategy runs, and a graph orders their plans
-
-- **Decided (the maintainer, 2026-12-31):** each strategy builds its own plan, and the builder joins them into a dependency graph from the start.
-- **Why:** one sync can need DNS, files and an upgrade together. A rollout that cordons, drains and upgrades each node has dozens of steps, which a plain list does not order well.
-- **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans.
-
-### Strategies are made of strategies, and the order is computed
-
-- **Decided (the maintainer, 2027-01-01):** a strategy composes others and orders them, and the builder computes the graph and refuses cycles.
-- **Why:** commands do different things for the same change today. What they share has to be a part that each can place in its own order.
-- **Rejected:** that each strategy names the steps it waits for. The order is then spread over the parts, and none can be used without its neighbours.
-
 ### Middleware can branch, and only along what the plan declares
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
@@ -25,11 +13,6 @@
 
 - **Proposed (the line lead, 2026-12-31):** the middleware of a step is a decorator, and gatherers get the same for a time limit and `--verbose`.
 - **Rejected:** decorating strategies, guards or plans. Behaviour would hide in a wrapper that a test of the pure function does not see.
-
-### The dry run is a numbered list
-
-- **Decided (the maintainer, 2026-12-31):** the steps in the order they run, each with what it waits for.
-- **Rejected:** an ASCII graph. With hosts, DNS, machines and the bootstrap in it, most joins no longer fit the drawing.
 
 ### etcd is saved before what can cost it its state, and never restored by a sync
 
@@ -48,12 +31,6 @@
 - **Proposed (the line lead, 2026-12-31):** deletes come after the machines. Today all DNS comes before them.
 - **Rejected:** one DNS step, and one for each zone.
 
-### Warnings come from the strategy, not from the command
-
-- **Decided (the maintainer, 2027-01-01):** warnings, information and errors are about the action, so they belong to the steps, and one view shows every plan. A step that changes something can carry them, and a step can have nothing else.
-- **Why:** each command that writes a cluster's files prints its own choice of them today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
-- **Rejected:** warnings as a second kind of value beside the steps. Every consumer would then handle two.
-
 ### The Git keys of Flux are part of a sync of a running cluster
 
 - **Decided (the maintainer, 2027-01-01):** a sync brings a changed deploy key or changed Git host keys to the cluster.
@@ -70,11 +47,6 @@
 
 - **Decided (the maintainer, 2026-12-31):** `host configure` runs from any sync that needs it. A change to another cluster's proxy means that proxy was out of date.
 - **Rejected:** a guard that refuses it and names the other cluster.
-
-### Nothing checks that the project's files stay the same during a sync
-
-- **Decided (the maintainer, 2026-12-31):** the operator is told not to edit them, as with OpenTofu modules during a run ([how it is built](../../cluster-plans.md#the-files-of-a-sync)).
-- **Decided (the maintainer, 2027-01-01):** it holds for encrypted files too.
 
 ### OpenTofu's plan waits for a host that is not set up
 
@@ -104,19 +76,9 @@
 ### A timeline of facts, and states where behaviour differs
 
 - **Decided (the maintainer, 2026-12-31):** a run keeps its facts as a timeline of snapshots. A snapshot shares its unchanged parts with the one before it.
-- **Decided (the maintainer, 2026-12-31):** `--trace` writes the timeline to a file, with the commands that ran, for debugging.
 - **Proposed (the line lead, 2026-12-31):** the phases of a machine are a list with one function. A sketch of the Talos upgrade written both ways planned the same steps, and six phases needed only two kinds of step.
 - **Reopen the state pattern** when machines, phases and kinds of step grow, such as with probing servers and running playbooks.
 - **Rejected:** states of the store, which is data and behaves the same whatever it holds, and an object for each state of a step, which would share with the middleware the job of driving it.
-
-## Gathering
-
-### Standard channels and workers
-
-- **Decided (the maintainer, 2026-12-31).** The reads are a short, known list.
-- **Rejected:**
-  - `errgroup`: it cancels the other reads at the first error, and a silent node is no failure.
-  - A circuit breaker: sync asks each node once, so a time limit does its work. Reopen when sync becomes a controller that keeps running.
 
 ## Markers
 
