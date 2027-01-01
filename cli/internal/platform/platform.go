@@ -293,7 +293,7 @@ func (s source) pull(ctx context.Context, env tool.Env, cache string) error {
 	}
 	defer os.RemoveAll(tmp)
 	address := s.Spec.URL + "@" + s.Spec.Ref.Digest
-	args := []string{"pull", "artifact", address, "--output", tmp, "--timeout", pullLimit.String()}
+	args := []string{"pull", "artifact", address, "--timeout", pullLimit.String(), "--output", tmp}
 	if s.Spec.Insecure {
 		args = append(args, "--insecure-registry")
 	}
