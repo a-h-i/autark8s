@@ -512,7 +512,7 @@ type bridged struct {
 	hasACMESolvers bool
 	// hasIssuers says the cluster renders at least one ClusterIssuer (ACME and/or selfsigned).
 	hasIssuers bool
-	// secretsListed says the controllers list the TSIG keys: the bridge's namespace stays while they do.
+	// secretsListed says the controllers list the TSIG keys or a writer file: the bridge's namespace stays while they do.
 	secretsListed bool
 	// configsListed says the configs list their generated kustomization, which stays, empty, while they do.
 	configsListed bool
@@ -523,13 +523,13 @@ type bridged struct {
 func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedACME project.Certificates, selfSigned bool) (bridged, error) {
 	var b bridged
 	own, ownConfigs := path.Join(controllers, "kustomization.yaml"), path.Join(configs, "kustomization.yaml")
-	if err := p.refuseMissingWriters(own); err != nil {
+	writersListed, err := p.refuseMissingWriters(own)
+	if err != nil {
 		return b, err
 	}
 	b.all = dns
 	b.certs = selectedACME
 	b.selfSigned = selfSigned
-	var err error
 	if b.providers, p.Unwritten, err = p.written(controllers, dns); err != nil {
 		return b, err
 	}
@@ -568,9 +568,11 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedA
 			return b, err
 		}
 	}
-	if b.secretsListed, err = p.listed(own, "resources", TSIGFile); err != nil {
+	tsigListed, err := p.listed(own, "resources", TSIGFile)
+	if err != nil {
 		return b, err
 	}
+	b.secretsListed = tsigListed || writersListed
 	b.configsListed, err = p.listed(ownConfigs, "resources", Folder)
 	return b, err
 }
@@ -628,15 +630,15 @@ func (p *Plan) holds(rel string) (bool, error) {
 	return err == nil, err
 }
 
-// refuseMissingWriters refuses a writer file the cluster's controllers kustomization lists that is gone.
-func (p *Plan) refuseMissingWriters(own string) error {
+// refuseMissingWriters refuses a writer file the cluster's controllers kustomization lists that is gone, and says whether it lists one.
+func (p *Plan) refuseMissingWriters(own string) (listed bool, err error) {
 	raw, err := p.text(own)
 	if err != nil {
-		return err
+		return false, err
 	}
 	values, err := kustomization.ValuesText(filepath.Join(p.root, own), raw, "resources")
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, v := range values {
 		if ok, _ := path.Match(fmt.Sprintf(project.DNSWriterFile, "*"), path.Clean(v)); !ok {
@@ -644,13 +646,14 @@ func (p *Plan) refuseMissingWriters(own string) error {
 		}
 		there, err := p.holds(path.Join(path.Dir(own), v))
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !there {
-			return fmt.Errorf("%s lists %s, which doesn't exist: remove it there to stop writing to that provider, or restore the file", own, v)
+			return false, fmt.Errorf("%s lists %s, which doesn't exist: remove it there to stop writing to that provider, or restore the file", own, v)
 		}
+		listed = true
 	}
-	return nil
+	return listed, nil
 }
 
 // listEntry is an entry of one of a kustomization's lists.
