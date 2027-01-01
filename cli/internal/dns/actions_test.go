@@ -112,6 +112,10 @@ func TestEachActionNamesWhatItWaitsFor(t *testing.T) {
 		"the domain's zone to make": {func(t *testing.T) *world {
 			w := withoutTheDomainsZone(t, "main")
 			dnstest.Capabilities(t, "fake", "zones")
+			w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main"}
+			w.dns.Zones["shop.infra.example.com"] = project.DNSZone{Provider: "main", Parent: "infra.example.com"}
+			w.dns.Zones["eu.shop.infra.example.com"] = project.DNSZone{Provider: "main", Parent: "shop.infra.example.com"}
+			w.cluster.DNS.AppZones = []string{"shop.infra.example.com", "eu.shop.infra.example.com"}
 			return w
 		}, []needs{
 			{"make a zone: infra.example.com at main", nil},
@@ -119,6 +123,42 @@ func TestEachActionNamesWhatItWaitsFor(t *testing.T) {
 			{makeInfra, []string{"make a zone: infra.example.com at main"}},
 			{writeAPI, []string{makeInfra}},
 			{delegateInfra, []string{makeInfra, writeAPI, "make a zone: infra.example.com at main", "delegate a zone: infra.example.com at main"}},
+			{"make a zone: shop.infra.example.com at main", []string{"make a zone: infra.example.com at main"}},
+			{"delegate a zone: shop.infra.example.com at main", []string{"make a zone: shop.infra.example.com at main", "make a zone: infra.example.com at main", "delegate a zone: infra.example.com at main"}},
+			{"make a zone: eu.shop.infra.example.com at main", []string{"make a zone: shop.infra.example.com at main"}},
+			{"delegate a zone: eu.shop.infra.example.com at main", []string{"make a zone: eu.shop.infra.example.com at main", "make a zone: shop.infra.example.com at main", "delegate a zone: shop.infra.example.com at main"}},
+		}},
+		"a zone in place between a new one and the domain's zone to delegate": {func(t *testing.T) *world {
+			w := withoutTheDomainsZone(t, "main")
+			dnstest.Capabilities(t, "fake", "zones")
+			w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main"}
+			w.dns.Zones["shop.infra.example.com"] = project.DNSZone{Provider: "main", Parent: "infra.example.com"}
+			w.dns.Zones["eu.shop.infra.example.com"] = project.DNSZone{Provider: "main", Parent: "shop.infra.example.com"}
+			w.cluster.DNS.AppZones = []string{"shop.infra.example.com"}
+			w.mustSync(t, true)
+			s := w.fake.Read(t)
+			s.Zones["example.com"].Records = nil
+			w.fake.Write(t, s)
+			w.putMarked(t, "ci.infra.example.com", "old.ci.infra.example.com", "198.51.100.7")
+			w.cluster.DNS.AppZones = []string{"shop.infra.example.com", "eu.shop.infra.example.com"}
+			return w
+		}, []needs{
+			{"delegate a zone: infra.example.com at main", nil},
+			{"make a zone: eu.shop.infra.example.com at main", nil},
+			{"delegate a zone: eu.shop.infra.example.com at main", []string{"make a zone: eu.shop.infra.example.com at main", "delegate a zone: infra.example.com at main"}},
+			{deleteOld, []string{"delegate a zone: infra.example.com at main"}},
+		}},
+		"a zone above the cluster's own that is delegated after it": {func(t *testing.T) *world {
+			w := newWorld(t)
+			dnstest.Capabilities(t, "fake", "zones")
+			w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main", Parent: "example.com"}
+			w.cluster.DNS.AppZones = []string{"infra.example.com"}
+			return w
+		}, []needs{
+			{makeInfra, nil},
+			{writeAPI, []string{makeInfra}},
+			{delegateInfra, []string{makeInfra, writeAPI, "delegate a zone: infra.example.com at main"}},
+			{"delegate a zone: infra.example.com at main", nil},
 		}},
 		"a record to change and one to delete": {func(t *testing.T) *world {
 			w := newZones(t)

@@ -22,7 +22,7 @@ const ttl = 300
 // Plan is what brings a cluster's DNS at its providers in line with what it wants. newPlan reads the providers; Apply
 // makes the changes, in the order Print shows them, and Actions gives them one by one.
 type Plan struct {
-	// actions are in an order that their needs allow: zone by zone, then the deletes.
+	// actions are zone by zone, then the deletes.
 	actions []Action
 	manual  []Record
 	// heldBy is the file that already makes the manual records, when the operator has no records to make.
@@ -49,8 +49,9 @@ type planner struct {
 	wanted map[place][]owned
 	// makes and delegates are the IDs of the actions that make and delegate a zone.
 	makes, delegates map[place]string
-	// replacing are the IDs of the writes that can replace a record the cluster no longer wants: those of its own names.
-	replacing []string
+	// own is the zone that holds the cluster's own records, and writes are the IDs of the actions that write them.
+	own    string
+	writes []string
 }
 
 // target is a zone as the providers hold it.
@@ -95,10 +96,43 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 			return p.Plan, err
 		}
 	}
+	p.needAbove()
 	for _, at := range p.lists.order {
 		p.addDeletes(at)
 	}
 	return p.Plan, nil
+}
+
+// needAbove has each zone wait for those above it: it is made after them, and its name resolves once they are delegated.
+func (p *planner) needAbove() {
+	for i := range p.actions {
+		a := &p.actions[i]
+		_, above, _ := strings.Cut(a.Zone, ".")
+		if a.Kind == MakeZone || a.Kind == DelegateZone {
+			a.Needs = append(a.Needs, nearest(above, p.makes)...)
+		}
+		if a.Kind == DelegateZone {
+			a.Needs = append(a.Needs, nearest(above, p.delegates)...)
+		}
+	}
+}
+
+// nearest are the IDs of the zone with the longest name that is name or above it, wherever a provider holds it. A zone
+// between the two that has no ID does not hide it.
+func nearest(name string, ids map[place]string) []string {
+	var found []string
+	longest := ""
+	for at, id := range ids {
+		if at.zone != name && !strings.HasSuffix(name, "."+at.zone) || len(at.zone) < len(longest) {
+			continue
+		}
+		if at.zone != longest {
+			longest, found = at.zone, nil
+		}
+		found = append(found, id)
+	}
+	slices.Sort(found)
+	return found
 }
 
 // owned is a set and its owner, as markerOwner reads it.
@@ -179,14 +213,19 @@ func (p *planner) addZone(ctx context.Context, z Zone, principal string) error {
 
 	app := len(z.Records) == 0 && z.Name != p.domain
 	made := &madeZone{}
+	var zone []string
 	if t.create {
-		p.makes[at] = p.add(makeZone(z, driver, app, made), p.makes[z.parent()])
+		p.makes[at] = p.add(makeZone(z, driver, app, made))
+		zone = []string{p.makes[at]}
 	}
-	written := []string{p.makes[at]}
+	written := slices.Clone(zone)
 	for _, c := range records {
-		id := p.add(c.action(driver), p.makes[at])
+		id := p.add(c.action(driver), zone...)
 		written = append(written, id)
-		p.replacing = append(p.replacing, id)
+		p.writes = append(p.writes, id)
+	}
+	if len(z.Records) > 0 {
+		p.own = z.Name
 	}
 	if t.create || delegated != nil {
 		var a Action
@@ -195,20 +234,17 @@ func (p *planner) addZone(ctx context.Context, z Zone, principal string) error {
 		} else {
 			a = delegated.delegates(z, t.delegate, app)
 		}
-		p.delegates[at] = p.add(a, append(written, p.makes[z.parent()], p.delegates[z.parent()])...)
-		if !app {
-			p.replacing = append(p.replacing, p.delegates[at])
-		}
+		p.delegates[at] = p.add(a, written...)
 	}
 	if !granted {
-		p.add(grant(z, driver, app, principal), p.makes[at])
+		p.add(grant(z, driver, app, principal), zone...)
 	}
 	return nil
 }
 
-// add gives the action its needs, those that are not "", and returns its ID.
+// add adds the action with its needs, and returns its ID.
 func (p *planner) add(a Action, needs ...string) string {
-	a.Needs = slices.DeleteFunc(slices.Clone(needs), func(id string) bool { return id == "" })
+	a.Needs = slices.Clone(needs)
 	p.actions = append(p.actions, a)
 	return a.ID
 }
@@ -216,9 +252,6 @@ func (p *planner) add(a Action, needs ...string) string {
 func (p *planner) note(warning bool, format string, args ...any) {
 	p.notes = append(p.notes, Note{fmt.Sprintf(format, args...), warning})
 }
-
-// parent is the zone that holds the zone's delegation, where sync makes the zone.
-func (z Zone) parent() place { return place{z.ParentProvider, z.Parent} }
 
 // read lists the zone and its parent. A zone its driver can't make must already exist and be delegated by its parent.
 func (p *planner) read(ctx context.Context, z Zone) (target, error) {
@@ -328,8 +361,10 @@ func diff(zone, provider string, w owned, listed []*adiv1.RecordSet) (*setChange
 	return &c, nil
 }
 
-// addDeletes deletes the cluster's own marked sets in a zone that it no longer wants, with their markers.
+// addDeletes deletes the cluster's own marked sets in a zone that it no longer wants, with their markers. Only the cluster's
+// own records can replace one, so each delete waits until they are written and their zone is delegated.
 func (p *planner) addDeletes(at place) {
+	replaced := slices.Concat(p.writes, nearest(p.own, p.delegates))
 	listed := p.lists.sets[at]
 	for _, m := range listed {
 		name, kind, ok := markedSet(m.Name)
@@ -351,7 +386,7 @@ func (p *planner) addDeletes(at place) {
 		c.calls = append(c.calls, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 		a := c.action(p.drivers[at.provider])
 		a.gone = have == nil
-		p.add(a, p.replacing...)
+		p.add(a, replaced...)
 	}
 }
 

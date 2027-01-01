@@ -19,7 +19,7 @@ type Action struct {
 	Change
 	// ID names the action in its plan, and in every later plan that still has it.
 	ID string
-	// Needs are the IDs of the plan's actions that have to be made before this one.
+	// Needs are the IDs of the plan's actions that have to be made before this one: the nearest, past zones that have none.
 	Needs []string
 	// line says what the action would do.
 	line string
@@ -29,7 +29,8 @@ type Action struct {
 	apply func(context.Context) ([]string, error)
 }
 
-// Actions are the plan's changes one by one, in an order that their needs allow.
+// Actions are the plan's changes one by one, in the order Apply makes them. One can need a later one, where a zone above the
+// cluster's own is delegated after it.
 func (p Plan) Actions() []Action {
 	actions := slices.Clone(p.actions)
 	for i := range actions {
