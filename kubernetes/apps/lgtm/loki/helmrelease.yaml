@@ -131,7 +131,7 @@ spec:
         delete_request_store: s3
       # A JSON patch adds to this map and to the overrides. Each holds an entry: the API server stores null for a map that an update empties, which wipes the periods.
       limits_config:
-        shard_streams: {}
+        policy_stream_mapping: {}
       runtimeConfig:
         overrides:
           no-tenant: {}

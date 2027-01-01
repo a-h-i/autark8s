@@ -7,6 +7,7 @@ body: |-
   - **The platform no longer has periods for a cluster named `ci`.** `autark8s update` states its 14 days of metrics and logs in its topology file. It writes that file anew: its settings stay as they are, and its comments and layout may change. When it has periods to add to a cluster's topology file, which it never has in a project without LGTM, it stops before it writes if that file has a setting at its top that autark8s does not know, or a `telemetry` section that is not valid, and names the fault.
   - **A shorter period is named by the command that brings it.** Older data is deleted for good once Flux applies it.
   - **A patch of your own that sets a period stays, and wins.** `autark8s update` names each.
+  - **Mimir restarts once with this release.** Its Kafka restarts too, and Mimir takes no new metrics for about 15 seconds meanwhile.
 custom:
   Title: |-
     How long telemetry is kept is stated in `autark8s.yaml` and the topology files.
