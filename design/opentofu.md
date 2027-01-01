@@ -28,6 +28,10 @@ OpenTofu is the open-source fork of Terraform, run by the Linux Foundation. The 
 - **Vendor docs say "Terraform".** They apply unchanged to what the two tools share.
 - **Providers come from OpenTofu's registry,** `registry.opentofu.org`: `siderolabs/talos`, `dmacvicar/libvirt` and `carlpett/sops`.
 - **A new root's lock file is a copy the CLI brings,** `cli/internal/project/tofu/.terraform.lock.hcl`, so `cluster add` downloads no provider. Renovate renews it in the pull request that moves `versions.tf.tmpl` beside it and the modules. The test of `cluster add` (`mise-tasks/tests/manage-clusters/cluster-add`) fails when they name different versions.
+- **`update` moves the three providers of an existing root** in `versions.tf` and the lock file together, from the same copy (`cli/internal/tofu/move_providers.go`). The modules pin exact versions, so a root on others can't be initialised, and its number is never an adopter's choice to keep. An entry that is at its version already stays, also a short one.
+  - **The binary that does it is the target release's own:** `update` hands off to that CLI, so the copy is that release's.
+  - **The cost:** it runs in the target's commit alone. An update that ends early, at a version that must be deployed on its own, leaves the providers of that version to `autark8s update --to <that version>`.
+  - **Rejected:** running `tofu init -upgrade` in the update, which needs every provider's download, and moves an adopter's own providers.
 - **No hosted service** comes with the project. None is needed: encrypted state can sit in any bucket.
 
 [research/opentofu-providers.md](research/opentofu-providers.md) has the providers' facts.
