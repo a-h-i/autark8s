@@ -1,0 +1,220 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+)
+
+// everythingProject is a project whose sync has an upgrade, DNS, files and VMs to do.
+func everythingProject(t *testing.T) (skewProject, dnstest.Fake) {
+	t.Helper()
+	p := behindAMinor(t)
+	fake := dnstest.Install(t, "fake")
+	fake.AddZone(t, "infra.example.com")
+	dnstest.Capabilities(t, "fake", "zones")
+	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
+		"case \"$*\" in *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
+	p.write(t, "autark8s.yaml", dnsProject)
+	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	p.staleFile(t)
+	return p, fake
+}
+
+// transcript is what a command printed, in order, each line with its stream.
+type transcript struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+type stream struct {
+	to   *transcript
+	name string
+	part []byte
+}
+
+func (s *stream) Write(p []byte) (int, error) {
+	s.to.mu.Lock()
+	defer s.to.mu.Unlock()
+	s.part = append(s.part, p...)
+	for {
+		line, rest, ended := bytes.Cut(s.part, []byte("\n"))
+		if !ended {
+			return len(p), nil
+		}
+		s.to.text.WriteString(s.name + "| " + string(line) + "\n")
+		s.part = bytes.Clone(rest)
+	}
+}
+
+func TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream(t *testing.T) {
+	for name, args := range map[string][]string{"sync-dry-run.txt": nil, "sync-apply.txt": {"--apply"}} {
+		t.Run(name, func(t *testing.T) {
+			p, _ := everythingProject(t)
+			p.plans(t, append(patchedAll(), volumeMade(wk1, "delete", "create"))...)
+			p.answer(t, "stderr", "a warning of tofu\n")
+			p.answer(t, "lock", "")
+			p.silence(cp3)
+			p.cluster().unhealthyEtcd(t, "10.32.1.12")
+			var shown transcript
+			cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+			cmd.SetOut(&stream{to: &shown, name: "out"})
+			cmd.SetErr(&stream{to: &shown, name: "err"})
+			cmd.SetIn(noTerminal())
+			cmd.SetArgs(append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...))
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("%v:\n%s", err, shown.text.String())
+			}
+			path := filepath.Join("testdata", name)
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := shown.text.String(); got != string(want) {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestDNSThatCannotBeReadEndsTheSyncAfterTheFilesAreNamed(t *testing.T) {
+	for how, args := range map[string][]string{"in a terminal": nil, "--apply": {"--apply"}} {
+		t.Run(how, func(t *testing.T) {
+			p, fake := everythingProject(t)
+			state := fake.Read(t)
+			state.Refuse = []string{"records-list infra.example.com"}
+			fake.Write(t, state)
+			files, held := p.files(t), zones(t, fake)
+			out, err := p.sync(t, interact.AsTerminal(strings.NewReader("y\n")), args...)
+			if err == nil || !strings.Contains(err.Error(), "the fake refuses to list infra.example.com") {
+				t.Errorf("got %v", err)
+			}
+			contains(t, out, "would change kubernetes/ci/cluster-vars.yaml\n", filesOnlyHint)
+			if calls := p.calls(t); len(calls) != 0 || strings.Contains(out, "[y/N]") {
+				t.Errorf("ran %v:\n%s", calls, out)
+			}
+			if p.files(t) != files || !reflect.DeepEqual(zones(t, fake), held) {
+				t.Error("it changed a file or DNS")
+			}
+		})
+	}
+}
+
+func TestDNSThatCannotBeChangedStopsTheFilesAndTheVMs(t *testing.T) {
+	p, fake := everythingProject(t)
+	p.runs(t, "v1.37.4", cp1, cp2, cp3, wk1)
+	state := fake.Read(t)
+	state.Refuse = []string{"api.ci.infra.example.com A"}
+	fake.Write(t, state)
+	files := p.files(t)
+	out, err := p.asTerminal(t, "y")
+	if err == nil || !strings.Contains(err.Error(), "the fake refuses api.ci.infra.example.com A") {
+		t.Errorf("got %v", err)
+	}
+	contains(t, out, "make these changes to ci? [y/N] ", "dns: made the zone ci.infra.example.com at main\n")
+	if calls := p.calls(t); p.files(t) != files || slices.Contains(calls, "tofu:apply") || strings.Contains(out, "commit and push") {
+		t.Errorf("it went on, ran %v:\n%s", calls, out)
+	}
+}
+
+func TestTheVMsGetACertificateMadeAfterTheUpgrade(t *testing.T) {
+	p := behindAMinor(t)
+	tofu, err := exec.LookPath("tofu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stubTool(t, "tofu", "#!/bin/sh\nprintf '%s' \"$TF_VAR_talos_client\" >"+p.answers+"/client-$2\nexec "+tofu+" \"$@\"\n")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	planned, applied := p.stubbed(t, "client-plan"), p.stubbed(t, "client-apply")
+	if !strings.Contains(applied, "client_certificate") || applied == planned {
+		t.Error("the apply has no certificate of its own")
+	}
+	calls := p.allCalls(t)
+	upgraded, apply := slices.Index(calls, "upgrade:run"), slices.Index(calls, "tofu:apply")
+	if upgraded < 0 || apply < upgraded || !slices.Contains(calls[upgraded:apply], "sops") {
+		t.Errorf("no certificate is made between the upgrade and the apply: %v", calls)
+	}
+}
+
+// editing is a terminal where the person edits the project and then says yes.
+type editing struct {
+	edit  func()
+	after io.Reader
+}
+
+func (e *editing) Read(p []byte) (int, error) {
+	if e.edit != nil {
+		e.edit()
+		e.edit = nil
+	}
+	return e.after.Read(p)
+}
+
+func TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS(t *testing.T) {
+	const created = "kubernetes/ci/lb-pools.yaml"
+	for name, upgrades := range map[string]bool{"while it asks": false, "during the upgrade": true} {
+		t.Run(name, func(t *testing.T) {
+			p, fake := everythingProject(t)
+			if err := os.Remove(filepath.Join(p.root, created)); err != nil {
+				t.Fatal(err)
+			}
+			yes := &editing{nil, strings.NewReader("y\n")}
+			if upgrades {
+				p.cluster().duringTheUpgrade(t, "echo mine >"+filepath.Join(p.root, created)+"\n")
+			} else {
+				p.runs(t, "v1.37.4", cp1, cp2, cp3, wk1)
+				yes.edit = func() { p.write(t, created, "mine\n") }
+			}
+			held := zones(t, fake)
+			out, err := p.sync(t, interact.AsTerminal(yes))
+			if !errors.Is(err, project.ErrExists) || !strings.Contains(err.Error(), created) {
+				t.Errorf("got %v:\n%s", err, out)
+			}
+			if p.read(t, created) != "mine\n" || !reflect.DeepEqual(zones(t, fake), held) || slices.Contains(p.calls(t), "tofu:apply") {
+				t.Errorf("it went on:\n%s", out)
+			}
+			if said := strings.Contains(out, "this plan was not applied in full"); said != upgrades {
+				t.Errorf("says that the plan was not applied in full: %t:\n%s", said, out)
+			}
+		})
+	}
+}
+
+func TestAnEncryptedFileEditedDuringTheSyncIsKeptAndStopsIt(t *testing.T) {
+	const tsig = "kubernetes/ci/configs/adi-bridge-tsig.sops.yaml"
+	p, _ := newDNSProject(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
+	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	p.answer(t, "plan", "2")
+	out, err := p.sync(t, interact.AsTerminal(&editing{func() { p.write(t, tsig, "typed by hand\n") }, strings.NewReader("y\n")}))
+	if err == nil || err.Error() != tsig+" changed while this ran, and is kept as it is now: run this again" {
+		t.Errorf("got %v:\n%s", err, out)
+	}
+	if p.read(t, tsig) != "typed by hand\n" || slices.Contains(p.calls(t), "tofu:apply") {
+		t.Errorf("it went on, ran %v:\n%s", p.calls(t), out)
+	}
+}
