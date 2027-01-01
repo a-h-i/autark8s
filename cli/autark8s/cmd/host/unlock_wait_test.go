@@ -88,6 +88,19 @@ func TestUnlockNamesTheHostThatDoesNotComeBackAndStillReportsTheOther(t *testing
 	}
 }
 
+func TestUnlockNamesEveryHostThatDoesNotComeBack(t *testing.T) {
+	root, _ := twoHosts(t, `back*) exit 255 ;;`)
+	_, err := runHost(t, "--project", root, "host", "unlock", "host-a", "host-b")
+	if err == nil {
+		t.Fatal("two hosts that never answered came back")
+	}
+	for _, want := range []string{"host-a: 192.0.2.7 accepted its passphrase", "host-b: 192.0.2.8 accepted its passphrase"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error lacks %q: %v", want, err)
+		}
+	}
+}
+
 func TestUnlockOfAHostThatDoesNotAskWaitsForNothing(t *testing.T) {
 	root, sshLog := twoHosts(t, `"prompt 192.0.2.7") echo "nothing to answer"; exit 255 ;;`)
 	if out, err := runHost(t, "--project", root, "host", "unlock", "host-a"); err == nil || !strings.Contains(err.Error(), "nothing was sent") || strings.Contains(out, "waiting up to") {
