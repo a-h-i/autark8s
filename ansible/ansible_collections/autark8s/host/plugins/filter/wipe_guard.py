@@ -27,6 +27,7 @@ class WipeGuard(Guard):
             "running": self.running,
             "notes": self.notes,
             "targets": drives,
+            "disks": self._disk_names(drives),
             "unencrypted": self._unencrypted(drives),
             "packages": self.packages,
             "package_manager": self.package_manager,
@@ -49,7 +50,8 @@ class WipeGuard(Guard):
         for did, device in named.items():
             if self.links is not None and not device:
                 self.notes.append(
-                    f"the drive {did} isn't on the server: the others are erased, and the wipe then fails"
+                    f"the host file names the drive {did}, and the server doesn't show it: it can't be erased. "
+                    "If it is still in the server, it may hold data"
                 )
         return []
 
@@ -62,6 +64,17 @@ class WipeGuard(Guard):
             gib = (disk.get("size") or 0) // 2**30
             drives.append({"id": name, "device": device, "gib": gib, "holds": self._holds(disk)})
         return drives
+
+    def _disk_names(self, drives):
+        """Returns what the installer's disks are compared with, as [{id, ids, size}]: each target's by-id names and bytes."""
+        return [
+            {
+                "id": drive["id"],
+                "ids": [did for did, device in (self.links or {}).items() if device == drive["device"]],
+                "size": self.disks[drive["device"]].get("size") or 0,
+            }
+            for drive in drives
+        ]
 
     def _unencrypted(self, drives):
         """Returns what lies on the drives outside LUKS, each as "<kind> on <device>"."""
@@ -84,7 +97,7 @@ def _outside_luks(node):
 
 
 def wipe_guard(observed, declared):
-    """Returns {ok, errors, running, notes, targets, unencrypted, packages, package_manager, facts} for one server."""
+    """Returns {ok, errors, running, notes, targets, disks, unencrypted, packages, package_manager, facts} for one server."""
     return WipeGuard(observed, declared).run()
 
 

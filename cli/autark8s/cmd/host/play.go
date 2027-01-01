@@ -87,7 +87,8 @@ var playVerbs = []playVerb{
 			"**With no such entry, it trusts the first key the server presents, for that run only,** as it does with `-- -e install_accept_new_host_key=true` even when the entry holds another key. " +
 			"The key is not saved, so the run with `--apply` trusts whatever answers then: before it, check the fingerprint at the provider and put the server's key in `~/.ssh/known_hosts` under that address.\n\n" +
 			"It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. " +
-			"A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.",
+			"A host with a drive that could not be erased, or that the installer doesn't show, stays on, and the command fails and names the drive. " +
+			"A drive that only the host file names is a warning.",
 		example: "  autark8s host wipe host-1\n  autark8s host wipe host-1 host-2 --apply",
 	},
 }

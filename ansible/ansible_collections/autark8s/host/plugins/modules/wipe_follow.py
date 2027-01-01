@@ -21,9 +21,16 @@ options:
     elements: str
     required: true
   drives:
-    description: The by-id name of every drive the host file names; one the installer did not see is a problem.
+    description: The by-id name of every drive the host file names.
     type: list
     elements: str
+    required: true
+  disks:
+    description:
+      - Every disk the server showed before the wipe, as C(wipe_guard) returns it in C(disks); one the installer lacks is a problem.
+      - A disk is the same one when it shares a by-id name; one that has none in either, when it has the same size in bytes.
+    type: list
+    elements: dict
     required: true
   wait:
     description: Seconds without any change after which the wipe is given up on.
@@ -42,6 +49,7 @@ EXAMPLES = r"""
   autark8s.host.wipe_follow:
     ssh: "{{ install_ssh }}"
     drives: "{{ hardware_drives }}"
+    disks: "{{ verdict.disks }}"
     wait: 1800
     poll: 5
   delegate_to: localhost
@@ -55,7 +63,12 @@ erased:
   elements: str
   returned: always
 problems:
-  description: What keeps the wipe from being complete, one text each; empty when every drive was erased.
+  description: What keeps the wipe from being complete, one text each; empty when every disk of the server was erased.
+  type: list
+  elements: str
+  returned: always
+absent:
+  description: The drives the host file names that neither the server nor the installer showed; not a problem.
   type: list
   elements: str
   returned: always
