@@ -1,6 +1,6 @@
 # Scenarios: Tempo in kind
 
-Status: draft
+Status: approved 2027-01-01
 
 For [#2216](https://github.com/a-h-i/autark8s/issues/2216), with #2220. Tempo runs on a cluster made for the test, with the platform's manifests and network policies and a sample project's config, as Loki's test does. Each proof was tried once against Tempo 3.1.2 with the config our values render, in plain containers.
 
