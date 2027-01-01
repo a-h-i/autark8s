@@ -52,7 +52,7 @@ These commands write the file anew: its spacing, comments and order may change.
 
 Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 
-For a cluster with public addresses, run `autark8s cluster sync <cluster> --files-only` and commit its `lb-pools.yaml`: the `cluster-files` check fails while it is out of date.
+After adding or removing public addresses, run `autark8s cluster sync <cluster> --files-only` and commit its `lb-pools.yaml`: the `cluster-files` check fails while it is out of date.
 
 ## 3. The hosts
 
