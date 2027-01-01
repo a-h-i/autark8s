@@ -64,7 +64,35 @@ func TestSlackLeavesAShorterPeriodToTheSync(t *testing.T) {
 func TestSlackRefusesToTakeOutAnOwnConfigsWebhookWithTheWayOut(t *testing.T) {
 	p := newSlackProject(t, "prod")
 	writeFile(t, p.path(ownOfProd), configOfMyOwn)
-	p.refusesSlack(t, []string{"remove", "prod"}, regexp.QuoteMeta(ownOfProd), fillsSlack)
+	p.refusesSlack(t, []string{"remove", "prod"}, regexp.QuoteMeta(ownOfProd), `receiver out of that config first`, fillsSlack)
+}
+
+func TestSlackDoesNotSendAnyoneToAFileThatIsNotThere(t *testing.T) {
+	p := newSlackProject(t)
+	writeFile(t, p.path(ownOfProd), configOfMyOwn)
+	out, err := p.slack(t, noTerminal(), "remove", "prod", "--apply")
+	if err == nil || strings.Contains(out, "sops edit") {
+		t.Errorf("remove without a Slack file: %v\n%s", err, out)
+	}
+	names(t, out, regexp.QuoteMeta(ownOfProd), `no place`)
+}
+
+func TestSlackIsRefusedWhereTheClusterTakesTheStackPastItsOwnFolder(t *testing.T) {
+	p := newSlackProject(t)
+	apps := "kubernetes/mon/apps/kustomization.yaml"
+	writeFile(t, p.path(apps), "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/apps/lgtm\n")
+	p.refusesSlack(t, []string{"add", "prod"}, `without kubernetes/mon/apps/lgtm`)
+}
+
+func TestTheWayOutForAStrayWebhookWorksAsPrinted(t *testing.T) {
+	p := newSlackProject(t, "prod")
+	p.set(t, slackOfMon, `["stringData"]["-old"]`, hookOf("old"))
+	names(t, p.mustSlack(t, "list"), `slack remove -- -old`)
+	p.mustSlack(t, "remove", "--apply", "--", "-old")
+	p.keepsHook(t, "prod")
+	if _, there := p.appliedSlack(t)["-old"]; there {
+		t.Error("-old is still there")
+	}
 }
 
 func TestSlackListRefusesANameItDoesNotHave(t *testing.T) {

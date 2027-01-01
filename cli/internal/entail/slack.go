@@ -5,15 +5,18 @@
 package entail
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
@@ -69,8 +72,12 @@ func checkSlack(root string, ingest project.Ingest) error {
 	if !runs {
 		return &NoSlackError{fmt.Sprintf("%s does not run LGTM yet, which sends the alerts: `autark8s cluster sync %s` says what it waits for, and adds it", cluster, cluster)}
 	}
-	if own := ownKustomization(root, cluster); !exists(filepath.Join(root, own)) {
-		return &NoSlackError{fmt.Sprintf("%s runs LGTM without %s, the folder of its own files for it: no tenant's config is derived there, so a webhook would do nothing", cluster, LGTMFolder(cluster))}
+	apps, err := kustomization.Folders(filepath.Join(root, "kubernetes", cluster, "apps"))
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(apps, filepath.Join(root, LGTMFolder(cluster))) || !exists(filepath.Join(root, ownKustomization(root, cluster))) {
+		return &NoSlackError{fmt.Sprintf("%s runs LGTM without %s, the folder of its own files for it: a webhook there would do nothing", cluster, LGTMFolder(cluster))}
 	}
 	return nil
 }
@@ -123,8 +130,12 @@ func ForSlackAdd(ctx context.Context, env tool.Env, ingest project.Ingest, tenan
 // when one has an Alertmanager config of its own.
 func ForSlackRemove(ctx context.Context, env tool.Env, ingest project.Ingest, names []string) (SlackPlan, error) {
 	return planSlack(ctx, env, ingest, names, false, func(s Slack, tenant string) error {
-		if own := s.OwnConfig(tenant); own != "" {
-			return fmt.Errorf("%s has an Alertmanager config of its own, %s, which decides whether it needs its webhook: take its place out by hand, with `sops edit %s`", tenant, own, s.File)
+		own := s.OwnConfig(tenant)
+		switch {
+		case own != "" && s.HasPlace(tenant):
+			return fmt.Errorf("%s has an Alertmanager config of its own, %s, which may read its webhook: take the Slack receiver out of that config first, and then its place with `sops edit %s`", tenant, own, s.File)
+		case own != "":
+			return fmt.Errorf("%s has an Alertmanager config of its own, %s, which decides where its alerts go, and no place in the Slack webhooks to take out", tenant, own)
 		}
 		return nil
 	})
@@ -181,13 +192,13 @@ func (p *Plan) changeSlackFile(ctx context.Context, env tool.Env, s Slack, was [
 		}
 	}
 	if len(keys) == 0 {
-		return nil, p.compare(s.File, nil)
+		return nil, p.removeSlackFile(s.File, was)
 	}
 	action := Create
 	if was != nil {
 		action = Update
 		if _, err := secrets.Open(ctx, env, s.File); errors.Is(err, secrets.ErrNoKey) {
-			return nil, fmt.Errorf("%s is not opened, and changing it takes an admin's key: an admin runs this. Nothing changed: %w", s.File, err)
+			return nil, fmt.Errorf("%s is not opened, and changing it takes an admin's key: an admin runs this. Nothing changed", s.File)
 		} else if err != nil {
 			return nil, unreadable(s.File, err)
 		}
@@ -197,13 +208,35 @@ func (p *Plan) changeSlackFile(ctx context.Context, env tool.Env, s Slack, was [
 	return keys, nil
 }
 
+// removeSlackFile plans that the Slack file goes, and refuses one that is no longer what the plan read.
+func (p *Plan) removeSlackFile(file string, was []byte) error {
+	if err := p.compare(file, nil); err != nil {
+		return err
+	}
+	now, err := readNow(p.root, file)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, was) {
+		return fmt.Errorf("%s changed while this ran, and nothing changed: run the command again", file)
+	}
+	return nil
+}
+
 // followSlack brings the derived configs that the names have, and the entry of the Slack file, in line with the places it will have.
 func (p *Plan) followSlack(names []string, keys map[string]bool) error {
+	folder := path.Join(LGTMFolder(p.ingest.Cluster), Folder, path.Dir(configFile("")))
+	entries, err := os.ReadDir(filepath.Join(p.root, folder))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	for _, name := range names {
-		rel := path.Join(LGTMFolder(p.ingest.Cluster), Folder, configFile(name))
-		if !tenantName.MatchString(name) || !exists(filepath.Join(p.root, rel)) {
+		// The names are compared exactly: a file system without case would open another tenant's config.
+		file := path.Base(configFile(name))
+		if !tenantName.MatchString(name) || !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == file }) {
 			continue
 		}
+		rel := path.Join(folder, file)
 		config, err := derivedConfig(name, name == p.ingest.Cluster, keys[name])
 		if err != nil {
 			return err
