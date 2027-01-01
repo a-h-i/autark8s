@@ -219,6 +219,27 @@ func text(document any) ([]byte, error) {
 // Stage makes ready the encrypted file at rel in the project with the fields set, as SetAll does. was is the file as read before
 // anything the fields come from, so that Commit sees every change since.
 func Stage(ctx context.Context, env tool.Env, rel string, was []byte, fields ...Field) (Staged, error) {
+	return stageChange(env, rel, was, func(s Staged) error { return setFields(ctx, env, s, fields) })
+}
+
+// StageWithout makes ready the encrypted file at rel in the project without the keys, each a path from the top. was is as for Stage.
+func StageWithout(ctx context.Context, env tool.Env, rel string, was []byte, keys ...[]string) (Staged, error) {
+	return stageChange(env, rel, was, func(s Staged) error {
+		for _, key := range keys {
+			path, err := keyPath(key)
+			if err != nil {
+				return err
+			}
+			if _, err := env.Output(ctx, nil, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "unset", s.file(), path); err != nil {
+				return fmt.Errorf("take %s out of %s: %w", strings.Join(key, "."), rel, err)
+			}
+		}
+		return nil
+	})
+}
+
+// stageChange makes ready a copy of the file at rel, which was is the text of, and has change edit it.
+func stageChange(env tool.Env, rel string, was []byte, change func(Staged) error) (Staged, error) {
 	target, err := filepath.EvalSymlinks(filepath.Join(env.Root(), rel))
 	if err != nil {
 		return Staged{}, err
@@ -231,7 +252,7 @@ func Stage(ctx context.Context, env tool.Env, rel string, was []byte, fields ...
 	if err != nil {
 		return Staged{}, err
 	}
-	if err := setFields(ctx, env, s, fields); err != nil {
+	if err := change(s); err != nil {
 		s.Discard()
 		return Staged{}, err
 	}

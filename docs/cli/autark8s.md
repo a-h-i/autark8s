@@ -37,7 +37,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
-* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry goes
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry and its alerts go
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
 * [autark8s secret](#autark8s-secret)	 - Make the project's secrets files, and keep them encrypted to the right keys
 * [autark8s tofu](#autark8s-tofu)	 - Run OpenTofu in one of the project's roots
@@ -2872,7 +2872,7 @@ autark8s init [directory] [flags]
 
 ## autark8s observability
 
-Say where the project's telemetry goes
+Say where the project's telemetry and its alerts go
 
 **Options**
 
@@ -2890,6 +2890,7 @@ Say where the project's telemetry goes
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s observability set](#autark8s-observability-set)	 - Send the project's telemetry to a cluster of it, or to an address
+* [autark8s observability slack](#autark8s-observability-slack)	 - Change which tenants' alerts go to Slack
 * [autark8s observability unset](#autark8s-observability-unset)	 - Stop sending the project's telemetry
 
 ## autark8s observability set
@@ -2941,7 +2942,145 @@ autark8s observability set [flags]
 
 **SEE ALSO**
 
-* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry goes
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry and its alerts go
+
+## autark8s observability slack
+
+Change which tenants' alerts go to Slack
+
+**Options**
+
+```text
+  -h, --help   help for slack
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry and its alerts go
+* [autark8s observability slack add](#autark8s-observability-slack-add)	 - Give tenants a place for their Slack webhook
+* [autark8s observability slack list](#autark8s-observability-slack-list)	 - Show which tenants' alerts go to Slack
+* [autark8s observability slack remove](#autark8s-observability-slack-remove)	 - Stop sending tenants' alerts to Slack
+
+## autark8s observability slack add
+
+Give tenants a place for their Slack webhook
+
+**Synopsis**
+
+Gives each tenant of the project's ingest an empty place in the Slack file, `kubernetes/<ingest>/apps/lgtm/alertmanager-slack.sops.yaml`, and makes and lists the file when there is none. A tenant is a cluster that sends, the ingest's own cluster, or `hosts`.
+
+Fill in each webhook with the `sops edit` the command prints, and sync the ingest's cluster: from then on the tenant's alerts go to its webhook. Until then they are sent nowhere, and `autark8s check` fails on the empty value.
+
+A tenant that has a place already is named and left. When one can't get a place, none does. The command refuses a name that is no tenant, and a tenant with an Alertmanager config of its own, which decides where its alerts go. It refuses every tenant until the ingest's cluster runs LGTM with its own `apps/lgtm/`.
+
+Making the file needs no age key; adding to it needs an admin's. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s observability slack add <tenant>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability slack add production hosts
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability slack](#autark8s-observability-slack)	 - Change which tenants' alerts go to Slack
+
+## autark8s observability slack list
+
+Show which tenants' alerts go to Slack
+
+**Synopsis**
+
+Shows whether the alerts of each tenant of the project's ingest go to Slack, or those of one tenant, and why not. It names a webhook that is no tenant's. It reads the project's files and no cluster, needs no age key, prints no webhook, and changes nothing.
+
+```text
+autark8s observability slack list [tenant] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability slack list
+  autark8s observability slack list production
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability slack](#autark8s-observability-slack)	 - Change which tenants' alerts go to Slack
+
+## autark8s observability slack remove
+
+Stop sending tenants' alerts to Slack
+
+**Synopsis**
+
+Takes each tenant's webhook out of the Slack file, `kubernetes/<ingest>/apps/lgtm/alertmanager-slack.sops.yaml`, and writes the tenants' Alertmanager configs that follow, so its alerts are sent nowhere and still show in Grafana. With the last webhook the file goes too. It also takes out the webhook of a cluster that has left the project.
+
+A name without a place in the file is named and left. The command refuses a tenant with an Alertmanager config of its own, which may read the webhook: change that config first, and take the webhook out with `sops edit`. When it refuses one, it changes none.
+
+Taking out the last webhook needs no age key; any other needs an admin's. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s observability slack remove <tenant>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability slack remove production
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability slack](#autark8s-observability-slack)	 - Change which tenants' alerts go to Slack
 
 ## autark8s observability unset
 
@@ -2980,7 +3119,7 @@ autark8s observability unset [flags]
 
 **SEE ALSO**
 
-* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry goes
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry and its alerts go
 
 ## autark8s repo
 

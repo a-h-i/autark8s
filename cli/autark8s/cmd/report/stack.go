@@ -64,10 +64,10 @@ func missing(cluster string, m entail.Missing) string {
 
 // slackNote says how the tenants' alerts get to Slack, for a project without the file of its webhooks.
 func slackNote(t entail.Tenants) []string {
-	if len(t.Known) == 0 {
+	if len(t.Nowhere) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("no tenant's alerts are sent anywhere yet. To send them to Slack, make the file of the webhooks with `autark8s secret new --k8s-secret lgtm/alertmanager-slack %s %s`, fill it in with `sops edit`, and run `autark8s cluster sync %s`", t.Slack, strings.Join(t.Known, " "), t.Ingest)}
+	return []string{fmt.Sprintf("the alerts of %s are sent nowhere yet. `autark8s observability slack add <tenant>...` gives those you choose a place for their Slack webhook", strings.Join(t.Nowhere, ", "))}
 }
 
 // StackNotes says what the LGTM of the ingest of the project at root waits for; nothing when that can't be read, which the checks report.

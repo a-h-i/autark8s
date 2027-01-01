@@ -194,3 +194,25 @@ func TestTheDNSProvidersOfTheProject(t *testing.T) {
 	broken := inProject(t, map[string]string{"autark8s.yaml": "dns: [\n"})
 	wantOffers(t, "a broken project file", broken, Value(DNSProvider), nil, nil)
 }
+
+func TestTheTenantsThatCanGainOrLoseSlack(t *testing.T) {
+	const lgtm = "kubernetes/mon/apps/lgtm/"
+	files := map[string]string{
+		"autark8s.yaml":                          "observability: {ingest: {cluster: mon}}\n",
+		"topology/clusters/mon.yaml":             "name: mon\n",
+		"topology/clusters/prod.yaml":            "name: prod\ntelemetry: {signals: [logs]}\n",
+		"kubernetes/mon/mon.autark8s.yaml":       "",
+		"kubernetes/prod/prod.autark8s.yaml":     "",
+		"kubernetes/mon/apps/kustomization.yaml": "kind: Kustomization\nresources: [lgtm]\n",
+		lgtm + "kustomization.yaml":              "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\n",
+		lgtm + "alertmanager/partner.yaml":       "route: {receiver: a}\n",
+		lgtm + "alertmanager-slack.sops.yaml":    "kind: Secret\nstringData: {mon: \"ENC[x]\", gone: \"ENC[x]\", partner: \"ENC[x]\"}\n",
+	}
+	cmd := inProject(t, files)
+	wantOffers(t, "add", cmd, Repeated(SlackAddable), nil, []string{"hosts", "prod"})
+	wantOffers(t, "add", cmd, Repeated(SlackAddable), []string{"prod"}, []string{"hosts"})
+	wantOffers(t, "remove", cmd, Repeated(SlackRemovable), nil, []string{"gone", "mon"})
+	wantOffers(t, "list", cmd, Names(SlackListed), nil, []string{"gone", "hosts", "mon", "partner", "prod"})
+	link(t, cmd, lgtm+"alertmanager-slack.sops.yaml")
+	wantOffers(t, "remove with a linked file", cmd, Repeated(SlackRemovable), nil, nil)
+}
