@@ -110,12 +110,7 @@ func TestAStackWaitsForEachValueOfItsStoreThatIsEmptyOrTheStarters(t *testing.T)
 	root := waiting(t)
 	write(t, root, stackOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm, object-storage.yaml]\n")
 	file := stackFolder + storeFile
-	write(t, root, file, `data:
-  S3_ENDPOINT: s3.mine.example.net
-  S3_REGION: region-1
-  S3_BUCKET_MIMIR: ""
-  S3_BUCKET_LOKI: example-observability-loki
-`)
+	write(t, root, file, "data: { S3_ENDPOINT: s3.mine.example.net, S3_REGION: region-1, S3_BUCKET_MIMIR: \"\", S3_BUCKET_LOKI: example-observability-loki }\n")
 	want := []Missing{{Lack: StartersValue, File: file, Keys: []string{"S3_BUCKET_LOKI", "S3_BUCKET_MIMIR", "S3_BUCKET_TEMPO"}}}
 	if got := waitsFor(t, root); !reflect.DeepEqual(got, want) {
 		t.Errorf("waits for %+v, want %+v", got, want)
