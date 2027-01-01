@@ -138,6 +138,11 @@ func MoveProviders(projectRoot, cluster string, wanted []byte) (ProviderMove, er
 	return ProviderMove{Left: left, Behind: move.Behind}, nil
 }
 
+// comparableSource is a provider's source as OpenTofu compares it: in lower case, and without the default registry.
+func comparableSource(source string) string {
+	return strings.TrimPrefix(strings.ToLower(source), registry)
+}
+
 // readOptional is textfile.Read, and nil for a file that is not there.
 func readOptional(file string) ([]byte, error) {
 	raw, err := textfile.Read(file)
@@ -169,7 +174,7 @@ func lockedProviders(lock string) ([]lockedProvider, bool) {
 		}
 		text, _ := constantString(version.Expr)
 		at := block.Range()
-		out = append(out, lockedProvider{strings.TrimPrefix(block.Labels[0], registry), text, at.Start.Byte, at.End.Byte})
+		out = append(out, lockedProvider{comparableSource(block.Labels[0]), text, at.Start.Byte, at.End.Byte})
 	}
 	return out, true
 }
@@ -230,7 +235,7 @@ func requirement(text string, expr hclsyntax.Expression) (requiredProvider, bool
 		value, constant := constantString(item.ValueExpr)
 		switch key {
 		case "source":
-			p.source = strings.TrimPrefix(value, registry)
+			p.source = comparableSource(value)
 		case "version":
 			at := item.ValueExpr.Range()
 			versioned = true

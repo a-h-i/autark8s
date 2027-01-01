@@ -33,6 +33,11 @@ func needs(sops, talos, own string) string {
 		"    sops = {\n      version = " + sops + " # pinned\n      source  = \"carlpett/sops\"\n    }\n  }\n}\n"
 }
 
+// inCapitals is versions with the source of sops spelled another way.
+func inCapitals(versions string) string {
+	return strings.Replace(versions, "carlpett/sops", "Registry.OpenTofu.org/Carlpett/SOPS", 1)
+}
+
 // rootWith writes the files of the cluster ci and returns the project's root.
 func rootWith(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -80,6 +85,13 @@ func TestMoveProvidersGivesARootTheVersionsOfTheWantedLock(t *testing.T) {
 			ProviderMove{Behind: both, Files: []MovedFile{
 				{rel + versionsFile, current},
 				{rel + providerLock, short + "\n" + lockEntry(talosAddress, "0.13.0", "newtalos")},
+			}},
+		},
+		"a source in capitals": {
+			map[string]string{"main.tf": moduleCall, versionsFile: inCapitals(needs(`"1.4.0"`, `"0.13.0"`, "")), providerLock: lockEntry(sopsAddress, "1.4.0", "old")},
+			ProviderMove{Behind: both[:1], Unlocked: talosOnly, Files: []MovedFile{
+				{rel + versionsFile, inCapitals(current)},
+				{rel + providerLock, lockEntry(sopsAddress, "1.4.1", "newsops")},
 			}},
 		},
 		"no lock file": {
