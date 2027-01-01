@@ -38,28 +38,15 @@ func source(u gitrepo.URL) string {
 	return "as the host answered just now; compare them with what its admin publishes"
 }
 
-// showKeys prints each key with its fingerprint, under a title.
-func showKeys(cmd *cobra.Command, title string, keys []gitrepo.Key) {
-	if len(keys) == 0 {
+// show prints each item, such as a key with its fingerprint, under a title.
+func show[T any](cmd *cobra.Command, title string, items []T) {
+	if len(items) == 0 {
 		return
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), title)
-	for _, k := range keys {
-		fmt.Fprintf(cmd.OutOrStdout(), "    %s\n", k)
+	for _, item := range items {
+		fmt.Fprintf(cmd.OutOrStdout(), "    %v\n", item)
 	}
-}
-
-// showLeft names the lines that stay and hold a key the host did not answer with.
-func showLeft(cmd *cobra.Command, name string, left []gitrepo.KnownHost) {
-	if len(left) == 0 {
-		return
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "these lines of repo.known_hosts stay as they are, and hold a key %s did not answer with:\n", name)
-	for _, l := range left {
-		fmt.Fprintf(cmd.OutOrStdout(), "    %s\n", l)
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Flux takes the first key of each type that matches a host, so such a line can make it trust that key for %s and refuse the host's own. "+
-		"Take the line out of `%s` yourself when %s no longer has its key\n", name, project.File, name)
 }
 
 // write makes repo of the project file r, with the settings file rendered from it, once the person agrees.

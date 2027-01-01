@@ -123,53 +123,39 @@ func TestFluxLinesRefusesAKeyTypeFluxCannotRead(t *testing.T) {
 	}
 }
 
-func TestUpdateReplacesTheKeyOfAHashedLine(t *testing.T) {
-	old, now := newKey(t, 1), newKey(t, 2)
-	c, err := Update(parse(t, "ssh://git@git.example.com/o/p"), []string{knownhosts.HashHostname("git.example.com") + " " + old.text()}, []Key{now})
-	if want := []string{"git.example.com " + now.text()}; err != nil || !slices.Equal(c.Lines, want) {
-		t.Errorf("%v\n%s", err, strings.Join(c.Lines, "\n"))
-	}
-}
-
-func TestUpdateChangesOnlyTheHostsLines(t *testing.T) {
+func TestUpdateLeavesExactlyTheHostsKeysAndListsEveryOtherLine(t *testing.T) {
 	old, kept, added := newKey(t, 1), newKey(t, 2), newKey(t, 3)
-	u := parse(t, "ssh://git@git.example.com/o/p")
-	c, err := Update(u, []string{
-		"# ours",
-		"git.example.com " + old.text(),
-		"git.example.com " + kept.text() + " by hand",
-		"mirror.example.com,git.example.com " + old.text(),
-		"other.example.com " + old.text(),
-		"*.example.com " + old.text(),
-		"@cert-authority git.example.com " + old.text(),
-	}, []Key{kept, added})
-	want := []string{
-		"# ours",
-		"git.example.com " + kept.text() + " by hand",
-		"mirror.example.com " + old.text(),
-		"other.example.com " + old.text(),
-		"*.example.com " + old.text(),
-		"@cert-authority git.example.com " + old.text(),
-		"git.example.com " + added.text(),
+	u := parse(t, "ssh://git@git.example.com:2222/o/p")
+	const name = "[git.example.com]:2222"
+	hashed := knownhosts.HashHostname(name)
+	stays := name + "\t" + kept.text() + " by hand"
+	goes := [][2]string{
+		{name + " " + old.text(), name + " " + old.String()},
+		{name + "\t" + old.text(), name + " " + old.String()},
+		{name + " " + kept.text(), name + " " + kept.String()},
+		{"mirror.example.com," + name + " " + kept.text(), "mirror.example.com," + name + " " + kept.String()},
+		{"git.example.com " + kept.text(), "git.example.com " + kept.String()},
+		{"[*.example.com]:2222 " + old.text(), "[*.example.com]:2222 " + old.String()},
+		{hashed + " " + kept.text(), hashed + " " + kept.String()},
+		{"@cert-authority " + name + " " + kept.text(), "@cert-authority " + name + " " + kept.String()},
+		{"@revoked " + name + " " + old.text(), "@revoked " + name + " " + old.String()},
+		{"# ours", `"# ours"`},
+		{"", `""`},
+		{"nonsense \x1b[2J", `"nonsense \x1b[2J"`},
+		{name + " ssh-mldsa44-ed25519 AAAA", `"` + name + ` ssh-mldsa44-ed25519 AAAA"`},
+		{name + " " + added.text() + "\n* " + old.text(), `"` + name + " " + added.text() + `\n* ` + old.text() + `"`},
 	}
-	if err != nil || !slices.Equal(c.Lines, want) {
-		t.Fatalf("%v\n%s", err, strings.Join(c.Lines, "\n"))
+	lines, removed := []string{stays}, []string{}
+	for _, g := range goes {
+		lines, removed = append(lines, g[0]), append(removed, g[1])
 	}
-	if again, err := Update(u, c.Lines, []Key{kept, added}); err != nil || again.Changed() || !slices.Equal(again.Lines, want) {
-		t.Errorf("a second update changes %+v, %v", again, err)
+	c := Update(u, lines, []Key{kept, added})
+	want := []string{stays, name + " " + added.text()}
+	if !slices.Equal(c.Lines, want) || !slices.Equal(c.Removed, removed) || len(c.Added) != 1 || !has(c.Added, added) {
+		t.Fatalf("lines %q\nremoved %q\nadded %v", c.Lines, c.Removed, c.Added)
 	}
-}
-
-func TestUpdateTakesOutTheOldKeyOfALineWithATabAfterTheNames(t *testing.T) {
-	old, now := newKey(t, 1), newKey(t, 2)
-	u := parse(t, "ssh://git@git.example.com/o/p")
-	c, err := Update(u, []string{
-		"git.example.com\t" + old.text(),
-		"mirror.example.com,git.example.com\t" + old.text(),
-	}, []Key{now})
-	want := []string{"mirror.example.com\t" + old.text(), "git.example.com " + now.text()}
-	if err != nil || !slices.Equal(c.Lines, want) {
-		t.Errorf("%v\n%s", err, strings.Join(c.Lines, "\n"))
+	if again := Update(u, c.Lines, []Key{added, kept}); again.Changed() || !slices.Equal(again.Lines, want) {
+		t.Errorf("a second update changes %+v", again)
 	}
 }
 
@@ -270,31 +256,5 @@ func TestRemoteTakesOriginElseTheBranchsUpstream(t *testing.T) {
 		if _, err := remote(); err == nil || !strings.Contains(err.Error(), says) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", says, err)
 		}
-	}
-}
-
-func TestUpdateNamesTheLinesItLeavesThatStillTrustAnotherKeyForTheHost(t *testing.T) {
-	old, now := newKey(t, 1), newKey(t, 2)
-	u := parse(t, "ssh://git@git.example.com/o/p")
-	c, err := Update(u, []string{
-		"git.example.com " + old.text(),
-		"*.example.com " + old.text(),
-		"git.example.com,!x.example.com\t" + old.text(),
-		"*.example.com " + now.text(),
-		"*.example.org " + old.text(),
-		"@cert-authority git.example.com " + old.text(),
-	}, []Key{now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var left []string
-	for _, l := range c.Left {
-		left = append(left, l.String())
-	}
-	if want := []string{"*.example.com " + old.String(), "git.example.com,!x.example.com " + old.String()}; !slices.Equal(left, want) {
-		t.Errorf("left %q, want %q", left, want)
-	}
-	if c.Changed() != true || len(c.Removed) != 1 {
-		t.Errorf("changed %+v", c)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
@@ -79,17 +80,25 @@ func KnownHosts(lines []string) ([]KnownHost, error) {
 		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
 			continue
 		}
-		marker, names, key, _, _, err := ssh.ParseKnownHosts([]byte(line))
+		host, err := parseLine(line)
 		if err != nil {
 			return nil, fmt.Errorf("known_hosts line %d: %w", i+1, err)
 		}
-		name := strings.Join(names, ",")
-		if marker != "" {
-			name = "@" + marker + " " + name
-		}
-		hosts = append(hosts, KnownHost{name, Key{key}})
+		hosts = append(hosts, host)
 	}
 	return hosts, nil
+}
+
+func parseLine(line string) (KnownHost, error) {
+	marker, names, key, _, _, err := ssh.ParseKnownHosts([]byte(line))
+	if err != nil {
+		return KnownHost{}, err
+	}
+	name := strings.Join(names, ",")
+	if marker != "" {
+		name = "@" + marker + " " + name
+	}
+	return KnownHost{name, Key{key}}, nil
 }
 
 // keysOf are the keys one known_hosts line holds for the repository's host: none or one.
@@ -209,59 +218,35 @@ func FetchKeys(ctx context.Context, env tool.Env, github release.GitHub, u URL) 
 	return keys, nil
 }
 
-// Change is what brings a known_hosts list in line with the keys a host has.
+// Change is what makes a known_hosts list hold exactly the keys a host has.
 type Change struct {
 	// Lines is the whole list after the change.
-	Lines          []string
-	Added, Removed []Key
-	// Left are the lines that stay as they are and hold a key for the host that it does not have.
-	Left []KnownHost
+	Lines []string
+	Added []Key
+	// Removed are the lines that go, each as its host names and key, or quoted when it can't be read.
+	Removed []string
 }
 
 // Changed says whether there is anything to change.
 func (c Change) Changed() bool { return len(c.Added)+len(c.Removed) > 0 }
 
-// Update gives the host's lines the keys in place of those they hold. A line for other hosts too loses only this host's
-// name; other lines, patterns and lines with a marker such as @cert-authority stay as they are.
-func Update(u URL, lines []string, keys []Key) (Change, error) {
-	var c Change
-	var have []Key
-	for i, line := range lines {
-		held, err := keysOf(u, line)
-		if err != nil {
-			return c, fmt.Errorf("known_hosts line %d: %w", i+1, err)
-		}
-		names, rest := strings.TrimSpace(line), ""
-		if end := strings.IndexAny(names, " \t"); end >= 0 {
-			names, rest = names[:end], names[end:]
-		}
-		if len(held) == 0 || strings.HasPrefix(names, "@") {
+// Update keeps one line for each of the host's keys, under its name alone, adds those that lack one, and takes out every other line.
+func Update(u URL, lines []string, keys []Key) Change {
+	c := Change{Added: slices.Clone(keys)}
+	for _, line := range lines {
+		entry, err := parseLine(line)
+		switch {
+		case err != nil || strings.Contains(line, "\n"):
+			c.Removed = append(c.Removed, strconv.Quote(line))
+		case entry.Names == u.KnownHostsName() && has(c.Added, entry.Key):
 			c.Lines = append(c.Lines, line)
-			continue
-		}
-		if strings.ContainsAny(names, "*?!") {
-			if !has(keys, held[0]) {
-				c.Left = append(c.Left, KnownHost{names, held[0]})
-			}
-			c.Lines = append(c.Lines, line)
-			continue
-		}
-		if has(keys, held[0]) {
-			have = append(have, held[0])
-			c.Lines = append(c.Lines, line)
-			continue
-		}
-		c.Removed = append(c.Removed, held[0])
-		others := slices.DeleteFunc(strings.Split(names, ","), func(n string) bool { return knownhosts.Normalize(n) == u.KnownHostsName() })
-		if !strings.HasPrefix(names, "|") && len(others) > 0 {
-			c.Lines = append(c.Lines, strings.Join(others, ",")+rest)
+			c.Added = slices.DeleteFunc(c.Added, func(k Key) bool { return k.text() == entry.Key.text() })
+		default:
+			c.Removed = append(c.Removed, entry.String())
 		}
 	}
-	for _, k := range keys {
-		if !has(have, k) {
-			c.Added = append(c.Added, k)
-			c.Lines = append(c.Lines, u.KnownHostsName()+" "+k.text())
-		}
+	for _, k := range c.Added {
+		c.Lines = append(c.Lines, u.KnownHostsName()+" "+k.text())
 	}
-	return c, nil
+	return c
 }
