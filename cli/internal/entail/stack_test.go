@@ -106,6 +106,45 @@ func TestAStackWaitsForThePlatforms(t *testing.T) {
 	}
 }
 
+func TestAStackWaitsForEachValueOfItsStoreThatIsEmptyOrTheStarters(t *testing.T) {
+	root := waiting(t)
+	write(t, root, stackOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm, object-storage.yaml]\n")
+	file := stackFolder + storeFile
+	write(t, root, file, `data:
+  S3_ENDPOINT: s3.mine.example.net
+  S3_REGION: region-1
+  S3_BUCKET_MIMIR: ""
+  S3_BUCKET_LOKI: example-observability-loki
+`)
+	want := []Missing{{Lack: StartersValue, File: file, Keys: []string{"S3_BUCKET_LOKI", "S3_BUCKET_MIMIR", "S3_BUCKET_TEMPO"}}}
+	if got := waitsFor(t, root); !reflect.DeepEqual(got, want) {
+		t.Errorf("waits for %+v, want %+v", got, want)
+	}
+}
+
+func TestAStackDoesNotWaitForASlackFileThatIsListedAndGone(t *testing.T) {
+	root := waiting(t)
+	write(t, root, stackOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm, "+SlackFile+"]\n")
+	if got := waitsFor(t, root); len(got) != 0 {
+		t.Errorf("waits for %+v", got)
+	}
+}
+
+func TestWithoutAKeyTheMissingListIsForAnAdminOnceAWriterHasAPassword(t *testing.T) {
+	root := waiting(t)
+	addCluster(t, root, "app", sendMetrics)
+	for _, want := range []Lack{NoPassword, NeedsAdmin} {
+		s, err := StackNotes(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list := (Missing{Lack: want, File: noSuchList}); !reflect.DeepEqual(s.Missing, []Missing{list}) {
+			t.Errorf("waits for %+v, want %+v", s.Missing, list)
+		}
+		write(t, root, credentialOf("app"), "stringData: { username: app, password: \"ENC[x]\" }\n")
+	}
+}
+
 func TestTheStartersHostInACommentIsNoValue(t *testing.T) {
 	root := waiting(t)
 	write(t, root, stackOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm, object-storage-egress.yaml]\n")
@@ -131,7 +170,10 @@ func TestAStackThatWaitsForNothingIsListedOnce(t *testing.T) {
 	}
 }
 
-func TestTheSyncThatListsAStackMakesItsList(t *testing.T) {
+// waitingForGateway is a project with a key, whose ingest is the cluster t. Its stack waits for the gateway alone, and its writers app and
+// hosts have the passwords one and two.
+func waitingForGateway(t *testing.T) (string, tool.Env) {
+	t.Helper()
 	_, env := sopsProject(t, kubeRule, hostsRule)
 	root := env.Root()
 	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
@@ -147,7 +189,11 @@ func TestTheSyncThatListsAStackMakesItsList(t *testing.T) {
 	addCluster(t, root, "app", sendMetrics)
 	seal(t, env, credentialOf("app"), credentialText("app", "one"))
 	seal(t, env, project.HostsSecrets, "alloy_ingest_password: two\n")
+	return root, env
+}
 
+func TestTheSyncThatListsAStackMakesItsList(t *testing.T) {
+	root, env := waitingForGateway(t)
 	p := forSync(t, env, "t")
 	if p.Stack.Listed || p.Passwords.List != "" || !p.Passwords.NoReceiver {
 		t.Fatalf("a stack without the gateway: %+v, %+v", p.Stack, p.Passwords)
@@ -155,6 +201,19 @@ func TestTheSyncThatListsAStackMakesItsList(t *testing.T) {
 	write(t, root, ownFile, "kind: Kustomization\nresources: [../../autark8s/controllers/envoy-gateway]\n")
 	p = forSync(t, env, "t")
 	if !p.Stack.Listed || p.Passwords.List != noSuchList || p.Passwords.NoReceiver {
+		t.Fatalf("%+v, %+v", p.Stack, p.Passwords)
+	}
+	apply(t, env, p)
+	if got, want := decrypted(t, env, noSuchList)[".htpasswd"], line("app", "one")+line("hosts", "two"); got != want {
+		t.Errorf("list %q, want %q", got, want)
+	}
+}
+
+func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
+	_, env := waitingForGateway(t)
+	seal(t, env, noSuchList, listText(line("app", "one")))
+	p := forSync(t, env, "t")
+	if p.Stack.Listed || p.Passwords.NoReceiver {
 		t.Fatalf("%+v, %+v", p.Stack, p.Passwords)
 	}
 	apply(t, env, p)
