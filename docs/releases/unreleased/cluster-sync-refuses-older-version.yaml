@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  In v0.2, a sync with such a file and nothing else to change left the nodes on the newer version and wrote the older one into their config ISOs, and the next sync said nothing had changed. Now `autark8s cluster sync` exits 1 before it asks, in a dry run too, and says the way on: set `kubernetes_version` to the newest your nodes run or, for a patch, go back with `autark8s cluster upgrade`. With no node answering it refuses nothing.
+custom:
+  Title: |-
+    `autark8s cluster sync` refuses a `kubernetes_version` older than what your nodes run, where the plan makes and changes no node.
