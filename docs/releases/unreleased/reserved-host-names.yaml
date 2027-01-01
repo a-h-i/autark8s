@@ -6,4 +6,6 @@ custom:
   Title: |-
     `ungrouped` is now a reserved host name.
   Action: |-
-    If the host runs VMs, first check which OpenTofu resources are keyed by host name in state. Applying a rename can destroy and recreate VMs. Change `name` in `topology/hosts/<host>.yaml`, rename the file to match and update all references. Rename the existing `ansible/inventory/host_vars/<host>.sops.yaml` to match, keeping its encrypted contents. Check the OpenTofu plan before applying changes.
+    **Stop before renaming the host if any cluster's OpenTofu state contains resources for it or if you're unsure.** Both the host module and the libvirt provider use the host name as a key. Renaming files alone can leave OpenTofu unable to find the old provider instance. Do not destroy resources to resolve this error. There is no verified in-place rename procedure for this case.
+
+    Only if you've confirmed that no cluster has resources for this host in state, change `name` in `topology/hosts/<host>.yaml`, rename the file to match and update all references. If `ansible/inventory/host_vars/<host>.sops.yaml` exists, rename it to match and keep its encrypted contents.

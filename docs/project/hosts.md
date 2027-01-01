@@ -32,9 +32,9 @@ Both `autark8s host add` and generated inventory reject four exact physical host
 - The CLI creates the group `hosts`. A host with that name can make a play succeed without selecting any machines.
 - Ansible uses `localhost` for the workstation. Tasks meant for the workstation would run on that host as root, even in a play for another host.
 
-If the host already runs VMs, plan the [OpenTofu](opentofu.md) state changes before renaming it. The host name keys the host module in state. Applying a rename can destroy and recreate VMs. Check the plan before applying any changes.
+**Stop before renaming the host if any cluster's [OpenTofu](opentofu.md) state contains resources for it or if you're unsure.** Both the host module and the libvirt provider use the host name as a key. Renaming files alone can leave OpenTofu unable to find the old provider instance. Do not destroy resources to resolve this error. There is no verified in-place rename procedure for this case.
 
-Change `name` in `topology/hosts/<host>.yaml`, rename the file to match and update all references. Rename the existing `ansible/inventory/host_vars/<host>.sops.yaml` to match too. Keep its encrypted contents, including the disk passphrase.
+Only if you've confirmed that no cluster has resources for this host in state, change `name` in `topology/hosts/<host>.yaml`, rename the file to match and update all references. If `ansible/inventory/host_vars/<host>.sops.yaml` exists, rename it to match and keep its encrypted contents.
 
 The inventory includes all hosts. The CLI passes the requested names to Ansible as `--limit`. Ansible treats strings in this inventory as literal data. Templates in `group_vars` and `host_vars` still render. Project `ansible/inventory/group_vars` and `ansible/inventory/host_vars` stay in place. The temporary directory links to them so Ansible can load ordinary variables and the SOPS plugin can decrypt encrypted variables in memory. The CLI removes the directory when the playbook returns.
 
