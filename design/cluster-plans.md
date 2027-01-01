@@ -80,8 +80,8 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 - **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing guards against it. Sync writes what it showed, over an edit.
 - **Two things are refused before the upgrade and before the DNS:** a file to create that is there by then, and two paths to change that are one file.
-- **An encrypted file that was edited meanwhile is kept, and stops the sync,** because a secret typed there can't be made again. That check is the one every command has when it writes secrets, so it can come after the DNS was changed.
-- **Other commands refuse** a file that changed since they read it.
+- **That holds for encrypted files too.** Only the ingest's list of users is read again just before it is written, so that two commands that add a user at once both keep their line.
+- **Other commands refuse** a file that changed since they read it, `cluster sync --files-only` among them.
 - **Rejected:** a check of every file before each step. Sync does not guard against a full disk of the workstation either.
 
 ## The plan of `cluster upgrade`

@@ -53,6 +53,11 @@
 - **Decided (the maintainer, 2026-12-31):** `host configure` runs from any sync that needs it. A change to another cluster's proxy means that proxy was out of date.
 - **Rejected:** a guard that refuses it and names the other cluster.
 
+### Nothing checks that the project's files stay the same during a sync
+
+- **Decided (the maintainer, 2026-12-31):** the operator is told not to edit them, as with OpenTofu modules during a run ([how it is built](../../cluster-plans.md#the-files-of-a-sync)).
+- **Decided (the maintainer, 2027-01-01):** it holds for encrypted files too.
+
 ### OpenTofu's plan waits for a host that is not set up
 
 - **Proposed (the line lead, 2026-12-31):** the preview lists the VMs from the topology, and the plan is made after the hosts' step. It is applied without a second question when it does only what was listed.

@@ -212,18 +212,19 @@ func TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS(t *testing.T
 	}
 }
 
-func TestAnEncryptedFileEditedDuringTheSyncIsKeptAndStopsIt(t *testing.T) {
+func TestAnEncryptedFileToCreateThatAppearsIsRefusedBeforeTheDNS(t *testing.T) {
 	const tsig = "kubernetes/ci/configs/adi-bridge-tsig.sops.yaml"
-	p, _ := newDNSProject(t)
+	p, fake := newDNSProject(t)
 	dnstest.Capabilities(t, "fake", "zones")
 	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
 	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 	p.answer(t, "plan", "2")
+	held := zones(t, fake)
 	out, err := p.sync(t, interact.AsTerminal(&editing{func() { p.write(t, tsig, "typed by hand\n") }, strings.NewReader("y\n")}))
-	if err == nil || err.Error() != tsig+" changed while this ran, and is kept as it is now: run this again" {
+	if !errors.Is(err, project.ErrExists) || !strings.Contains(err.Error(), tsig) {
 		t.Errorf("got %v:\n%s", err, out)
 	}
-	if p.read(t, tsig) != "typed by hand\n" || slices.Contains(p.calls(t), "tofu:apply") {
+	if p.read(t, tsig) != "typed by hand\n" || !reflect.DeepEqual(zones(t, fake), held) || slices.Contains(p.calls(t), "tofu:apply") {
 		t.Errorf("it went on, ran %v:\n%s", p.calls(t), out)
 	}
 }

@@ -531,6 +531,35 @@ func TestAPasswordThatAppearedSinceThePlanIsKeptAndNothingIsWritten(t *testing.T
 	}
 }
 
+func TestOverwriteFillsAPasswordThatWasEditedSinceThePlan(t *testing.T) {
+	_, env := ingestProject(t)
+	seal(t, env, credentialOf("db"), credentialText("", ""))
+	p := forWriters(t, env)
+	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
+	if _, err := p.Overwrite(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	db := decrypted(t, env, credentialOf("db"))
+	if db["username"] != "db" || db["password"] == "" || db["password"] == "theirs" {
+		t.Error("db's password is not the one that was made")
+	}
+	if got := decrypted(t, env, ingestList)[".htpasswd"]; !strings.Contains(got, line("db", db["password"])) {
+		t.Error("the list does not have db's password")
+	}
+}
+
+func TestOverwriteRefusesASecretToCreateThatIsThere(t *testing.T) {
+	root, env := ingestProject(t)
+	p := forWriters(t, env)
+	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
+	if _, err := p.Overwrite(t.Context(), env); !errors.Is(err, project.ErrExists) || !strings.Contains(err.Error(), credentialOf("db")) {
+		t.Errorf("got %v", err)
+	}
+	if decrypted(t, env, credentialOf("db"))["password"] != "theirs" || exists(filepath.Join(root, ingestList)) {
+		t.Error("the run wrote something")
+	}
+}
+
 func TestPasswordsAreNotMadeWhileAnotherCommandMakesThem(t *testing.T) {
 	root, env := ingestProject(t)
 	p := forWriters(t, env)
