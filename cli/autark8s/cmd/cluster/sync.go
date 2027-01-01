@@ -411,11 +411,11 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 	signal.Notify(broken, syscall.SIGPIPE)
 	defer signal.Stop(broken)
 
-	u, err := newUpgrading(s.cmd, s.env, cluster, private)
+	u, err := newKubernetes(s.cmd, s.env, cluster, private)
 	if err != nil {
 		return err
 	}
-	version := u.run.Version
+	version := cluster.KubernetesVersion
 	first, then, question := "", "", fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, version)
 	// none ends what is said of a run that stops, where the plan has changes to leave.
 	none := ""
@@ -423,17 +423,17 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 		first, then, none = " first", ", and then make this plan's changes", ", and none of the plan's changes are made"
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, version)
 	}
-	u.kept = "no version changed" + none
-	u.failedDry = skew.HeldFix()
+	u.Kept = "no version changed" + none
+	u.FailedDry = skew.HeldFix()
 	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
 	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", s.cluster, s.cluster)
-	u.again = "Run " + wayOn
+	u.Again = "Run " + wayOn
 	if changes {
-		u.again = "none of the plan's changes are made. " + u.again
+		u.Again = "none of the plan's changes are made. " + u.Again
 	}
 
 	fmt.Fprintf(out, "would upgrade %s from Kubernetes %s to %s%s, one component and one node at a time%s\n", s.cluster, skew.From(), skew.File, first, then)
-	found, err := u.preview(ctx)
+	found, err := u.Preview(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.nameUnfiled(found)
@@ -447,10 +447,10 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 	if err := s.files.Check(); err != nil {
 		return err
 	}
-	if err := u.apply(ctx); err != nil {
+	if err := u.Run(ctx); err != nil {
 		return err
 	}
-	behind := u.verify(ctx)
+	behind := u.Verify(ctx)
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("%w: %s is upgraded to Kubernetes %s%s", ctx.Err(), s.cluster, version, none)

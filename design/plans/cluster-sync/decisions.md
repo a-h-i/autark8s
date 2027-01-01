@@ -82,11 +82,6 @@
 - **Proposed (the line lead, 2026-12-31):** the push comes after the machines. The commit has only the files the sync read or wrote for the cluster.
 - **Rejected:** holding Flux until the operator has pushed, which takes a second sync.
 
-### `cluster upgrade` stays, on the same parts
-
-- **Decided (the maintainer, 2026-12-31):** it is a command that runs the Kubernetes strategy, with a subset of the gatherers and the same builder.
-- **It does not ask whether an upgrade is due.** After a stop nothing is due by the machine configs, and this command is the way on because it visits every node anyway.
-
 ### The core and the new dry run come before Talos
 
 - **Decided (the maintainer, 2026-12-31):** iterations 1 to 3 come before the Talos command.
