@@ -25,13 +25,13 @@ HELP = {
     SUCCESS: "When the last look that succeeded ended, 0 when none has.",
 }
 # A repository's own skip_if_unavailable beats an option without `*.`.
-# Grafana's repository wants its key accepted on a fresh cache, and holds only Alloy, which moves with a release.
+# autark8s's and Grafana's want their keys accepted on a fresh cache, and publish no security notices.
 UPDATES = [
     "dnf",
     "--quiet",
     "--refresh",
     "--setopt=*.skip_if_unavailable=False",
-    "--disablerepo=grafana",
+    "--disablerepo=autark8s,grafana",
     "updateinfo",
     "list",
     "--security",

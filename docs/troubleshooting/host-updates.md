@@ -30,6 +30,7 @@ systemctl list-timers autark8s-host-updates.timer
 
 The journal names the look that failed and what `dnf` said.
 
-- **A package mirror can't be reached.** Every enabled repository has to answer, one of your own too. Check the name and the address with `curl -I` from the host.
+- **A package mirror can't be reached.** Every enabled repository has to answer, one of your own too, except `autark8s` and `grafana`, which the look leaves out. Check the name and the address with `curl -I` from the host.
 - **A repository is broken,** such as one you added whose address moved. `dnf repolist` and `dnf makecache` show it.
+- **A repository's key was never accepted:** `Signing key not found`, for one you added with `repo_gpgcheck`. Run `dnf makecache` on the host: it shows the key's fingerprint and asks. Answer yes once you have compared it with the one the repository's owner publishes. `dnf clean all` forgets the keys, so it asks again after that.
 - **`No such command: needs-restarting`:** the package `python3-dnf-plugins-core` is missing. `autark8s host configure` installs it.

@@ -81,7 +81,8 @@ The host playbook installs all of it, in this order (`ansible/ansible_collection
 
 `autark8s-host-updates.timer` runs one program a day, and after a start. It installs and restarts nothing. It writes three figures to `/var/lib/autark8s-host-updates/`, which Alloy's textfile collector reads, and the [hosts' alerts](observability/alerting.md) fire on them.
 
-- **Security updates:** the packages that `dnf updateinfo list --security --available` names and `rpm` doesn't have yet, from repository metadata fetched anew. `dnf` also names a kernel that is installed and not yet running, which is the reboot's to report.
+- **Security updates:** the packages that `dnf updateinfo list --security --available` names and `rpm` doesn't have yet, from repository metadata fetched anew. Every enabled repository has to answer, whatever its own `skip_if_unavailable` says. `dnf` also names a kernel that is installed and not yet running, which is the reboot's to report.
+- **Two repositories are left out,** `autark8s` and `grafana`: each wants its key accepted on an empty cache, which a timer can't, and neither publishes security notices. This has to change if autark8s's repository ever publishes them.
 - **A reboot:** a process that runs code from a file under `/usr` that is replaced or gone, read from `/proc/<pid>/maps`; or `dnf needs-restarting -r`, for the kernel, firmware and microcode.
   - `dnf needs-restarting` alone isn't enough: without `-r` it skips a library whose file name carries the version, such as OpenSSL's, because no installed package owns the old path.
 - **A look that fails writes no zero** and keeps the time of the last good one, which is how a check that stopped working differs from a host with nothing due. The program ends well all the same, so that a mirror that was down once is not a failed unit.
