@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="cluster snapshot verify and decrypt take a snapshot of cluster snapshot take, and those of talos-backup, from Talos in containers"
+#MISE description="cluster snapshot verify, decrypt and restore take the snapshots of talos-backup, on Talos in containers"
 #MISE depends=["ansible-deps", "build:cli"]
 #MISE sources=[
 #MISE   "scripts/traced",
@@ -26,8 +26,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# A Talos control plane, the hosts' API proxy, an S3 server and talos-backup in rootless podman, and the built CLI on a
-# copy of fixture-projects/small. The node pulls its images from the network.
+# A Talos control plane, a worker, the hosts' API proxy, an S3 server and talos-backup in rootless podman, and the built
+# CLI on a copy of fixture-projects/small. The nodes pull their images from the network.
 
 load ../../../tests/scripts/test_host
 load ../../../tests/scripts/talos_containers
@@ -42,11 +42,18 @@ setup() { new_project snapshot; }
 teardown() {
   [ -z "$runtime" ] || rm -rf -- "$runtime"
   [ -n "$name" ] || return 0
-  podman rm -f -i -v -t 0 "$name"-{proxy,small-cp-1,s3,backup} >/dev/null 2>&1 || true
+  podman rm -f -i -v -t 0 "$name"-{proxy,small-cp-1,small-worker-1,s3,backup} >/dev/null 2>&1 || true
+  podman volume rm -f "$name-images" >/dev/null 2>&1 || true
   podman network rm -f "$name" >/dev/null 2>&1 || true
 }
 
-# start_cluster: one control plane with its API up, and a Secret in it.
+# start_control_plane: one made again pulls no image twice, and has nothing else of the one before it.
+start_control_plane() {
+  start_node small-cp-1 10 "$runtime/configs/controlplane.yaml" --network-alias "$api" --memory 2g \
+    -v "$name-images:/var/lib/containerd"
+}
+
+# start_cluster: one control plane with its API up, a Secret in it, and a worker that joins meanwhile.
 start_cluster() {
   local version
   version=$(yq -er .kubernetes_version "$project/topology/clusters/small.yaml") || return
@@ -54,7 +61,8 @@ start_cluster() {
   yq -i 'del(.node_pools.controlplane.nodes.small-cp-2, .node_pools.controlplane.nodes.small-cp-3)' \
     "$project/topology/clusters/small.yaml" || return
   machine_configs "$version" || return
-  start_node small-cp-1 10 "$runtime/configs/controlplane.yaml" --network-alias "$api" --memory 2g || return
+  start_control_plane || return
+  start_node small-worker-1 11 "$runtime/configs/worker.yaml" --memory 1536m || return
   start_proxy || return
   talosconfig=$(there autark8s cluster talosconfig small) || return
   eventually 120 talos -n "$net.10" bootstrap || return
@@ -92,8 +100,59 @@ verifies() {
   [ "${lines[-1]}" = "taken: ${taken%.snap.zst.age}, by the file's name" ]
 }
 
-@test "verify accepts our own snapshot, and verify and decrypt take talos-backup's for either kind of age key" {
-  local file post_quantum key files
+# opens_backup <true|false>: verify and decrypt take what talos-backup uploads for a new age key, post-quantum or classic.
+# The object is then $backup.
+opens_backup() {
+  local key=$runtime/$1.key files
+  age-keygen "-pq=$1" -o "$key"
+  cat "$key" >>"$SOPS_AGE_KEY_FILE"
+  talos_backup "pq-$1" "$(age-keygen -y "$key")"
+  files=("$BATS_TEST_TMPDIR/pq-$1"/*)
+  [ "${#files[@]}" -eq 1 ]
+  backup=${files[0]}
+  verifies "$backup"
+  run there autark8s cluster snapshot decrypt "$backup"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "${backup%.zst.age}" ]
+  [ -s "$output" ]
+}
+
+# write_more: 3000 ConfigMaps, by ten clients at once since each may send only 300 requests before it is slowed down. Then a
+# change to every pod, the worker's too, since its kubelet learns etcd's revision only from those.
+write_more() {
+  local first pids=() pid
+  for first in {1..2701..300}; do
+    # shellcheck disable=SC2046
+    printf '{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "after-%s"}}\n' $(seq "$first" $((first + 299))) \
+      | kube create -f - >/dev/null &
+    pids+=($!)
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid" || return
+  done
+  kube -n kube-system annotate pods --all after=true
+}
+
+worker_ready() { kube wait --for=condition=Ready node/small-worker-1 --timeout=5s; }
+
+# waits_for_bootstrap: small-cp-1 is up, and its etcd has no data.
+waits_for_bootstrap() {
+  [ "$(talos -n "$net.10" get machinestatus -o jsonpath='{.spec.stage}')" = running ] \
+    && [ "$(talos -n "$net.10" get etcdmembershipstatus -o jsonpath='{.spec.phase}')" = joining ]
+}
+
+probe_secret() { kube get secret probe -o jsonpath='{.data.a}'; }
+
+new_pod_ran() {
+  local now
+  now=$(kube get pod new -o jsonpath='{.spec.nodeName} {.status.phase}') || return
+  echo "the new pod: $now"
+  [ "$now" = "small-worker-1 Succeeded" ]
+}
+
+@test "verify accepts our own snapshot and talos-backup's for either kind of age key, and restore brings a lost control plane back from one" {
+  local file backup before
   podman image exists "$proxy_image" || podman pull -q "$proxy_image"
   talos_image
   start_cluster
@@ -102,19 +161,33 @@ verifies() {
   file=$(there autark8s cluster snapshot take small)
   verifies "$file"
 
+  eventually 180 worker_ready
   cp "$(there autark8s cluster talosconfig small --role os:etcd:backup)" "$runtime/backup"
-  for post_quantum in true false; do
-    key=$runtime/$post_quantum.key
-    age-keygen "-pq=$post_quantum" -o "$key"
-    cat "$key" >>"$SOPS_AGE_KEY_FILE"
-    talos_backup "pq-$post_quantum" "$(age-keygen -y "$key")"
-    files=("$BATS_TEST_TMPDIR/pq-$post_quantum"/*)
-    [ "${#files[@]}" -eq 1 ]
-    verifies "${files[0]}"
-    run there autark8s cluster snapshot decrypt "${files[0]}"
-    echo "$output"
-    [ "$status" -eq 0 ]
-    [ "$output" = "${files[0]%.zst.age}" ]
-    [ -s "$output" ]
-  done
+  # The admin's again: both roles have one file.
+  talosconfig=$(there autark8s cluster talosconfig small)
+  opens_backup true
+  before=$backup
+  write_more &
+  opens_backup false
+  wait "$!"
+
+  podman rm -f -v -t 0 "$name-small-cp-1"
+  start_control_plane
+  eventually 120 waits_for_bootstrap
+  run there autark8s cluster snapshot restore small "$before" --apply
+  echo "$output"
+  [ "$status" -eq 0 ]
+
+  run there autark8s cluster snapshot restore small "$before" --apply
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ $output == *"nothing was restored: small-cp-1 has an etcd already, which runs or has data."* ]]
+
+  eventually 300 probe_secret
+  [ "$(probe_secret)" = Yg== ]
+  # The worker has this image already.
+  kube run new --restart=Never --image="$(kube -n kube-system get daemonset kube-proxy -o jsonpath='{.spec.template.spec.containers[0].image}')" \
+    --command -- kube-proxy --version
+  eventually 120 new_pod_ran
+  [ "$(kube get configmaps -o name)" = configmap/kube-root-ca.crt ]
 }
