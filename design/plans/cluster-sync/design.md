@@ -221,8 +221,7 @@ sequenceDiagram
 The API's record names hosts, and the HAProxy on each host answers. A record without its proxy leads nowhere, so both are in the plan.
 
 - **A host whose proxy is set up serves the API before its own control plane runs:** it passes connections to the other hosts. So the record can change as soon as the proxies are ready.
-- **First a guard:** a dry run of the host's setup says whether something is missing. The steps that need the host are then held, and the way on is `autark8s host configure <host>`.
-- **Then a step,** which is the whole `host configure`. It does what the topology entails, so a sync has no smaller version of it.
+- **It is a step,** which is the whole `host configure`. It does what the topology entails, so a sync has no smaller version of it.
 - **Each host is set up once, and the strategy says when:** before the DNS and the machines where a host gets a control plane or a node, after them where it loses its last control plane. Set up too early, that host would lose its proxy while the API's record still names it.
 - **The sync shows each host's dry run, its storage plan first.** Making the drives match can erase them, so the short dry run always names what would be erased, resized or created.
 - **It acts for every cluster of the host.** Where another cluster's proxy or bridge changes too, it was behind the topology, and is now in line. The dry run shows it.
@@ -359,7 +358,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 0. **A sketch that is thrown away:** done. What it showed is in this page.
 1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
 2. **The new dry run:** built: [the list](../../cluster-plans.md#the-list) and [the trace](../../cluster-plans.md#the-trace).
-3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
+3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.

@@ -45,7 +45,7 @@
 
 - **Decided (the maintainer, 2026-12-31):** the API's record is worth nothing without the hosts' HAProxy, so a sync has to take the hosts into account.
 - **Decided (the maintainer, 2026-12-31):** a sync always runs the full `host configure`, which does what the topology entails.
-- **Proposed (the line lead, 2026-12-31):** a guard that names `host configure` comes first, and the step in a later iteration.
+- **Decided (the maintainer, 2027-01-01):** no guard on the hosts before the step exists. It would only live until the step, no release would have it, and it would miss a host without libvirt, where OpenTofu's plan fails first.
 - **Rejected:** a play with only the bridge, the firewall and the proxy. It is a second way to set up a host, which can drift from the first.
 
 ### A sync of one cluster may change another's proxy
