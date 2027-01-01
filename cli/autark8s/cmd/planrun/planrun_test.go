@@ -70,17 +70,6 @@ func TestACommandNamesItsSubjectAndClosesWithItsOwnLinesInOrder(t *testing.T) {
 	}
 }
 
-func TestAPlanWithoutAStepAsksNothing(t *testing.T) {
-	t.Parallel()
-	cmd, out, _ := command(t)
-	if err := (Run{Plan: plan(t), Subject: "ci", Nothing: "nothing changed", Question: "make them?"}).Do(cmd); err != nil {
-		t.Fatal(err)
-	}
-	if want := "nothing changed\n"; out.String() != want {
-		t.Errorf("got %q, want %q", out, want)
-	}
-}
-
 // noTraceWanted fails the test when a run is recorded.
 type noTraceWanted struct{ t *testing.T }
 
@@ -95,12 +84,12 @@ func TestAPlanThatOnlySaysSomethingShowsItAndAsksNothing(t *testing.T) {
 		Plan: plan(t, syncplan.Step{Messages: []syncplan.Message{
 			{Text: "ci sends traces already"}, {Text: "no node answers", Stderr: true}, {Text: "these stay:", Lines: []string{"  logs"}},
 		}}),
-		Subject: "ci", Question: "make these changes to ci?", Trace: noTraceWanted{t},
+		Subject: "ci", Nothing: "nothing changed", Question: "make these changes to ci?", Trace: noTraceWanted{t},
 	}.Do(cmd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "ci sends traces already\nthese stay:\n  logs\n"; out.String() != want {
+	if want := "ci sends traces already\nthese stay:\n  logs\nnothing changed\n"; out.String() != want {
 		t.Errorf("standard output %q, want %q", out, want)
 	}
 	if want := "no node answers\n"; errOut.String() != want {
