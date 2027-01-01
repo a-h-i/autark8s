@@ -54,7 +54,7 @@ type Change struct {
 	Path   string
 	Action Action
 
-	// secret says the change is to a TSIG file, a credential, a host's passphrase or the ingest's list, which sops writes.
+	// secret says the change is to a TSIG file, a credential, a host's passphrase, the ingest's list or the Slack file, which sops writes.
 	secret bool
 }
 
@@ -99,6 +99,8 @@ type Plan struct {
 	tried listState
 	// passphrases are those of hosts that the plan makes.
 	passphrases []project.Passphrase
+	// slack is the change of the tenants' places in the Slack file.
+	slack slackEdit
 	// clusters are all clusters of the project, as they will be; without them, each one's file is read when it is asked for.
 	clusters []topology.Cluster
 	// sends is the cluster, when it sends to the project's own ingest with a password.
@@ -639,7 +641,7 @@ func (p Plan) writeSecrets(ctx context.Context, env tool.Env, overwrite bool) ([
 	ofPasswords := func(ctx context.Context, env tool.Env) ([]secrets.Staged, error) {
 		return p.passwords.stage(ctx, env, overwrite)
 	}
-	for _, stage := range append(stages, ofPasswords) {
+	for _, stage := range append(stages, ofPasswords, p.slack.stage) {
 		more, err := stage(ctx, env)
 		staged = append(staged, more...)
 		if err != nil {

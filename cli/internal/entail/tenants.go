@@ -54,8 +54,8 @@ var (
 type Tenants struct {
 	// Ingest is the ingest's cluster.
 	Ingest string
-	// Known are the tenants, while there is no Slack file.
-	Known []string
+	// Nowhere are the tenants without a config of their own, while there is no Slack file: their alerts are sent nowhere.
+	Nowhere []string
 	// Slack is the file of the Slack webhooks, relative to the project's root.
 	Slack string
 	// Leaving are the tenants the plan takes out of the derived folder.
@@ -278,7 +278,7 @@ func SlackKeys(root, cluster string) (map[string]bool, error) {
 func (p *Plan) noteSlack(tenants TenantSet, keys map[string]bool) {
 	p.Tenants.Ingest = p.ingest.Cluster
 	if keys == nil {
-		p.Tenants.Known = tenants.All
+		p.Tenants.Nowhere = slices.DeleteFunc(slices.Clone(tenants.All), func(t string) bool { return slices.Contains(tenants.Own, t) })
 	}
 	p.Tenants.Slack = path.Join(LGTMFolder(p.ingest.Cluster), SlackFile)
 	for key, filled := range keys {

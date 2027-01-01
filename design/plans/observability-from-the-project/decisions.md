@@ -1,6 +1,6 @@
 # Decisions
 
-The decisions behind [a cluster's Alloy](../../observability/observability.md#what-decides-a-clusters-alloy) and [a host's](../../observability/observability.md#7-what-runs-on-a-host) are in the observability design, and so are those behind [the writers' passwords](../../observability/observability.md#who-makes-a-password).
+The decisions behind [a cluster's Alloy](../../observability/observability.md#what-decides-a-clusters-alloy) and [a host's](../../observability/observability.md#7-what-runs-on-a-host) are in the observability design, and so are those behind [the writers' passwords](../../observability/observability.md#who-makes-a-password) and [the ingest's tenants, with Slack](../../observability/observability.md#the-ingests-tenants).
 
 ### Breaking changes in v0.3
 
@@ -16,14 +16,6 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Decided (maintainer, 2026-12-27):** it goes with the line, and the release note says so. Comments on lines that stay are kept.
 - **Why:** the comment describes a line that is no longer in the file.
 - **Rejected:** printing the dropped comments; moving them above the neighbouring entry, which would label a line they did not describe.
-
-## The ingest's tenants
-
-### A destination is optional, and Slack is the first
-
-- **Decided (maintainer, 2026-12-29):** a tenant's config is [built from its destinations](../../observability/observability.md#the-ingests-tenants). `autark8s observability slack add <tenant>` writes the key with an empty value, and comes as an iteration of its own.
-- **Why:** a webhook is a secret from outside that no command can make, and not every tenant wants one.
-- **Rejected:** a setting in `autark8s.yaml` for Slack: a second place to keep in step with the secret.
 
 ## How writers sign in
 
