@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/freed-space [--keep] [shrink] [system] [mirror] [encrypted-mirror]
+#
+# Shows what can still be read on the space that `host configure` gives up, on a throwaway VM with the storage and
+# libvirt roles alone. It measures and judges nothing: it ends well when every step ran, whatever was readable. Each
+# volume is filled with a word of its own, and `<n> MiB of <word>` is what a raw read of a device finds of it.
+# Without a case it runs all four:
+#   shrink            an unencrypted and an encrypted group get smaller under a volume in use; the first also by a run that
+#                     is killed after the move; then a new volume in the group grown back, and in a new group on the space
+#   system            a new group with a size takes its space from an unencrypted group that has the rest of the system drive
+#   mirror            what the plan says of a mirror to remove that lost a member in each of four ways; the removal
+#                     with a failed member still listed, the drives after it, and a new volume on the dropped one; the
+#                     same removal while a member is being rebuilt
+#   encrypted-mirror  the removal of an encrypted group on such a mirror, and whether the dropped member still opens
+# --keep leaves the VM running. The logs stay in .cache/host-vm/run/freed.<id>/ (or under $HOST_VM_CACHE).
+# Needs what tests/host-vm/run needs.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+source "$here/vm.sh"
+source "$here/tree.sh"
+source "$here/repo.sh"
+
+keep=false cases=()
+for word in "$@"; do
+  case $word in
+    --keep) keep=true ;;
+    shrink | system | mirror | encrypted-mirror) cases+=("$word") ;;
+    *) vm_die "usage: tests/host-vm/freed-space [--keep] [shrink] [system] [mirror] [encrypted-mirror]" ;;
+  esac
+done
+((${#cases[@]})) || cases=(shrink system mirror encrypted-mirror)
+
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
+mkdir -p "$cache/run"
+HOST_VM_STATE=$(mktemp -d "$cache/run/freed.XXXXXX")
+export HOST_VM_STATE
+tree=$HOST_VM_STATE/tree-head
+passed=false
+
+finish() {
+  if $keep && [[ -s $HOST_VM_STATE/qemu.pid ]]; then
+    echo "host-vm: ssh $(vm_ssh_options | tr '\n' ' ')-o StrictHostKeyChecking=yes root@127.0.0.1" >&2
+    echo "host-vm: stop it with: kill $(<"$HOST_VM_STATE/qemu.pid")" >&2
+    return
+  fi
+  vm_stop
+  vm_keep_logs "$passed"
+}
+trap finish EXIT
+
+# Each drive's device has an id, by which unplug and plug find it.
+vm_add_drive() {
+  vm_drives+=(-drive "file=$2,if=none,id=$1,format=qcow2,discard=unmap" -device "nvme,bus=port-$1,drive=$1,serial=$3,id=dev-$1")
+}
+
+monitor() {
+  python3 -I -c '
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(1)
+s.sendall((sys.argv[2] + "\n").encode()); time.sleep(1); print(s.recv(65536).decode(errors="replace"))' \
+    "$HOST_VM_STATE/monitor" "$1" >>"$HOST_VM_STATE/monitor.log"
+}
+
+by_id() {
+  echo "/dev/disk/by-id/$(vm_drive_id "VMDATA000$1")"
+}
+
+# in_host_file <yq expression>: changes the host file; D1 to D6 are the data drives' ids.
+in_host_file() {
+  local n
+  for n in 1 2 3 4 5 6; do
+    export "D$n=$(vm_drive_id "VMDATA000$n")"
+  done
+  mise -C "$HOST_VM_TOOLS" exec -- yq -i "$1" "$tree/topology/hosts/$HOST_VM_NAME.yaml"
+}
+
+# show_plan <log>: the plan that the run in that log showed.
+show_plan() {
+  awk '/^TASK \[.*Show the plan\]/ { on = 1; next } /^TASK / { on = 0 } on && NF' "$1" | sed 's/^/    /' >&2
+}
+
+dry() {
+  vm_say "DRY RUN: $1"
+  tree_play "$tree" host "$HOST_VM_STATE/$2.log" && vm_say "the dry run passes" || vm_say "the dry run fails"
+  show_plan "$HOST_VM_STATE/$2.log"
+}
+
+apply() {
+  local started=$SECONDS
+  vm_say "RUN: $1"
+  tree_play "$tree" host "$HOST_VM_STATE/$2.log" --apply || {
+    tail -n 40 "$HOST_VM_STATE/$2.log" >&2
+    vm_die "$1: failed"
+  }
+  show_plan "$HOST_VM_STATE/$2.log"
+  vm_say "done in $((SECONDS - started)) seconds"
+}
+
+# apply_until <what> <log> <task>: a run that ends, as when it is killed, after the first task whose name starts so.
+apply_until() {
+  vm_say "RUN, killed after '$3': $1"
+  printf '[defaults]\ncallback_plugins = %s\ncallbacks_enabled = stop_after\n' "$here/callbacks" >"$tree/ansible/ansible.cfg"
+  echo "$3" >"$tree/ansible/stop-after"
+  ! tree_play "$tree" host "$HOST_VM_STATE/$2.log" --apply || vm_die "$1: the run went through"
+  [[ ! -e $tree/ansible/stop-after ]] || vm_die "$1: the run failed before it was stopped"
+  rm "$tree/ansible/ansible.cfg"
+}
+
+# volume <group> <name> <MiB> <word> [lvcreate args...]: a volume full of that word.
+volume() {
+  vm_ssh "set -euo pipefail
+    lvcreate --yes --quiet --quiet -L ${3}m -n $2 $1 ${*:5}" >&2 || vm_die "can't make $1/$2"
+  fill "/dev/$1/$2" "$3" "$4"
+}
+
+fill() {
+  vm_ssh "set -euo pipefail
+    { yes $3 || true; } | dd of=$1 bs=1M count=$2 iflag=fullblock oflag=direct conv=fsync status=none" || vm_die "can't fill $1"
+}
+
+# found <what> <device> <word> [MiB to skip]: says how much of the word a raw read of the device finds.
+found() {
+  local lines
+  lines=$(vm_ssh "set -euo pipefail
+    dd if=$2 bs=1M skip=${4:-0} iflag=direct status=none | tr -s '\\0' '\\n' | { grep -aoxF $3 || true; } | wc -l") || vm_die "can't read $2"
+  vm_say "FOUND: $((lines * (${#3} + 1) / 1048576)) MiB of $3 ($lines lines) on $1"
+}
+
+sum() {
+  vm_ssh "sha256sum </dev/$1"
+}
+
+# new_vm_volume <group>: a volume over all that is free in the group, made by libvirt in the group's pool as OpenTofu asks it to.
+new_vm_volume() {
+  vm_ssh "set -euo pipefail
+    virsh pool-list --name | grep -xF $1 >&2 || virsh pool-start $1
+    virsh pool-refresh $1
+    virsh vol-create-as $1 later \$(vgs --noheadings --units b --nosuffix -o vg_free $1 | xargs)
+    lvs --noheadings -o lv_name,lv_size,seg_pe_ranges $1" >&2 || vm_die "can't make a volume in the pool $1"
+}
+
+members() {
+  vm_say "the array as md and mdadm see it: $1"
+  vm_ssh "md=\$(readlink -e /dev/md/$2) && grep -A1 \"^\${md##*/} \" /proc/mdstat; echo degraded: \$(cat /sys/block/\${md##*/}/md/degraded)
+    mdadm --detail \$md | sed -n '/Number/,\$p'; mdadm --examine --scan --verbose | grep -A1 '[:/]$2\b'" >&2 || true
+}
+
+# dropped <array> <drive's number>: puts the dropped drive back into the array as the troubleshooting page says.
+put_back() {
+  vm_ssh "mdadm /dev/md/$1 --re-add $(by_id "$2"); mdadm --wait /dev/md/$1; udevadm settle; cat /sys/block/\$(basename \$(readlink -e /dev/md/$1))/md/degraded" >&2 || true
+}
+
+case_shrink() {
+  local before pv
+  in_host_file '.storage.volume_groups.plain = {"on": strenv(D1), "encrypted": false, "size_gib": 3}
+    | .storage.volume_groups.data = {"on": strenv(D2), "encrypted": true, "size_gib": 3}'
+  apply "two groups of 3 GiB" shrink-setup
+  volume plain kept 512 PLAIN-IN-USE "$(by_id 1)-part1:500-627"
+  pv=$(vm_ssh "pvs --noheadings -o pv_name -S vg_name=data | xargs")
+  volume data kept 512 SECRET-IN-USE "$pv:500-627"
+  before="$(sum plain/kept) $(sum data/kept)"
+  found "the unencrypted drive, past 1100 MiB, before (control)" "$(by_id 1)" PLAIN-IN-USE 1100
+  found "the encrypted group's volume (control)" /dev/data/kept SECRET-IN-USE
+  found "the encrypted drive, before" "$(by_id 2)" SECRET-IN-USE
+  in_host_file '.storage.volume_groups.plain.size_gib = 1 | .storage.volume_groups.data.size_gib = 1'
+  dry "both to 1 GiB" shrink-dry
+  apply_until "both to 1 GiB" shrink-cut "Move extents off the end of the physical volume of plain"
+  dry "the same again, after the cut" shrink-after-cut
+  apply "the same again, after the cut" shrink
+  [[ "$(sum plain/kept) $(sum data/kept)" == "$before" ]] || vm_die "a volume that stays lost its data"
+  vm_say "both volumes that stay have their data"
+  found "the unencrypted drive, past 1100 MiB, after" "$(by_id 1)" PLAIN-IN-USE 1100
+  found "the encrypted drive, after" "$(by_id 2)" SECRET-IN-USE
+  vm_say "the encrypted drive's freed space is $(vm_ssh "dd if=$(by_id 2) bs=1M skip=2000 count=512 iflag=direct status=none | tr -d '\\0' | wc -c") bytes other than zero of 512 MiB"
+  in_host_file '.storage.volume_groups.plain.size_gib = 3'
+  apply "the unencrypted group back to 3 GiB" shrink-back
+  new_vm_volume plain
+  found "a new VM's volume in the group that grew back" /dev/plain/later PLAIN-IN-USE
+  vm_ssh "lvremove --yes plain/later" >&2
+  in_host_file '.storage.volume_groups.plain.size_gib = 1 | .storage.volume_groups.other = {"on": strenv(D1), "encrypted": false, "size_gib": 2}'
+  apply "the group to 1 GiB again, and a new group on what it gives up" shrink-other
+  new_vm_volume other
+  found "a new VM's volume in another group on the freed space" /dev/other/later PLAIN-IN-USE
+}
+
+case_system() {
+  in_host_file '.storage.volume_groups.vms.encrypted = false'
+  apply "the group with the rest of the system drive, unencrypted" system-setup
+  vm_ssh "pvs -o pv_name,vg_name,pv_pe_count" >&2
+  local pv last
+  read -r pv last < <(vm_ssh "pvs --noheadings -o pv_name,pv_pe_count -S vg_name=vms")
+  volume vms kept 512 SYSTEM-IN-USE "$pv:$((last - 128))-$((last - 1))"
+  in_host_file '.storage.volume_groups.added = {"on": .storage.system.on, "encrypted": false, "size_gib": 2}'
+  dry "a new group of 2 GiB on the system drive" system-dry
+  apply "a new group of 2 GiB on the system drive" system
+  new_vm_volume added
+  found "a new VM's volume in the added group" /dev/added/later SYSTEM-IN-USE
+}
+
+case_mirror() {
+  local kept
+  in_host_file '.storage.arrays.pair = {"raid": 1, "drives": [strenv(D3), strenv(D4)]} | .storage.volume_groups.old = {"on": "pair", "encrypted": false}'
+  apply "an unencrypted group on a mirror" mirror-setup
+  vm_ssh "sysctl -q dev.raid.speed_limit_max=9000000 dev.raid.speed_limit_min=9000000; mdadm --wait /dev/md/pair" || true
+  volume old disk 512 BEFORE-DROP
+  cp "$tree/topology/hosts/$HOST_VM_NAME.yaml" "$HOST_VM_STATE/with-mirror.yaml"
+  in_host_file 'del(.storage.arrays.pair) | del(.storage.volume_groups.old)'
+  dry "removing the whole mirror" mirror-whole
+
+  vm_say "WAY 1: the drive is pulled out, and put back"
+  monitor "device_del dev-data3"
+  sleep 15
+  members "pulled" pair
+  dry "removing it with a drive gone" mirror-pulled
+  monitor "drive_add 0 file=$HOST_VM_STATE/data3.qcow2,if=none,id=data3,format=qcow2,discard=unmap"
+  monitor "device_add nvme,bus=port-data3,drive=data3,serial=VMDATA0004,id=dev-data3"
+  sleep 15
+  members "put back" pair
+  dry "removing it with the drive back" mirror-replugged
+  put_back pair 4
+
+  vm_say "WAY 2: the member failed and was removed from the array"
+  vm_ssh "mdadm /dev/md/pair --fail $(by_id 4) --remove $(by_id 4)" >&2
+  members "failed and removed" pair
+  dry "removing it" mirror-removed
+  put_back pair 4
+
+  vm_say "WAY 3: the member failed, and the host rebooted"
+  vm_ssh "mdadm /dev/md/pair --fail $(by_id 4); vgchange --refresh old; dd if=/dev/old/disk of=/dev/old/disk bs=1M count=1 oflag=direct conv=notrunc,fsync status=none" >&2
+  vm_reboot "$tree"
+  members "failed, then a reboot" pair
+  dry "removing it" mirror-rebooted
+  put_back pair 4
+  vm_ssh "sysctl -q dev.raid.speed_limit_max=9000000 dev.raid.speed_limit_min=9000000"
+
+  vm_say "WAY 4: the member failed, and is still listed"
+  vm_ssh "mdadm /dev/md/pair --fail $(by_id 4)" >&2
+  fill /dev/old/disk 512 AFTER-DROP
+  members "failed" pair
+  for kept in 3 4; do
+    found "drive $kept, before" "$(by_id $kept)" BEFORE-DROP
+    found "drive $kept, before" "$(by_id $kept)" AFTER-DROP
+  done
+  dry "removing it" mirror-dry
+  apply "removing it" mirror
+  for kept in 3 4; do
+    found "drive $kept, after" "$(by_id $kept)" BEFORE-DROP
+    found "drive $kept, after" "$(by_id $kept)" AFTER-DROP
+  done
+  in_host_file '.storage.volume_groups.late = {"on": strenv(D4), "encrypted": false}'
+  apply "a new group on the drive that had dropped out" mirror-late
+  new_vm_volume late
+  found "a new VM's volume on the drive that had dropped out" /dev/late/later BEFORE-DROP
+
+  vm_say "WAY 5: the member is being rebuilt"
+  cp "$HOST_VM_STATE/with-mirror.yaml" "$tree/topology/hosts/$HOST_VM_NAME.yaml"
+  apply "the mirror again" rebuild-setup
+  vm_ssh "mdadm --wait /dev/md/pair" || true
+  volume old disk 512 IN-REBUILD "/dev/md/pair:5000-5127"
+  vm_ssh "sync; mdadm /dev/md/pair --fail $(by_id 4) --remove $(by_id 4) && mdadm --zero-superblock $(by_id 4)
+    sysctl -q dev.raid.speed_limit_min=1000 dev.raid.speed_limit_max=1000; mdadm /dev/md/pair --add $(by_id 4)" >&2
+  sleep 2
+  members "being rebuilt" pair
+  in_host_file 'del(.storage.arrays.pair) | del(.storage.volume_groups.old)'
+  found "the drive being rebuilt, before" "$(by_id 4)" IN-REBUILD
+  apply "removing it" rebuild
+  found "the drive that was being rebuilt, after" "$(by_id 4)" IN-REBUILD
+}
+
+case_encrypted-mirror() {
+  local offset
+  in_host_file '.storage.arrays.safe = {"raid": 1, "drives": [strenv(D5), strenv(D6)]} | .storage.volume_groups.secret = {"on": "safe", "encrypted": true}'
+  apply "an encrypted group on a mirror" encrypted-setup
+  vm_ssh "sysctl -q dev.raid.speed_limit_max=9000000 dev.raid.speed_limit_min=9000000; mdadm --wait /dev/md/safe" || true
+  volume secret disk 512 SECRET-ON-MIRROR
+  vm_ssh "cp /etc/luks/secret.key /root/old.key; mdadm --examine $(by_id 6) | grep -i offset; mdadm /dev/md/safe --fail $(by_id 6)" >&2
+  offset=$(vm_ssh "mdadm --examine $(by_id 6) | sed -n 's/ *Data Offset : \\([0-9]*\\) sectors/\\1/p'")
+  in_host_file 'del(.storage.arrays.safe) | del(.storage.volume_groups.secret)'
+  dry "removing it with a failed member" encrypted-dry
+  apply "removing it with a failed member" encrypted
+  for n in 5 6; do
+    vm_say "drive $n at the array's data offset, $((offset / 2048)) MiB, opened with the group's old keyfile:"
+    vm_ssh "loop=\$(losetup --find --show --read-only --offset $((offset * 512)) $(by_id $n))
+      cryptsetup open --readonly --key-file /root/old.key \$loop old$n && echo opened; cryptsetup luksDump \$loop | grep -A1 ^Keyslots" >&2 || vm_say "drive $n does not open"
+    ! vm_ssh "test -e /dev/mapper/old$n" || {
+      found "the opened drive $n" "/dev/mapper/old$n" SECRET-ON-MIRROR
+      vm_ssh "cryptsetup close old$n"
+    }
+    vm_ssh "losetup --detach-all"
+  done
+}
+
+image=$("$here/image")
+HOST_VM_DATA_GIB=40
+HOST_VM_DATA_SERIALS=(VMDATA0001 VMDATA0002 VMDATA0003 VMDATA0004 VMDATA0005 VMDATA0006)
+vm_say "starting the VM"
+vm_boot_image "$image" -monitor "unix:$HOST_VM_STATE/monitor,server=on,wait=off"
+make_tree head WORKTREE
+mise -C "$HOST_VM_TOOLS" exec -- yq -i '.[].gather_facts = false | .[].roles |= map(select(.role == "storage" or . == "libvirt"))' \
+  "$tree/ansible/ansible_collections/autark8s/host/playbooks/host.yml"
+for file in "$tree"/topology/clusters/*.yaml; do
+  mise -C "$HOST_VM_TOOLS" exec -- yq -i "(.node_pools[].nodes[] | select(.host == \"$HOST_VM_NAME\")).storage_pool = \"images\"" "$file"
+done
+in_host_file 'del(.storage.arrays) | del(.storage.volume_groups.data)
+  | .hardware.drives |= map(select(.id | test("VMSYS")))
+  | .hardware.drives += ([strenv(D1), strenv(D2), strenv(D3), strenv(D4), strenv(D5), strenv(D6)]
+    | map({"id": ., "capacity_gib": 40, "type": "nvme", "model": "QEMU NVMe Ctrl"}))'
+vm_unlock "$tree"
+vm_say "commit $(git -C "$root" rev-parse --short HEAD)"
+vm_ssh "uname -r; lvm version | head -1; mdadm --version; cryptsetup --version; virsh --version; rpm -q lvm2 mdadm cryptsetup" >&2
+for name in "${cases[@]}"; do
+  vm_say "===== $name"
+  "case_$name"
+done
+passed=true
+vm_say "every step ran"
