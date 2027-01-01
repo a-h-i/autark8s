@@ -1,6 +1,6 @@
 # `dns/`: a project's DNS
 
-Give your clusters names and certificates in your own zones: what to type, and what to look up. For the person who runs the project. How `autark8s cluster sync` makes the DNS is in [DNS](../../design/dns.md).
+Names and certificates for your clusters in your own zones, for the person who runs the project. How `autark8s cluster sync` makes the DNS is in [DNS](../../design/dns.md).
 
 | You want to                                   | Go to                                                                   |
 | --------------------------------------------- | ----------------------------------------------------------------------- |
@@ -11,20 +11,20 @@ Give your clusters names and certificates in your own zones: what to type, and w
 | See what is there                             | [See what is there](#see-what-is-there)                                 |
 | Stop using a zone or a writer                 | [Take a zone or a writer out](#take-a-zone-or-a-writer-out)             |
 
-In a terminal, each command that changes something asks for what is missing, shows what it would write, and asks before it writes. Without a terminal, give every value as a flag and add `--apply`. Without `--apply` it only shows.
+In a terminal, a `dns` or `cluster dns` command that changes something asks for what is missing, shows what it would write, and asks. Without one, give every value as a flag and add `--apply`, or it only shows.
 
 ## Give a cluster DNS
 
-The domain here is `infra.example.com`, the cluster `ci`, its app zone `apps.example.com`.
+Here: domain `infra.example.com`, cluster `ci`, app zone `apps.example.com`.
 
 1. **Add your provider and your domain:** `autark8s dns provider add main --driver route53` ([more](#the-drivers-and-their-credentials)).
-2. **Put your address** in `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`. No command sets the issuers.
-3. **Add the cluster:** `autark8s cluster add ci --host <host>`. Its API's name is `k8s.ci.infra.example.com` unless you give `--api-hostname`, which must be below `ci.infra.example.com`.
+2. **Put your address** in `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`.
+3. **Add the cluster,** with its host, worker and state backend: [Create a cluster](../runbooks/create-a-cluster.md), sections 1 and 2. Its `api_hostname` is below `ci.infra.example.com`. Skip this for a cluster that runs.
 4. **Give it its app zone and writer:** `autark8s cluster dns add ci apps.example.com` ([more](#an-app-zone-for-a-cluster)). A cluster with no app zone takes `autark8s cluster dns writer add ci main` instead.
-5. **Make the DNS:** `autark8s cluster sync ci` shows each change by zone and asks. Without a terminal, `--apply` makes them.
-6. **Commit and push.** Flux applies the files.
+5. **Make the DNS:** `autark8s cluster sync ci` shows each change and asks; without a terminal, `--apply` makes them. Approving also applies the OpenTofu plan.
+6. **Commit and push.** Flux applies the files. A new cluster then needs its [bootstrap](../runbooks/create-a-cluster.md#4-the-bootstrap).
 
-No command tries credentials at the provider: a wrong project credential shows in step 5, a wrong writer's in the logs of the cluster's `external-dns-<provider>`.
+Of these commands only `cluster sync` contacts the provider, for its preview too: a wrong project credential shows there, a wrong writer's in the logs of the cluster's `external-dns-<provider>`.
 
 ## The drivers and their credentials
 
@@ -54,7 +54,7 @@ Without a terminal, the credentials come on stdin as one JSON or YAML mapping of
 | Rotate credentials, change a setting | Run the command again with every setting: it replaces the provider whole. Then sync the clusters it names.                     |
 | Use a driver of your own             | Pin and install it as `autark8s-dns-<driver>`, then `--driver <driver> --image <repository>`.                                  |
 
-A credential that is a file, such as Google's `credentials_json`, is asked for by its path. In a mapping it is the file's text:
+A file credential, such as Google's `credentials_json`, is asked for by path. A mapping takes its text:
 
 ```sh
 jq -n --rawfile key key.json '{credentials_json: $key}' |
@@ -63,7 +63,7 @@ jq -n --rawfile key key.json '{credentials_json: $key}' |
 
 ## The cluster's writer
 
-A cluster writes its records and answers certificate challenges with an identity and a credential of its own. autark8s makes neither: make them at the provider ([which rights](#the-rights-of-a-production-writer)), then:
+A cluster writes records and answers certificate challenges as an identity of its own. Make it and its credential at the provider ([which rights](#the-rights-of-a-production-writer)), then:
 
 ```sh
 autark8s cluster dns writer add ci main
@@ -114,7 +114,7 @@ A cluster with no writer yet also takes `--writer` and `--credentials`. `--provi
 
 ## See what is there
 
-Each command reads the project's files, decrypts nothing and changes nothing.
+These read only the project's files.
 
 | Command                            | Shows                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------- |
@@ -132,8 +132,8 @@ Each command reads the project's files, decrypts nothing and changes nothing.
 | Take a zone out of the project     | `autark8s dns zone remove apps.example.com`       |
 
 - **No command deletes anything at a provider.** Each names what stays there: remove and revoke it yourself.
-- **After a cluster's change,** commit and push the files.
-- **The writer stays** after `cluster dns remove`, until `cluster dns writer remove`.
+- **After a cluster's change,** commit and push.
+- **A cluster's last zone at a provider,** once removed, leaves only the writer's credentials file: give `--writer` again to use the provider again.
 - **Removing a writer a cluster still uses** stops its external-dns and certificates for those zones. The command names them before it asks.
 
 ## A provider by hand
@@ -150,7 +150,7 @@ version_prefix = "adi/drivers/route53/v"
 matching_regex = "^autark8s-dns-route53-"
 ```
 
-Run `mise lock` and `mise install`. Then make the credentials file and fill it in with the `sops edit` command it prints:
+Run `mise lock` and `mise install`, then fill in this file with the `sops edit` command it prints:
 
 ```sh
 autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
@@ -158,13 +158,13 @@ autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
 
 ## The writer by hand
 
-For a driver that can't say which credentials it takes, make the file with the driver's names:
+For a driver that can't say which credentials it takes:
 
 ```sh
 autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml access_key_id secret_access_key
 ```
 
-Fill it in with the `sops edit` command it prints, state the identity in `dns.writers.main`, then run `autark8s cluster sync ci --apply`.
+Fill it in, state the identity in `dns.writers.main`, then run `autark8s cluster sync ci --apply`.
 
 ## `autark8s.yaml`
 
@@ -218,7 +218,7 @@ certificates:
   issuers: [letsencrypt-dns01] # from autark8s.yaml's certificates.issuers, or selfsigned
 ```
 
-A new cluster takes the project's issuers. An issuer added to the project later reaches a cluster only once its file lists it.
+An issuer added to the project later reaches a cluster only once its file lists it.
 
 ## What sync makes and leaves behind
 
@@ -252,14 +252,13 @@ A `dns.tf` in a cluster's OpenTofu root can't be used with `dns.infra.provider`:
 
 ## The cluster's records and certificates
 
-A cluster gets names and certificates once it has a writer file, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Until then sync names the command that makes it.
+A cluster gets names and certificates once it has `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`.
 
 ### What sync writes for the writer
 
 - **An external-dns for each provider with a writer file,** limited to the zones the cluster writes there, or to `<cluster>.<dns.infra.zone>` in a shared infra zone. It writes the Gateway's names.
 - **A `ClusterIssuer` for each issuer in the cluster's `certificates.issuers`,** in `configs/generated/clusterissuers.yaml`. `selfsigned` renders with no writer file; an ACME issuer waits for one.
 - **The ADI bridge,** when there is a writer file and an ACME issuer: it answers the DNS-01 challenges, with its TSIG key in `controllers/` and `configs/`. Adding a provider's key later needs your age key.
-- **Generated files** are not edited by hand.
 - **A provider the cluster stops writing to** loses its external-dns. Its records stay, marked `<cluster>-<provider>`, and so does its TSIG key: delete them at the provider, and the key with `sops edit`.
 
 Sync and `autark8s check` refuse these entries of a cluster's `kustomization.yaml` files:
@@ -289,7 +288,7 @@ Each name is written only into the zone it belongs to: with `apps.example.com` a
 
 ## `DNS_DOMAIN` and `ACME_EMAIL`
 
-You don't set these. Sync writes them and `CLUSTER_ISSUER` into `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and your own layer.
+Sync writes them and `CLUSTER_ISSUER` into `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and your own layer.
 
 - **`DNS_DOMAIN`,** from `dns.infra.zone`, builds `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`.
 - **`ACME_EMAIL`,** from `certificates.issuers.letsencrypt-dns01.acme.email` when set.
@@ -336,10 +335,10 @@ Driver: `azure`. Declares `zones` and `writer-grants`.
 
 Driver: `google`. Declares `zones`, `writer-grants` and `atomic-batch`.
 
-| Key                | In          | Meaning                                                         |
-| ------------------ | ----------- | --------------------------------------------------------------- |
-| `project_id`       | settings    | GCP project holding the zones                                   |
-| `credentials_json` | credentials | Service account key JSON, or `external_account` federation JSON |
+| Key                | In          | Meaning                                                                                              |
+| ------------------ | ----------- | ---------------------------------------------------------------------------------------------------- |
+| `project_id`       | settings    | GCP project holding the zones                                                                        |
+| `credentials_json` | credentials | Service account key JSON, or `external_account` federation JSON with a file as its credential source |
 
 - **Project's permissions:** `roles/dns.admin` on the project.
 - **Writer identity:** a service account's email.
@@ -361,12 +360,17 @@ Driver: `rfc2136`, for any server that takes TSIG-signed dynamic updates (BIND, 
 
 <!-- /tabs -->
 
-A credential that names a token file needs that file in the driver's container too, never under `/var/run/secrets/kubernetes.io/serviceaccount` ([credentials in a cluster](../../adi/README.md#its-drivers)). To write a driver, see [adi/README.md](../../adi/README.md).
+A credential that names a token file needs that file in the driver's container too, never under `/var/run/secrets/kubernetes.io/serviceaccount` ([credentials in a cluster](../../adi/README.md#its-drivers)).
 
 ## What the commands don't tell you
 
-- **A Route 53 IAM user holds about 7 zones.** Each grant is an inline policy, and IAM allows a user 2,048 characters of them. Sync refuses the grant that doesn't fit. A user that clusters share holds all their zones, so give each cluster its own.
-- **A Google zone that existed before sync** needs `roles/dns.reader` on the project for the writer. A writer finds only the zones the driver made; with that role it reads every zone of the project.
+- **A Route 53 IAM user holds about 7 zones.** Each grant is an inline policy, and IAM allows a user 2,048 characters of them. Sync refuses the grant that doesn't fit. Give each cluster its own user. For more zones, give the writer no identity and attach a managed policy at AWS:
+  - `route53:ListHostedZonesByName` on `*`;
+  - `route53:ListResourceRecordSets` and `route53:ChangeResourceRecordSets` on `arn:aws:route53:::hostedzone/<id>` of the cluster's infra zone and each app zone.
+
+  A writer that states an identity drops it with `cluster dns writer remove`, then `writer add` without `--writer`. Its old inline policies stay until you remove them.
+
+- **A Google zone that existed before sync** needs `roles/dns.reader` on the project for the writer. With it the writer reads every zone of the project.
 
 ## The rights of a production writer
 
