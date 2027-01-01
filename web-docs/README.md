@@ -54,13 +54,13 @@ exclude:
   - `pages`: what the section holds, in order.
 - A page is a path, or a `page:` entry with these keys:
   - `page`: the path of the Markdown file.
-  - `route`: the last part of its URL, one lowercase segment without `/`. The default is the file name without `.md`, in lower case.
+  - `route`: the last part of its URL, one lowercase segment without `/`. The default is the file name without `.md`, in lower case. A `README.md`, in any case, takes its section's or group's route instead, so one in a section or group without a folder needs a `route`.
   - `label`: its name in the sidebar. The default is its first `#` heading.
   - `was`: URLs it used to have, as full routes, with no `/` at either end. The site redirects them here. [A page keeps its URLs inside a minor line](#a-page-keeps-its-urls-inside-a-minor-line).
 - `glob`: adds every file the pattern matches, ordered by file name, at its own place in the list. It skips files listed before it or matched by `exclude`. A page listed after a glob that took its file is listed twice, which fails. `*` stays inside a folder. `**` crosses folders.
 - `group`: a named set of pages in the sidebar.
   - `route`: a URL folder inside its section. Optional.
-  - `index`: a page shown at the group's URL. Optional.
+  - `index`: a page shown at the group's URL. Optional. A group with an `index` must have a `route`.
   - `pages`: its pages, as in a section.
 - `exclude`: patterns for files that are deliberately not on the site. A `glob` never takes a file it matches. Same patterns as `glob`.
 
@@ -88,6 +88,7 @@ The next release's line is the line of the highest `docs/releases/vX.Y.Z.md`. Th
 - a Markdown file under `docs/` or `design/` is neither listed, nor matched by a `glob`, nor matched by `exclude`;
 - a page or an index listed in `nav.yaml` does not exist;
 - a file is listed twice, or two pages have the same route;
+- a `README.md` has no route;
 - a `was:` is the route of a live page or is on two pages;
 - a URL of the release it compares with is neither a route nor a `was:`;
 - the top-level `index` is not a listed page;

@@ -55,6 +55,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["group", "pages"],
+          "dependentRequired": { "index": ["route"] },
           "properties": {
             "group": { "$ref": "#/$defs/label" },
             "route": { "$ref": "#/$defs/segment" },

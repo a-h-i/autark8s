@@ -32,6 +32,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 # - nav.yaml matches web-docs/nav.schema.json.
 # - Entries resolve in file order: a glob adds the matches not listed before it,
 #   and a file listed twice fails. No two pages share a route.
+# - A page without a `route:` takes its file name, and a README its section's or group's route, as the site does. A
+#   README that gets no route that way fails.
 # - No `was:` is a live route, and none is on two pages.
 # - The base is the highest release docs/releases/vX.Y.Z.md names, in the line of the highest one, whose tag exists.
 #   Every URL of the base, route or `was:`, is still one of the two. Nothing is compared with no base, or with a
@@ -54,11 +56,22 @@ _web_docs_join() {
   if [[ -z $1 ]]; then printf '%s' "$2"; elif [[ -z $2 ]]; then printf '%s' "$1"; else printf '%s/%s' "$1" "$2"; fi
 }
 
+# _web_docs_route PARENT FILE [SEGMENT]: the route of FILE under PARENT; without a SEGMENT, a README takes PARENT.
+_web_docs_route() {
+  local seg=${3:-}
+  if [[ -z $seg ]]; then
+    seg=$(basename "$2" .md)
+    seg=${seg,,}
+    [[ $seg != readme ]] || seg=''
+  fi
+  _web_docs_join "$1" "$seg"
+}
+
 # _web_docs_walk NODE ROUTE: appends the entries under NODE (a yq path of _wd_nav), whose route is ROUTE,
 # to _wd_entries in file order, as kind<TAB>route<TAB>value: index, page or glob.
 # A page's was: routes go to _wd_was, as route<TAB>was.
 _web_docs_walk() {
-  local node=$1 route=$2 nav=$_wd_nav idx file seg kind value i was
+  local node=$1 route=$2 nav=$_wd_nav idx file seg kind value i was url
   idx=$(yq -r "$node.index // \"\"" "$nav")
   [[ -z $idx ]] || _wd_entries+=("index|$route|$idx")
   while IFS=$'\t' read -r i kind value seg; do
@@ -66,13 +79,10 @@ _web_docs_walk() {
     case $kind in
       page)
         file=$value
-        [[ -n $seg ]] || {
-          seg=$(basename "$file" .md)
-          seg=${seg,,}
-        }
-        _wd_entries+=("page|$(_web_docs_join "$route" "$seg")|$file")
+        url=$(_web_docs_route "$route" "$file" "$seg")
+        _wd_entries+=("page|$url|$file")
         while IFS= read -r was; do
-          [[ -z $was ]] || _wd_was+=("$(_web_docs_join "$route" "$seg")"$'\t'"$was")
+          [[ -z $was || -z $url ]] || _wd_was+=("$url"$'\t'"$was")
         done < <(yq -r "$node.pages[$i].was[]? // \"\"" "$nav")
         ;;
       glob) _wd_entries+=("glob|$route|$value") ;;
@@ -85,10 +95,10 @@ _web_docs_walk() {
     else [\$i, \"group\", .group, .route // \"\"] end | @tsv" "$nav")
 }
 
-# _web_docs_resolve NAV FILES: gives _wd_routes (route to file), _wd_listed (file to route), _wd_reached and
+# _web_docs_resolve NAV FILES: gives _wd_routes (route to file), _wd_listed (file to route) and
 # _wd_was for the layout NAV over the files FILES names, one per line. Prints each fault, and returns 1 for any.
 _web_docs_resolve() {
-  local files=$2 bad=0 md f i n s kind route file glob rx
+  local files=$2 bad=0 md f i n s kind route file rx
   _wd_nav=$1
   md=$(grep -E '^(docs|design)/.*\.md$' <<<"$files") || true
 
@@ -104,8 +114,8 @@ _web_docs_resolve() {
   done < <(yq -r '.exclude[]? // ""' "$_wd_nav")
 
   # Entries resolve in file order; a glob adds the matching files not listed before it.
-  unset _wd_listed _wd_routes _wd_reached
-  declare -gA _wd_listed=() _wd_routes=() _wd_reached=()
+  unset _wd_listed _wd_routes
+  declare -gA _wd_listed=() _wd_routes=()
   _web_docs_excluded() {
     local x
     for x in "${excl[@]}"; do
@@ -114,13 +124,17 @@ _web_docs_resolve() {
     return 1
   }
   _web_docs_add() {
+    _wd_listed[$2]=$1
+    if [[ -z $1 ]]; then
+      echo "web-docs/nav.yaml: $2 has no URL: a README takes its section's or group's route, and neither has one. Give it a route:"
+      bad=1
+      return
+    fi
     if [[ -n ${_wd_routes[$1]:-} ]]; then
       echo "web-docs/nav.yaml: route $1 is used by ${_wd_routes[$1]} and $2"
       bad=1
     fi
     _wd_routes[$1]=$2
-    _wd_listed[$2]=$1
-    _wd_reached[$2]=1
   }
   for i in "${_wd_entries[@]}"; do
     IFS='|' read -r kind route file <<<"$i"
@@ -129,10 +143,8 @@ _web_docs_resolve() {
       while IFS= read -r f; do
         [[ -n $f ]] || continue
         ! _web_docs_excluded "$f" || continue
-        _wd_reached[$f]=1
         [[ -z ${_wd_listed[$f]+x} ]] || continue
-        glob=$(basename "$f" .md)
-        _web_docs_add "$(_web_docs_join "$route" "${glob,,}")" "$f"
+        _web_docs_add "$(_web_docs_route "$route" "$f")" "$f"
       done < <(grep -E -- "$rx" <<<"$md" | sort)
       continue
     fi
@@ -149,7 +161,7 @@ _web_docs_resolve() {
   done
 
   while IFS= read -r f; do
-    [[ -n $f && -z ${_wd_reached[$f]:-} ]] || continue
+    [[ -n $f && -z ${_wd_listed[$f]+x} ]] || continue
     ! _web_docs_excluded "$f" || continue
     echo "$f: not in web-docs/nav.yaml, and not excluded"
     bad=1

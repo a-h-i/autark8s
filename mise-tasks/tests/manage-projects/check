@@ -2992,6 +2992,8 @@ web-docs/nav.yaml: URL runbooks/two of v0.2.10 is gone: add was: [runbooks/two] 
 
 @test "web-docs compares nothing before the line has a release, candidates included, and says so" {
   web_docs_released v0.3.0 v0.2.0 v0.3.0-rc.1
+  # The older line has its notes and its tag, and is not the line compared.
+  touch "$fx/docs/releases/v0.2.0.md"
   rm "$fx/docs/runbooks/one.md"
   web_docs_run
   [ "$status" -eq 0 ]
@@ -3005,6 +3007,59 @@ web-docs/nav.yaml: URL runbooks/two of v0.2.10 is gone: add was: [runbooks/two] 
   web_docs_run
   [ "$status" -eq 0 ]
   [ "$output" = "web-docs: no URL compared with a release: docs/releases/unreleased/drop-one.yaml is a Breaking note, so the next release is a new minor" ]
+}
+
+# web_docs_probe <entry>: docs/probe/README.md and a.md, in a section of route probe that holds <entry>, released as v0.2.0.
+web_docs_probe() {
+  web_docs_tree
+  mkdir -p "$fx/docs/probe" "$fx/docs/releases"
+  touch "$fx/docs/probe/README.md" "$fx/docs/probe/a.md" "$fx/docs/releases/v0.2.0.md"
+  yq -i ".exclude += [\"docs/releases/**\"] | .sections += [{\"label\": \"Probe\", \"route\": \"probe\", \"pages\": [$1, \"docs/probe/a.md\"]}]" "$fx/web-docs/nav.yaml"
+  git -C "$fx" init -q
+  web_docs_commit v0.2.0
+}
+
+@test "web-docs fails when a README listed as a page loses the folder URL it was released at" {
+  web_docs_probe '"docs/probe/README.md"'
+  yq -i '.sections[3].pages[0] = {"page": "docs/probe/README.md", "route": "readme"}' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL probe of v0.2.0 is gone: add was: [probe] to docs/probe/README.md, now at probe/readme" ]
+}
+
+@test "web-docs passes when a README page moves and was: keeps the folder URL" {
+  web_docs_probe '"docs/probe/README.md"'
+  yq -i '.sections[3].pages[0] = {"page": "docs/probe/README.md", "route": "next", "was": ["probe"]}' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 10 URLs of v0.2.0 are kept" ]
+}
+
+@test "web-docs gives a README that a glob adds its folder's URL" {
+  web_docs_probe '{"glob": "docs/probe/README.md"}'
+  yq -i '.exclude += ["docs/probe/README.md"]' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL probe of v0.2.0 is gone: add was: [probe] to the page that has what docs/probe/README.md had" ]
+}
+
+@test "web-docs fails for a README with no route where neither section nor group has one" {
+  web_docs_tree
+  mkdir -p "$fx/docs/probe"
+  touch "$fx/docs/probe/README.md"
+  yq -i '.sections[0].pages += [{"page": "docs/probe/README.md", "was": ["probe"]}]' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: docs/probe/README.md has no URL: a README takes its section's or group's route, and neither has one. Give it a route:
+web-docs: no URL compared with a release: there is no docs/releases/vX.Y.Z.md" ]
+}
+
+@test "web-docs fails for a group with an index and no route" {
+  web_docs_tree
+  yq -i '.sections[2].pages[1] |= (.index = "design/networking/cni.md" | del(.route))' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"*"'route'"* ]]
 }
 
 @test "web-docs compares nothing with no release notes, and says so" {
