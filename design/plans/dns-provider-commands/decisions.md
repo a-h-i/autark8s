@@ -76,10 +76,17 @@
 - **Decided (the lead, 2026-12-31):** `--provider` is optional, and the output says which provider was taken. With several providers a terminal asks, and elsewhere the command refuses and lists them.
 - **Why:** low friction, and [design.md](design.md#where-each-rule-lives) already makes the only provider the default. The tree in [journeys.md](journeys.md#command-tree) shows the flag as required; the rule table wins.
 
+## A writer file that is there is not asked about
+
+- **Decided (the lead, 2026-12-31):** journey 3 wins over the earlier sentence of `design.md`: when the cluster has the writer's file, `cluster dns add` asks nothing about the writer. With no identity stated and a driver that can grant, one `info:` line says that sync grants the zone to nobody, and that `--writer` states it.
+- **Why:** the maintainer approved the journey, and it asks less.
+
 ## The CLI says nothing of one driver
 
-- **Decided (the lead, 2026-12-31):** the `info:` line of `cluster sync` for an unset `dns.writers` ends "leave unset if the writer already has its rights", in place of the journeys' mention of a Route 53 role. Driver-specific hints stay out of the CLI, as in iteration 6.
-- **Why:** the line shows for every driver that can grant, and the driver is the one home of what is its own.
+- **Decided (the lead, 2026-12-31):** the driver-specific hints of the journeys are left out of the commands:
+  - journeys 4 and 5, Route 53's zones per IAM user and Google's `roles/dns.reader`, which the page of iteration 10 says;
+  - the Route 53 role in the `info:` line of `cluster sync` for an unset `dns.writers`, which ends "leave unset if the writer already has its rights".
+- **Why:** the driver is the one home of what is its own, and the `info:` line shows for every driver that can grant.
 
 ## The lead's calls, which the maintainer can overturn
 

@@ -90,9 +90,9 @@ func addZone(cmd *cobra.Command, name string, zone project.DNSZone) error {
 		return nil
 	}
 	if change.ParentAdded {
-		showParent(cmd, change.Zone.Parent, provider)
+		report.ParentAdded(out, change.Zone.Parent, provider)
 	}
-	showAdded(cmd, name, change.Zone)
+	report.ZoneAdded(out, name, change.Zone)
 	if change.Zone.Parent == "" {
 		fmt.Fprintf(out, "info: make sure %s exists at %s before a cluster that names it is synced\n", name, provider)
 	} else {
@@ -109,21 +109,6 @@ func addZone(cmd *cobra.Command, name string, zone project.DNSZone) error {
 	return nil
 }
 
-// showParent prints a parent that would be added, and that it is taken to exist.
-func showParent(cmd *cobra.Command, name, provider string) {
-	fmt.Fprintf(cmd.OutOrStdout(), "info: %s is not in %s; it will be added at %s (assumed to exist there)\n", name, project.File, provider)
-	showAdded(cmd, name, project.DNSZone{Provider: provider})
-}
-
-// showAdded prints a zone that would be added.
-func showAdded(cmd *cobra.Command, name string, zone project.DNSZone) {
-	stated := "provider: " + zone.Provider
-	if zone.Parent != "" {
-		stated += ", parent: " + zone.Parent
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "would add dns.zones.%s (%s) to %s\n", name, stated, project.File)
-}
-
 // checkMakesZones refuses a parent for the zone when its provider's driver can't make zones.
 func checkMakesZones(cmd *cobra.Command, settings *model.Settings, zone, provider string) error {
 	env, err := flags.ProjectEnv(cmd)
@@ -136,7 +121,7 @@ func checkMakesZones(cmd *cobra.Command, settings *model.Settings, zone, provide
 	}
 	err = dns.CheckMakesZones(cmd.Context(), env, provider, stated.Providers[provider])
 	if errors.Is(err, dns.ErrNoZones) {
-		return fmt.Errorf("%w: make the zone %s at %s yourself and omit --parent", err, zone, provider)
+		return report.NoZones(zone, provider)
 	}
 	return err
 }

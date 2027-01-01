@@ -130,7 +130,7 @@ func set(cmd *cobra.Command, zone, provider, parent string) error {
 // showInfra prints a change of dns.infra.
 func showInfra(cmd *cobra.Command, change model.InfraChange) {
 	if change.ParentAdded {
-		showParent(cmd, change.Parent, change.Provider)
+		report.ParentAdded(cmd.OutOrStdout(), change.Parent, change.Provider)
 	}
 	show(cmd, "dns.infra.zone", change.WasZone, change.Zone)
 	show(cmd, "dns.infra.provider", change.WasProvider, change.Provider)

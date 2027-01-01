@@ -1,6 +1,7 @@
 ---
 # Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, the BIOS boot loader,
-# libvirt, bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
+# libvirt, bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, the daily look
+# whether the host is due for updates or a reboot, and Alloy.
 # A dry run (--check) shows the storage plan first, complete on a host that lacks packages the other roles use.
 - name: Show a host's storage plan
   hosts: hosts
@@ -41,5 +42,6 @@
     - diagnostics
     - libvirt_exporter
     - smartctl_exporter
+    - host_updates
     - selinux
     - alloy

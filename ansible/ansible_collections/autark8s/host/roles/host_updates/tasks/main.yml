@@ -1,0 +1,35 @@
+---
+# A daily look whether security updates wait and whether a reboot is due, as metrics in a file that Alloy reads. Installs no update.
+- name: Install dnf needs-restarting
+  ansible.builtin.dnf:
+    name: python3-dnf-plugins-core
+    state: present
+
+- name: Install the program that looks whether the host is due
+  ansible.builtin.copy:
+    src: host-updates-check.py
+    dest: /usr/local/libexec/autark8s-host-updates-check
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the units that run it
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - autark8s-host-updates.service
+    - autark8s-host-updates.timer
+  register: host_updates_units
+
+# A dry run has not written the units.
+- name: Run the timer
+  when: not (ansible_check_mode and host_updates_units is changed)
+  ansible.builtin.systemd_service:
+    name: autark8s-host-updates.timer
+    enabled: true
+    state: started
+    daemon_reload: true

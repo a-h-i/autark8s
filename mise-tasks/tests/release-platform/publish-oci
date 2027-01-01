@@ -104,14 +104,21 @@ STUB
   [[ $(cat "$seen/flux-args") == *"--insecure-registry"* ]]
 }
 
-@test "refuses a tag that is not a version, a tag the repository lacks, and a repository with a scheme" {
-  for args in "main registry.example.com/x" "v0.2.0 registry.example.com/x" "v0.1.0 oci://registry.example.com/x" "v0.1.0"; do
-    # shellcheck disable=SC2086
-    run "$co/scripts/publish-oci" push $args
-    [ "$status" -eq 1 ]
-    [ ! -e "$seen/flux-args" ]
-    [ ! -e "$seen/oras-args" ]
-  done
+# refuses <message> <argument>...: the script says the message, and pushes and tags nothing.
+refuses() {
+  run "$co/scripts/publish-oci" "${@:2}"
+  [ "$status" -eq 1 ]
+  [[ $output == *"$1"* ]]
+  [ ! -e "$seen/flux-args" ]
+  [ ! -e "$seen/oras-args" ]
+}
+
+@test "push refuses a tag that is not a version, a tag the repository lacks, and a repository that is missing or has a scheme" {
+  git -C "$co" tag main-build v0.1.0
+  refuses "main-build is not vX.Y.Z or vX.Y.Z-rc.N" push main-build registry.example.com/x
+  refuses "v0.2.0 is not a tag here" push v0.2.0 registry.example.com/x
+  refuses "oci://registry.example.com/x: a repository without a scheme" push v0.1.0 oci://registry.example.com/x
+  refuses "scripts/publish-oci push <tag> <repository>" push v0.1.0
 }
 
 @test "stops without pushing the modules when the first push gives no digest" {
@@ -128,8 +135,17 @@ STUB
   [ ! -e "$seen/flux-args" ]
 }
 
-@test "tag refuses a reference without a digest" {
-  run "$co/scripts/publish-oci" tag v0.1.0 registry.example.com/org/autark8s/kubernetes:latest
+@test "gives no reference when the second push gives no digest" {
+  printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/bin/oras"
+  run "$co/scripts/publish-oci" push v0.1.0 registry.example.com/org/autark8s
   [ "$status" -eq 1 ]
-  [ ! -e "$seen/oras-args" ]
+  [ "$output" = "publish-oci: oras gave no digest for registry.example.com/org/autark8s/tofu" ]
+}
+
+@test "tag refuses a tag that is not a version, no reference, and one without a digest, alone or beside one that has it" {
+  local bad=registry.example.com/org/autark8s/kubernetes:latest good=registry.example.com/org/autark8s/tofu@sha256:bbbb
+  refuses "latest is not vX.Y.Z or vX.Y.Z-rc.N" tag latest "$good"
+  refuses "scripts/publish-oci tag <tag>" tag v0.1.0
+  refuses "$bad is not <reference>@<digest>" tag v0.1.0 "$bad"
+  refuses "$bad is not <reference>@<digest>" tag v0.1.0 "$good" "$bad"
 }

@@ -47,7 +47,7 @@ flowchart TB
 - **Middleware** is the chain of decorators around each step, and each has one job: the trace, reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the trace and the time limit the same way.
 - **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
-- **`cluster upgrade` stays a command,** on the same gatherers (those it needs), Kubernetes sub-plan, builder and executor. It asks nothing about an upgrade being due: after a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
+- **`cluster upgrade` has its plan of one step already** ([how it is built](../../cluster-plans.md)). It moves to the gatherers it needs, and takes the edges, the held steps and the guards, as they come. Its words stay.
 - **`--check` and `--files-only`** stay outside the planner.
 
 One part decides at each moment:
@@ -375,7 +375,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 ## The iterations
 
 0. **A sketch that is thrown away:** done. What it showed is in this page.
-1. **The core,** with today's behaviour and output, in two pull requests: `cluster upgrade` alone, which is the smallest, and then `cluster sync` with every step waiting for the one before it, as today.
+1. **The core,** with today's behaviour and output. `cluster upgrade` is on it, with a step, a plan and what runs it. `cluster sync` follows with every step waiting for the one before it, as today. It brings the facts and their gatherers, the edges with their order and the refusal of a cycle, the states of a step beyond done and failed, the guards, the middleware, the timeline and the session.
 2. **The new dry run:** the numbered list, `--verbose` and `--trace`.
 3. **Independent steps go on** after one fails: the edges become those of the table above, each DNS action is a sub-plan, and the guard on the hosts comes with them.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
