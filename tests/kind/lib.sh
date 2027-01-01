@@ -6,8 +6,12 @@
 # What every kind test shares, sourced by the tasks in mise-tasks/kind/: a cluster made for the run with the platform's
 # Cilium, its network policies and Flux's controllers, waiting with a limit, the report of a failure, and the cleanup.
 # A task calls `start`, installs its component with `apply` and `released`, and does its job with `eventually`.
+# A store of the LGTM stack calls `project_root`, `object_store`, `outside_names`, `build_store` and `install_store` between them.
 
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+# shellcheck disable=SC2034
+receiver_image=docker.io/library/python:3.13.18-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+sample=fixture-projects/forgejo/kubernetes/observability/apps/lgtm
 
 # start <component> <namespace>...: the cluster, of one node. The namespaces are the ones a failure reports the logs of.
 start() {
@@ -138,6 +142,130 @@ forward() {
   eventually 60 "the port-forward to $2 listens" grep -q '^Forwarding from 127.0.0.1:' "$work/forward"
   # shellcheck disable=SC2034
   forwarded=http://127.0.0.1:$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$work/forward" | head -n 1)
+}
+
+# project_root: trust-manager, with the run's own root as the sample project's.
+project_root() {
+  apply 180 kubernetes/controllers/gateway-api-crds kubernetes/controllers/prometheus-operator-crds kubernetes/controllers/cert-manager
+  released prometheus-operator-crds prometheus-operator-crds
+  released cert-manager cert-manager
+  step "trust-manager gets the project's root"
+  kubectl create namespace trust-manager >/dev/null
+  kubectl -n trust-manager create configmap project-roots --from-file=roots.pem="$work/ca.crt" >/dev/null
+  apply 300 kubernetes/controllers/trust-roots
+  released trust-manager trust-manager
+}
+
+# object_store <key of the bucket's name>: the sample project's object store, with a certificate the project's root signed
+# and one bucket. It sets `s3_host` and `s3_address`.
+object_store() {
+  local image
+  image=$(sed -n 's/^const S3Image = "\(.*\)"$/\1/p' dev-platform/internal/engine/s3.go)
+  [[ -n $image ]] || {
+    echo "dev-platform/internal/engine/s3.go names no S3Image" >&2
+    exit 1
+  }
+  step "the object store runs"
+  s3_host=$(yq --expression .data.S3_ENDPOINT "$sample/object-storage.yaml")
+  s3_region=$(yq --expression .data.S3_REGION "$sample/object-storage.yaml")
+  bucket=$(yq --expression ".data.$1" "$sample/object-storage.yaml")
+  mkdir "$work/s3"
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=s3 \
+    -keyout "$work/s3/rustfs_key.pem" -out "$work/s3.csr" 2>/dev/null
+  openssl x509 -req -in "$work/s3.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -days 2 \
+    -extfile <(echo "subjectAltName=DNS:$s3_host,DNS:*.$s3_host") -out "$work/s3/rustfs_cert.pem" 2>/dev/null
+  printf kind-test >"$work/s3/access-key"
+  openssl rand -hex 20 | tr -d '\n' >"$work/s3/secret-key"
+  chmod -R a+rX "$work/s3"
+  container s3 --user 0 --volume "$work/s3:/etc/s3:ro,z" --tmpfs /data \
+    --env RUSTFS_CONSOLE_ENABLE=false --env RUSTFS_CHECK_UPDATE=false --env RUSTFS_OBS_LOG_DIRECTORY= \
+    --env "RUSTFS_REGION=$s3_region" --entrypoint /usr/bin/rustfs "$image" \
+    server --address=0.0.0.0:443 "--server-domains=$s3_host" --tls-path=/etc/s3 \
+    --access-key-file=/etc/s3/access-key --secret-key-file=/etc/s3/secret-key /data
+  s3_address=$(address_of s3)
+  eventually 60 "the object store has the bucket $bucket" in_bucket "" -X PUT
+}
+
+# in_bucket <query> <curl arguments...>: a request to the run's bucket.
+in_bucket() {
+  local query=$1
+  shift
+  curl --fail --silent --show-error --max-time 20 --cacert "$work/ca.crt" --resolve "$bucket.$s3_host:443:$s3_address" \
+    --aws-sigv4 "aws:amz:$s3_region:s3" --user "kind-test:$(<"$work/s3/secret-key")" "$@" "https://$bucket.$s3_host/$query"
+}
+
+# outside_names <name>=<address>...: the cluster's DNS answers for each name, and the names under it, with its address.
+outside_names() {
+  local entry zones=
+  step "the cluster's DNS answers for the outside services"
+  for entry in "$@"; do
+    zones+="
+${entry%%=*}:53 {
+  template IN A {
+    answer \"{{ .Name }} 5 IN A ${entry#*=}\"
+  }
+  template IN AAAA {
+    rcode NOERROR
+  }
+}"
+  done
+  kubectl -n kube-system get configmap coredns -o json \
+    | jq --arg zones "$zones" '.data.Corefile += $zones + "\n"' | kubectl apply -f - >/dev/null 2>&1
+  kubectl -n kube-system rollout restart deployment/coredns >/dev/null
+  eventually 120 "CoreDNS is back" kubectl -n kube-system rollout status deployment/coredns --timeout=2s
+}
+
+# build_store <store>: the sample project's manifests of one store of the LGTM stack, and its namespace with what the store reads.
+build_store() {
+  local project=$work/project/kubernetes disabled vars=()
+  step "the sample project's manifests are built"
+  # The sample project's kubernetes/ folder, with the platform's in place, as `autark8s cluster sync` leaves it.
+  mkdir -p "$project/observability/apps" "$project/autark8s/apps" "$project/autark8s/controllers"
+  cp -R fixture-projects/forgejo/kubernetes/settings "$project/settings"
+  cp fixture-projects/forgejo/kubernetes/observability/cluster-vars.yaml "$project/cluster-vars.yaml"
+  cp -R "$sample" "$project/observability/apps/lgtm"
+  cp -R kubernetes/apps/lgtm "$project/autark8s/apps/lgtm"
+  cp -R kubernetes/controllers/trust-roots "$project/autark8s/controllers/trust-roots"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - observability/apps/lgtm\ncomponents:\n  - autark8s/controllers/trust-roots/callers\n' \
+    >"$project/kustomization.yaml"
+  build "$project" >"$work/all.yaml"
+  # One store's part of the stack: the other stores, Grafana, and what needs a gateway or an issuer are left out.
+  store=$1 yq --expression 'select((.metadata.namespace == "lgtm" or (.kind == "Namespace" and .metadata.name == "lgtm"))
+    and .kind != "Secret" and .kind != "Certificate" and .kind != "ResourceSet" and .kind != "ResourceSetInputProvider"
+    and (.apiVersion | test("^gateway\.") | not)
+    and ((.kind != "HelmRelease" and .kind != "OCIRepository") or .metadata.name == strenv(store)))' "$work/all.yaml" >"$work/store.yaml"
+  # Flux substitutes the cluster's settings into all that doesn't turn it off.
+  build "$project/settings" >"$work/settings.yaml"
+  cat "$project/cluster-vars.yaml" >>"$work/settings.yaml"
+  # yq looks for a file named - where it reads its input from a pipe, so it gets a file.
+  mapfile -t vars < <(yq -N -r --expression 'select(.kind == "ConfigMap") | .data | to_entries | .[] | .key + "=" + .value' "$work/settings.yaml")
+  disabled='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
+  # flux and flux-operator read files where they run.
+  yq --expression "select($disabled | not)" "$work/store.yaml" | (cd "$work" && env "${vars[@]}" flux envsubst --strict) >"$work/substituted.yaml"
+  yq --expression "select($disabled)" "$work/store.yaml" >"$work/as-written.yaml"
+  # The periods each store keeps, which the Flux Operator renders in a cluster.
+  yq --expression 'select(.kind == "ResourceSet" and .metadata.name == "retention")' "$work/all.yaml" >"$work/rset.yaml"
+  yq --expression 'select(.kind == "ResourceSetInputProvider" and .metadata.name == "retention")' "$work/all.yaml" >"$work/inputs.yaml"
+  (cd "$work" && flux-operator build rset -f rset.yaml --inputs-from-provider inputs.yaml) >"$work/retention.yaml"
+  kubectl create namespace lgtm >/dev/null
+  kubectl -n lgtm apply -f "$work/retention.yaml" >/dev/null
+  kubectl -n lgtm create secret generic observability-s3 \
+    --from-literal=AWS_ACCESS_KEY_ID=kind-test --from-file=AWS_SECRET_ACCESS_KEY="$work/s3/secret-key" >/dev/null
+}
+
+# install_store <store>: what build_store built, until every pod is ready.
+install_store() {
+  eventually 60 "the manifests of $1 are applied" apply_file "$work/substituted.yaml"
+  eventually 60 "the release of $1 is applied" apply_file "$work/as-written.yaml"
+  released lgtm "$1"
+  eventually 300 "every pod of $1 is ready" kubectl -n lgtm wait pod --all --for=condition=Ready --timeout=30s
+}
+
+# as <tenant> <curl arguments...>: a request in the tenant's name.
+as() {
+  local tenant=$1
+  shift
+  curl --fail --silent --show-error --max-time 20 -H "X-Scope-OrgID: $tenant" "$@"
 }
 
 # What a reader needs to see why: the step, the pods, and the last lines of their logs, errors apart.
