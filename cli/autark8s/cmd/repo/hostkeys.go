@@ -25,7 +25,7 @@ func hostKeysCommand() *cobra.Command {
 		Use:   "host-keys",
 		Short: "Compare the Git host's SSH host keys with the project's, and renew them",
 		Long: "Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `" + project.File + "`. " +
-			"Only the lines of this host change; those for other hosts, patterns and lines with a marker stay.\n\n" +
+			"Only the lines of this host change; those for other hosts, patterns and lines with a marker stay. A pattern that stays and holds a key the host did not answer with is named: Flux can go on trusting that key for the host.\n\n" +
 			"A repository on github.com with no key of it in `repo.known_hosts` is compared with the keys this release ships, which the bootstrap then uses.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A key that changed without its host's admin saying so can be someone else answering: ask before you take it. " +
 			"A cluster that runs already gets the new keys from `autark8s cluster bootstrap <cluster> --only flux`.",
@@ -81,10 +81,12 @@ func hostKeys(cmd *cobra.Command, root string, check bool) error {
 	name := r.URL.KnownHostsName()
 	if !change.Changed() {
 		fmt.Fprintf(cmd.OutOrStdout(), "the host keys of %s are current\n", name)
+		showLeft(cmd, name, change.Left)
 		return nil
 	}
 	showKeys(cmd, "new keys of "+name+", "+source(r.URL)+":", change.Added)
 	showKeys(cmd, "keys "+name+" no longer has:", change.Removed)
+	showLeft(cmd, name, change.Left)
 	if check {
 		return fmt.Errorf("the host keys of %s differ: `autark8s repo host-keys` renews them", name)
 	}

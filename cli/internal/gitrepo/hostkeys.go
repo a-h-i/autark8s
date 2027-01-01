@@ -214,6 +214,8 @@ type Change struct {
 	// Lines is the whole list after the change.
 	Lines          []string
 	Added, Removed []Key
+	// Left are the lines that stay as they are and hold a key for the host that it does not have.
+	Left []KnownHost
 }
 
 // Changed says whether there is anything to change.
@@ -233,7 +235,14 @@ func Update(u URL, lines []string, keys []Key) (Change, error) {
 		if end := strings.IndexAny(names, " \t"); end >= 0 {
 			names, rest = names[:end], names[end:]
 		}
-		if len(held) == 0 || strings.HasPrefix(names, "@") || strings.ContainsAny(names, "*?!") {
+		if len(held) == 0 || strings.HasPrefix(names, "@") {
+			c.Lines = append(c.Lines, line)
+			continue
+		}
+		if strings.ContainsAny(names, "*?!") {
+			if !has(keys, held[0]) {
+				c.Left = append(c.Left, KnownHost{names, held[0]})
+			}
 			c.Lines = append(c.Lines, line)
 			continue
 		}
