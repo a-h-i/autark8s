@@ -181,7 +181,7 @@ Nothing changes in this step.
    - **You should see** which control plane it is from, then the file's path. `<file>` is that path.
 
    ```sh
-   autark8s cluster snapshot verify <cluster> <file>
+   autark8s cluster snapshot verify <cluster> '<file>'
    ```
 
    - **You should see** that it is whole, and that a Secret in it opens with the cluster's key.
@@ -299,7 +299,7 @@ Nothing changes in this step.
 3. **Delete the snapshot:**
 
    ```sh
-   rm -- <file>
+   rm -- '<file>'
    ```
 
 **The move is done.** Keep `<old-host>` running until you [take it out of the cluster](../procedures/take-a-host-out-of-a-cluster.md).
