@@ -60,11 +60,11 @@ bats_require_minimum_version 1.5.0
     "autark8s can now do more." "" "- A highlight."
 }
 
-@test "a candidate with an announcement links the update guide at its own tag" {
-  notes v0.4.0
-  announce v0.4.0
-  describe v0.4.0-rc.2
-  printed "[Update guide]($url/v0.4.0-rc.2/docs/releases/v0.4.0.md): the steps to take and every note." "" \
+@test "a patch candidate with an announcement links the update guide at its own tag" {
+  notes v0.4.1
+  announce v0.4.1
+  describe v0.4.1-rc.2
+  printed "[Update guide]($url/v0.4.1-rc.2/docs/releases/v0.4.1.md): the steps to take and every note." "" \
     "autark8s can now do more." "" "- A highlight."
 }
 
@@ -82,7 +82,19 @@ bats_require_minimum_version 1.5.0
 
 @test "refuses a minor release without an announcement, naming the file" {
   notes v0.4.0
-  refused v0.4.0 "release-description: docs/releases/v0.4.0/announcement.md is missing: a minor release needs it"
+  refused v0.4.0 "release-description: docs/releases/v0.4.0/announcement.md is missing or empty: a minor release needs it"
+}
+
+@test "an empty announcement does not let a minor release out" {
+  notes v0.4.0
+  announce v0.4.0
+  : >"$co/docs/releases/v0.4.0/announcement.md"
+  refused v0.4.0 "release-description: docs/releases/v0.4.0/announcement.md is missing or empty: a minor release needs it"
+}
+
+@test "refuses a release without its notes file, naming it" {
+  announce v0.4.0
+  refused v0.4.0 "release-description: the release notes docs/releases/v0.4.0.md are missing"
 }
 
 # long <characters>: write v0.4.1's notes with that many characters, each of two bytes.

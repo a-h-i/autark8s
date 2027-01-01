@@ -109,7 +109,7 @@ Edit `steps.md` and run `prepare-release` again to rebuild the guide. A link in 
 | None, and the tag is a patch     | The notes file                                               |
 | None, and the tag is `vX.Y.0`    | Refused: the release needs its announcement                  |
 
-It also refuses a description over 125,000 characters, the most GitHub takes.
+An empty `announcement.md` counts as none. It also refuses a tag that is not a version, one whose `docs/releases/vX.Y.Z.md` is missing, and a description over 125,000 characters, the most GitHub takes.
 
 ### The Versions section
 

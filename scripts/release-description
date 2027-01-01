@@ -8,8 +8,9 @@
 # Prints the description of the GitHub release of <tag> (vX.Y.Z or vX.Y.Z-rc.N), from docs/releases/ as
 # checked out. With a docs/releases/vX.Y.Z/announcement.md it is a link to the update guide
 # (docs/releases/vX.Y.Z.md) at the tag, then the announcement. Without one, a candidate's is a link to the
-# notes at the tag, a patch release's is the notes file, and a vX.Y.0 is refused. It also refuses a
-# description over the 125000 characters GitHub takes, and prints nothing when it refuses.
+# notes at the tag, a patch release's is the notes file, and a vX.Y.0 is refused; an empty announcement
+# counts as none. It also refuses a tag whose notes file is missing and a description over the 125000
+# characters GitHub takes, and prints nothing when it refuses.
 set -euo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/lib.sh"
@@ -25,16 +26,17 @@ version=${tag%%-*}
 notes=docs/releases/$version.md
 announcement=docs/releases/$version/announcement.md
 url=https://github.com/a-h-i/autark8s/blob/$tag/$notes
+[[ -f $root/$notes ]] || die "release-description: the release notes $notes are missing"
 
 tmp=$(mktemp)
 trap 'rm -f -- "$tmp"' EXIT
-if [[ -f $root/$announcement ]]; then
+if [[ -s $root/$announcement ]]; then
   printf '[Update guide](%s): the steps to take and every note.\n\n' "$url" >"$tmp"
   cat "$root/$announcement" >>"$tmp"
 elif [[ $tag == *-rc.* ]]; then
   printf '[The notes of %s](%s)\n' "$version" "$url" >"$tmp"
 elif [[ $version == *.0 ]]; then
-  die "release-description: $announcement is missing: a minor release needs it"
+  die "release-description: $announcement is missing or empty: a minor release needs it"
 else
   cat "$root/$notes" >"$tmp"
 fi
