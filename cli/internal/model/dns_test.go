@@ -158,6 +158,37 @@ func TestAddingAZoneThatIsStatedChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAddingAZoneRefusesAnotherParentThanItHas(t *testing.T) {
+	below := strings.Replace(withParent, "apps.example.com: { provider: main }", "apps.example.com: { provider: main, parent: example.com }", 1)
+	for _, c := range []struct{ settings, parent, says string }{
+		{withParent, "example.com", "dns.zones.apps.example.com is stated already (provider: main): to move it, edit that entry"},
+		{below, "com.example", "dns.zones.apps.example.com is stated already (provider: main, parent: example.com): to move it, edit that entry"},
+	} {
+		_, s := openSettings(t, settingsProject(t, c.settings))
+		_, err := s.AddZone("apps.example.com", project.DNSZone{Provider: "main", Parent: c.parent})
+		refused(t, err, c.says)
+	}
+}
+
+func TestAProvidersUsersAreTheClustersThatWriteZonesAtIt(t *testing.T) {
+	root := withClusters(t, strings.Replace(twoProviders, "apps.example.com: { provider: main }", "apps.example.com: { provider: other }", 1), "dns: { app_zones: [apps.example.com], writers: { other: w } }\n")
+	for name, want := range map[string][]string{"main": {"ci", "demo"}, "other": {"demo"}, "new": nil} {
+		_, s := openSettings(t, root)
+		change, err := s.SetProvider(name, project.DNSProvider{Driver: "rfc2136", Credentials: project.DNSCredentialsPath(name)})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var users []string
+		for _, u := range change.Users {
+			users = append(users, u.Cluster)
+		}
+		if !slices.Equal(users, want) {
+			t.Errorf("%s is used by %v, want %v", name, users, want)
+		}
+	}
+}
+
 func TestAddingAZoneUsesAParentThatIsStatedAtItsOwnProvider(t *testing.T) {
 	root := settingsProject(t, withParent)
 	_, s := openSettings(t, root)
