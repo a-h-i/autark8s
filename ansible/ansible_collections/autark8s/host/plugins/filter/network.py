@@ -11,6 +11,8 @@ import re
 PREFIX = "autark8s-"
 OWN_TYPES = ("bridge", "vlan")
 MAX_IFNAME = 15
+# Where NetworkManager keeps the profiles that are gone after a reboot, the initramfs's among them.
+RUNTIME_DIR = "/run/NetworkManager/system-connections/"
 
 
 def network_bridges(clusters):
@@ -159,8 +161,8 @@ def _leftovers(observed, declared):
     return kept, delete, files
 
 
-def network_preflight(observed, declared):
-    """Finds the uplink and the refusals before any change. Returns uplink, uplink_uuid, kept, problems."""
+def _find_uplink(observed, declared):
+    """The uplink's card, the UUID of the profile it runs on, and what rules the card out."""
     problems = []
     devices = observed["devices"]
     uplink, uplink_uuid = None, None
@@ -205,6 +207,13 @@ def network_preflight(observed, declared):
             problems.append(f"the uplink's active profile {active[0]['name']} has the role's prefix {PREFIX}")
         else:
             uplink_uuid = active[0]["uuid"]
+    return uplink, uplink_uuid, problems
+
+
+def network_preflight(observed, declared):
+    """Finds the uplink and the refusals before any change. Returns uplink, uplink_uuid, kept, problems."""
+    devices = observed["devices"]
+    uplink, uplink_uuid, problems = _find_uplink(observed, declared)
     if observed["checkpoints"]:
         problems.append(
             f"a NetworkManager checkpoint exists ({', '.join(observed['checkpoints'])}): a failed run's rollback may be pending; "
@@ -229,6 +238,79 @@ def network_preflight(observed, declared):
             problems.append(f"the profile {c['name']} is active on {c['device']}, which ip doesn't list")
     kept = _leftovers(observed, declared)[0]
     return {"uplink": uplink, "uplink_uuid": uplink_uuid, "kept": kept, "problems": problems}
+
+
+def network_saved_cards(observed):
+    """The UUIDs of the network cards' profiles that stay after a reboot."""
+    return [
+        c["uuid"]
+        for c in observed["connections"]
+        if c["type"].endswith("ethernet") and not c["filename"].startswith(RUNTIME_DIR)
+    ]
+
+
+def _saved_profile(printed):
+    """A profile from `nmcli -t -e no -f <properties> connection show`, by property."""
+    return dict(line.split(":", 1) for line in printed.splitlines() if ":" in line)
+
+
+def _has_address(profile, address):
+    return any(a.strip().split("/")[0] == address for a in profile.get("ipv4.addresses", "").split(","))
+
+
+def network_uplink_switch(observed, declared, preflight, saved):
+    """Whether the uplink has to change to its saved profile, which one that is, and whether it needs the card's MAC first."""
+    result = {"needed": False, "modify": False, "uuid": preflight["uplink_uuid"], "changes": [], "problems": []}
+    uplink, address = preflight["uplink"], declared["ansible_host"]
+    mac = observed["devices"][uplink]["perm_mac"]
+    profiles = [_saved_profile(printed) for printed in saved]
+    active = _active_on(observed, uplink)[0]
+    on_runtime_profile = active["filename"].startswith(RUNTIME_DIR)
+    if on_runtime_profile:
+        found = [p for p in profiles if _has_address(p, address)]
+    else:
+        found = [p for p in profiles if p["connection.uuid"] == active["uuid"]]
+        if not found:
+            return result
+    if len(found) != 1:
+        names = ", ".join(f"{p['connection.id']} ({p['connection.uuid']})" for p in found or profiles) or "none"
+        if found:
+            what = f"{len(found)} saved profiles have the address {address}: {names}"
+            todo = "remove each that isn't the uplink's with `nmcli connection delete uuid <uuid>`"
+        else:
+            what = f"no saved profile has the address {address}. The network cards' saved profiles: {names}"
+            todo = (
+                "add one with `nmcli connection add type ethernet con-name uplink ifname '*' ipv4.method manual "
+                f"ipv4.addresses {address}/<prefix length> ipv4.gateway <gateway>`"
+            )
+        result["problems"].append(
+            f"the uplink {uplink} runs on {active['name']}, a profile that is gone after a reboot, and {what}. "
+            f"What to do: on the host, {todo}, then run this again"
+        )
+        return result
+    profile = found[0]
+    named = profile.get("802-3-ethernet.mac-address", "").lower()
+    if not on_runtime_profile and named in ("", mac):
+        return result
+    result["needed"] = True
+    result["uuid"] = profile["connection.uuid"]
+    result["modify"] = named != mac or profile.get("connection.interface-name", "") not in ("", uplink)
+    if result["modify"]:
+        result["changes"].append(
+            f"puts the uplink's MAC {mac} in the profile {profile['connection.id']}, which names {named or 'no MAC'}"
+        )
+    result["changes"].append(
+        f"switches the uplink {uplink} from the profile {active['name']} to {profile['connection.id']}"
+    )
+    return result
+
+
+def network_switch_verify(observed, declared, uuid):
+    """What is wrong with the uplink after the switch to the profile uuid."""
+    uplink, active, problems = _find_uplink(observed, declared)
+    if uplink and active and active != uuid:
+        problems.append(f"the uplink {uplink} runs on the profile {active}, not on {uuid}")
+    return problems
 
 
 def _differences(observed, declared, uplink, kept):
@@ -467,6 +549,9 @@ class FilterModule:
             "network_bridges": network_bridges,
             "network_observe": network_observe,
             "network_preflight": network_preflight,
+            "network_saved_cards": network_saved_cards,
+            "network_uplink_switch": network_uplink_switch,
+            "network_switch_verify": network_switch_verify,
             "network_plan": network_plan,
             "network_verify": network_verify,
             "network_checkpoint": network_checkpoint,

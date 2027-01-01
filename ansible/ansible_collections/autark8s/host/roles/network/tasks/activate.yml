@@ -25,16 +25,10 @@
 - name: Activate inside a checkpoint
   when: not ansible_check_mode and network_activation.needed
   block:
-    - name: Create a checkpoint of every device that deletes new profiles and devices on rollback
-      ansible.builtin.command: >-
-        busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
-        CheckpointCreate aouu 0 {{ network_activation.timeout }} 6
-      register: network_checkpoint_created
-      changed_when: true
-
-    - name: Note the checkpoint
-      ansible.builtin.set_fact:
-        network_checkpoint: "{{ network_checkpoint_created.stdout | autark8s.host.network_checkpoint }}"
+    - name: Create a checkpoint
+      ansible.builtin.include_tasks: checkpoint_create.yml
+      vars:
+        network_checkpoint_timeout: "{{ network_activation.timeout }}"
 
     - name: Apply and verify, or roll back
       block:
@@ -53,32 +47,8 @@
         - name: Verify from a new session
           ansible.builtin.include_tasks: verify.yml
       rescue:
-        - name: Roll back to the checkpoint
-          ansible.builtin.command: >-
-            busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
-            CheckpointRollback o {{ network_checkpoint }}
-          register: network_rollback
-          changed_when: true
-          failed_when: false
+        - name: Roll back and fail
+          ansible.builtin.include_tasks: checkpoint_rollback.yml
 
-        - name: Fail after the rollback
-          ansible.builtin.fail:
-            msg: >-
-              Activation failed, and NetworkManager rolled back to the checkpoint
-              ({{ network_rollback.stdout | default('') }}{{ network_rollback.stderr | default('') }}):
-              {{ ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) }}
-
-    - name: Commit by destroying the checkpoint
-      ansible.builtin.command: >-
-        busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
-        CheckpointDestroy o {{ network_checkpoint }}
-      register: network_destroyed
-      changed_when: true
-      failed_when: false
-
-    - name: Fail when the checkpoint was gone
-      ansible.builtin.fail:
-        msg: >-
-          Destroying the checkpoint {{ network_checkpoint }} failed ({{ network_destroyed.stderr }}): its rollback may
-          already have fired, undoing this run. Check the host's network before running again.
-      when: network_destroyed.rc != 0
+    - name: Commit
+      ansible.builtin.include_tasks: checkpoint_destroy.yml

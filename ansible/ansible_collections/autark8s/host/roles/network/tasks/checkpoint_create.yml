@@ -1,0 +1,12 @@
+---
+# Notes the network in a NetworkManager checkpoint, which goes back to it by itself after network_checkpoint_timeout seconds.
+- name: Create a checkpoint of every device that deletes new profiles and devices on rollback
+  ansible.builtin.command: >-
+    busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
+    CheckpointCreate aouu 0 {{ network_checkpoint_timeout }} 6
+  register: network_checkpoint_created
+  changed_when: true
+
+- name: Note the checkpoint
+  ansible.builtin.set_fact:
+    network_checkpoint: "{{ network_checkpoint_created.stdout | autark8s.host.network_checkpoint }}"

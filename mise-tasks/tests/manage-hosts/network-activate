@@ -25,7 +25,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the network role's activation (tasks/activate.yml, step.yml, conform.yml) with a real NetworkManager, in a
+# Tests for the network role's activation (tasks/activate.yml, step.yml, conform.yml) and the uplink's switch to its saved
+# profile (tasks/uplink.yml) with a real NetworkManager, in a
 # container with a network namespace of its own. Its uplink is the veth up0, whose peer stays unmanaged, and a folder of
 # the test's own says it is a physical card. nmcli, busctl and ip in /usr/local/bin note their arguments in /calls and run
 # the real tool. A hook there makes a change at an exact moment: /after-up after a profile came up, /gone-checkpoint.
@@ -72,7 +73,7 @@ SH
       ansible.builtin.include_role:
         name: autark8s.host.network
         tasks_from: "{{ item }}"
-      loop: [probe, preflight, render, activate, conform]
+      loop: [probe, preflight, uplink, render, activate, conform]
 EOF
 }
 
@@ -355,4 +356,98 @@ autark8s-vlan4000.nmconnection' ]
   [ "$(calls 'CheckpointRollback')" = 1 ]
   [ "$(calls 'CheckpointDestroy')" = 0 ]
   [ -z "$(devices)" ]
+}
+
+# new_card [saved profile's gateway]: the host after a boot with rd.bootif=0 and another card: its saved profile names the
+# old card, and the uplink runs on the initramfs's profile.
+new_card() {
+  inside bash -euo pipefail -s -- "${1-198.51.100.65}" <<'SH'
+nmcli connection modify uplink connection.interface-name "" ethernet.mac-address 00:00:5e:00:53:99 ipv4.gateway "$1"
+mkdir -p /run/NetworkManager/system-connections
+cd /run/NetworkManager/system-connections
+printf '%s\n' '[connection]' 'id=Wired Connection' uuid=5f1c3c1e-0f5c-4c55-9d43-3d2f6a1b7c10 type=ethernet '[ipv4]' method=manual \
+  address1=198.51.100.70/32,198.51.100.65 '[ipv6]' method=disabled >default_connection.nmconnection
+chmod 600 default_connection.nmconnection
+nmcli connection load "$PWD/default_connection.nmconnection"
+nmcli --wait 15 connection up 'Wired Connection' ifname up0 >/dev/null
+SH
+  [ "$(uplink_profile)" = 'Wired Connection' ]
+}
+
+# uplink_profile: the name of the profile the uplink runs on.
+uplink_profile() { inside /usr/bin/nmcli -g GENERAL.CONNECTION device show up0; }
+# saved_mac: the card that the file of the saved profile names.
+saved_mac() { inside sed -n 's/^mac-address=//p' "$conn/uplink.nmconnection"; }
+# saved_uuid: the saved profile's UUID.
+saved_uuid() { inside /usr/bin/nmcli -g connection.uuid connection show uplink; }
+
+@test "a replaced card: the saved profile gets the host file's MAC and the uplink runs on it, and a second run changes nothing" {
+  new_card
+  play
+  passes
+  [ "$(uplink_profile)" = uplink ]
+  [ "$(saved_mac)" = 00:00:5E:00:53:D1 ]
+  [ "$(addresses up0)" = 198.51.100.70/32 ]
+  [ "$(devices)" = "$with_both_bridges" ]
+  [ "$(inside sed -n 's/^parent=//p' "$conn/autark8s-vlan4000.nmconnection")" = "$(saved_uuid)" ]
+  [ "$(checkpoints)" = 0 ]
+  [ "$(line 'CheckpointCreate')" -lt "$(line 'connection modify')" ]
+  play
+  passes
+  [[ "$output" == *"changed=0"* ]]
+}
+
+@test "a replaced card, and a run that was stopped once the saved profile had its MAC: the next run switches to it" {
+  new_card
+  inside nmcli connection modify uplink ethernet.mac-address 00:00:5e:00:53:d1
+  play
+  passes
+  [ "$(calls 'connection modify')" = 0 ]
+  [ "$(uplink_profile)" = uplink ]
+}
+
+@test "an uplink that runs on its saved profile, which names another MAC, gets the host file's" {
+  inside nmcli connection modify uplink ethernet.mac-address 00:00:5e:00:53:99
+  play
+  passes
+  [ "$(saved_mac)" = 00:00:5E:00:53:D1 ]
+  [ "$(uplink_profile)" = uplink ]
+}
+
+@test "a replaced card in a dry run: it says which profile gets the MAC, and changes nothing" {
+  new_card
+  play --check
+  passes
+  [[ "$output" == *"A run puts the uplink's MAC 00:00:5e:00:53:d1 in the profile uplink, which names 00:00:5e:00:53:99, and switches the uplink up0 from the profile Wired Connection to uplink."* ]]
+  [ "$(calls '^busctl call|connection (modify|up|load)')" = 0 ]
+  [ "$(saved_mac)" = 00:00:5E:00:53:99 ]
+  [ "$(uplink_profile)" = 'Wired Connection' ]
+}
+
+@test "a saved profile on which the host loses its default route: the uplink goes back to the profile it ran on, and the run fails" {
+  new_card ""
+  play
+  fails
+  [[ "$output" == *"After the switch: the uplink up0 is not the default route's interface (None)"* ]]
+  [[ "$output" == *"rolled back to the checkpoint"* ]]
+  [ "$(calls 'CheckpointDestroy')" = 0 ]
+  [ "$(uplink_profile)" = 'Wired Connection' ]
+  [ "$(addresses up0)" = 198.51.100.70/32 ]
+  [ -z "$(files)" ]
+}
+
+@test "no saved profile with the host's address, or two: the run stops before it changes the network, and names them" {
+  new_card
+  inside nmcli connection modify uplink ipv4.addresses 198.51.100.71/32
+  play
+  fails
+  [[ "$output" == *"no saved profile has the address 198.51.100.70. The network cards' saved profiles: uplink ($(saved_uuid))"*"The network role changed nothing."* ]]
+  [ "$(calls '^busctl call|connection (modify|up|load)')" = 0 ]
+  inside sh -c 'nmcli connection modify uplink ipv4.addresses 198.51.100.70/32 && nmcli connection clone uplink second' >/dev/null
+  play
+  fails
+  [[ "$output" == *"2 saved profiles have the address 198.51.100.70: "*"The network role changed nothing."* ]]
+  [[ "$output" == *"uplink ($(saved_uuid))"* && "$output" == *"second ("* ]]
+  [ "$(calls '^busctl call|connection (modify|up|load)')" = 0 ]
+  [ "$(uplink_profile)" = 'Wired Connection' ]
 }

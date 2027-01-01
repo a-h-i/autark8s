@@ -1,0 +1,14 @@
+# Managed by Ansible (the storage role).
+[Unit]
+Description=Keep the initramfs's network on a boot with rd.bootif=0, for a host whose network card was replaced
+ConditionKernelCommandLine=rd.bootif=0
+ConditionDirectoryNotEmpty=/run/NetworkManager/system-connections
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+# 90-autark8s.conf refuses a profile with this origin.
+ExecStart=/usr/bin/find /run/NetworkManager/system-connections -name "*.nmconnection" -exec /usr/bin/sed -i "/^org.freedesktop.NetworkManager.origin=/d" {} +
+
+[Install]
+WantedBy=NetworkManager.service

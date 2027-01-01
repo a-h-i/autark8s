@@ -1,0 +1,16 @@
+---
+# Keeps what changed since checkpoint_create.yml.
+- name: Commit by destroying the checkpoint
+  ansible.builtin.command: >-
+    busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
+    CheckpointDestroy o {{ network_checkpoint }}
+  register: network_destroyed
+  changed_when: true
+  failed_when: false
+
+- name: Fail when the checkpoint was gone
+  ansible.builtin.fail:
+    msg: >-
+      Destroying the checkpoint {{ network_checkpoint }} failed ({{ network_destroyed.stderr }}): its rollback may
+      already have fired, undoing this run. Check the host's network before running again.
+  when: network_destroyed.rc != 0

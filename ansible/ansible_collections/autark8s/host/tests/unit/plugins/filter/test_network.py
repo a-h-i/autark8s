@@ -14,8 +14,11 @@ from ansible_collections.autark8s.host.plugins.filter.network import (
     network_observe,
     network_plan,
     network_preflight,
+    network_saved_cards,
+    network_switch_verify,
     network_unlock_line,
     network_unlock_problems,
+    network_uplink_switch,
     network_verify,
 )
 
@@ -450,6 +453,94 @@ def test_a_role_file_nothing_loaded_and_no_bridge_declares_is_a_leftover():
 
 
 # network_plan: differences and steps
+
+
+INITRAMFS = "/run/NetworkManager/system-connections/default_connection.nmconnection"
+OLD_MAC = "AA:BB:CC:DD:EE:99"
+
+
+def saved(name="uplink", mac="", interface="", addresses=f"{HOST}/24"):
+    """What nmcli prints of a saved profile."""
+    return (
+        f"connection.id:{name}\nconnection.uuid:uuid-{name}\nconnection.interface-name:{interface}\n"
+        f"802-3-ethernet.mac-address:{mac}\nipv4.addresses:{addresses}\n"
+    )
+
+
+def switch(active, *profiles):
+    seen = observed(uplink_dev(), connections=[active])
+    return network_uplink_switch(seen, declared(), network_preflight(seen, declared()), list(profiles))
+
+
+def on_initramfs():
+    return con("Wired Connection", "eno1", filename=INITRAMFS)
+
+
+def on_saved():
+    return con("uplink", "eno1", filename=f"{CONN_DIR}/uplink.nmconnection")
+
+
+def test_saved_cards_are_the_ethernet_profiles_that_outlive_a_reboot():
+    nmcli_type = con("uplink", type_="802-3-ethernet", filename=f"{CONN_DIR}/uplink.nmconnection")
+    assert network_saved_cards(observed(connections=[on_initramfs(), nmcli_type, own("autark8s-br-ci")])) == [
+        "uuid-uplink"
+    ]
+
+
+@pytest.mark.parametrize("mac", ["", UPLINK_MAC.upper()])
+def test_switch_leaves_an_uplink_on_a_saved_profile_that_fits_its_card(mac):
+    # A second saved profile with the address is no reason to stop a host that runs as it should.
+    assert switch(on_saved(), saved(mac=mac), saved("second"))["needed"] is False
+
+
+@pytest.mark.parametrize(
+    "active, profile, modify",
+    [
+        (on_initramfs(), saved(mac=OLD_MAC), True),
+        (on_initramfs(), saved(interface="eno1"), True),
+        (on_initramfs(), saved(mac=UPLINK_MAC.upper(), interface="enp9s0"), True),
+        (on_initramfs(), saved(mac=UPLINK_MAC.upper()), False),
+        (on_saved(), saved(mac=OLD_MAC), True),
+    ],
+)
+def test_switch_to_the_saved_profile_with_the_hosts_address(active, profile, modify):
+    got = switch(active, saved("other", addresses="192.0.2.7/24"), profile)
+    assert (got["needed"], got["modify"], got["uuid"], got["problems"]) == (True, modify, "uuid-uplink", [])
+
+
+def test_switch_reads_each_address_of_a_profile():
+    assert switch(on_initramfs(), saved(addresses=f"192.0.2.7/24, {HOST}/24"))["uuid"] == "uuid-uplink"
+
+
+@pytest.mark.parametrize(
+    "profiles, found",
+    [
+        ([], "no saved profile has the address 198.51.100.10. The network cards' saved profiles: none"),
+        (
+            [saved(addresses=f"{HOST}0/24")],
+            "no saved profile has the address 198.51.100.10. The network cards' saved profiles: uplink (uuid-uplink)",
+        ),
+        (
+            [saved(), saved("second")],
+            "2 saved profiles have the address 198.51.100.10: uplink (uuid-uplink), second (uuid-second)",
+        ),
+    ],
+)
+def test_switch_refuses_when_the_saved_profile_is_not_clear(profiles, found):
+    got = switch(on_initramfs(), *profiles)
+    assert got["needed"] is False
+    assert len(got["problems"]) == 1
+    assert found in got["problems"][0]
+
+
+def test_switch_verify_wants_the_uplink_on_that_profile():
+    seen = observed(
+        uplink_dev(), connections=[on_saved()], checkpoints=["/org/freedesktop/NetworkManager/Checkpoint/1"]
+    )
+    assert network_switch_verify(seen, declared(), "uuid-uplink") == []
+    assert network_switch_verify(seen, declared(), "uuid-other") == [
+        "the uplink eno1 runs on the profile uuid-uplink, not on uuid-other"
+    ]
 
 
 def test_plan_for_a_host_as_declared_needs_nothing():
