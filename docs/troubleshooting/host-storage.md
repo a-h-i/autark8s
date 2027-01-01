@@ -89,7 +89,14 @@ The plan refuses before any change, and names the command and the device. On a r
   ssh root@<ip> "sed -i '/^<name>[[:space:]]/d' /etc/crypttab"
   ```
 
-- **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first. A thin pool that someone made by hand always shows as open: overwrite its volumes and remove it by hand.
+- **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first.
+- **A volume group with a thin pool** that someone made by hand: an active pool shows as open with no VM using it, and the plan refuses the group. After an overwrite that was cut off, the run can also stop at `Activate the volume groups` with `transaction_id is 0`. When nothing in the group is needed, overwrite the whole device under it, which takes the group with it, and run again:
+
+  ```sh
+  ssh root@<ip> 'pvs -o vg_name,pv_name'
+  ssh root@<ip> 'vgchange --activate n <group> && blkdiscard --zeroout <device> && sync <device>'
+  ```
+
 - **The system drive isn't the install's GPT layout, or isn't the drive under `/`.** Changing it is a reinstall.
 - **A root on md, and `storage.system.on` names a drive:** the host file must name the array. Or the reverse: `system.on` names an array, and the root isn't on one.
 - **A mirrored root that isn't the install's:** the root's array isn't RAID1, has a member on a drive the array doesn't list, has no member on a listed drive and isn't degraded, or has no member on any listed drive (the running root isn't the system the host file describes). Or `/boot` isn't an array on the same drives, a drive's table isn't GPT, or `root_gib` or `boot_gib` isn't the partitions' size. Changing it is a reinstall.
