@@ -403,3 +403,18 @@ gh workflow run adi-release.yaml --ref adi/drivers/rfc2136/v0.1.0 -f tag=adi/dri
 ```
 
 **The gate takes only commits of `main`,** so a patch goes to a part's newest line. ADI has no release branches yet for an older one.
+
+### The module for drivers outside this repo
+
+The schema and the SDK are the Go module `github.com/a-h-i/autark8s/adi`. Its version is the tag alone: no workflow runs on it, and it has no notes and no GitHub release.
+
+- **Tag it when a driver outside this repo needs what changed** in `adi/proto` or `adi/sdk`. The bridge, the CLI and the drivers here take the SDK from their own commit, whatever its version.
+- **While at `v0.x`,** a change that a driver's author must follow raises the minor version, and any other the patch.
+- **Nothing checks the tag,** so tag a commit of `main` whose runs all passed (`gh run list --commit <commit>`), signed:
+
+  ```sh
+  git tag -s adi/v0.1.0 -m "autark8s ADI v0.1.0" <commit>
+  git push origin adi/v0.1.0
+  ```
+
+- **A pushed version can't be taken back:** Go's module proxy keeps it. A wrong one is followed by the next.
