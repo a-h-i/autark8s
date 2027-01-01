@@ -364,8 +364,13 @@ func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[stri
 	if err != nil {
 		return drivePlan{}, err
 	}
+	// Ansible templates none of the strings below !unsafe, and what the host answered is among them.
+	varsFile := filepath.Join(folder, "vars.yaml")
+	if err := os.WriteFile(varsFile, append([]byte("!unsafe "), extra...), 0600); err != nil {
+		return drivePlan{}, err
+	}
 	hosts := []string{r.host.Name}
-	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Args: []string{"-e", string(extra)}}
+	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: r.held.Inventory, Check: check, Args: []string{"-e", "@" + varsFile}}
 	env := r.env
 	if env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
 		// A host that loses its power in the middle of a task closes no connection.
