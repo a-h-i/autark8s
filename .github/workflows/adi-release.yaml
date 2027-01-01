@@ -5,9 +5,10 @@ name: adi-release
 #   part's adi-live workflow passed on the tag's commit, on main. A driver whose tag has a release stops it.
 # - The image, images/adi-bridge or images/adi-driver-<driver>, is built once for linux/amd64 and linux/arm64 into a
 #   registry of the job's own, scanned there with trivy for each (a finding with a fixed version fails it), and its
-#   amd64 image answers `version`. That same image is copied to ghcr.io/<this repo>/<image>:X.Y.Z, signed with cosign
-#   as this workflow and given a provenance attestation. When ghcr.io already holds the version, from a run that failed
-#   later, the run signs, attests and releases that digest instead, and never moves the tag.
+#   amd64 image answers `version`. That same image is copied to ghcr.io/<this repo>/<image> under its digest, signed with
+#   cosign as this workflow, given a provenance attestation, and last of all its version X.Y.Z. When ghcr.io already holds
+#   the version, from a run that failed later, the run releases that digest, and only when scripts/adi-published-image
+#   finds that this workflow signed it on the tag.
 # - The tag's commit holds the part's notes, docs/releases/adi/<part>/vX.Y.Z.md. They are the description of the tag's
 #   GitHub release, never marked Latest, with the image's reference and digest; a driver's also has the archives of
 #   scripts/build-adi-archives, attested. A tag whose release is published stops it; a draft one is deleted.
@@ -110,14 +111,10 @@ jobs:
             gh release delete "$TAG" --yes
           fi
           echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if found=$(mise exec -- oras manifest fetch --descriptor "$REF:$VERSION" 2>"$RUNNER_TEMP/fetch.err"); then
-            digest=$(jq -er .digest <<<"$found")
-            echo "::notice::$REF:$VERSION is already published as $digest: the run signs, attests and releases that"
+          digest=$(mise exec -- scripts/adi-published-image "$TAG" "$REF:$VERSION")
+          if [[ -n $digest ]]; then
+            echo "::notice::$REF:$VERSION is already published as $digest, signed by this workflow on $TAG: the run releases that"
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          else
-            found=$(<"$RUNNER_TEMP/fetch.err")
-            # ghcr.io denies a package that doesn't exist yet; one that does and is denied fails the push.
-            [[ $found =~ "not found"|"name unknown"|"denied" ]] || { echo "::error::can't tell whether $REF:$VERSION exists: $found"; exit 1; }
           fi
           mise exec -- oras logout ghcr.io
       - name: Build the image for both platforms, scan it, and try it
@@ -141,28 +138,33 @@ jobs:
             docker run --rm --platform linux/amd64 "$local@$digest" version </dev/null | jq -e --arg v "$VERSION" '.driverVersion == $v'
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Copy the image to ghcr.io
+      - name: Copy the image to ghcr.io, without its version
         if: env.PUBLISH == 'true' && steps.published.outputs.digest == ''
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          mise exec -- oras cp --recursive --from-plain-http "localhost:5000/$IMAGE@$DIGEST" "$REF:$VERSION"
+          mise exec -- oras cp --recursive --from-plain-http "localhost:5000/$IMAGE@$DIGEST" "$REF@$DIGEST"
       - name: Sign the image as this workflow
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && steps.published.outputs.digest == ''
         env:
           GH_TOKEN: ${{ github.token }}
-          DIGEST: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           mise exec -- cosign sign --yes "$REF@$DIGEST"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && steps.published.outputs.digest == ''
         with:
           subject-name: ${{ env.REF }}
-          subject-digest: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
+          subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+      - name: Give the signed image its version
+        if: env.PUBLISH == 'true' && steps.published.outputs.digest == ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: mise exec -- oras tag "$REF@$DIGEST" "$VERSION"
       - name: Build a driver's archives
         if: startsWith(env.PART, 'drivers/')
         run: mise exec -- scripts/build-adi-archives "$TAG" "$RUNNER_TEMP/archives"

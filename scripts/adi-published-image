@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/adi-published-image <tag> <reference>:<version>
+#
+# Prints the digest of an ADI image whose version is already published, and nothing when the version isn't there.
+# A published digest counts only when cosign verifies that adi-release.yaml of $GITHUB_REPOSITORY signed it in a run
+# on ADI's <tag>, at the tag's commit. Any other ends it with status 1 and a line that names the digest.
+# The registry's credentials are the ones `oras login` or `docker login` stored. Needs git, oras, cosign and jq.
+set -euo pipefail
+
+fail() {
+  echo "${GITHUB_ACTIONS:+::error::}adi-published-image: $*" >&2
+  exit 1
+}
+
+[[ $# -eq 2 ]] || {
+  echo "usage: scripts/adi-published-image <tag> <reference>:<version>" >&2
+  exit 2
+}
+tag=$1 image=$2
+repository=${GITHUB_REPOSITORY:?the repository whose workflow signs, as owner/name}
+sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
+
+said=$(mktemp)
+trap 'rm -f "$said"' EXIT
+if ! found=$(oras manifest fetch --descriptor "$image" 2>"$said"); then
+  # ghcr.io denies a package that doesn't exist yet; one that does and is denied fails the push.
+  [[ $(<"$said") =~ "not found"|"name unknown"|"denied" ]] || fail "can't tell whether $image exists: $(<"$said")"
+  exit 0
+fi
+digest=$(jq -er .digest <<<"$found") || fail "oras gave no digest for $image"
+cosign verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/$repository/.github/workflows/adi-release.yaml@refs/tags/$tag" \
+  --certificate-github-workflow-sha "$sha" \
+  "${image%:*}@$digest" >/dev/null 2>"$said" \
+  || fail "$image is already published as $digest, and cosign did not verify that adi-release.yaml signed it on $tag ($sha): $(tr '\n' ' ' <"$said")"
+echo "$digest"
