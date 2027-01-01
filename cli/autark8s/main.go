@@ -15,6 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/cluster"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -46,7 +47,7 @@ func main() {
 	ran, _, _ := root.Find(args)
 	// A shell that evaluates or captures the output must not stay on an earlier config.
 	if line, ok := ran.Annotations[cluster.OnFailure]; ok && err != nil {
-		fmt.Println(line)
+		fmt.Fprintln(terminal.Stdout, line)
 	}
 	// A tool that had the terminal returns its bare exit error, and has said why itself.
 	exit, said := err.(*exec.ExitError)
@@ -55,13 +56,13 @@ func main() {
 	case ctx.Err() != nil:
 		changing, _ := ran.Flags().GetBool("apply")
 		if text := interruption(err, changing); text != "" {
-			fmt.Fprintln(os.Stderr, "autark8s:", text)
+			fmt.Fprintln(terminal.Stderr, "autark8s:", text)
 		}
 		os.Exit(interruptedCode)
 	case said:
 		os.Exit(exit.ExitCode())
 	default:
-		fmt.Fprintln(os.Stderr, "autark8s:", err)
+		fmt.Fprintln(terminal.Stderr, "autark8s:", err)
 		os.Exit(1)
 	}
 }

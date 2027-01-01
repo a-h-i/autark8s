@@ -274,6 +274,38 @@ echo '{"items":[{"metadata":{"name":"w"},"status":{"conditions":[{"type":"Ready"
 	}
 }
 
+// The upgrade is all there is to do, and it is done when Ctrl-C comes: the check after it waits for the nodes.
+func TestCtrlCDuringTheCheckAfterASyncsUpgradeIsAStop(t *testing.T) {
+	t.Parallel()
+	record := t.TempDir()
+	reached, upgraded := filepath.Join(record, "reached"), filepath.Join(record, "upgraded")
+	stubs := clusterStubs(t)
+	stubs["tofu"] = ":"
+	stubs["talosctl"] = `case "$*" in
+*"get machineconfig"*) printf 'spec: |\n'
+	for image in Kubelet:kubelet KubeAPIServer:kube-apiserver KubeControllerManager:kube-controller-manager KubeScheduler:kube-scheduler; do
+		printf '  ---\n  kind: %sConfig\n  image: example.com/%s:v1.32.9\n' "${image%:*}" "${image#*:}"
+	done ;;
+*"get services"*) printf 'metadata: { id: etcd }\nspec: { running: true, healthy: true, unknown: false }\n' ;;
+*kubeconfig*) for file; do :; done; echo kubeconfig >"$file" ;;
+*upgrade-k8s*) printf 'updating "kubelet" to version "1.33.0"\n > "10.32.1.10": starting update\n'
+	case "$*" in *--dry-run*) ;; *) : >` + upgraded + ` ;; esac ;;
+esac`
+	stubs["kubectl"] = `if [ -e ` + upgraded + ` ]; then : >` + reached + `; exec sleep 60; fi; echo '{"items":[{"metadata":{"name":"n"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}'`
+	root := project(t)
+	write(t, filepath.Join(root, "kubernetes", "c", "controllers", "kustomization.yaml"), "kind: Kustomization\nresources: [ours]\n", 0o644)
+	write(t, filepath.Join(root, "talos", "c", "kubernetes-ca.crt"), "x", 0o644)
+	files, _ := command(t, root, stubs, "cluster", "sync", "c", "--files-only")
+	if out, err := files.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	cmd, _ := command(t, root, stubs, "cluster", "sync", "c", "--apply")
+	run := start(t, cmd)
+	run.await(t, reached)
+	run.ctrlC(t)
+	run.ends(t, "autark8s: interrupted: c is upgraded to Kubernetes v1.33.0\n")
+}
+
 // secretOutOfLine gives the project two admins, one with an age key, and one secret that is not encrypted to it.
 func secretOutOfLine(t *testing.T, root string) {
 	t.Helper()

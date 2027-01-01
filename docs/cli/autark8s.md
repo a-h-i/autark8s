@@ -187,9 +187,11 @@ Run the static checks on the project's files
 
 **Synopsis**
 
-Runs every check on the project's files, in parallel, and prints `PASS` or `FAIL` for each, in name order, then each failed check's name with what it found, and a summary line. It changes nothing, and needs no age key and no cluster. Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`.
+Runs every check on the project's files, in parallel, and prints `PASS`, `FAIL` or `NOT RUN` for each as it ends, then, in name order, what each failed check found. When a check did not pass, the last line names those that failed and those not run. It changes nothing, and needs no age key and no cluster. `NOT RUN` is a check that found no fault but could not read all it should, with the reason; the command then fails too. When nothing was printed for 10 seconds, it names the checks that still run.
 
-`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder.
+Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`. Of the built-in checks, only those that read these files wait for them.
+
+`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder. Those wait for the clusters' files too, and one that finds no fault while some are missing is `NOT RUN`, whether it reads them or not.
 
 ```text
 autark8s check [flags]
@@ -462,6 +464,7 @@ Say how a cluster writes its DNS
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster dns add](#autark8s-cluster-dns-add)	 - Give a cluster's apps names in a zone
+* [autark8s cluster dns list](#autark8s-cluster-dns-list)	 - Show the zones each cluster writes
 * [autark8s cluster dns remove](#autark8s-cluster-dns-remove)	 - Stop a cluster writing a zone
 * [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
 
@@ -504,6 +507,41 @@ autark8s cluster dns add <cluster> <zone> [flags]
       --provider string      the entry of dns.providers that serves a new zone; needed when the project has several
       --same-credentials     copy the project's own credentials for the provider
       --writer string        the identity that sync grants the cluster's zones to, in the form the driver takes
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
+
+## autark8s cluster dns list
+
+Show the zones each cluster writes
+
+**Synopsis**
+
+Shows each zone that every cluster, or one cluster, writes: its own name under the project's domain (`infra`) and the zones of its `dns.app_zones` (`app`), with the provider, the writer's file and the identity that `dns.writers` states. It reads the project's files, decrypts nothing, reaches no provider and changes nothing.
+
+```text
+autark8s cluster dns list [cluster] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster dns list
+  autark8s cluster dns list ci
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
 ```
 
 **Options inherited from parent commands**
@@ -575,6 +613,7 @@ Give a cluster what it writes its zones with
 
 * [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
 * [autark8s cluster dns writer add](#autark8s-cluster-dns-writer-add)	 - Give a cluster its DNS writer at a provider, or replace its credentials
+* [autark8s cluster dns writer list](#autark8s-cluster-dns-writer-list)	 - Show the DNS writers of each cluster
 * [autark8s cluster dns writer remove](#autark8s-cluster-dns-writer-remove)	 - Take a cluster's DNS writer at a provider out
 
 ## autark8s cluster dns writer add
@@ -614,6 +653,41 @@ autark8s cluster dns writer add <cluster> [<provider>] [flags]
   -h, --help                 help for add
       --same-credentials     copy the project's own credentials for the provider
       --writer string        the identity that sync grants the cluster's zones to, in the form the driver takes
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
+
+## autark8s cluster dns writer list
+
+Show the DNS writers of each cluster
+
+**Synopsis**
+
+Shows, for every cluster or one cluster, each provider it writes a zone at: whether the writer's file is there, the identity that `dns.writers` states and the zones the cluster writes with it. With a driver that can't make zones, the writer holds rights on the whole domain. For a missing file it names the command that makes it. A writer that is left at a provider where the cluster writes no zone is listed too. It reads the project's files, decrypts nothing, reaches no provider and changes nothing.
+
+```text
+autark8s cluster dns writer list [cluster] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster dns writer list
+  autark8s cluster dns writer list ci
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
 ```
 
 **Options inherited from parent commands**
@@ -1189,6 +1263,8 @@ A `dns.tf` in the cluster's OpenTofu root cannot be used alongside `dns.infra.pr
 
 In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. Where it would upgrade, though, `talosctl`'s dry run comes before the question: with or without `--apply`, and whatever you answer, it pulls the new images onto every node and applies each control plane's machine config again. It upgrades Kubernetes where it must, then writes the files and applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
+Don't edit the project while a sync runs. It makes the changes it showed, also over an edit of a file it writes, and an edit of the topology waits for the next sync.
+
 When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. It names it too when trust-manager comes or goes.
 
 Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run, checks and listing, and then applies the plan it showed. It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. It starts no upgrade beside a lost node or without etcd's quorum, never runs an upgrade to an older version and skips no minor. Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy, and one that makes and changes no node while a node is newer than the file, and says the way on. Within a minor it refuses no change of a node, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.
@@ -1460,6 +1536,7 @@ Say which DNS providers the project uses, and with which credentials
 
 * [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
 * [autark8s dns provider add](#autark8s-dns-provider-add)	 - Add a DNS provider with its driver and credentials, or replace one
+* [autark8s dns provider list](#autark8s-dns-provider-list)	 - Show the project's DNS providers
 
 ## autark8s dns provider add
 
@@ -1514,6 +1591,42 @@ autark8s dns provider add <name> [flags]
 
 * [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
 
+## autark8s dns provider list
+
+Show the project's DNS providers
+
+**Synopsis**
+
+Shows each entry of `dns.providers` in `autark8s.yaml`: its driver, what the driver can do, whether it serves the project's domain, its credentials file and how many zones the project has at it.
+
+The driver is asked what it can do only if it is installed; otherwise, and when it does not answer, that column is `-` and a warning says why. It installs nothing, decrypts nothing, reaches no provider and changes nothing.
+
+```text
+autark8s dns provider list [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns provider list
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns provider](#autark8s-dns-provider)	 - Say which DNS providers the project uses, and with which credentials
+
 ## autark8s dns zone
 
 Say which zones the project's apps get names in, and what serves them
@@ -1534,6 +1647,7 @@ Say which zones the project's apps get names in, and what serves them
 
 * [autark8s dns](#autark8s-dns)	 - Say what serves the project's DNS
 * [autark8s dns zone add](#autark8s-dns-zone-add)	 - Add a zone that clusters can name their apps in
+* [autark8s dns zone list](#autark8s-dns-zone-list)	 - Show the project's zones and what uses them
 * [autark8s dns zone remove](#autark8s-dns-zone-remove)	 - Take a zone out of the project
 
 ## autark8s dns zone add
@@ -1568,6 +1682,40 @@ autark8s dns zone add <zone> [flags]
   -h, --help              help for add
       --parent string     the zone above it that sync delegates it from, such as example.com
       --provider string   the entry of dns.providers that serves the zone; needed when the project has several
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s dns zone](#autark8s-dns-zone)	 - Say which zones the project's apps get names in, and what serves them
+
+## autark8s dns zone list
+
+Show the project's zones and what uses them
+
+**Synopsis**
+
+Shows the project's domain and each zone of `dns.zones` in `autark8s.yaml`: the provider that serves it, its parent and what uses it, which is the clusters that name it in `dns.app_zones`, the domain and the zones it is the parent of. It reads the project's files and no provider, and changes nothing.
+
+```text
+autark8s dns zone list [flags]
+```
+
+**Examples**
+
+```text
+  autark8s dns zone list
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
 ```
 
 **Options inherited from parent commands**

@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -143,6 +145,37 @@ func (s source) ref() string {
 	return strings.TrimPrefix(s.Spec.URL, "oci://") + "@" + s.Spec.Ref.Digest
 }
 
+// unsigned are cosign's exit codes for an artifact without a signature, without a matching one, and with one that has no certificate.
+var unsigned = []int{10, 12, 13}
+
+var (
+	// finalError is the line with which cosign or flux ends: the first, since what a registry said can hold more lines.
+	finalError = regexp.MustCompile(`(?m)^(?:(?:cosign|flux): )?((?:Error: |✗ ).*)$`)
+	// request is the first request a line names, and what came of it: what a registry said can only come later.
+	request = regexp.MustCompile(`(?:(?:Get|Head|Post) "[^"]*"|(?:GET|HEAD|POST) \S+): (.*)`)
+	// noAnswer is a server that can't be reached, has a fault of its own or gets too many requests.
+	noAnswer = regexp.MustCompile(`^(?:dial |read |write |EOF|unexpected EOF|context deadline exceeded|net/http: (?:TLS handshake timeout|request canceled)|unexpected status code (?:429|5\d\d) |(?:TOOMANYREQUESTS|UNAVAILABLE)(?:: |$))`)
+)
+
+// plainFallback is what comes of the https request that precedes every http one to a registry without TLS.
+const plainFallback = "http: server gave HTTP response to HTTPS client; "
+
+// outage is the final error of the tool, cosign or flux, as release.Unreachable when it says that a server did not answer; nil otherwise.
+func outage(tool string, err error) error {
+	final := finalError.FindStringSubmatch(err.Error())
+	if final == nil {
+		return nil
+	}
+	asked := request.FindStringSubmatch(final[1])
+	if asked != nil && strings.HasPrefix(asked[1], plainFallback) {
+		asked = request.FindStringSubmatch(strings.TrimPrefix(asked[1], plainFallback))
+	}
+	if asked == nil || !noAnswer.MatchString(asked[1]) {
+		return nil
+	}
+	return release.Unreachable{Err: errors.New(tool + ": " + final[1])}
+}
+
 // verify checks the release with cosign against the identities of the verify block; without a block it checks nothing. A
 // release on ghcr.io must also be signed by the workflow run on its tag, at that tag's commit on main or its line's release branch.
 func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub) error {
@@ -171,6 +204,7 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 			"--certificate-github-workflow-ref", "refs/tags/"+tag, "--certificate-github-workflow-sha", commit)
 	}
 	var refused error
+	problem := "has no valid signature from the identities of its verify block"
 	for _, id := range v.Identities {
 		args := append([]string{"verify", "--certificate-oidc-issuer-regexp", id.Issuer, "--certificate-identity-regexp", id.Subject}, bound...)
 		if _, refused = env.Output(ctx, nil, "cosign", append(args, s.ref())...); refused == nil {
@@ -179,8 +213,16 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		exited, ok := errors.AsType[*exec.ExitError](refused)
+		if ok && slices.Contains(unsigned, exited.ExitCode()) {
+			continue
+		}
+		if silent := outage("cosign", refused); silent != nil {
+			return fmt.Errorf("%s could not be verified: %w", s.ref(), silent)
+		}
+		problem = "could not be verified"
 	}
-	return fmt.Errorf("%s has no valid signature from the identities of its verify block: %w", s.ref(), refused)
+	return fmt.Errorf("%s %s: %w", s.ref(), problem, refused)
 }
 
 // pull fetches the release into cache. Of two runs that pull at once, the first to finish keeps the name.
@@ -199,7 +241,10 @@ func (s source) pull(ctx context.Context, env tool.Env, cache string) error {
 		args = append(args, "--insecure-registry")
 	}
 	if _, err := env.Output(ctx, nil, "flux", args...); err != nil {
-		return fmt.Errorf("cannot pull %s: %w", address, err)
+		if silent := outage("flux", err); silent != nil {
+			err = silent
+		}
+		return fmt.Errorf("%s could not be fetched: %w", address, err)
 	}
 	if err := os.Rename(tmp, cache); err != nil {
 		if _, taken := os.Stat(cache); taken != nil {

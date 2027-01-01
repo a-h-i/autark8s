@@ -325,12 +325,18 @@ func TestSyncRefusesAMissingZoneWithTheWayOnThatWorks(t *testing.T) {
 			"there is no zone example.com at main" + makeIt},
 		{"an app zone with no parent, on a driver that can make zones", "zones", "app.example.com", []string{"app.example.com"},
 			"there is no zone app.example.com at main: make it, or give it a parent in dns.zones for autark8s to make it"},
-		{"an app zone with no parent, on a driver that can't", "", "example.com", []string{"example.com"},
+		{"an app zone right below a top-level domain, on a driver that can't", "", "example.com", []string{"example.com"},
 			"there is no zone example.com at main" + makeIt},
+		{"an app zone with no parent, on a driver that can't", "", "app.example.com", []string{"app.example.com"},
+			"there is no zone app.example.com at main" + makeIt},
+		{"an app zone's parent that could have one itself", "zones", "apps.example.com", []string{"new.apps.example.com"},
+			"there is no zone apps.example.com at main" + makeIt},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.dns.Zones["app.example.com"] = project.DNSZone{Provider: "main"}
+			w.dns.Zones["apps.example.com"] = project.DNSZone{Provider: "main"}
+			w.dns.Zones["new.apps.example.com"] = project.DNSZone{Provider: "main", Parent: "apps.example.com"}
 			dnstest.Capabilities(t, "fake", tc.capabilities)
 			w.fake.RemoveZone(t, tc.missing)
 			w.cluster.DNS.AppZones = tc.appZones

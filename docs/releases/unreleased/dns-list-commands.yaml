@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s dns provider list`, `autark8s dns zone list`, `autark8s cluster dns list [cluster]` and `autark8s cluster dns writer list [cluster]` show the project's DNS providers and zones, the zones each cluster writes and its writers, with the command that adds a missing writer. They read the project's files, decrypt nothing and reach no provider ([the commands](https://github.com/a-h-i/autark8s/blob/main/docs/cli/autark8s.md)).
+custom:
+  Title: |-
+    Commands list the project's DNS providers and zones, and each cluster's zones and writers.

@@ -92,7 +92,7 @@ The rules that need a driver stay in `internal/dns`, which imports the facade; t
 
 ## Iterations
 
-Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`), 6 (`cluster dns add`), 7 (the remove verbs), 9 (`cluster add`) and 9b (the notices of `cluster sync`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
+Iterations 1 (`dns infra set`, [#2099](https://github.com/a-h-i/autark8s/pull/2099)), 2 (`describe`, [#2097](https://github.com/a-h-i/autark8s/pull/2097)), 3 (`cluster dns writer add`), 6 (`cluster dns add`), 7 (the remove verbs), 8 (the `list` commands), 9 (`cluster add`) and 9b (the notices of `cluster sync`) are built. Each one below is one pull request, and corrects the steps of `docs/project/dns.md` that it replaces.
 
 | #   | Iteration                                                            | Size   | After                                                | Can run beside |
 | --- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------- | -------------- |
@@ -129,7 +129,7 @@ Built. How it works is in [DNS](../../dns.md#5-what-the-cluster-runs), and what 
 ### 7 to 10
 
 - **7. The remove verbs:** built. How to use them is in [the project's DNS page](../../../docs/project/dns.md#take-a-zone-or-a-writer-out), and what they were accepted against in [their scenarios](iterations/7-remove-verbs-scenarios.md).
-- **8. The `list` commands:** what the project and its clusters have, with no secret decrypted and no provider reached.
+- **8. The `list` commands:** built. How they read is in [DNS](../../dns.md#5-what-the-cluster-runs), and what they were accepted against in [their scenarios](iterations/8-list-scenarios.md).
 - **9. `cluster add`:** built. What it says is in [its help](../../../docs/cli/autark8s.md), and what it was accepted against in [its scenarios](iterations/9-cluster-add-default-hostname-scenarios.md).
 - **9b. The notices of `cluster sync`:** built. What it was accepted against is in [its scenarios](iterations/9b-cluster-sync-notices-scenarios.md).
 - **10. The page:** journeys first, the files by hand after, for a driver that can't describe itself. It also says what the CLI does not: a Route 53 IAM user holds about 7 zones, and a Google zone that existed before needs `roles/dns.reader` on the project.

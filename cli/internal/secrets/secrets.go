@@ -105,6 +105,20 @@ func Commit(staged ...Staged) (done []string, err error) {
 			return nil, fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", s.rel)
 		}
 	}
+	return put(staged)
+}
+
+// Replace is Commit over files that were edited since they were read; it refuses only a new file that is there by now.
+func Replace(staged ...Staged) (done []string, err error) {
+	for _, s := range staged {
+		if _, err := os.Lstat(s.target); s.was == nil && err == nil {
+			return nil, fmt.Errorf("%s: %w", s.rel, os.ErrExist)
+		}
+	}
+	return put(staged)
+}
+
+func put(staged []Staged) (done []string, err error) {
 	for _, s := range staged {
 		if err := os.Rename(s.file(), s.target); err != nil {
 			return done, err

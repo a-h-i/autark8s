@@ -52,3 +52,9 @@ func TestDNSZoneAddWithoutApplyOrATerminalWritesNothing(t *testing.T) {
 		t.Error("a dry run changed the project")
 	}
 }
+
+func TestDNSCommandsRefuseAFlagThatIsGivenEmpty(t *testing.T) {
+	root := zoneProject(t, "zones", "main")
+	refusedDNS(t, root, []string{"zone", "add", "apps.example.com", "--parent", ""}, "--parent is empty: give a value, or leave the flag out")
+	refusedDNS(t, root, []string{"infra", "set", "--provider", "main", "--zone", ""}, "--zone is empty: give a value, or leave the flag out to keep what is set")
+}

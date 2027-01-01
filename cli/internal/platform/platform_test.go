@@ -73,7 +73,7 @@ func newFixture(t *testing.T, artifact, tag string, subjects []string, compare m
 	bin := t.TempDir()
 	tooltest.WriteProgram(t, filepath.Join(bin, "flux"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/pulls\n[ -z \"$STUB_RACE\" ] || { mkdir "+f.pulled()+"; echo other >"+f.pulled()+"/cluster; }\n"+
 		"while [ $# -gt 0 ]; do [ \"$1\" = --output ] && echo pulled >\"$2/cluster\"; shift; done\n")
-	tooltest.WriteProgram(t, filepath.Join(bin, "cosign"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/verifies\ncase \"$*\" in *'^good$'*) ;; *) echo no matching signature >&2; exit 1 ;; esac\n")
+	tooltest.WriteProgram(t, filepath.Join(bin, "cosign"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/verifies\ncase \"$*\" in *'^good$'*) ;; *) echo no matching signature >&2; exit 12 ;; esac\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.asked = append(f.asked, r.URL.Path)
@@ -155,6 +155,84 @@ func TestDirRefusesAReleaseItCannotVerify(t *testing.T) {
 	f.refused(t, "not keyless cosign")
 	f.entry(t, "kind: OCIRepository\nspec:\n  url: "+mirror+"\n  ref: { tag: v1.2.3 }\n")
 	f.refused(t, "kubernetes/p/p.autark8s.yaml pins no release by digest")
+}
+
+func TestDirTellsAnOutageFromAFaultByTheToolsFinalError(t *testing.T) {
+	const refused = `Get "https://registry.test/v2/": dial tcp 127.0.0.1:18999: connect: connection refused`
+	// cosign 3.1.7 prints its error twice.
+	cosign := func(text string) string { return "Error: " + text + "\nerror during command execution: " + text }
+	flux := func(text string) string {
+		return "► pulling artifact from registry.test/x@sha256:aaaa\n✗ " + text
+	}
+	const fallback = `Get "https://registry.test/v2/": http: server gave HTTP response to HTTPS client; `
+	for name, c := range map[string]struct {
+		cosign, flux string
+		silent       bool
+	}{
+		"cosign: refused":          {cosign: cosign(refused), silent: true},
+		"cosign: 503":              {cosign: cosign("GET http://registry.test/v2/: unexpected status code 503 Service Unavailable"), silent: true},
+		"cosign: 429":              {cosign: cosign("GET http://registry.test/v2/: unexpected status code 429 Too Many Requests"), silent: true},
+		"cosign: too many":         {cosign: cosign("GET http://registry.test/v2/: TOOMANYREQUESTS: slow down"), silent: true},
+		"cosign: unavailable":      {cosign: cosign("GET http://registry.test/v2/: UNAVAILABLE: service unavailable"), silent: true},
+		"cosign: no network":       {cosign: "WARNING: Could not fetch trusted_root.json\n" + cosign(`setting up clients and keys: getting rekor public keys: tuf: failed to download 13.root.json: Get "https://tuf-repo-cdn.sigstore.dev/13.root.json": dial tcp: lookup tuf-repo-cdn.sigstore.dev: connect: network is unreachable`), silent: true},
+		"cosign: 403":              {cosign: cosign("GET http://registry.test/v2/: unexpected status code 403 Forbidden")},
+		"cosign: 401":              {cosign: cosign("GET http://registry.test/v2/x/manifests/sha256-aaaa.sig: unexpected status code 401 Unauthorized")},
+		"cosign: another identity": {cosign: cosign("no matching attestations: failed to verify certificate identity: no matching CertificateIdentity found")},
+		"cosign: a warning of an outage before another error": {cosign: `WARNING: Could not fetch trusted_root.json from the TUF repository: Get "https://tuf-repo-cdn.sigstore.dev/17.root.json": dial tcp: connect: network is unreachable` + "\n" + cosign("no matching attestations")},
+		"cosign: the registry's own words":                    {cosign: cosign("GET http://registry.test/v2/: DENIED: " + refused)},
+		"cosign: the registry's own lines":                    {cosign: cosign("GET http://registry.test/v2/: unexpected status code 403 Forbidden: no\nError: " + refused)},
+		"flux: no network":                                    {flux: flux(`Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io on 127.0.0.53:53: connect: network is unreachable`), silent: true},
+		"flux: 503":                                           {flux: flux(fallback + "GET http://registry.test/v2/: unexpected status code 503 Service Unavailable"), silent: true},
+		"flux: 404":                                           {flux: flux(fallback + "GET http://registry.test/v2/: unexpected status code 404 Not Found")},
+		"flux: no such manifest":                              {flux: flux("GET https://ghcr.io/v2/x/manifests/sha256:aaaa: MANIFEST_UNKNOWN: manifest unknown")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, mirror, "v1.2.3", []string{"^good$"}, nil)
+			bin := t.TempDir()
+			for tool, said := range map[string]string{"cosign": c.cosign, "flux": c.flux} {
+				file := filepath.Join(bin, tool+".said")
+				write(t, file, said+"\n", 0o644)
+				tooltest.WriteProgram(t, filepath.Join(bin, tool), fmt.Sprintf("#!/bin/sh\ncat %s >&2\nexit %d\n", file, min(len(said), 1)))
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			_, err := f.dir(t)
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if _, silent := errors.AsType[release.Unreachable](err); silent != c.silent {
+				t.Errorf("an outage is %v, want %v: %v", silent, c.silent, err)
+			}
+		})
+	}
+}
+
+func TestDirSaysWhetherTheReleaseIsAtFault(t *testing.T) {
+	const refused = `Error: Get "https://registry.test/v2/": dial tcp: connect: connection refused`
+	for name, c := range map[string]struct {
+		cosign, flux, want string
+		silent             bool
+	}{
+		"no signature matches":      {cosign: "echo 'Error: none of them' >&2; exit 12", want: "has no valid signature from the identities of its verify block: cosign: Error: none of them"},
+		"cosign gives no answer":    {cosign: "echo '" + refused + "' >&2; exit 1", want: "could not be verified: cosign: " + refused, silent: true},
+		"cosign says another thing": {cosign: "echo 'Error: odd' >&2; exit 1", want: "could not be verified: cosign: Error: odd"},
+		"flux gives no answer":      {cosign: "exit 0", flux: "echo '" + refused + "' >&2; exit 1", want: "could not be fetched: flux: " + refused, silent: true},
+		"flux says another thing":   {cosign: "exit 0", flux: "echo '✗ odd' >&2; exit 1", want: "could not be fetched: flux: ✗ odd"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, mirror, "v1.2.3", []string{"^good$"}, nil)
+			bin := t.TempDir()
+			tooltest.WriteProgram(t, filepath.Join(bin, "cosign"), "#!/bin/sh\n"+c.cosign+"\n")
+			tooltest.WriteProgram(t, filepath.Join(bin, "flux"), "#!/bin/sh\n"+c.flux+"\n")
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			_, err := f.dir(t)
+			if err == nil || !strings.HasSuffix(err.Error(), c.want) {
+				t.Errorf("error %v, want one that ends in %q", err, c.want)
+			}
+			if _, silent := errors.AsType[release.Unreachable](err); silent != c.silent {
+				t.Errorf("an outage is %v, want %v", silent, c.silent)
+			}
+		})
+	}
 }
 
 func TestDirStopsWhenItsContextIsCancelledWhileGitHubStalls(t *testing.T) {

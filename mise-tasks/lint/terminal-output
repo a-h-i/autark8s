@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#MISE description="Fail on Go code of the CLI that writes past cli/internal/terminal"
+#MISE tags=["check"]
+#MISE sources=["mise-tasks/lint/terminal-output", "cli/**/*.go"]
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Fails on os.Stdout, os.Stderr and fmt.Print in the CLI's Go code: cli/internal/terminal owns both streams. Left out are
+# that package, the two generators and the tests with their helpers, which no operator runs. Comment lines are not read. A
+# folder that is gone fails too, since nothing would then be read. Usage: mise run lint:terminal-output
+set -uo pipefail
+for folder in cli/autark8s cli/internal; do
+  [[ -d $folder ]] || {
+    echo "$folder: not there, so nothing was checked: name the folder the CLI moved to" >&2; exit 1
+  }
+done
+found=$(grep -rnE '(^|[^A-Za-z0-9_.])(os\.(Stdout|Stderr)|fmt\.Print(f|ln)?\()' cli --include='*.go' --exclude='*_test.go' \
+  | grep -vE '^cli/(internal/terminal|internal/tool/tooltest|gendocs|genflows|tests)/|^[^:]+:[0-9]+:[[:space:]]*//')
+[[ -n $found ]] || exit 0
+while IFS= read -r line; do
+  echo "${line%%:*}:$(cut -d: -f2 <<<"$line"): writes past cli/internal/terminal: print to the command's OutOrStdout or ErrOrStderr, or to terminal.Stdout or terminal.Stderr" >&2
+done <<<"$found"
+exit 1

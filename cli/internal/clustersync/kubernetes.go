@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package clustersync holds what changes a cluster: how each change is made, and the plans that chain them.
+// Package clustersync holds what changes a cluster: the facts and their gatherers, the guards, each change, and the plans that chain them.
 package clustersync
 
 import (

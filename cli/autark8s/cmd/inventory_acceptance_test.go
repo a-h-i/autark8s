@@ -486,7 +486,7 @@ func TestInventoryAcceptanceMixedChecks(t *testing.T) {
 		return run(t, append([]string{"--project", f.root, "check", "--root", root, "--checks", folder}, args...)...)
 	}
 	out, err := check("--only", "zulu", "--only", "topology-schema", "--only", "alpha")
-	if err == nil || err.Error() != "1 of 3 checks failed: zulu" || out != "PASS alpha\nPASS topology-schema\nFAIL zulu\nzulu:\n  fault\n" {
+	if err == nil || err.Error() != "1 of 3 checks failed: zulu" || verdictsInOrder(out) != "FAIL zulu\nPASS alpha\nPASS topology-schema\nzulu:\n  fault\n" {
 		t.Errorf("mixed failure %v %q", err, out)
 	}
 	writeFile(t, filepath.Join(root, "topology/hosts/a.yaml"), strings.Replace(inventoryHostA, "192.0.2.1", "not-an-ip", 1))
@@ -495,7 +495,7 @@ func TestInventoryAcceptanceMixedChecks(t *testing.T) {
 		t.Errorf("skip native %v %q", err, out)
 	}
 	out, err = check("--only", "zulu", "--only", "topology-schema", "--only", "alpha", "--skip", "zulu")
-	if err == nil || err.Error() != "1 of 2 checks failed: topology-schema" || !strings.HasPrefix(out, "PASS alpha\nFAIL topology-schema\ntopology-schema:\n") || !strings.Contains(out, "address") {
+	if err == nil || err.Error() != "1 of 2 checks failed: topology-schema" || !strings.HasPrefix(verdictsInOrder(out), "FAIL topology-schema\nPASS alpha\ntopology-schema:\n") || !strings.Contains(out, "address") {
 		t.Errorf("native failure %v %q", err, out)
 	}
 	collision := filepath.Join(folder, "topology-schema.sh")

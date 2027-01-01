@@ -2,7 +2,7 @@
 
 `autark8s.yaml` sits at the root of your project beside `topology/`. `autark8s init` creates it, and CLI commands (`autark8s admin add`, `autark8s repo set`, `autark8s cluster add`) update it alongside your own edits. Every section is optional, except that a project with a cluster states `dns.infra.zone` and `repo.url`. `autark8s check` validates the file against the project schema.
 
-Correct a misspelt section by hand. The `admin`, `repo`, `observability`, `secret sync` and `cluster signal` commands refuse a file with a section they don't know, such as `admns`, since they can't tell what it was meant to be. `admin remove` and `repo set` still change the file, but `admin remove` then leaves the secrets as they are until you correct the section and run `autark8s secret sync`.
+Correct a misspelt section by hand. Commands that use this file refuse one with a section they don't know, such as `admns`, since they can't tell what it was meant to be. `admin remove` and `repo set` still change the file, but `admin remove` then leaves the secrets as they are until you correct the section and run `autark8s secret sync`.
 
 ## `dns`: default resolvers and DNS automation
 
@@ -123,7 +123,7 @@ observability:
 
 - **After an edit by hand,** run `autark8s cluster sync <cluster>` for any one cluster. It writes the same files.
 - **A shorter period deletes data.** The command names each period that becomes shorter. Once Flux has applied it, what is older is deleted for good.
-- **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated. One that sets `spec.valuesFrom` has to keep the platform's entry, the ConfigMap `<store>-retention`, first in its list: sync refuses it otherwise.
+- **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated. One that sets `spec.valuesFrom` has to keep the platform's entry, the ConfigMap `<store>-retention`, in its list (put it first so later entries can override it): sync refuses a list that leaves it out.
 - **A limit of one tenant, or a log rule of your own,** stays in a patch. Write it as a merge patch, which leaves the periods as stated: the `HelmRelease` has no entry for a tenant that a JSON patch could change. A list of Loki's rules replaces the platform's, so it needs the audit log's rule too:
 
   ```yaml
@@ -139,6 +139,8 @@ observability:
             - { selector: '{log_type="audit"}', priority: 1, period: 1y }
             - { selector: '{app="debug"}', priority: 2, period: 48h }
   ```
+
+  If a cluster or the hosts keep `audit` for another period than `clusters.audit` (the hosts keep it 1 year unless you state it), sync refuses `loki.limits_config.retention_stream`: either state the clusters' period for that tenant, or move its rules under `loki.runtimeConfig.overrides.<tenant>.retention_stream` with the audit rule at that tenant's `audit` period first in the list, as above.
 
 - **In a project where no cluster runs LGTM** it has no effect, and `autark8s check` says so.
 - `autark8s observability set` and `unset` leave it as it is.

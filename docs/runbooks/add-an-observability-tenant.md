@@ -98,6 +98,11 @@ autark8s check --only sops-encrypted
 
 Commit and push: Flux reads the secrets and the configs from git.
 
+**The ingest has to know the writer before the writer starts.** What a writer sends before the observability cluster has applied its password is refused and not sent again: its first logs, the audit log among them, are lost.
+
+- **A new cluster:** push before you bootstrap it, and wait until Flux in the observability cluster has applied the commit: `flux get kustomizations` there shows the commit as the applied revision.
+- **A cluster that already runs,** with its first signal: both clusters take the change from the same push, each at its own time. What its Alloy sends before the observability cluster has caught up is lost, usually a few minutes.
+
 Two branches that each add a writer conflict in the ingest's password file, as it is encrypted whole. For an ingest of this project, take either side, then run `autark8s cluster sync <observability-cluster>`: it brings every writer's line back. The files under `generated/` are derived anew by the same command.
 
 ## 5. Check on the clusters
