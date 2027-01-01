@@ -123,6 +123,16 @@ findings() {
   [[ $output == *"example.org/app:1.2.0: 1.4.1 clears CVE-1"* ]]
 }
 
+@test "a pattern for the bare version lets through a newer tag with the image's suffix" {
+  findings app:1.2.0-rootless CVE-1:CRITICAL:9
+  findings app:1.2.1-rootless
+  printf '%s\n' 1.2.0-rootless 1.2.1 1.2.1-rootless 1.3.0-rootless >"$TAGS"
+  printf '%s\n' '{"packageRules": [{"matchDepNames": ["example.org/app"], "allowedVersions": "/^1\\.2\\.[0-9]+$/"}]}' >"$BATS_TEST_TMPDIR/renovate.json"
+  run "$scan" example.org/app:1.2.0-rootless
+  [ "$status" -eq 1 ]
+  [[ $output == *"example.org/app:1.2.0-rootless: 1.2.1-rootless clears CVE-1"* ]]
+}
+
 # A repository with a fixture that has no cluster, the bridge, and the drivers in DRIVERS; oras lists the tags in $TAGS_<driver>.
 listing_repo() {
   local d

@@ -177,9 +177,10 @@ newest() {
   tags=$(retry oras repo tags "$repository" 2>"$work/oras.$BASHPID") || {
     tail -n 1 "$work/oras.$BASHPID" >&2; return 1
   }
-  # A pattern with ! before it names the versions that are not allowed.
-  tags=$(jq -Rr --arg allowed "$allowed" '
-    select(test($allowed | ltrimstr("!") | ltrimstr("/") | rtrimstr("/")) != ($allowed | startswith("!")))' <<<"$tags")
+  # A pattern with ! before it names what is not allowed. A chart can add the suffix, so a pattern may be for the tag without it.
+  tags=$(jq -Rr --arg allowed "$allowed" --arg suffix "$suffix" '
+    ($allowed | ltrimstr("!") | ltrimstr("/") | rtrimstr("/")) as $pattern
+    | select(any(., rtrimstr($suffix); test($pattern)) != ($allowed | startswith("!")))' <<<"$tags")
   while IFS= read -r tag; do
     [[ $tag =~ ^([^0-9]*)([0-9]+(\.[0-9]+)+)(.*)$ ]] || continue
     [[ ${BASH_REMATCH[1]} == "$prefix" && ${BASH_REMATCH[4]} == "$suffix" && ${BASH_REMATCH[2]%%.*} == "${version%%.*}" ]] || continue
