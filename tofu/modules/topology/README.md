@@ -28,7 +28,7 @@ Reads one cluster's topology file, every host file, and the other cluster files 
 ## Tests
 
 - `tests/unit.tftest.hcl`: `valid` checks the derived values. Each other fixture in `tests/fixtures/` breaks one rule, and must fail on that rule's own precondition.
-- `tests/real.tftest.hcl`: plans the clusters `ci` and `observability` from `topology/`.
+- `tests/real.tftest.hcl`: plans `ci`, `observability`, `production`, and `observability_public_routes` from `fixture-projects/forgejo/topology/`.
 - Both run in `autark8s check`, as the `tofu-test` check.
 
 ## Known gaps
