@@ -363,8 +363,9 @@ func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
 	}
 }
 
-func TestAHostCommandTakesNoArgumentsForAnsible(t *testing.T) {
-	root, runs := hostProject(t, "a")
+func TestAHostCommandRefusesArgumentsForAnsibleBeforeItLooksForTheProject(t *testing.T) {
+	_, runs := hostProject(t, "a")
+	root := t.TempDir()
 	const trace, vars = "--trace <file> for -vvv, ", "and ansible/inventory/host_vars/<host>.yaml for other variables"
 	const verbose, key = "--verbose for --diff, ", "--accept-changed-host-key for install_accept_new_host_key, "
 	for verb, instead := range map[string]string{

@@ -10,8 +10,8 @@ body: |-
   | `--diff -vvv`, to see the packages of `host update` | nothing: the dry run lists them                                                                 |
   | `-e install_accept_new_host_key=true`               | `--accept-changed-host-key`, for `host install` and `host wipe`                                 |
   | `-e install_ssh_args=…`, `-e reboot_ssh_args=…`     | an entry in your `~/.ssh/config`, such as a `ProxyJump` for the host's address                  |
-  | another `-e <name>=<value>`                         | `<name>: <value>` in `ansible/inventory/host_vars/<host>.yaml`, such as `install_system_args`, `install_installer_args`, `install_wipe_wait` or `reboot_timeout` |
-  | `-i <inventory>`                                    | the environment variable `ANSIBLE_INVENTORY`                                                    |
+  | `-e` with a setting of the install, the wipe or the reboot                       | `<name>: <value>` in `ansible/inventory/host_vars/<host>.yaml`, such as `install_system_args`, `install_installer_args`, `install_wipe_wait` or `reboot_timeout` |
+  | `-i <inventory>`                                    | the environment variable `ANSIBLE_INVENTORY`, and `ANSIBLE_INVENTORY_ENABLED=yaml` when it is a YAML file                                                    |
   | `--check`, `--limit`                                | the command without `--apply`, and the hosts it names                                           |
 
   Other options of `ansible-playbook`, such as `--tags` and `--start-at-task`, have no replacement. The variable `reboot_ssh_args` is gone, and setting it does nothing. `host unlock` still hands what follows `--` to `ssh`, and `cluster tofu` and `tofu` to OpenTofu.
