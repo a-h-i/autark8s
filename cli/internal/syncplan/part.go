@@ -1,0 +1,200 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package syncplan
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Part is what a strategy returns: steps, or parts with the order among them, never both. One without a step keeps its place in the order.
+type Part struct {
+	// Name is the part's name among those beside it. That of the whole plan is only for errors.
+	Name string
+	// Steps need only each other. In the plan the ID of a step has the path of its part before it, or is that path where it has none.
+	Steps []Step
+	Parts []Part
+	// After has, by the path of a part below this one, the paths of those that all have to be done before it starts: "dns", "dns/zones".
+	After map[string][]string
+}
+
+// node is a step, or the point where a part begins or ends, and the nodes that it waits for.
+type node struct {
+	// name is the step's ID in the plan, or the path of the part.
+	name  string
+	step  *Step
+	after []*node
+	// Once it is settled, needs are the nearest steps that it waits for, and behind are all those that they wait for.
+	needs   []*node
+	behind  map[*node]bool
+	settled bool
+}
+
+// place is where a part is in the graph.
+type place struct {
+	begin, end *node
+	parts      map[string]place
+}
+
+// find is the part at the path below this one.
+func (p place) find(path string) (place, bool) {
+	found := true
+	for name := range strings.SplitSeq(path, "/") {
+		if p, found = p.parts[name]; !found {
+			return place{}, false
+		}
+	}
+	return p, true
+}
+
+// graph is every node of a plan, in the order of its parts.
+type graph []*node
+
+// add adds the part at the path, and all below it. whole is the name of the plan.
+func (g *graph) add(p Part, whole, path string) (place, error) {
+	at := strings.TrimSuffix(whole+"/"+path, "/")
+	here := place{&node{name: path}, &node{name: path}, map[string]place{}}
+	here.end.after = []*node{here.begin}
+	*g = append(*g, here.begin)
+	if len(p.Steps) > 0 && len(p.Parts) > 0 {
+		return here, fmt.Errorf("%s: it has both steps and parts", at)
+	}
+	if err := g.addSteps(p.Steps, here, at); err != nil {
+		return here, err
+	}
+	for _, part := range p.Parts {
+		if part.Name == "" || strings.Contains(part.Name, "/") {
+			return here, fmt.Errorf("%s: %q can't be the name of a part", at, part.Name)
+		}
+		if _, used := here.parts[part.Name]; used {
+			return here, fmt.Errorf("%s: it has two parts %q", at, part.Name)
+		}
+		child, err := g.add(part, whole, below(path, part.Name))
+		if err != nil {
+			return here, err
+		}
+		child.begin.after = append(child.begin.after, here.begin)
+		here.end.after = append(here.end.after, child.end)
+		here.parts[part.Name] = child
+	}
+	*g = append(*g, here.end)
+	for _, later := range slices.Sorted(maps.Keys(p.After)) {
+		for _, earlier := range p.After[later] {
+			waits, known := here.find(later)
+			if !known {
+				return here, fmt.Errorf("%s: %q is to wait for %q, and is no part of it", at, later, earlier)
+			}
+			first, known := here.find(earlier)
+			if !known {
+				return here, fmt.Errorf("%s: %q waits for %q, which is no part of it", at, later, earlier)
+			}
+			waits.begin.after = append(waits.begin.after, first.end)
+		}
+	}
+	return here, nil
+}
+
+// addSteps adds the steps of the part that is at here.
+func (g *graph) addSteps(steps []Step, here place, at string) error {
+	own := map[string]*node{}
+	for _, s := range steps {
+		n := &node{name: below(here.begin.name, s.ID), step: &s, after: []*node{here.begin}}
+		if own[s.ID] != nil {
+			return fmt.Errorf("the plan has two steps %s", n.name)
+		}
+		own[s.ID] = n
+		here.end.after = append(here.end.after, n)
+		*g = append(*g, n)
+	}
+	for _, s := range steps {
+		for _, id := range s.Needs {
+			if own[id] == nil {
+				return fmt.Errorf("%s: step %q waits for %q, which is no step of it", at, s.ID, id)
+			}
+			own[s.ID].after = append(own[s.ID].after, own[id])
+		}
+	}
+	return nil
+}
+
+// below is the path of name in the part at path.
+func below(path, name string) string { return strings.Trim(path+"/"+name, "/") }
+
+// settle finds the steps that n waits for, and refuses a circle. way are the nodes that wait for n.
+func (n *node) settle(way []*node) error {
+	if n.settled {
+		return nil
+	}
+	if i := slices.Index(way, n); i >= 0 {
+		return circle(way[i:])
+	}
+	n.behind = map[*node]bool{}
+	for _, before := range n.after {
+		if err := before.settle(append(way, n)); err != nil {
+			return err
+		}
+		maps.Copy(n.behind, before.behind)
+		if before.step == nil {
+			n.needs = append(n.needs, before.needs...)
+			continue
+		}
+		n.needs = append(n.needs, before)
+		for _, further := range before.needs {
+			n.behind[further] = true
+		}
+	}
+	nearest := map[*node]bool{}
+	n.needs = slices.DeleteFunc(n.needs, func(s *node) bool {
+		drop := n.behind[s] || nearest[s]
+		nearest[s] = true
+		return drop
+	})
+	n.settled = true
+	return nil
+}
+
+// circle names the parts that wait for each other, or the steps where only those do.
+func circle(way []*node) error {
+	var parts, steps []string
+	for _, n := range way {
+		names := &parts
+		if n.step != nil {
+			names = &steps
+		}
+		if !slices.Contains(*names, n.name) {
+			*names = append(*names, n.name)
+		}
+	}
+	if len(parts) > 0 {
+		steps = parts
+	}
+	return fmt.Errorf("no step of %s can start: each waits for another", strings.Join(steps, ", "))
+}
+
+// steps are those of the whole, each with its ID in the plan and the steps it needs there.
+func (whole Part) steps() ([]Step, error) {
+	var g graph
+	if _, err := g.add(whole, whole.Name, ""); err != nil {
+		return nil, err
+	}
+	var steps []Step
+	for _, n := range g {
+		if err := n.settle(nil); err != nil {
+			return nil, err
+		}
+		if n.step == nil {
+			continue
+		}
+		s := *n.step
+		s.ID, s.Needs = n.name, nil
+		for _, before := range n.needs {
+			s.Needs = append(s.Needs, before.name)
+		}
+		steps = append(steps, s)
+	}
+	return steps, nil
+}

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.yaml.in/yaml/v4"
@@ -366,5 +367,35 @@ func TestAFileThatDoesNotReadIsRefusedWithoutItsText(t *testing.T) {
 	err := OneDocument("a.sops.yaml", []byte("key: "+sentinel+"\n"), &into)
 	if err == nil || err.Error() != "a.sops.yaml is not the YAML it should be" {
 		t.Error("not refused, or with more than the file's name")
+	}
+}
+
+func TestOneSopsRunsAtATime(t *testing.T) {
+	ran := t.TempDir()
+	tooltest.Stub(t, "sops", "mkdir "+ran+"/running || echo two >>"+ran+"/together\nsleep 0.05\nrmdir "+ran+"/running\necho one >>"+ran+"/calls\necho '{}'")
+	env := tooltest.Env(t, t.TempDir())
+	reads := map[string]func() error{
+		"Value":   func() error { _, err := Value(t.Context(), env, "a.sops.yaml", "k"); return err },
+		"Open":    func() error { _, err := Open(t.Context(), env, "a.sops.yaml"); return err },
+		"Values":  func() error { _, err := Values(t.Context(), env, "a.sops.yaml"); return err },
+		"Encrypt": func() error { _, err := Encrypt(t.Context(), env, "a.sops.yaml", nil); return err },
+	}
+	var wait sync.WaitGroup
+	for name, read := range reads {
+		for range 2 {
+			wait.Go(func() {
+				if err := read(); err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+			})
+		}
+	}
+	wait.Wait()
+	calls, _ := os.ReadFile(filepath.Join(ran, "calls"))
+	if got := strings.Count(string(calls), "one"); got != 2*len(reads) {
+		t.Errorf("sops ran %d times, want %d", got, 2*len(reads))
+	}
+	if _, err := os.Stat(filepath.Join(ran, "together")); err == nil {
+		t.Error("two sops ran at once")
 	}
 }

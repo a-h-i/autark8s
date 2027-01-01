@@ -37,22 +37,13 @@ func (p Plan) List() []string {
 // Len is how many steps the plan has.
 func (p Plan) Len() int { return len(p.steps) }
 
-// waitsFor are the numbers of the steps that s waits for, without those that another of them waits for already.
+// waitsFor are the numbers of the steps that s needs, in the order of the list.
 func (p Plan) waitsFor(s Step) []string {
 	var numbers []string
 	for i, before := range p.steps {
-		if slices.Contains(s.Needs, before.ID) && !slices.ContainsFunc(p.steps, func(between Step) bool {
-			return slices.Contains(s.Needs, between.ID) && p.needs(between, before.ID)
-		}) {
+		if slices.Contains(s.Needs, before.ID) {
 			numbers = append(numbers, strconv.Itoa(i+1))
 		}
 	}
 	return numbers
-}
-
-// needs says whether s waits for the step with the ID, itself or through another.
-func (p Plan) needs(s Step, id string) bool {
-	return slices.Contains(s.Needs, id) || slices.ContainsFunc(p.steps, func(other Step) bool {
-		return slices.Contains(s.Needs, other.ID) && p.needs(other, id)
-	})
 }

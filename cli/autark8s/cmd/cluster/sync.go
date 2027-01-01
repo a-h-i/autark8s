@@ -322,8 +322,83 @@ type sync struct {
 	trace    *synctrace.Trace
 }
 
-func (s sync) run() error {
+// gathered is what a sync read to make its plan from.
+type gathered struct {
+	dns  dns.Plan
+	root tofu.Root
+	// vms is whether OpenTofu's plan, machines, has a change; it is saved in planFile.
+	vms      bool
+	machines tofu.Plan
+	planFile string
+	// private is the run's private folder.
+	private string
+	// nothing says what a sync without another change leaves.
+	nothing string
+}
+
+func (s *sync) run() error {
 	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
+	s.nameNotices()
+	s.trace.Files(s.files.Changes)
+	found, remove, err := s.gather(ctx)
+	defer remove()
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	facts, err := clustersync.GatherVersions(ctx, s.env, s.topology, found.private,
+		clustersync.Facts{DNS: !found.dns.Empty(), Files: len(s.files.Changes) > 0, VMs: found.vms, Machines: found.machines.Machines()})
+	if err != nil {
+		return err
+	}
+	s.trace.Read(facts)
+	for _, line := range facts.Lines() {
+		fmt.Fprintln(errOut, line)
+	}
+	if err := facts.Refusal(); err != nil {
+		return err
+	}
+	warnings, err := s.warnings(ctx, found.private, found.machines)
+	if err != nil {
+		return err
+	}
+	var kubernetes clustersync.Kubernetes
+	if facts.Upgrades() {
+		// A reader of the output that is gone must not end the command before talosctl does.
+		broken := make(chan os.Signal, 1)
+		signal.Notify(broken, syscall.SIGPIPE)
+		defer signal.Stop(broken)
+		if kubernetes, err = newKubernetes(s.cmd, s.env, s.topology, found.private); err != nil {
+			return err
+		}
+		kubernetes.Quiet = !s.verbose
+		kubernetes.Checked = s.trace.Checked
+	}
+	plan, err := syncplan.New(clustersync.Sync(facts, clustersync.Changes{
+		Kubernetes: kubernetes, DNS: found.dns, Files: s.files,
+		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) },
+		VMs:        found.root, Machines: found.machines, PlanFile: found.planFile, Out: out, ErrOut: errOut, Upgraded: s.trace.Upgraded,
+	}))
+	if err != nil {
+		return err
+	}
+	if plan.Len() == 0 {
+		fmt.Fprint(out, warnings)
+		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, found.nothing)
+		return nil
+	}
+	question, unchanged := "make these changes to "+s.cluster+"?", found.nothing
+	if facts.Upgrades() {
+		question = fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, s.topology.KubernetesVersion)
+		if plan.Len() > 1 {
+			question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, s.topology.KubernetesVersion)
+		}
+		unchanged = fmt.Sprintf("%s: %s still runs Kubernetes %s", unchanged, s.cluster, facts.From())
+	}
+	return s.make(plan, warnings, question, unchanged)
+}
+
+// nameNotices says what the files leave to the operator.
+func (s *sync) nameNotices() {
 	if s.verbose {
 		s.nameFiles(s.files.Changes)
 	}
@@ -334,21 +409,26 @@ func (s sync) run() error {
 	nameTenants(s.cmd, s.files)
 	// This run needs an admin's key, so a list it does not open is worth a line.
 	if p := s.files.Passwords; len(p.Made) == 0 && len(p.Unopened) > 0 && (p.NoList || slices.Contains(p.Unopened, p.List)) {
-		fmt.Fprintln(out, "alloy: "+report.NotCompared(p))
+		fmt.Fprintln(s.cmd.OutOrStdout(), "alloy: "+report.NotCompared(p))
 	}
-	s.trace.Files(s.files.Changes)
-	dnsPlan, err := clustersync.GatherDNS(ctx, s.env, s.cluster, s.dns)
-	if err != nil {
-		return s.withoutPlan(err)
+}
+
+// gather reads the DNS, the Kubernetes CA, which it adds to the files, and OpenTofu's plan, and says what each leaves to the
+// operator. remove takes the private folder away, also after an error.
+func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err error) {
+	out, errOut, remove := s.cmd.OutOrStdout(), s.cmd.ErrOrStderr(), func() {}
+	before := clustersync.GatherBeforePlan(ctx, s.env, s.cluster, s.dns)
+	if before.DNSErr != nil {
+		return found, remove, before.DNSErr
 	}
-	s.nameDNS(dnsPlan)
-	ca, err := access.KubernetesCA(ctx, s.env, s.cluster)
-	if err != nil {
-		return s.withoutPlan(err)
+	found.dns = before.DNS
+	s.nameDNS(found.dns)
+	if before.CAErr != nil {
+		return found, remove, before.CAErr
 	}
 	named := len(s.files.Changes)
-	if err := s.files.WithCA(access.CAFile(s.cluster), ca); err != nil {
-		return s.withoutPlan(err)
+	if err := s.files.WithCA(access.CAFile(s.cluster), before.CA); err != nil {
+		return found, remove, err
 	}
 	s.trace.Files(s.files.Changes[named:])
 	if s.verbose {
@@ -357,76 +437,25 @@ func (s sync) run() error {
 	nameSnapshots(s.cmd, s.cluster, s.files.Snapshots, false)
 
 	fmt.Fprintf(errOut, "waiting for OpenTofu's plan of %s\n", s.cluster)
-	root, err := tofu.OpenCluster(ctx, s.env, s.cluster)
-	if err != nil {
-		return s.withoutPlan(err)
+	if found.root, err = tofu.OpenCluster(ctx, s.env, s.cluster); err != nil {
+		return found, remove, err
 	}
-	lockChanged, err := root.Init(ctx)
+	lockChanged, err := found.root.Init(ctx)
 	if err != nil {
-		return s.withoutPlan(err)
+		return found, remove, err
 	}
-	nothing := "nothing changed"
+	found.nothing = "nothing changed"
 	if lockChanged {
-		fmt.Fprintf(out, "changed %s: commit it\n", root.LockFile())
-		nothing = "nothing else changed"
+		fmt.Fprintf(out, "changed %s: commit it\n", found.root.LockFile())
+		found.nothing = "nothing else changed"
 	}
 	private, remove, err := runtimedir.Private(ctx, s.env, s.cluster)
 	if err != nil {
-		return s.withoutPlan(err)
+		return found, func() {}, err
 	}
-	defer remove()
-
-	changes := clustersync.Changes{DNS: dnsPlan, Files: s.files, VMs: root, PlanFile: filepath.Join(private, "plan"), Out: out, ErrOut: errOut,
-		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) }, Upgraded: s.trace.Upgraded}
-	vms, plan, err := clustersync.GatherVMs(ctx, root, s.cluster, changes.PlanFile, s.verbose, out, errOut)
-	if err != nil {
-		return s.withoutPlan(err)
-	}
-	changes.Machines = plan
-	facts, err := clustersync.GatherVersions(ctx, s.env, s.topology, private,
-		clustersync.Facts{DNS: !dnsPlan.Empty(), Files: len(s.files.Changes) > 0, VMs: vms, Machines: plan.Machines()})
-	if err != nil {
-		return err
-	}
-	s.trace.Read(facts)
-	for _, line := range facts.Lines() {
-		fmt.Fprintln(errOut, line)
-	}
-	steps, err := clustersync.Decide(facts)
-	if err != nil {
-		return err
-	}
-	warnings, err := s.warnings(ctx, private, plan)
-	if err != nil {
-		return err
-	}
-	if len(steps) == 0 {
-		fmt.Fprint(out, warnings)
-		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
-		return nil
-	}
-	question := "make these changes to " + s.cluster + "?"
-	if steps[0] == clustersync.KubernetesStep {
-		// A reader of the output that is gone must not end the command before talosctl does.
-		broken := make(chan os.Signal, 1)
-		signal.Notify(broken, syscall.SIGPIPE)
-		defer signal.Stop(broken)
-		if changes.Kubernetes, err = newKubernetes(s.cmd, s.env, s.topology, private); err != nil {
-			return err
-		}
-		changes.Kubernetes.Quiet = !s.verbose
-		changes.Kubernetes.Checked = s.trace.Checked
-		question = fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, s.topology.KubernetesVersion)
-		if len(steps) > 1 {
-			question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, s.topology.KubernetesVersion)
-		}
-		nothing = fmt.Sprintf("%s: %s still runs Kubernetes %s", nothing, s.cluster, facts.From())
-	}
-	todo, err := clustersync.Sync(facts, steps, changes)
-	if err != nil {
-		return err
-	}
-	return s.make(todo, warnings, question, nothing)
+	found.private, found.planFile = private, filepath.Join(private, "plan")
+	found.vms, found.machines, err = clustersync.GatherVMs(ctx, found.root, s.cluster, found.planFile, s.verbose, out, errOut)
+	return found, remove, err
 }
 
 // make previews the plan, lists it with the warnings below it, asks, runs it, and says what it leaves to do.

@@ -67,8 +67,8 @@ func upgraded(f Facts) Facts {
 	return f
 }
 
-// upgrades says whether Kubernetes is upgraded before the other changes.
-func (f Facts) upgrades() bool { return f.due() && len(f.Machines.Lost) == 0 && !f.NoQuorum }
+// Upgrades says whether Kubernetes is upgraded before the other changes.
+func (f Facts) Upgrades() bool { return f.due() && len(f.Machines.Lost) == 0 && !f.NoQuorum }
 
 // From are the versions the answering nodes run beside the file's, as a sentence names them.
 func (f Facts) From() string { return list(versions(f.Nodes, f.File)) }
@@ -119,7 +119,7 @@ func (f Facts) Lines() []string {
 	for _, n := range f.Silent {
 		lines = append(lines, fmt.Sprintf("could not read the Kubernetes version of %s: not checked.", upgrade.Named(n.Name, n.Address)))
 	}
-	if f.upgrades() || refusal(f) != nil {
+	if f.Upgrades() || refusal(f) != nil {
 		return lines
 	}
 	if moved := f.moved(); len(moved) > 0 {

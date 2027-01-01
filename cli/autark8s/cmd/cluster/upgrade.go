@@ -61,7 +61,7 @@ func upgradeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			plan, err := clustersync.Upgrade(k)
+			plan, err := syncplan.New(clustersync.Upgrade(k))
 			if err != nil {
 				return err
 			}

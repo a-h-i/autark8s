@@ -5,10 +5,13 @@
 package clustersync
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
 
@@ -22,6 +25,18 @@ func worker(name, version string) Running { return Running{Name: name, Kubelet: 
 // everyChange is a sync with every change to make, of a cluster on the version with a file on v1.37.4.
 func everyChange(version string) Facts {
 	return Facts{Cluster: "ci", File: "v1.37.4", DNS: true, Files: true, VMs: true, Nodes: []Running{controlPlane("cp", version), worker("w", version)}}
+}
+
+// ids are the steps of a plan in their order, none of which is started.
+func ids(t *testing.T, plan syncplan.Plan) []string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var ids []string
+	for _, r := range plan.Execute(ctx, nil) {
+		ids = append(ids, r.ID)
+	}
+	return ids
 }
 
 func TestTheStepsASyncTakes(t *testing.T) {
@@ -43,8 +58,37 @@ func TestTheStepsASyncTakes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := everyChange(c.from)
 			c.facts(&f)
-			if got, err := Decide(f); err != nil || !slices.Equal(got, c.want) {
+			if err := f.Refusal(); err != nil {
+				t.Error(err)
+			}
+			plan, err := syncplan.New(Sync(f, Changes{}))
+			if got := ids(t, plan); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestEachStepOfASyncWaitsForTheOneBeforeIt(t *testing.T) {
+	all := everyChange("v1.36.8")
+	for name, leave := range map[string]func(f *Facts){
+		"every step":    func(*Facts) {},
+		"no upgrade":    func(f *Facts) { f.NoQuorum = true },
+		"no DNS":        func(f *Facts) { f.DNS = false },
+		"no files":      func(f *Facts) { f.Files = false },
+		"only the ends": func(f *Facts) { f.DNS, f.Files = false, false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := all
+			leave(&f)
+			plan, err := syncplan.New(Sync(f, Changes{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, line := range plan.List()[:plan.Len()] {
+				if after := fmt.Sprintf(" after %d", i); strings.HasSuffix(line, after) != (i > 0) {
+					t.Errorf("step %d is listed as %q", i+1, line)
+				}
 			}
 		})
 	}

@@ -36,7 +36,7 @@ func (n *noted) step(id string, needs ...string) Step {
 
 func planOf(t *testing.T, steps []Step, around ...Middleware) Plan {
 	t.Helper()
-	plan, err := New(steps, around...)
+	plan, err := New(Part{Steps: steps}, around...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestAStepIsDoneOnlyOnceItsCommandEndedWellAndIsVerified(t *testing.T) {
 
 func TestStepsRunInTheOrderGivenWhereTheirNeedsAllowIt(t *testing.T) {
 	n := &noted{}
-	steps := []Step{{ID: "c", Needs: []string{"b"}}, {ID: "a", Needs: []string{"not in the plan"}}, {ID: "b"}, {ID: "d"}}
+	steps := []Step{{ID: "c", Needs: []string{"b"}}, {ID: "a"}, {ID: "b"}, {ID: "d"}}
 	for i := range steps {
 		steps[i].Run = n.call(steps[i].ID)
 	}
@@ -97,7 +97,7 @@ func TestAPlanThatCannotBeOrderedIsRefused(t *testing.T) {
 		"two steps, one ID": {[]Step{{ID: "a"}, {ID: "a"}}, "the plan has two steps a"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := New(c.steps); err == nil || err.Error() != c.want {
+			if _, err := New(Part{Steps: c.steps}); err == nil || err.Error() != c.want {
 				t.Errorf("got %v, want %s", err, c.want)
 			}
 		})
