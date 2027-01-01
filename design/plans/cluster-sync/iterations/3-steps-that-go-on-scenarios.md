@@ -73,7 +73,8 @@ Given a sync that changes VMs and deletes a record the cluster no longer wants. 
 Given a record with the cluster's marker that someone turned into an alias at the provider, and that the cluster no longer wants. When I run sync, then the list says that the marker goes and the record stays. After my yes only the marker is gone, and the next sync has nothing to change.
 
 ```text
- 1. DNS: delete the marker of old.ci.infra.example.com A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it
+ 1. DNS
+      delete the marker of old.ci.infra.example.com A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it
 ```
 
 **Held by:** a command test.
