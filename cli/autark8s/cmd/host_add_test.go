@@ -118,13 +118,7 @@ func TestAddHostWritesTheHostFileAloneOnceItIsToldTo(t *testing.T) {
 	}
 	before := projectTree(t, root)
 	args := []string{"--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "west", "--cpus", "4", "--memory-mib", "65536"}
-	const plan = `
-host-1: 1 change
-
- 1. New host: topology/hosts/host-1.yaml
-      198.51.100.10 in west, 4 CPUs, 65536 MiB of memory
-
-`
+	const plan = "\nhost-1: 1 change\n\n 1. New host: topology/hosts/host-1.yaml\n      198.51.100.10 in west, 4 CPUs, 65536 MiB of memory\n\n"
 	out, err := run(t, args...)
 	if want := plan + "dry run: nothing changed; pass --apply to make the change\n"; err != nil || out != want {
 		t.Errorf("without --apply: %v, printed\n%s\nwant\n%s", err, out, want)
