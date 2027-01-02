@@ -1,0 +1,1549 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the checks of this repo's own files"
+#MISE depends=["build:cli", "ansible-deps", "ansible-sanity-deps", "diagrams-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   ".changie.yaml",
+#MISE   "adi/**",
+#MISE   "ansible/ansible_collections/autark8s/host/.ansible-lint",
+#MISE   "ansible/ansible_collections/autark8s/host/galaxy.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/**",
+#MISE   "ansible/ansible_collections/autark8s/host/tests/config.yml",
+#MISE   "cli/**",
+#MISE   "dashboards/**",
+#MISE   "design/**",
+#MISE   "docs/releases/adi/changie.yaml",
+#MISE   "examples/**",
+#MISE   "go.mod",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "mise-tasks/check/**",
+#MISE   "scripts/capture-inventory.sh",
+#MISE   "scripts/dashboard-assets",
+#MISE   "scripts/diagrams/**",
+#MISE   "scripts/lib/**",
+#MISE   "scripts/playbook-docs/**",
+#MISE   "tofu/modules/topology/**",
+#MISE   "tofu/tests/network/main.tf",
+#MISE   "web-docs/components.schema.json",
+#MISE   "web-docs/components.yaml",
+#MISE   "web-docs/flows.schema.json",
+#MISE   "web-docs/flows/**",
+#MISE   "web-docs/nav.schema.json",
+#MISE   "tests/scripts/check_fixture.bash",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-repo-checks"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for the checks in mise-tasks/check/. Each test builds a fixture tree and runs one check on it.
+
+# shellcheck disable=SC2154 # check_fixture sets repo and fx
+load ../../../tests/scripts/check_fixture
+
+setup() {
+  check_fixture
+}
+
+setup_file() {
+  # setup replaces HOME; the checks that build Go modules need the real caches.
+  DIAGRAMS_GOMODCACHE=$(go env GOMODCACHE)
+  DIAGRAMS_GOCACHE=$(go env GOCACHE)
+  export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
+}
+
+# check <name>...: runs each check of mise-tasks/check/ on the fixture, and reports as `autark8s check` does.
+check() {
+  local name out status=0
+  for name in "$@"; do
+    if out=$(bash "$repo/mise-tasks/check/$name" "$fx" 2>&1); then
+      echo "PASS $name"
+    else
+      printf 'FAIL %s\n%s:\n  %s\n' "$name" "$name" "${out//$'\n'/$'\n'  }"
+      status=1
+    fi
+  done
+  return "$status"
+}
+
+# format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force --skip-deps 'format-*'`. Its formatter turns
+# "LOUD" into "quiet" in every .txt file of the copy, logs the folder it ran in, and exits STUB_STATUS.
+format_stub() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+echo "\$2" >>"$BATS_TEST_TMPDIR/seen"
+echo "\$*" >>"$BATS_TEST_TMPDIR/asked"
+find "\$2" -name '*.txt' -not -path '*/.git/*' -exec sed -i.bak 's/LOUD/quiet/' {} +
+find "\$2" -name '*.bak' -exec rm {} +
+[ -z "\${STUB_STATUS:-}" ] || echo "formatter broke"
+exit \${STUB_STATUS:-0}
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+  echo quiet >"$fx/a.txt"
+  mkdir -p "$fx/sub"
+  echo quiet >"$fx/sub/b.txt"
+}
+
+@test "format passes when the formatters change nothing, and runs them outside the tree" {
+  format_stub
+  run check format
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS format"* ]]
+  [ -s "$BATS_TEST_TMPDIR/seen" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/seen")" != "$fx" ]]
+}
+
+@test "format runs the formatters one at a time, inside the job it has" {
+  format_stub
+  run check format
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/asked")" == *" run --jobs 1 "* ]]
+}
+
+@test "format fails on a file the formatters would change, names it and leaves the tree alone" {
+  format_stub
+  echo LOUD >"$fx/sub/b.txt"
+  run check format
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sub/b.txt"* ]]
+  [[ "$output" != *"a.txt"* ]]
+  [ "$(cat "$fx/sub/b.txt")" = LOUD ]
+}
+
+@test "format skips a file git ignores" {
+  format_stub
+  git -C "$fx" init -q
+  echo ignored.txt >"$fx/.gitignore"
+  echo LOUD >"$fx/ignored.txt"
+  run check format
+  [ "$status" -eq 0 ]
+}
+
+@test "format fails when the formatters fail, and shows their output" {
+  format_stub
+  STUB_STATUS=2 run check format
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the formatters failed"* ]]
+  [[ "$output" == *"formatter broke"* ]]
+}
+
+# tofu_module <assert value> [dir]: a module in tofu/<dir> (default modules/x)
+# with output a = 1 and a test that asserts a == <assert value>.
+tofu_module() {
+  local d=$fx/tofu/${2:-modules/x}
+  mkdir -p "$d/tests"
+  printf 'output "a" {\n  value = 1\n}\n' >"$d/main.tf"
+  printf 'run "a" {\n  command = plan\n\n  assert {\n    condition     = output.a == %s\n    error_message = "a is wrong"\n  }\n}\n' "$1" \
+    >"$d/tests/a.tftest.hcl"
+}
+
+@test "tofu-test passes when every module test passes" {
+  tofu_module 1
+  run check tofu-test
+  [ "$status" -eq 0 ]
+}
+
+@test "tofu-test fails when a module test fails" {
+  tofu_module 2
+  run check tofu-test
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tofu/modules/x"* ]]
+  [[ "$output" == *"a is wrong"* ]]
+}
+
+@test "tofu-test runs a root module's tests" {
+  tofu_module 2 r
+  run check tofu-test
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tofu/r: tofu test failed"* ]]
+  [[ "$output" == *"a is wrong"* ]]
+}
+
+# network_tree: a tree for network-agreement: the real inventory, topology
+# module and tofu/tests/network, over a topology where clusters a and b share the
+# vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h3 in no vSwitch.
+network_tree() {
+  mkdir -p "$fx/scripts"
+  cp "$repo/scripts/capture-inventory.sh" "$fx/scripts/"
+  mkdir -p "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
+    "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
+  printf "{}\n" >"$fx/autark8s.yaml"
+  cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
+  cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
+  local h
+  for h in 1 2 3; do
+    cat >"$fx/topology/hosts/h$h.yaml" <<HOST
+name: h$h
+address: 192.0.2.$h
+region: west
+libvirt_uri: qemu+ssh://root@h$h/system
+reserve_mib: 4096
+preallocate_memory: true
+cpus: { exclusive: [], shared: [0, 1, 2, 3] }
+storage: { system: { on: disk, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs }, volume_groups: { vms: { on: disk, encrypted: true } } }
+hardware: { memory_mib: 65536, uplink: { mac: "02:00:00:00:00:0$h" } }
+HOST
+  done
+  # network_cluster <name> <id> <hosts> <node>:<host>...: a cluster whose first node is its control plane.
+  network_cluster() {
+    local name=$1 id=$2 hosts=$3 n=0 node
+    shift 3
+    printf 'name: %s\nid: %s\nrequirements: {data: internal}\napi_hostname: api.example.org\ntalos_version: v1.14.6\nkubernetes_version: v1.37.2\nextensions: []\nhosts: [%s]\nnode_pools:\n' \
+      "$name" "$id" "$hosts" >"$fx/topology/clusters/$name.yaml"
+    for node in "$@"; do
+      n=$((n + 1))
+      printf '  p%s:\n    role: %s\n    nodes:\n      %s: { host: %s, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, ip_last_octet: %s }\n' \
+        "$n" "$([[ $n == 1 ]] && echo controlplane || echo worker)" "${node%%:*}" "${node#*:}" "$((9 + n))" \
+        >>"$fx/topology/clusters/$name.yaml"
+    done
+  }
+  network_cluster a 5 "h1, h2" a-cp-1:h2 a-w-1:h1
+  network_cluster b 6 "h2, h1" b-cp-1:h1 b-w-1:h2
+  network_cluster c 7 "h3" c-cp-1:h3
+  printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' >"$fx/topology/vswitches/v.yaml"
+}
+
+# network_check runs the check on the fixture, with the built CLI's inventory.
+network_check() {
+  check network-agreement
+}
+
+# autark8s_vars <cluster>: the ConfigMap the CLI renders for the cluster, from its topology's id.
+autark8s_vars() {
+  yq '{"data": {"CLUSTER_NAME": .name, "NODE_CIDR": "10.32.\(.id).0/24"}}' "$fx/topology/clusters/$1.yaml"
+}
+
+@test "network-agreement passes when the inventory agrees with the topology module" {
+  network_tree
+  # a second control plane of a, on the other host.
+  yq -i '.node_pools.p1.nodes."a-cp-2" = .node_pools.p1.nodes."a-cp-1" | .node_pools.p1.nodes."a-cp-2".host = "h1" | .node_pools.p1.nodes."a-cp-2".ip_last_octet = 12' \
+    "$fx/topology/clusters/a.yaml"
+  run network_check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$output" = "PASS network-agreement" ]
+}
+
+@test "network-agreement names a cluster's node network when its cluster-vars.yaml has another" {
+  network_tree
+  mkdir -p "$fx/kubernetes/a" "$fx/kubernetes/b" "$fx/kubernetes/c"
+  local c
+  for c in a b c; do
+    autark8s_vars "$c" >"$fx/kubernetes/$c/cluster-vars.yaml"
+  done
+  run network_check
+  [ "$status" -eq 0 ]
+  sed_file 's#10.32.5.0#10.99.5.0#' "$fx/kubernetes/a/cluster-vars.yaml"
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: cluster a cidr 10.32.5.0/24"* ]]
+  [[ "$output" == *"cluster-vars.yaml: cluster a cidr 10.99.5.0/24"* ]]
+  [[ "$output" != *"cluster b cidr"* ]]
+}
+
+mutate_inventory() {
+  mv "$fx/scripts/capture-inventory.sh" "$fx/scripts/original.sh"
+  cat >"$fx/scripts/capture-inventory.sh" <<EOF
+source "$fx/scripts/original.sh"
+capture_inventory() {
+  (source "$fx/scripts/original.sh"; capture_inventory "\$@") | yq '$1'
+}
+EOF
+}
+
+@test "network-agreement fails if hosts.yaml cannot be read or parsed" {
+  network_tree
+  for body in 'return 1' 'return 0' 'echo "broken: ["'; do
+    echo "capture_inventory() { $body; }" >"$fx/scripts/capture-inventory.sh"
+    run network_check
+    [ "$status" -ne 0 ]
+    [[ "$output" == *hosts.yaml* ]]
+  done
+}
+
+@test "network-agreement isolates a changed inventory bridge" {
+  network_tree
+  mutate_inventory '(.hosts.hosts[].clusters[] | select(.name == "a")).bridge = "br-wrong"'
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
+  [[ "$output" == *"hosts.yaml: cluster a bridge br-wrong"* ]]
+  [[ "$output" != *"controlplane_out"* ]]
+}
+
+@test "network-agreement names only the inventory's control plane lines when the inventory puts the control plane on the wrong host" {
+  network_tree
+  mutate_inventory '.hosts.hosts.h1.clusters[0].controlplanes = .hosts.hosts.h2.clusters[0].controlplanes | .hosts.hosts.h2.clusters[0].controlplanes = []'
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
+  [[ "$output" == *"hosts.yaml: controlplane_out a h1 10.33.5.10"* ]]
+  if [[ "$output" == *" bridge "* ]]; then
+    echo "only the inventory's controlplane_out lines should differ"
+    return 1
+  fi
+}
+
+# role <name> <task yaml>: a role of the autark8s.host collection whose tasks are the given YAML.
+role() {
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$c/roles/$1/tasks"
+  [[ -e $c/galaxy.yml ]] || cp -R "$repo/ansible/ansible_collections/autark8s/host/galaxy.yml" "$repo/ansible/ansible_collections/autark8s/host/meta" "$c/"
+  [[ -e $c/.ansible-lint ]] || cp "$repo/ansible/ansible_collections/autark8s/host/.ansible-lint" "$c/"
+  printf '%s\n' '---' "$2" >"$c/roles/$1/tasks/main.yml"
+}
+
+@test "ansible-lint passes on a clean role" {
+  role ok '- name: Say hello
+  ansible.builtin.debug:
+    msg: hello'
+  run check ansible-lint
+  [ "$status" -eq 0 ]
+}
+
+@test "ansible-lint fails on a task without a name" {
+  role bad '- ansible.builtin.debug:
+    msg: hello'
+  run check ansible-lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"roles/bad/tasks/main.yml"* ]]
+  [[ "$output" == *"name[missing]"* ]]
+}
+
+@test "ansible-lint and format name the command when the pinned collections are not installed, and install nothing" {
+  format_stub
+  role ok '- name: Say hello
+  ansible.builtin.debug:
+    msg: hello'
+  echo 'collections: []' >"$fx/ansible/requirements.yml"
+  ANSIBLE_COLLECTIONS_PATH='' run check ansible-lint format
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'the Ansible collections are not installed: run `mise run setup`' <<<"$output")" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/seen" ]
+  [ ! -e "$fx/ansible/collections" ]
+}
+
+# Lesson: on the real repo, `check_files | grep -q` under pipefail took SIGPIPE and skipped ansible-lint.
+@test "ansible-lint fails on a task without a name in a tree with many files" {
+  role bad '- ansible.builtin.debug:
+    msg: hello'
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$c/vendor"
+  printf 'exclude_paths:\n  - vendor/\n' >"$c/.ansible-lint"
+  for i in $(seq 1 4000); do : >"$c/vendor/file-$i.yml"; done
+  run check ansible-lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"name[missing]"* ]]
+}
+
+# plugin_collection: the autark8s.host collection with one action plugin and its documentation, as the repository has them.
+plugin_collection() {
+  local host=$repo/ansible/ansible_collections/autark8s/host c=$fx/ansible/ansible_collections/autark8s/host file
+  mkdir -p "$c/tests/sanity"
+  cp -R "$host/galaxy.yml" "$host/meta" "$c/"
+  cp "$host/tests/config.yml" "$c/tests/"
+  for file in plugins/{action,modules,plugin_utils}/install_jump.py; do
+    mkdir -p "$c/${file%/*}"
+    cp "$host/$file" "$c/$file"
+  done
+  echo 'plugins/modules/install_jump.py validate-modules:missing-gplv3-license' >"$c/tests/sanity/ignore-2.22.txt"
+}
+
+@test "ansible-sanity passes on a documented plugin, and leaves nothing in the tree" {
+  plugin_collection
+  run check ansible-sanity
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS ansible-sanity" ]
+  [ ! -e "$fx/ansible/ansible_collections/autark8s/host/tests/output" ]
+}
+
+@test "ansible-sanity fails on documentation that YAML doesn't read as text" {
+  plugin_collection
+  local doc=$fx/ansible/ansible_collections/autark8s/host/plugins/modules/install_jump.py
+  sed -i.orig "s/^  - 'Runs on the workstation (C(delegate_to: localhost)) \(.*\)'$/  - Runs on the workstation (C(delegate_to: localhost)) \1/" "$doc"
+  rm "$doc.orig"
+  run check ansible-sanity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DOCUMENTATION.description.0: Must be a string"* ]]
+}
+
+@test "ansible-sanity finds a broken helper that a .gitignore of the collection names" {
+  plugin_collection
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  printf 'def broken(\n' >"$c/plugins/plugin_utils/broken.py"
+  echo broken.py >"$c/plugins/plugin_utils/.gitignore"
+  run check ansible-sanity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plugins/plugin_utils/broken.py"*"SyntaxError"* ]]
+}
+
+@test "talos-validate passes on a tree without tests/talos/validate.sh" {
+  run check talos-validate
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS talos-validate" ]
+}
+
+@test "talos-validate fails with the output of a failing tests/talos/validate.sh" {
+  mkdir -p "$fx/tests/talos"
+  printf '#!/usr/bin/env bash\necho "FAIL: talosctl validate ci/ci-cp-1.yaml" >&2\nexit 1\n' >"$fx/tests/talos/validate.sh"
+  chmod +x "$fx/tests/talos/validate.sh"
+  run check talos-validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL talos-validate"* ]]
+  [[ "$output" == *"talosctl validate ci/ci-cp-1.yaml"* ]]
+}
+
+# web_docs_tree: a layout that passes the web-docs check, in the fixture.
+web_docs_tree() {
+  mkdir -p "$fx/web-docs" "$fx/docs/runbooks" "$fx/design/assets" "$fx/design/networking"
+  cp "$repo/web-docs/nav.schema.json" "$fx/web-docs/"
+  touch "$fx/docs/getting-started.md" "$fx/docs/runbooks/README.md" "$fx/docs/runbooks/one.md" \
+    "$fx/docs/runbooks/two.md" "$fx/docs/writing-guide.md" "$fx/design/README.md" \
+    "$fx/design/layout.md" "$fx/design/networking/cni.md" "$fx/design/assets/LICENSE.md"
+  cat >"$fx/web-docs/nav.yaml" <<'YAML'
+index: docs/getting-started.md
+sections:
+  - label: Quickstart
+    pages:
+      - page: docs/getting-started.md
+        route: quickstart
+  - label: Runbooks
+    route: runbooks
+    index: docs/runbooks/README.md
+    pages:
+      - page: docs/runbooks/two.md
+        was: [runbooks/old-two]
+      - glob: docs/runbooks/*.md
+  - label: Architecture
+    route: architecture
+    index: design/README.md
+    pages:
+      - design/layout.md
+      - group: Networking
+        route: networking
+        pages:
+          - glob: design/networking/*.md
+exclude:
+  - docs/*.md
+  - design/assets/**
+YAML
+}
+
+@test "web-docs passes for a layout that reaches or excludes every page" {
+  web_docs_tree
+  run check web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# web_docs_alert <url> [file]: an alert in the fixture's <file>, a platform one by default, whose runbook_url is <url>.
+web_docs_alert() {
+  local file=$fx/${2:-kubernetes/configs/demo/alerts.yaml}
+  mkdir -p "$(dirname "$file")"
+  printf 'kind: PrometheusRule\nspec:\n  groups:\n    - rules:\n        - alert: Demo\n          annotations:\n            runbook_url: %s\n' "$1" >"$file"
+}
+
+@test "web-docs passes for a platform alert that links to a page's route under the site's dev docs" {
+  web_docs_tree
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/two/
+  run check web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  web_docs_alert 'https://autark8s.org/docs/latest/architecture/networking/cni/#a-heading'
+  run check web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "web-docs fails for a platform alert that links to a route the layout lacks, naming the file and the route" {
+  web_docs_tree
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/three/
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+}
+
+@test "web-docs fails for an alert of a starter or of the reference project that links to a route the layout lacks" {
+  local file
+  for file in cli/internal/component/starters/demo/alerts.yaml cli/internal/component/starters/demo/alerts.yaml.tmpl \
+    examples/reference/kubernetes/demo/alerts.yaml; do
+    web_docs_tree
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/two/ "$file"
+    run check web-docs
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/three/ "$file"
+    run check web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$file: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+    rm "$fx/$file"
+  done
+}
+
+@test "web-docs reads a quoted runbook_url key" {
+  local quote
+  for quote in '"' "'"; do
+    web_docs_tree
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/two/
+    sed_file "s/runbook_url/${quote}runbook_url${quote}/" "$fx/kubernetes/configs/demo/alerts.yaml"
+    run check web-docs
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    sed_file 's|runbooks/two|runbooks/three|' "$fx/kubernetes/configs/demo/alerts.yaml"
+    run check web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+  done
+}
+
+@test "web-docs leaves out an alert in a file git ignores" {
+  web_docs_tree
+  git -C "$fx" init -q
+  echo '*.local.yaml' >"$fx/.gitignore"
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/three/ examples/reference/alerts.local.yaml
+  run check web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "web-docs fails for a platform alert that links anywhere but the site's dev docs" {
+  web_docs_tree
+  for url in :https://autark8s.org/docs/latest/runbooks/two/ https://autark8s.org/docs/v0.1/runbooks/two/ https://autark8s.org/docs/runbooks/two/ https://github.com/a-h-i/autark8s/blob/main/docs/runbooks/two.md; do
+    web_docs_alert "$url"
+    run check web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url $url isn't https://autark8s.org/docs/latest/<route>/"* ]]
+  done
+}
+
+@test "web-docs fails for a Markdown file that is neither reached nor excluded, and names it" {
+  web_docs_tree
+  touch "$fx/design/new-page.md"
+  mkdir -p "$fx/docs/procedures"
+  touch "$fx/docs/procedures/lost.md"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/new-page.md: not in web-docs/nav.yaml"* ]]
+  [[ "$output" == *"docs/procedures/lost.md: not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for a listed page or index that does not exist" {
+  web_docs_tree
+  yq -i '.sections[2].pages += ["design/gone.md"] | .sections[1].index = "docs/runbooks/missing.md"' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/gone.md is listed but does not exist"* ]]
+  [[ "$output" == *"docs/runbooks/missing.md is listed but does not exist"* ]]
+}
+
+@test "web-docs fails when two pages resolve to the same route, by default or by route:" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].route = "one"' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"route runbooks/one is used by docs/runbooks/two.md and docs/runbooks/one.md"* ]]
+}
+
+@test "web-docs fails when a was: is the route of a live page" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].was = ["runbooks/one"]' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was: runbooks/one"*"docs/runbooks/one.md"* ]]
+}
+
+@test "web-docs fails when index is not a listed page, or a file is listed twice" {
+  web_docs_tree
+  yq -i '.index = "docs/writing-guide.md" | .sections[2].pages += ["design/layout.md"]' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"index docs/writing-guide.md is not a listed page"* ]]
+  [[ "$output" == *"design/layout.md is listed twice"* ]]
+}
+
+@test "web-docs fails when web-docs/nav.yaml is missing" {
+  web_docs_tree
+  rm "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/nav.yaml: missing"* ]]
+}
+
+@test "web-docs fails for a nav.yaml that does not parse" {
+  web_docs_tree
+  printf 'index: [unclosed\n' >"$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/nav.yaml: does not parse as YAML"* ]]
+}
+
+@test "web-docs fails for a typo of a key, with the schema message and no coverage noise" {
+  web_docs_tree
+  yq -i '.sections[1].lable = "x" | .sections[0].pages[0].rotue = "y"' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  [[ "$output" != *"not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for sections that is not a list" {
+  web_docs_tree
+  yq -i '.sections = "hello"' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  [[ "$output" != *"not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for a route with a slash, and for a was: with a trailing slash" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].route = "a/b"' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  web_docs_tree
+  yq -i '.sections[1].pages[0].was = ["runbooks/one/"]' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}
+
+@test "web-docs fails when two pages have the same was:" {
+  web_docs_tree
+  yq -i '.sections[2].pages[0] = {"page": "design/layout.md", "was": ["runbooks/old-two"]}' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was: runbooks/old-two is on both"* ]]
+}
+
+@test "web-docs fails when a glob takes a file that a later entry lists explicitly" {
+  web_docs_tree
+  yq -i '.sections[0].pages += [{"glob": "design/*.md"}]' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/layout.md is listed twice"* ]]
+}
+
+@test "web-docs: a glob never takes an excluded file, so listing it later is not a duplicate" {
+  web_docs_tree
+  yq -i '.exclude += ["docs/runbooks/two.md"] | .sections[1].pages = [{"glob": "docs/runbooks/*.md"}]' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.sections[1].pages += [{"page": "docs/runbooks/two.md", "route": "x", "was": ["runbooks/two"]}]' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "web-docs fails for a section with an index and no route" {
+  web_docs_tree
+  yq -i 'del(.sections[1].route)' "$fx/web-docs/nav.yaml"
+  run check web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}
+
+# web_docs_commit <tag>...: commits the fixture's tree as it is, and tags that commit.
+web_docs_commit() {
+  local tag
+  git -C "$fx" add -A
+  git -C "$fx" -c user.name=t -c user.email=t@example.com commit -qm tree --allow-empty
+  for tag; do git -C "$fx" tag "$tag"; done
+}
+
+# web_docs_released <notes version> <tag>...: the web_docs_tree as a git repository with that release's notes, tagged.
+web_docs_released() {
+  local version=$1
+  shift
+  web_docs_tree
+  mkdir -p "$fx/docs/releases/unreleased"
+  touch "$fx/docs/releases/$version.md"
+  yq -i '.exclude += ["docs/releases/**"]' "$fx/web-docs/nav.yaml"
+  git -C "$fx" init -q
+  web_docs_commit "$@"
+}
+
+web_docs_run() {
+  run bash "$repo/mise-tasks/check/web-docs" "$fx"
+}
+
+@test "web-docs fails for each URL of the line's newest release that is gone, and says what to add" {
+  web_docs_released v0.2.9 v0.2.9
+  touch "$fx/docs/releases/v0.2.10.md" "$fx/docs/runbooks/three.md"
+  web_docs_commit v0.2.10
+  # Neither a candidate nor another line's release is compared.
+  touch "$fx/docs/runbooks/four.md"
+  web_docs_commit v0.2.11-rc.1 v0.3.0-rc.1 v0.1.0
+  rm "$fx/docs/runbooks/four.md" "$fx/docs/runbooks/three.md"
+  yq -i '.sections[1].pages[0] = {"page": "docs/runbooks/two.md", "route": "second"}' "$fx/web-docs/nav.yaml"
+  printf 'component: Changed\n' >"$fx/docs/releases/unreleased/change.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL runbooks/old-two of v0.2.10 is gone: add was: [runbooks/old-two] to docs/runbooks/two.md, now at runbooks/second
+web-docs/nav.yaml: URL runbooks/three of v0.2.10 is gone: add was: [runbooks/three] to the page that has what docs/runbooks/three.md had
+web-docs/nav.yaml: URL runbooks/two of v0.2.10 is gone: add was: [runbooks/two] to docs/runbooks/two.md, now at runbooks/second" ]
+}
+
+@test "web-docs passes when was: keeps each URL of the release, and says what it compared" {
+  web_docs_released v0.2.0 v0.2.0
+  yq -i '.sections[1].pages[0] = {"page": "docs/runbooks/two.md", "route": "second", "was": ["runbooks/two", "runbooks/old-two"]}' "$fx/web-docs/nav.yaml"
+  rm "$fx/docs/writing-guide.md"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 8 URLs of v0.2.0 are kept" ]
+}
+
+@test "web-docs compares with the newest release the tree has notes of, not with a newer tag" {
+  web_docs_released v0.2.0 v0.2.0
+  touch "$fx/docs/releases/v0.2.1.md" "$fx/docs/runbooks/three.md"
+  web_docs_commit v0.2.1
+  git -C "$fx" checkout -q v0.2.0
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 8 URLs of v0.2.0 are kept" ]
+}
+
+@test "web-docs compares nothing before the line has a release, candidates included, and says so" {
+  web_docs_released v0.3.0 v0.2.0 v0.3.0-rc.1
+  # The older line has its notes and its tag, and is not the line compared.
+  touch "$fx/docs/releases/v0.2.0.md"
+  rm "$fx/docs/runbooks/one.md"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: no URL compared with a release: no release of v0.3 in docs/releases/ has its tag. If one is released, this clone lacks its tags: git fetch --tags" ]
+}
+
+@test "web-docs compares nothing with a Breaking note, and says so" {
+  web_docs_released v0.2.0 v0.2.0
+  rm "$fx/docs/runbooks/one.md"
+  printf 'component: Breaking\n' >"$fx/docs/releases/unreleased/drop-one.yaml"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: no URL compared with a release: docs/releases/unreleased/drop-one.yaml is a Breaking note, so the next release is a new minor" ]
+}
+
+# web_docs_probe <entry>: docs/probe/README.md and a.md, in a section of route probe that holds <entry>, released as v0.2.0.
+web_docs_probe() {
+  web_docs_tree
+  mkdir -p "$fx/docs/probe" "$fx/docs/releases"
+  touch "$fx/docs/probe/README.md" "$fx/docs/probe/a.md" "$fx/docs/releases/v0.2.0.md"
+  yq -i ".exclude += [\"docs/releases/**\"] | .sections += [{\"label\": \"Probe\", \"route\": \"probe\", \"pages\": [$1, \"docs/probe/a.md\"]}]" "$fx/web-docs/nav.yaml"
+  git -C "$fx" init -q
+  web_docs_commit v0.2.0
+}
+
+@test "web-docs fails when a README listed as a page loses the folder URL it was released at" {
+  web_docs_probe '"docs/probe/README.md"'
+  yq -i '.sections[3].pages[0] = {"page": "docs/probe/README.md", "route": "readme"}' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL probe of v0.2.0 is gone: add was: [probe] to docs/probe/README.md, now at probe/readme" ]
+}
+
+@test "web-docs passes when a README page moves and was: keeps the folder URL" {
+  web_docs_probe '"docs/probe/README.md"'
+  yq -i '.sections[3].pages[0] = {"page": "docs/probe/README.md", "route": "next", "was": ["probe"]}' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: all 10 URLs of v0.2.0 are kept" ]
+}
+
+@test "web-docs gives a README that a glob adds its folder's URL" {
+  web_docs_probe '{"glob": "docs/probe/README.md"}'
+  yq -i '.exclude += ["docs/probe/README.md"]' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: URL probe of v0.2.0 is gone: add was: [probe] to the page that has what docs/probe/README.md had" ]
+}
+
+@test "web-docs fails for a README with no route where neither section nor group has one" {
+  web_docs_tree
+  mkdir -p "$fx/docs/probe"
+  touch "$fx/docs/probe/README.md"
+  yq -i '.sections[0].pages += [{"page": "docs/probe/README.md", "was": ["probe"]}]' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [ "$output" = "web-docs/nav.yaml: docs/probe/README.md has no URL: a README takes its section's or group's route, and neither has one. Give it a route:
+web-docs: no URL compared with a release: there is no docs/releases/vX.Y.Z.md" ]
+}
+
+@test "web-docs fails for a group with an index and no route" {
+  web_docs_tree
+  yq -i '.sections[2].pages[1] |= (.index = "design/networking/cni.md" | del(.route))' "$fx/web-docs/nav.yaml"
+  web_docs_run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"*"'route'"* ]]
+}
+
+@test "web-docs compares nothing with no release notes, and says so" {
+  web_docs_tree
+  web_docs_run
+  [ "$status" -eq 0 ]
+  [ "$output" = "web-docs: no URL compared with a release: there is no docs/releases/vX.Y.Z.md" ]
+}
+
+@test "docs-fences passes when every fenced block names a language" {
+  mkdir -p "$fx/docs" "$fx/design"
+  printf '# t\n\n```sh\necho hi\n```\n' >"$fx/docs/ok.md"
+  printf '# t\n\n```yaml\nk: v\n```\n' >"$fx/design/ok.md"
+  run check docs-fences
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "docs-fences fails when a fenced block has no language tag, and names the file and line" {
+  mkdir -p "$fx/docs"
+  printf '# t\n\n```\necho hi\n```\n' >"$fx/docs/bad.md"
+  run check docs-fences
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/bad.md:3: fenced code block has no language tag"* ]]
+}
+
+@test "docs-fences fails when it can't read a page, naming each" {
+  mkdir -p "$fx/docs"
+  printf '# t\n' | tee "$fx/docs/closed.md" >"$fx/docs/shut.md"
+  chmod 000 "$fx/docs/closed.md" "$fx/docs/shut.md"
+  [[ ! -r $fx/docs/closed.md ]] || skip "this user reads every file"
+  run check docs-fences
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/closed.md"* && "$output" == *"docs/shut.md"* ]]
+}
+
+# cli_docs_tree: the CLI's module and the page it generates in the fixture.
+cli_docs_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  cp -R "$repo/cli" "$fx/cli"
+  cp -R "$repo/adi" "$fx/adi"
+  mkdir -p "$fx/docs/cli"
+  (cd "$fx/cli" && go run ./gendocs >"$fx/docs/cli/autark8s.md")
+}
+
+@test "cli-docs passes for a tree with no generator, and when the page is what the generator writes" {
+  run check cli-docs
+  [ "$status" -eq 0 ]
+  cli_docs_tree
+  run check cli-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "cli-docs fails when the page differs from the generator's output, and names mise run cli-docs" {
+  cli_docs_tree
+  sed 's/Create and maintain autark8s projects/Something else/' "$fx/docs/cli/autark8s.md" >"$fx/page.md"
+  mv "$fx/page.md" "$fx/docs/cli/autark8s.md"
+  run check cli-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/cli/autark8s.md: not what cli/gendocs writes; run 'mise run cli-docs'"* ]]
+}
+
+# landing_flows_tree: the generator, scenarios, schema, example project, and generated flows.json in the fixture.
+landing_flows_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  cp -R "$repo/cli" "$fx/cli"
+  cp -R "$repo/adi" "$fx/adi"
+  cp -R "$repo/examples" "$fx/examples"
+  cp -R "$repo/kubernetes" "$fx/kubernetes"
+  mkdir -p "$fx/web-docs"
+  cp "$repo/web-docs/components.yaml" "$repo/web-docs/flows.schema.json" "$fx/web-docs/"
+  cp -R "$repo/web-docs/flows" "$fx/web-docs/flows"
+  (cd "$fx/cli" && go run ./genflows --root "$fx" --out "$fx/web-docs/flows.json")
+}
+
+@test "landing-flows passes for a tree with no generator, and when flows.json matches what cli/genflows writes" {
+  run check landing-flows
+  [ "$status" -eq 0 ]
+  landing_flows_tree
+  run check landing-flows
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "landing-flows fails on invalid scenario YAML and names web-docs/flows.schema.json" {
+  landing_flows_tree
+  echo 'unknown_key: true' >>"$fx/web-docs/flows/01-add-an-app.yaml"
+  run check landing-flows
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/flows/01-add-an-app.yaml: does not match web-docs/flows.schema.json"* ]]
+}
+
+@test "landing-flows fails when web-docs/flows.json is stale and names mise run landing-flows" {
+  landing_flows_tree
+  sed 's/"Add an app"/"Stale label"/' "$fx/web-docs/flows.json" >"$fx/flows.json"
+  mv "$fx/flows.json" "$fx/web-docs/flows.json"
+  run check landing-flows
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/flows.json: not what cli/genflows writes; run 'mise run landing-flows'"* ]]
+}
+
+# adi_proto_tree: ADI's schema and the Go code generated from it in the fixture.
+adi_proto_tree() {
+  mkdir -p "$fx/adi"
+  cp "$repo/adi/buf.yaml" "$repo/adi/buf.gen.yaml" "$fx/adi/"
+  cp -R "$repo/adi/proto" "$fx/adi/proto"
+  adi_go=adi/proto/autark8s/adi/v1
+}
+
+@test "adi-proto passes for a tree with no schema, and when the Go code is what the schema gives" {
+  run check adi-proto
+  [ "$status" -eq 0 ]
+  adi_proto_tree
+  run check adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "adi-proto writes nothing to the home folder" {
+  adi_proto_tree
+  mkdir "$BATS_TEST_TMPDIR/home"
+  chmod 555 "$BATS_TEST_TMPDIR/home"
+  unset XDG_CACHE_HOME BUF_CACHE_DIR
+  HOME=$BATS_TEST_TMPDIR/home run check adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/home")" ]
+}
+
+@test "adi-proto fails when the schema changed, and for a generated file that is missing or left over" {
+  adi_proto_tree
+  sed 's/string name_prefix = 2;/string prefix = 2;/' "$repo/$adi_go/adi.proto" >"$fx/$adi_go/adi.proto"
+  rm "$fx/$adi_go/adi_grpc.pb.go"
+  echo 'package adiv1' >"$fx/$adi_go/gone.pb.go"
+  run check adi-proto
+  [ "$status" -eq 1 ]
+  for file in adi.pb.go adi_grpc.pb.go gone.pb.go; do
+    [[ "$output" == *"$adi_go/$file: not what buf generates from the schema; run 'mise run adi-proto'"* ]] || {
+      echo "no line for $file in: $output"; return 1
+    }
+  done
+}
+
+@test "adi-proto fails with buf's message when the schema does not compile" {
+  adi_proto_tree
+  echo 'message {' >>"$fx/$adi_go/adi.proto"
+  run check adi-proto
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"adi/proto: buf failed"*"adi.proto:"* ]]
+}
+
+# playbook_docs_tree: the generator and a one-role collection in the fixture, with the pages generated.
+playbook_docs_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  local host=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$fx/scripts" "$host/playbooks" "$host/roles/demo/tasks"
+  cp -R "$repo/scripts/playbook-docs" "$fx/scripts/"
+  printf -- '---\n# Sets up a demo host.\n- name: Demo\n  hosts: hosts\n  roles:\n    - demo\n' >"$host/playbooks/demo.yml"
+  printf -- '---\n- name: Copy a file\n  ansible.builtin.copy: {src: a, dest: b}\n' >"$host/roles/demo/tasks/main.yml"
+  (cd "$fx/scripts/playbook-docs" && go run . --root ../..)
+}
+
+@test "playbook-docs passes for a tree with no generator, and when the pages are what the generator writes" {
+  run check playbook-docs
+  [ "$status" -eq 0 ]
+  playbook_docs_tree
+  run check playbook-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "playbook-docs fails when a task changed and its page did not, or a page is left over, and names each" {
+  playbook_docs_tree
+  sed -i.bak 's/Copy a file/Copy the file/' "$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml"
+  rm "$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml.bak"
+  echo old >"$fx/docs/reference/playbooks/gone.md"
+  run check playbook-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/reference/playbooks/demo.md: not what scripts/playbook-docs generates; run 'mise run playbook-docs'"* ]]
+  [[ "$output" == *"docs/reference/playbooks/gone.md: not what scripts/playbook-docs generates"* ]]
+}
+
+@test "playbook-docs fails when the generator fails, and shows why" {
+  playbook_docs_tree
+  printf -- '- name: Check\n  ansible.builtin.include_tasks: missing.yml\n' >>"$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml"
+  run check playbook-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/playbook-docs: the generator failed"* ]]
+  [[ "$output" == *"missing.yml"* ]]
+}
+
+# diagrams_tree: the generator, the example topology and clusters, the catalogue and the logos in the fixture, with the SVGs generated.
+diagrams_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  mkdir -p "$fx/scripts" "$fx/examples/reference"
+  cp -R "$repo/scripts/diagrams" "$fx/scripts/"
+  cp -R "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$fx/examples/reference/"
+  mkdir -p "$fx/web-docs"
+  cp "$repo/web-docs/components.yaml" "$repo/web-docs/components.schema.json" "$fx/web-docs/"
+  cp -R "$repo/design" "$fx/design"
+  (cd "$fx/scripts/diagrams" && go run . --root "$fx")
+}
+
+@test "diagrams passes for a tree with no generator, and for the reference clusters with the catalogue" {
+  run check diagrams
+  [ "$status" -eq 0 ]
+  diagrams_tree
+  run check diagrams
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "diagrams fails when the topology changed and an SVG did not, and names the file" {
+  diagrams_tree
+  yq -i '.node_pools.workers.nodes.observability-worker-2.host = "xeon-e3-1275v6"' "$fx/examples/reference/topology/clusters/observability.yaml"
+  run check diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/assets/architecture-overview.svg: not what scripts/diagrams generates"* ]]
+  [[ "$output" != *"architecture-layers.svg"* ]]
+}
+
+@test "diagrams fails without the brand package, names the command, and installs nothing" {
+  diagrams_tree
+  rm -r "$fx/scripts/diagrams/node_modules"
+  run check diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the brand package is not installed; run \`mise run setup\`"* ]]
+  [ ! -e "$fx/scripts/diagrams/node_modules" ]
+}
+
+@test "diagrams fails when a cluster has no caption" {
+  diagrams_tree
+  yq -i 'del(.overview.captions.ci)' "$fx/scripts/diagrams/diagrams.yaml"
+  run check diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster ci has no caption"* ]]
+}
+
+@test "diagrams fails for a deployed component with no catalogue entry, and names it" {
+  diagrams_tree
+  yq -i '.resources += ["../../autark8s/controllers/mystery-tool"]' "$fx/examples/reference/kubernetes/ci/controllers/kustomization.yaml"
+  run check diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"component mystery-tool (cluster ci) has no entry in the catalogue"* ]]
+}
+
+@test "diagrams fails for a catalogue logo file that does not exist, and names it" {
+  diagrams_tree
+  yq -i '.components.cilium.logo = "cilium/gone.svg"' "$fx/web-docs/components.yaml"
+  run check diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"logo file missing"*"cilium/gone.svg"* ]]
+}
+
+@test "diagrams fails for a catalogue that does not match its schema" {
+  diagrams_tree
+  yq -i '.components.cilium.colour = "red"' "$fx/web-docs/components.yaml"
+  run check diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/components.yaml: does not match web-docs/components.schema.json"* ]]
+}
+
+# note_file <name> <component> <kind> <title> [<action> [<body>]]: a note file in the fixture's unreleased folder.
+note_file() {
+  mkdir -p "$fx/docs/releases/unreleased"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  {
+    printf 'component: %s\nkind: %s\ncustom:\n  Title: |-\n    %s\n' "$2" "$3" "$4"
+    [[ -z ${5:-} ]] || printf '  Action: |-\n    %s\n' "$5"
+    [[ -z ${6:-} ]] || {
+      printf 'body: |-\n'
+      sed 's/^/  /' <<<"$6"
+    }
+  } >"$fx/docs/releases/unreleased/$1.yaml"
+}
+
+@test "release-notes passes for notes with a listed component and kind, a title, and an action on a Breaking one" {
+  note_file ok Breaking cli "A title." "do this" "A sentence."
+  note_file fix Fixed host "Another title."
+  run check release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes passes for a tree with no changie configuration" {
+  echo x >"$fx/a.txt"
+  run check release-notes
+  [ "$status" -eq 0 ]
+}
+
+@test "release-notes names a note whose component is not a heading" {
+  note_file ok Fixed cli "Fine."
+  note_file odd Security cli "A title."
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output != *"ok.yaml"* ]]
+}
+
+@test "release-notes names a note whose kind is not an area an adopter runs" {
+  note_file odd Fixed ci "A title."
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: kind "ci" is not one of'* ]]
+}
+
+@test "release-notes names a note with no title" {
+  note_file odd Fixed cli ""
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is missing"* ]]
+}
+
+@test "release-notes names a Breaking note with no action" {
+  note_file odd Breaking host "A title." "" "A sentence."
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
+
+@test "release-notes names a note whose body opens with a table" {
+  note_file odd Changed cluster "A title." "" "$(printf '| a | b |\n| - | - |\n| 1 | 2 |')"
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the body opens with a table"* ]]
+}
+
+@test "release-notes accepts a table after a sentence" {
+  note_file ok Changed cluster "A title." "" "$(printf 'Names:\n\n| a | b |\n| - | - |\n| 1 | 2 |')"
+  run check release-notes
+  [ "$status" -eq 0 ]
+}
+
+# raw_note <path under the fixture> <yaml>: a note file with exactly this text.
+raw_note() {
+  mkdir -p "$(dirname "$fx/$1")"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  printf '%s\n' "$2" >"$fx/$1"
+}
+
+@test "release-notes names a file in unreleased that is not a .yaml note" {
+  raw_note docs/releases/unreleased/odd.yml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yml: only note files, *.yaml, belong"* ]]
+}
+
+@test "release-notes names a title written as a block with a line break" {
+  raw_note docs/releases/unreleased/odd.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: |\n    One line.'
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is more than one line"* ]]
+}
+
+@test "release-notes names a body that opens with a code fence, a heading, a list or a quote" {
+  for opener in '```sh' '## Heading' '- item' '* item' '1. item' '> quote'; do
+    raw_note docs/releases/unreleased/odd.yaml "$(printf 'component: Fixed\nkind: cli\nbody: |-\n  %s\ncustom:\n  Title: x' "$opener")"
+    run check release-notes
+    [ "$status" -eq 1 ] || {
+      echo "passed: $opener"; return 1
+    }
+    [[ $output == *"the body opens with a table, code fence, heading, list or quote"* ]]
+  done
+}
+
+@test "release-notes names an Action on an Added and on a Notes note" {
+  note_file odd Added cli "A title." "do this"
+  note_file other Notes general "Another title." "do that"
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
+  [[ $output == *"docs/releases/unreleased/other.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
+}
+
+@test "release-notes accepts an Action on a Changed and on a Fixed note" {
+  note_file changed Changed cli "A title." "do this"
+  note_file fixed Fixed cli "Another title." "do that"
+  run check release-notes
+  [ "$status" -eq 0 ]
+}
+
+@test "release-notes names a key outside the known set, at the top and under custom" {
+  raw_note docs/releases/unreleased/top.yaml $'component: Fixed\nkind: cli\ntitle: x\ncustom:\n  Title: x'
+  raw_note docs/releases/unreleased/inner.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x\n  Extra: y'
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/top.yaml: the key title is not allowed"* ]]
+  [[ $output == *"docs/releases/unreleased/inner.yaml: the key custom.Extra is not allowed"* ]]
+}
+
+@test "release-notes allows the kind general under Notes only" {
+  note_file thanks Notes general "Thanks to a sponsor."
+  run check release-notes
+  [ "$status" -eq 0 ]
+  note_file odd Fixed general "A title."
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the kind general is only for a Notes note"* ]]
+}
+
+@test "release-notes checks the note files of a version's folder too" {
+  raw_note docs/releases/v0.2.0/odd.yaml $'component: Breaking\nkind: cli\ncustom:\n  Title: x'
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
+
+# adi_note <path under docs/releases/adi/> <yaml>: a file with exactly this text, beside ADI's changie configuration.
+adi_note() {
+  mkdir -p "$(dirname "$fx/docs/releases/adi/$1")"
+  cp "$repo/docs/releases/adi/changie.yaml" "$fx/docs/releases/adi/changie.yaml"
+  printf '%s\n' "$2" >"$fx/docs/releases/adi/$1"
+}
+
+# adi_module <part>...: each part's Go module, which a part's notes folder needs.
+adi_module() {
+  local part
+  for part; do
+    mkdir -p "$fx/adi/$part"
+    touch "$fx/adi/$part/go.mod"
+  done
+}
+
+@test "release-notes passes ADI notes with a listed component, a title and no kind, beside the platform's" {
+  adi_module bridge drivers/rfc2136
+  note_file platform Fixed cli "A platform fix."
+  adi_note bridge/unreleased/ok.yaml $'component: Breaking\ncustom:\n  Title: x\n  Action: do this'
+  adi_note drivers/rfc2136/v0.2.0/fix.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run check release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes holds each ADI part's notes to the platform's rules, with no kind" {
+  adi_module bridge drivers/rfc2136 drivers/azure
+  adi_note bridge/unreleased/kind.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  adi_note drivers/rfc2136/unreleased/odd.yaml $'component: Security\ncustom:\n  Title: x'
+  adi_note drivers/azure/v0.2.0/odd.yaml $'component: Breaking\ncustom:\n  Title: x'
+  adi_note drivers/azure/unreleased/notes.md 'x'
+  adi_note driver/azure/unreleased/misplaced.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/adi/bridge/unreleased/kind.yaml: kind "cli": a note here has no kind'* ]]
+  [[ $output == *'docs/releases/adi/drivers/rfc2136/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/unreleased/notes.md: only note files, *.yaml, belong in docs/releases/adi/drivers/azure/unreleased/"* ]]
+  [[ $output == *"docs/releases/adi/driver/azure/unreleased/misplaced.yaml: docs/releases/adi/ holds only changie.yaml and the folders"* ]]
+}
+
+@test "release-notes names an ADI notes folder whose part has no module" {
+  adi_module drivers/rfc2136
+  adi_note drivers/rfc2316/unreleased/fix.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run check release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/adi/drivers/rfc2316/: there is no adi/drivers/rfc2316/go.mod, so no tag releases these notes"* ]]
+}
+
+@test "dashboard-assets passes when the project has no generator" {
+  run check dashboard-assets
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS dashboard-assets" ]
+}
+
+@test "dashboard-assets passes when generated files match and names the fix when they drift" {
+  mkdir -p "$fx/scripts" "$fx/cli/internal/project/starter"
+  cp "$repo/scripts/dashboard-assets" "$fx/scripts/"
+  cp -R "$repo/dashboards" "$fx/"
+  cp -R "$repo/cli/internal/project/starter/dashboards" "$fx/cli/internal/project/starter/"
+  run check dashboard-assets
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS dashboard-assets" ]
+
+  printf 'changed\n' >>"$fx/cli/internal/project/starter/dashboards/hosts/capacity.json"
+  run check dashboard-assets
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"run 'scripts/dashboard-assets'"* ]]
+  [[ "$output" == *"capacity.json"* ]]
+}
+
+# tool_pins_tree: the starter, this repository's mise.toml and the Forgejo fixture's in the fixture.
+tool_pins_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  starter=cli/internal/project/starter/mise/autark8s.toml
+  mkdir -p "$fx/${starter%/*}" "$fx/fixture-projects/forgejo"
+  printf 'min_version = "1"\n[tools]\njq = "2"\n[tools.yq]\nversion = "3"\nbin = "l"\n' >"$fx/$starter"
+  printf 'min_version = "1"\n[tools]\nbats = "9"\njq = "2"\nyq = { bin = "l", version = "3" }\n' | tee "$fx/mise.toml" >"$fx/fixture-projects/forgejo/mise.toml"
+}
+
+@test "tool-pins passes for a tree with no starter, and when the projects' tools are pinned alike" {
+  run check tool-pins
+  [ "$status" -eq 0 ]
+  tool_pins_tree
+  run check tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names each tool the repository or the fixture pins otherwise, or not at all" {
+  tool_pins_tree
+  sed -i.bak 's/jq = "2"/jq = "1"/' "$fx/mise.toml"
+  sed -i.bak '/^yq/d' "$fx/fixture-projects/forgejo/mise.toml"
+  run check tool-pins
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise.toml: jq is not \"2\", as $starter pins it"* ]]
+  [[ "$output" == *"fixture-projects/forgejo/mise.toml: yq is not "*"\"version\": \"3\""* ]]
+  [[ "$output" != *bats* ]]
+}
+
+@test "tool-pins lets the repository ask for a later mise than projects need, and not for an earlier one" {
+  tool_pins_tree
+  sed_file 's/^min_version = "1"/min_version = "2026.12.5"/' "$fx/$starter"
+  sed_file 's/^min_version = "1"/min_version = "2026.12.5"/' "$fx/fixture-projects/forgejo/mise.toml"
+  sed_file 's/^min_version = "1"/min_version = "2026.12.18"/' "$fx/mise.toml"
+  run check tool-pins
+  [ "$status" -eq 0 ]
+  local minimum
+  for minimum in 2026.12.4 '' 2026.12.18-rc.1; do
+    sed_file "s/^min_version = .*/min_version = \"$minimum\"/" "$fx/mise.toml"
+    run check tool-pins
+    [[ $status -eq 1 && $output == *'mise.toml: min_version is not "2026.12.5"'* ]] || {
+      echo "'$minimum': $status $output"; return 1
+    }
+  done
+}
+
+# go_pins_tree <version> <checksum>: the root's Go pin, and images/go's with these.
+go_pins_tree() {
+  local at
+  mkdir -p "$fx/images/go"
+  for at in "$fx" "$fx/images/go"; do
+    printf '[tools]\ngo = "1.2.3"\n' >"$at/mise.toml"
+    printf '[[tools.go]]\nversion = "1.2.3"\n[tools.go."platforms.linux-x64"]\nchecksum = "sha256:aa"\n' >"$at/mise.lock"
+  done
+  sed_file "s/1\.2\.3/$1/" "$fx/images/go/mise.toml"
+  sed_file "s/1\.2\.3/$1/; s/sha256:aa/$2/" "$fx/images/go/mise.lock"
+}
+
+@test "tool-pins passes when the images' Go is pinned as the repository's" {
+  go_pins_tree 1.2.3 sha256:aa
+  run check tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names the images' Go of another version or checksum, and says what to run" {
+  local version checksum file
+  while read -r version checksum file; do
+    go_pins_tree "$version" "$checksum"
+    run check tool-pins
+    [[ $status -eq 1 && $output == *"$file: Go is not pinned as "* && $output == *'run `mise lock` and `mise -C images/go lock`'* ]] || {
+      echo "$version $checksum: $output"; return 1
+    }
+  done <<'CASES'
+1.2.4 sha256:aa images/go/mise.toml
+1.2.3 sha256:bb images/go/mise.lock
+CASES
+}
+
+@test "tool-pins passes an image that installs only what images/go declares" {
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  cat >"$fx/images/app/Dockerfile" <<'IMAGE'
+# mise install rust, in a comment
+FROM ghcr.io/jdx/mise:1@sha256:aa AS mise
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
+RUN mise trust && mise install --locked go && ln -s "$(mise where go)" /usr/local/go
+IMAGE
+  run check tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names a call of mise under images/ that is not one of its forms" {
+  local file line call
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  while IFS='|' read -r file call line; do
+    rm -f "$fx/images/app/Dockerfile" "$fx/images/go/install.sh"
+    printf 'FROM a\n%b\n' "$line" >"$fx/images/$file"
+    run check tool-pins
+    [[ $status -eq 1 && $output == *"images/$file: \`$call\` is not \`mise trust\`, \`mise install --locked <tools>\` or \`mise where <tool>\`"* ]] || {
+      echo "$line: $output"; return 1
+    }
+  done <<'CASES'
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go rust
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go \\\n  rust
+app/Dockerfile|mise -y i dotnet|RUN mise trust && mise -y i dotnet
+app/Dockerfile|mise use node@26|RUN CI=1 /usr/local/bin/mise use node@26
+app/Dockerfile|mise exec rust -- rustc --version|RUN mise exec rust -- rustc --version
+app/Dockerfile|mise x bun@1 -- true|RUN mise x bun@1 -- true && true
+app/Dockerfile|mise", "install", "swift"]|RUN ["mise", "install", "swift"]
+app/Dockerfile|mise install go@1.0|RUN mise install go@1.0
+app/Dockerfile|mise install --locked -- rust|RUN mise install --locked -- rust
+app/Dockerfile|mise install --locked --jobs 2 go|RUN mise install --locked --jobs 2 go
+go/install.sh|mise install --locked rust|mise install --locked rust
+CASES
+}
+
+@test "tool-pins names a collection the repository or a fixture takes at another commit, or not at all" {
+  local list=ansible/requirements.yml file
+  starter=cli/internal/project/starter/$list.tmpl
+  for file in "$starter" "$list" fixture-projects/{forgejo,small}/"$list"; do
+    mkdir -p "$fx/${file%/*}"
+    printf 'collections:\n  - name: %s\n    type: git\n    version: %s # 1.0.0\n' a.git 1a b.git 1b >"$fx/$file"
+  done
+  run check tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  sed_file 's/1a/2a/' "$fx/$list"
+  sed_file '/b.git/,$d' "$fx/fixture-projects/small/$list"
+  run check tool-pins
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$list: its collections are not pinned as $starter pins them"*"the starter: a.git 1a 1.0.0"*"this file: a.git 2a 1.0.0"* ]]
+  [[ "$output" == *"fixture-projects/small/$list: its collections are not"*"the starter: b.git 1b 1.0.0"* ]]
+  [[ "$output" != *"fixture-projects/forgejo"* ]]
+}
+
+@test "mise-env refuses a top-level env in mise.toml, in any spelling, and allows a task's" {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  printf '[tasks.a]\nrun = "true"\nenv = { A = "1" }\n[tasks.b.env]\nB = "2"\n' >"$fx/mise.toml"
+  run check mise-env
+  [ "$status" -eq 0 ]
+  for toml in '[env]' 'env.A = "1"' 'env = { A = "1" }' '"env" = {}' '[env._]' '[[env]]'; do
+    printf '%s\n' "$toml" >"$fx/mise.toml"
+    run check mise-env
+    [[ $status -eq 1 && $output == *"mise.toml: a top-level env is not allowed"* ]] || {
+      echo "$toml: $status $output"; return 1
+    }
+  done
+  echo '[env' >"$fx/mise.toml"
+  run check mise-env
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise.toml: "*"(at line 1, column 5)"* ]]
+}
+
+# sources_tree: a tree whose tasks list sources: `found` matches a file, and each name given matches none.
+sources_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  unset MISE_CEILING_PATHS MISE_TASK_SKIP
+  echo a >"$fx/file"
+  printf '[settings]\nexperimental = true\n[tasks.found]\nsources = ["file"]\nrun = "true"\n' >"$fx/mise.toml"
+  local name
+  for name in "$@"; do
+    printf '[tasks.%s]\nsources = ["no-such-file"]\nrun = "true"\n' "$name" >>"$fx/mise.toml"
+  done
+}
+
+@test "task-sources names each task whose sources match no file, cached or not, and behind a dependency" {
+  sources_tree
+  run check task-sources
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  sources_tree plain
+  printf '[tasks.cached]\nsources = ["no-such-file"]\noutputs = ["out"]\ncache = { enabled = true }\ndepends = ["found"]\nrun = "true"\n' >>"$fx/mise.toml"
+  run check task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plain: its sources match no file"* ]]
+  [[ "$output" == *"cached: its sources match no file"* ]]
+  [[ "$output" != *"found: its"* ]]
+}
+
+@test "task-sources leaves out a task from outside the repository" {
+  sources_tree
+  export MISE_GLOBAL_CONFIG_FILE=$BATS_TEST_TMPDIR/global.toml
+  printf '[tasks.outside]\nsources = ["no-such-file"]\nrun = "true"\n' >"$MISE_GLOBAL_CONFIG_FILE"
+  run check task-sources
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "task-sources fails when the tasks can't be listed, or none has sources" {
+  sources_tree
+  stand_in jq 'exit 2'
+  run check task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"can't list the tasks that have sources"* ]]
+  rm "$BATS_TEST_TMPDIR/stand-ins/jq"
+  printf '[tasks.plain]\nrun = "true"\n' >"$fx/mise.toml"
+  run check task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"can't list the tasks that have sources"* ]]
+}
+
+@test "task-sources fails when mise words its warning otherwise" {
+  sources_tree
+  stand_in mise '"$real" "$@" 2> >(sed "s/no matching files/nothing that matches/" >&2)'
+  run check task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise no longer warns of a task without sources"* ]]
+}
+
+@test "hadolint takes no rule to ignore from the environment" {
+  mkdir -p "$fx/images/app"
+  printf 'FROM ubuntu:latest\n' >"$fx/images/app/Dockerfile"
+  printf 'ignored: []\n' >"$fx/.hadolint.yaml"
+  HADOLINT_IGNORE=DL3007 run check hadolint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DL3007"* ]]
+}
+
+# environment_of <check> [<name>...]: which of the names the tools of such a check see, and the fixture path its test sets.
+environment_of() {
+  local path=ANSIBLE_COLLECTIONS_PATH
+  [[ $1 != probe ]] || path=TF_PLUGIN_CACHE_DIR
+  cat >probe <<EOF
+source "\$1/scripts/lib/check-task.sh"
+check_${1//-/_}() {
+  local name value
+  for name in ${*:2}; do printenv "\$name" >/dev/null && echo "\$name="; done
+  value=\$(printenv $path) && echo "$path=\$value"
+  true
+}
+run_check $1 "\$2"
+EOF
+  bash probe "$repo" "$fx"
+}
+
+@test "a check's tools see nothing of the environment that no cache key holds, and keep what our scripts set" {
+  local name names=(HADOLINT_IGNORE ANSIBLE_CONFIG YAMLLINT_CONFIG_FILE BUF_BEAUTY TF_CLI_ARGS TF_CLI_ARGS_test
+    TF_VAR_a TF_WORKSPACE TOFU_X TALOS_HOME AUTARK8S_PROJECT SOPS_AGE_KEY GOFLAGS GOTOOLCHAIN GOOS GOARCH GOWORK GODEBUG CGO_ENABLED)
+  for name in "${names[@]}"; do export "$name=from-the-caller"; done
+  export TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers
+  run environment_of probe "${names[@]}"
+  [ "$status" -eq 0 ]
+  for name in "${names[@]}"; do
+    [[ $'\n'$output != *$'\n'"$name="* ]] || {
+      echo "$name is still set"; return 1
+    }
+  done
+  [[ $output == *"TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers"* ]]
+}
+
+@test "the caller's Ansible collections are kept only where no pass can be stored" {
+  export ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections
+  MISE_TASK_SKIP='' run environment_of ansible-lint
+  [[ $output != *ANSIBLE_COLLECTIONS_PATH=* ]]
+  MISE_TASK_SKIP=check:hadolint,ansible-deps run environment_of ansible-lint
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
+  MISE_TASK_SKIP='' run environment_of format
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
+}
