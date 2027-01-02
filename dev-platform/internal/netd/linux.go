@@ -92,12 +92,25 @@ func readSetting(path string) (string, error) {
 
 // SetDomainRouting turns off LLMNR, multicast DNS, DNS over TLS and DNSSEC on the link: the resolver speaks plain DNS.
 func (l *Linux) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domain string) error {
-	for _, setting := range [][]string{
-		{"llmnr", link, "no"}, {"mdns", link, "no"}, {"dnsovertls", link, "no"}, {"dnssec", link, "no"},
-		{"default-route", link, "no"}, {"dns", link, resolver.String()}, {"domain", link, "~" + domain},
-	} {
+	settings := [][]string{{"llmnr", link, "no"}, {"mdns", link, "no"}}
+	settings = append(settings, plainDNS(link)...)
+	settings = append(settings, []string{"default-route", link, "no"}, []string{"dns", link, resolver.String()}, []string{"domain", link, "~" + domain})
+	if err := l.setEach(ctx, settings); err != nil {
+		return fail(protocol.CodeUnsupported, "systemd-resolved does not take the names of %s: %v", link, err)
+	}
+	return nil
+}
+
+// plainDNS are the settings of resolvectl that have a link ask its resolver with no TLS and no DNSSEC.
+func plainDNS(link string) [][]string {
+	return [][]string{{"dnsovertls", link, "no"}, {"dnssec", link, "no"}}
+}
+
+// setEach runs resolvectl with each setting, up to the first that fails.
+func (l *Linux) setEach(ctx context.Context, settings [][]string) error {
+	for _, setting := range settings {
 		if err := l.Run(ctx, "resolvectl", setting...); err != nil {
-			return fail(protocol.CodeUnsupported, "systemd-resolved does not take the names of %s: %v", link, err)
+			return err
 		}
 	}
 	return nil

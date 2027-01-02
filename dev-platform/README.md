@@ -96,9 +96,8 @@ sudo systemctl restart autark8s-dev-netd.socket
 
 ## A new version
 
-`sudo dnf upgrade`, or `sudo apt upgrade`, brings it. It restarts the network daemon and each user's engine, if they run; the next request starts the new one.
+`sudo dnf upgrade`, or `sudo apt upgrade`, brings it, and nothing needs doing after it. It turns DNS over TLS and DNSSEC off on every namespace's link, and restarts the network daemon and each user's engine, if they run; the next request starts the new one.
 
-- **A namespace that has been up since before 0.3.3 keeps DNS over TLS and DNSSEC on its link,** where the workstation has them. Only on a workstation with `DNSOverTLS=yes` or `DNSSEC=yes` in systemd-resolved, run `autark8s-dev namespace up <name>` for each namespace that `namespace ls` shows as `up`. Running servers go on, but a service the namespace holds can start, if it is stopped, or restart. A namespace that is `down` gets the new settings when it is next started.
 - **What runs goes on:** namespaces, their networks, servers and services are units of their own, and are not restarted. A server or a service has what a new version changed in it from its next start.
 - **A request under way is finished first,** for up to 90 seconds; one that takes longer is cut off, and can be repeated.
 - **A command can fail in the half second in which systemd restarts itself,** with `systemctl --user show: exit status 1`. Run it again.

@@ -105,6 +105,12 @@ if [ $1 -eq 1 ] && [ -d /run/systemd/system ]; then
         wait
     fi
 fi
+# The links that are there get what a new link gets. The restart first leaves no daemon of another version running.
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload && systemctl try-restart autark8s-dev-netd.service || :
+    %{_bindir}/autark8s-dev-netd --repair-links \
+        || echo "autark8s-dev: a namespace's names may not resolve: run autark8s-dev namespace up <name>" >&2
+fi
 :
 
 %preun
@@ -142,9 +148,9 @@ fi
 
 %changelog
 * Fri Jan 01 2027 autark8s maintainers <maintainers@autark8s.org> - 0.3.3-1
-- Only if your workstation has DNSOverTLS=yes or DNSSEC=yes in systemd-resolved: run autark8s-dev namespace up <name> for each namespace that namespace ls shows as up. Running servers go on, but a service the namespace holds can start, if it is stopped, or restart. A namespace that is down gets the fix at its next start. Otherwise nothing to do on upgrade.
+- Nothing to do on upgrade: no command you have now needs a change.
 - Fixed:
-  - names of a namespace resolve on a workstation whose systemd-resolved has DNSOverTLS=yes or DNSSEC=yes. Only the namespace's link turns them off; the workstation's other links keep your settings.
+  - names of a namespace resolve on a workstation whose systemd-resolved has DNSOverTLS=yes or DNSSEC=yes. Only the namespace's link turns them off; the workstation's other links keep your settings. The upgrade turns them off on the links that are there too.
   - a removal of a record, zone, repository, Git key, bucket, user or service named .. fails, and no longer removes the whole namespace. The fix is in the autark8s-dev command, not the engine: an older copy of the command still removes it.
   - a user removed while the OIDC service stops can no longer sign in, and service start no longer fails then.
   - a Git key or repository removed while the Git service restarts is dropped from it.

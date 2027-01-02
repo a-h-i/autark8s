@@ -1,14 +1,11 @@
 autark8s-dev (0.3.3-1) trixie; urgency=medium
 
-  * Only if your workstation has DNSOverTLS=yes or DNSSEC=yes in
-    systemd-resolved: run autark8s-dev namespace up <name> for each namespace
-    that namespace ls shows as up. Running servers go on, but a service the
-    namespace holds can start, if it is stopped, or restart. A namespace that is
-    down gets the fix at its next start. Otherwise nothing to do on upgrade.
+  * Nothing to do on upgrade: no command you have now needs a change.
   * Fixed:
     - names of a namespace resolve on a workstation whose systemd-resolved has
       DNSOverTLS=yes or DNSSEC=yes. Only the namespace's link turns them off;
-      the workstation's other links keep your settings.
+      the workstation's other links keep your settings. The upgrade turns them
+      off on the links that are there too.
     - a removal of a record, zone, repository, Git key, bucket, user or service
       named .. fails, and no longer removes the whole namespace. The fix is in
       the autark8s-dev command, not the engine: an older copy of the command

@@ -4,6 +4,7 @@
 
 // Command autark8s-dev-netd is the dev platform's network daemon. systemd starts it with its socket, and it exits when idle.
 // Run as root with --remove-roots, it removes every user's root it put in the system trust store, and exits.
+// Run as root with --repair-links, it turns DNS over TLS and DNSSEC off on every link it made, and exits.
 package main
 
 import (
@@ -25,8 +26,12 @@ func main() {
 		removeRoots()
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--repair-links" {
+		repairLinks()
+		return
+	}
 	if len(os.Args) != 1 {
-		log.Fatal("usage: autark8s-dev-netd [--remove-roots]")
+		log.Fatal("usage: autark8s-dev-netd [--remove-roots | --repair-links]")
 	}
 	listener, err := serve.SystemdListener("autark8s-dev-netd.socket")
 	if err != nil {
@@ -36,6 +41,19 @@ func main() {
 	defer stop()
 	handler := netd.NewHandler(netd.NewManager(netd.NewLinux()))
 	if err := netd.Serve(ctx, listener, handler, netd.DefaultLimits); err != nil {
+		log.Fatalf("autark8s-dev-netd: %v", err)
+	}
+}
+
+// repairLinks gives every link the daemon made plain DNS, and names each.
+func repairLinks() {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	repaired, err := netd.NewLinux().RepairLinks(ctx)
+	for _, name := range repaired {
+		fmt.Printf("%s: DNS over TLS and DNSSEC are off\n", name)
+	}
+	if err != nil {
 		log.Fatalf("autark8s-dev-netd: %v", err)
 	}
 }
