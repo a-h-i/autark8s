@@ -302,6 +302,18 @@ filled() {
   }
 }
 
+@test "a name the host gives a drive is offered in a command only when a host file takes it" {
+  new_drive
+  rm "$host"/dev/disk/by-id/virtio-VMNEW0001*
+  ln -s ../../vdc "$host/dev/disk/by-id/ata-DISK_S3\$(touch\${IFS}ran)"
+  echo >"$host/signatures-x"
+  rm -rf "$host/sys/block/md9"
+  replace
+  [ "$status" -eq 0 ]
+  says "vdc has no name in /dev/disk/by-id that a host file takes, so no command fills it."
+  [[ $output != *'--new '* && $output != *'$('* ]]
+}
+
 @test "--new without --apply shows what would be erased, and changes nothing" {
   new_drive
   replace --new "$s3"

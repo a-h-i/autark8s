@@ -8,18 +8,49 @@ package declare
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
-// stated is the change of one cluster's topology file, in the words of its strategy.
+// stated is one change of what the project states, in the words of its strategy.
 type stated struct {
 	title    string
 	lines    []string
+	changes  []output.Change
 	messages []syncplan.Message
-	// refuse is what the strategy refuses before the question, beside what the file itself breaks; nil refuses nothing.
+	// refuse is what the strategy refuses before the question, beside what the files themselves break; nil refuses nothing.
 	refuse func() error
+}
+
+// files are changed in memory, and Save writes all that Check lets through.
+type files interface {
+	Check() error
+	Save() (model.Saved, error)
+}
+
+// step saves the change that the files hold. saved gets what was written.
+func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
+	return syncplan.Step{
+		Title: s.title, Lines: s.lines, Changes: s.changes, Messages: s.messages,
+		Preview: func(context.Context) error {
+			if s.refuse != nil {
+				if err := s.refuse(); err != nil {
+					return err
+				}
+			}
+			return f.Check()
+		},
+		Run: func(context.Context) error {
+			written, err := f.Save()
+			saved(written)
+			return err
+		},
+	}
 }
 
 // Next says what to do once a change of the cluster is stated.
@@ -27,31 +58,50 @@ func Next(cluster string) syncplan.Message {
 	return syncplan.Message{Text: "next: `autark8s cluster sync " + cluster + "`, which makes the files that follow, then commit and push"}
 }
 
-// clusterTopology is the part, named after the cluster, that saves the change the cluster holds of its topology file. Where it holds
-// none, the part has the messages alone. saved gets what was written.
-func clusterTopology(c *model.Cluster, s stated, saved func(model.Saved)) syncplan.Part {
-	part := syncplan.Part{Name: c.Name()}
-	if !c.Files().Dirty() {
-		if len(s.messages) > 0 {
-			part.Steps = []syncplan.Step{{Messages: s.messages}}
-		}
-		return part
+// part saves the change that the files hold, when they hold one; else it has the messages alone. saved gets what was written.
+func (s stated) part(name string, changed bool, f files, saved func(model.Saved)) syncplan.Part {
+	part := syncplan.Part{Name: name}
+	switch {
+	case changed:
+		part.Steps = []syncplan.Step{s.step(f, saved)}
+	case len(s.messages) > 0:
+		part.Steps = []syncplan.Step{{Messages: s.messages}}
 	}
-	part.Steps = []syncplan.Step{{
-		Title: s.title, Lines: s.lines, Messages: s.messages,
-		Preview: func(context.Context) error {
-			if s.refuse != nil {
-				if err := s.refuse(); err != nil {
-					return err
-				}
-			}
-			return c.Check()
-		},
-		Run: func(context.Context) error {
-			written, err := c.Save()
-			saved(written)
-			return err
-		},
-	}}
 	return part
+}
+
+// clusterTopology is the part, named after the cluster, that saves the change the cluster holds of its topology file.
+func clusterTopology(c *model.Cluster, s stated, saved func(model.Saved)) syncplan.Part {
+	return s.part(c.Name(), c.Files().Dirty(), c, saved)
+}
+
+// projectFile is the part, named after autark8s.yaml, that saves the change the settings hold of it.
+func projectFile(settings *model.Settings, s stated, saved func(model.Saved)) syncplan.Part {
+	return s.part(project.File, settings.Dirty(), settingsFile{settings}, saved)
+}
+
+// settingsFile is the settings as files.
+type settingsFile struct{ *model.Settings }
+
+func (f settingsFile) Save() (model.Saved, error) { return f.SaveFile() }
+
+// Listed is the names of a list for a person.
+func Listed(names []string) string {
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
+}
+
+// noChange says which of the names that were given the cluster lists already, or does not list.
+func noChange(cluster string, change model.ListChange) []syncplan.Message {
+	same := change.NoChange
+	if len(same) == 0 {
+		return nil
+	}
+	text := cluster + " does not list " + Listed(same)
+	if slices.Contains(change.Is, same[0]) {
+		text = cluster + " lists " + Listed(same) + " already"
+	}
+	return []syncplan.Message{{Text: text}}
 }

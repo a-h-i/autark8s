@@ -24,7 +24,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
    - Expected: the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when a node is not `Ready`, `kubectl get nodes` fails, or a node reports no kubelet version; see [What is checked](#what-is-checked)), `upgraded <cluster> to Kubernetes <version>: now the plan's changes` and the apply.
    - A sync with nothing else to apply, because an earlier one wrote the version to the config ISOs, upgrades and ends at `upgraded <cluster> to Kubernetes <version>`.
-   - A line `<node> (<ip>) runs Kubernetes <version>` on stderr means its kubelet reports a version other than the target, and the sync fails with none of the plan applied. Run the commands its last line names. If it fails at that node again, see [When it stops](#when-it-stops).
+   - A line `<node> (<ip>) runs Kubernetes <version>` on stderr means its kubelet reports a version other than the target, and the sync fails: it makes the DNS and writes the files, and holds the machines. Run the commands its last line names. If it fails at that node again, see [When it stops](#when-it-stops).
    - `<n> of <m> changes done`, with `done` at the Kubernetes line: the upgrade is done, and a later change is not. Fix the reason below the line marked `FAILED`, or below one marked `held`, then sync again, which lists only what is left.
 
 3. **Check the nodes:**
@@ -63,7 +63,7 @@ The rules are in [what sync does with a version](../../design/kubernetes-upgrade
 
 ## When it stops
 
-A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. A sync has then applied nothing of its plan. Run what the last lines name, `autark8s cluster upgrade <cluster>` and then `autark8s cluster sync <cluster>`: the upgrade carries on from there.
+A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. After a failure, a sync still makes the DNS and writes the files, and holds the machines; after an interrupt it starts nothing more. Run what the last lines name, `autark8s cluster upgrade <cluster>` and then `autark8s cluster sync <cluster>`: the upgrade carries on from there.
 
 When the dry run keeps failing and another change can't wait, and every node still runs the old version, as after a dry run that fails from the start, set `kubernetes_version` back to it, commit it and sync. When the nodes run two versions, a change that makes or changes no node waits until the upgrade is finished or the node repaired, and so does a machine config change of a node already on the newer minor. `autark8s cluster sync <cluster> --files-only` still writes the rendered files then; it runs no OpenTofu and makes no DNS.
 
@@ -95,7 +95,7 @@ Fix what they show, then run the command again. If they show nothing you can fix
 Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feature gate, flag, admission plugin or API version, and prints a table with the node's address, the component and the setting, or the API version and how many objects use it. Nothing has changed at that point.
 
 - **Objects of a removed API version:** move them to a newer one, then run the sync again.
-- **A setting from a patch of yours** can't be taken out by the next sync alone: the plan that holds the fix waits for the upgrade, which the old setting fails. Where the plan changes a machine config, sync says so under the dry run's failure.
+- **A setting from a patch of yours** can't be taken out by the next sync alone: the plan that holds the fix waits for the upgrade, which the old setting fails. Where the plan changes a machine config and the answering nodes all run one version, sync says so under the dry run's failure.
 
   1. Set `kubernetes_version` back to what the nodes run, and commit it.
   2. Take the setting out of the patch, commit it, and run `autark8s cluster sync <cluster>`.

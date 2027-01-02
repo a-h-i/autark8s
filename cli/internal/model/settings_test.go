@@ -9,11 +9,13 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -439,6 +441,73 @@ func TestRemovingAnAdminTakesTheKeyOutOfTheSOPSConfiguration(t *testing.T) {
 	}
 }
 
+func TestAValueTheFileHasIsNoChange(t *testing.T) {
+	root := settingsProject(t, "admins: { ada: { ssh_key: '"+sshKey(1)+"' } }\n")
+	_, s := openSettings(t, root)
+	for _, admin := range []struct {
+		name  string
+		key   byte
+		dirty bool
+	}{{"ada", 1, false}, {"eve", 2, true}} {
+		if _, err := s.AddAdmin(admin.name, project.AdminKeys{SSH: sshKey(admin.key)}); err != nil {
+			t.Fatal(err)
+		}
+		if s.Dirty() != admin.dirty {
+			t.Errorf("after %s the change is %t, want %t", admin.name, s.Dirty(), admin.dirty)
+		}
+	}
+	saved, err := s.SaveFile()
+	if err != nil || !slices.Equal(saved.Changed, []string{filepath.Join(root, project.File)}) || s.Dirty() {
+		t.Errorf("saved %v: %v", saved, err)
+	}
+}
+
+func TestSavingSettingsLeavesTheOldFileWholeForAnOpenReader(t *testing.T) {
+	const oldText = "repo: {url: ssh://git@git.example.com/o/old, known_hosts: [git.example.com ssh-ed25519 AAAA]}\n"
+	const newText = "repo: {url: \"ssh://git@git.example.com/o/new\", known_hosts: [git.example.com ssh-ed25519 AAAA]}\n"
+	root := settingsProject(t, oldText)
+	path := filepath.Join(root, project.File)
+	const target = "settings.yaml"
+	targetPath := filepath.Join(root, target)
+	if err := os.Rename(path, targetPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(targetPath, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+
+	_, s := openSettings(t, root)
+	if err := s.SetRepo(repoAt(t, "ssh://git@git.example.com/o/new")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := io.ReadAll(old); err != nil || string(got) != oldText {
+		t.Errorf("the open reader got %q, %v, want %q", got, err, oldText)
+	}
+	if got := textOf(t, root, target); got != newText {
+		t.Errorf("the target holds %q, want %q", got, newText)
+	}
+	if got, err := os.Readlink(path); err != nil || got != target {
+		t.Errorf("the link points to %q, %v, want %q", got, err, target)
+	}
+	if info, err := os.Stat(targetPath); err != nil {
+		t.Error(err)
+	} else if info.Mode().Perm() != 0o640 {
+		t.Errorf("the target mode is %o, want 640", info.Mode().Perm())
+	}
+}
+
 func TestAFileThatChangedSinceItWasReadIsKept(t *testing.T) {
 	root := settingsProject(t, "admins: {}\n")
 	_, s := openSettings(t, root)
@@ -447,6 +516,7 @@ func TestAFileThatChangedSinceItWasReadIsKept(t *testing.T) {
 	}
 	const now = "admins: {}\ndns: {}\n"
 	writeFile(t, root, project.File, now)
+	refused(t, s.Check(), "run this again")
 	refused(t, s.Save(), "run this again")
 	if textOf(t, root, project.File) != now {
 		t.Error("the file was overwritten")

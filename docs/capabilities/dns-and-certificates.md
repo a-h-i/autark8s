@@ -14,7 +14,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 **You need:**
 
-- a DNS zone at a provider that has a driver: Route 53, Azure DNS, Google Cloud DNS, Cloudflare or an RFC 2136 server ([DNS](../project/dns.md#the-drivers-and-their-credentials));
+- a DNS zone at a provider that has a driver: Route 53, Azure DNS, Google Cloud DNS, Cloudflare, Hetzner or an RFC 2136 server ([DNS](../project/dns.md#the-drivers-and-their-credentials));
 - credentials that may change records in that zone, one writer for each cluster and provider (step 3);
 - optionally, an email address for your ACME account (step 2).
 
@@ -34,7 +34,7 @@ Give the project its DNS provider and domain, and the cluster its app zones, wit
 autark8s cluster component add <cluster> infra:envoy-gateway
 ```
 
-`autark8s cluster sync` writes the cluster's `external-dns`, and for the issuers selected under `certificates.issuers` in `topology/clusters/<cluster>.yaml`, writes `ClusterIssuer`s in `configs/generated/clusterissuers.yaml` (plus the standalone ADI bridge when an opted-in ACME issuer has a DNS writer file) ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside sets `certificates: { issuers: [selfsigned] }` in `topology/clusters/<cluster>.yaml` with no writer file.
+`autark8s cluster sync` writes the cluster's `external-dns`, and for the issuers selected under `certificates.issuers` in `topology/clusters/<cluster>.yaml`, writes `ClusterIssuer`s in `configs/generated/clusterissuers.yaml` (plus the standalone ADI bridge when an opted-in ACME issuer has a DNS writer file) ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside needs no writer file: give it `selfsigned` alone, with [`autark8s cluster issuer add` and `remove`](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs).
 
 ## 2. Check the domain and set the ACME issuers
 
@@ -47,13 +47,13 @@ In `autark8s.yaml`, once for every cluster. `autark8s dns provider add` and `aut
 
 `autark8s cluster sync` writes to each cluster's `cluster-vars.yaml`: `DNS_DOMAIN` from `dns.infra.zone`; `ACME_EMAIL` when `certificates.issuers.letsencrypt-dns01.acme.email` is set; and `CLUSTER_ISSUER` from `certificates.default_issuer`, or the sole `certificates.issuers` entry, in `topology/clusters/<cluster>.yaml`. Flux substitutes them wherever a manifest says `${DNS_DOMAIN}`, `${ACME_EMAIL}` or `${CLUSTER_ISSUER}`, your own apps' included. Never set any of them by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one, and `check` refuses `CLUSTER_ISSUER` in any `kubernetes/settings/*-vars.yaml`. A project with a cluster must state `dns.infra.zone`; a project with no ACME issuer omits `certificates`; a cluster without a writer file gets no external-dns and no ACME issuer. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
-- Adding a new ACME issuer to `autark8s.yaml` later does not add it to existing clusters automatically: opt each cluster into it under `certificates.issuers` in `topology/clusters/<cluster>.yaml`.
+- Adding a new ACME issuer to `autark8s.yaml` later does not add it to existing clusters automatically: opt each cluster into it with `autark8s cluster issuer add <cluster> <issuer>`.
 
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The ingest's name gets a record and a certificate only when it is in a zone the observability cluster writes. `<cluster>.<dns.infra.zone>`, which it has without a `url`, is one while `dns.infra.provider` is stated. A `url` in [`observability.ingest`](../project/settings.md#observabilityingest) has to be a name under it, or in one of the cluster's `dns.app_zones`.
 - An `https://` ACME directory URL is accepted (see [Settings](../project/settings.md#certificatesissuers) for URL rules), including Let's Encrypt staging or a private ACME server.
 - For a private ACME server, list its PEM CA root files in `ca_roots` on that issuer (or alias `trust.roots`, as [Settings](../project/settings.md#certificatesissuers) shows). `ca_roots` works on any ACME issuer key, including `letsencrypt-dns01`. Issuers omitting `ca_roots` keep `cert-manager`'s public system roots.
-- Forgejo, LGTM and Radar use the sole issuer listed for their cluster. With several issuers or a custom manifest, choose [`certificates.default_issuer`](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs) in the cluster topology. A patch to one app’s `issuerRef` still takes precedence.
+- Forgejo, LGTM and Radar use the sole issuer listed for their cluster. With several issuers or a custom manifest, choose the [default](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs) with `autark8s cluster issuer default <cluster> <issuer>`. A patch to one app’s `issuerRef` still takes precedence.
 
 ## 3. Write the credentials
 

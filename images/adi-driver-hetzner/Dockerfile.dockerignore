@@ -1,0 +1,8 @@
+# The image needs Go's pin, ADI's schema, its SDK and this driver.
+*
+!images/go/mise.toml
+!images/go/mise.lock
+!adi
+adi/bridge
+adi/drivers
+!adi/drivers/hetzner

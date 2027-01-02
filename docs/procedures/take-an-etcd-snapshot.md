@@ -3,7 +3,7 @@
 Saves etcd's whole state, which is the cluster's, in one encrypted file. Nothing takes one for you unless the cluster has [a schedule](schedule-etcd-snapshots.md).
 
 - **Needs:** a cluster whose etcd has a leader. If yours has none or doesn't answer, see [a control plane has failed](../troubleshooting/control-plane-failed.md).
-- **Leaves:** `<cluster>-<time>.snap.zst.age`, which every admin's age key in `autark8s.yaml` opens, in a private place of your own.
+- **Leaves:** `<cluster>-<time>.snap.zst.age`, which every admin's age key in `autark8s.yaml` opens (even if the cluster sets `etcd.backups.recipients`, which `take` ignores), in a private place of your own.
 
 Take one before anything that can lose etcd's data, such as a reboot or an upgrade of a control plane, and after a change you can't make again. Run every command from the project's root.
 

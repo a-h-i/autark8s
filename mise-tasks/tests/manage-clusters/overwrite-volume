@@ -210,6 +210,16 @@ kept() {
   done
 }
 
+@test "a VM's state is what libvirt says it is" {
+  # libvirt's own test driver has one VM, test, which runs.
+  # shellcheck disable=SC2016 # expanded in the container
+  run inside bash --norc -euo pipefail -c '. /module/host-write-iso.sh
+    libvirt() { LC_ALL=C virsh --quiet --connect test:///default "$@" </dev/null; }
+    vm_state test; vm_state no-such-vm'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'running\nabsent' ]
+}
+
 @test "a VM that is shut off lets its volume go" {
   # shellcheck disable=SC2016 # expanded in the container
   run inside bash --norc -euo pipefail -c '. /module/host-write-iso.sh; . /module/host-overwrite-volume.sh

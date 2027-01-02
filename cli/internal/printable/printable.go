@@ -37,3 +37,12 @@ func char(r rune) rune {
 	}
 	return '?'
 }
+
+// Enumerate names the items in a sentence: "a", "a and b", "a, b and c".
+func Enumerate(items []string) string {
+	last := len(items) - 1
+	if last < 1 {
+		return Text(strings.Join(items, ""))
+	}
+	return Text(strings.Join(items[:last], ", ") + " and " + items[last])
+}

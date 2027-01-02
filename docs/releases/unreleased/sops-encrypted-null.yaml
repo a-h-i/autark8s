@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  SOPS leaves a null as it is, so the `sops-encrypted` check asked for something no command could do.
+custom:
+  Title: |-
+    `autark8s check` accepts a null value in an encrypted file.

@@ -28,6 +28,18 @@ func Unwritten(cluster string, files entail.Plan) []string {
 	return lines
 }
 
+// StoppedDNS says which names the cluster no longer writes, and what becomes of their records.
+func StoppedDNS(cluster string, files entail.Plan) []string {
+	if len(files.StoppedDNS) == 0 {
+		return nil
+	}
+	what := "external-dns"
+	if files.HasACMEIssuers {
+		what = "external-dns and certificates"
+	}
+	return []string{fmt.Sprintf("this stops %s on %s for %s: their records stay as they are and are no longer updated", what, cluster, strings.Join(files.StoppedDNS, ", "))}
+}
+
 // Unstated names the command that states an identity, for each writer the cluster has that sync could grant its zones to.
 func Unstated(cluster string, files entail.Plan, unstated []string) []string {
 	var lines []string
@@ -38,6 +50,11 @@ func Unstated(cluster string, files entail.Plan, unstated []string) []string {
 		lines = append(lines, fmt.Sprintf("info: dns.writers.%s is unset; grant zones automatically with `autark8s cluster dns writer add %s %s --writer <principal>` (leave unset if the writer already has its rights)", p, cluster, p))
 	}
 	return lines
+}
+
+// SelfSignedIngest says what a self-signed certificate does to the telemetry that the cluster receives.
+func SelfSignedIngest(cluster string) string {
+	return fmt.Sprintf("selfsigned becomes the default issuer of %s, which receives the telemetry: hosts and clusters that don't trust its certificate deliver nothing, unless you patch that certificate to another issuer", cluster)
 }
 
 // AlloyRemoved says what goes with the Alloy that the cluster loses, or "".

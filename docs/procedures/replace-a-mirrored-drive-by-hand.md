@@ -289,11 +289,12 @@ new_ok && echo ok
 
 The checks run here again, in front of the command. In a new shell `new_ok` doesn't exist, and the command doesn't run.
 
+- **The first `sfdisk` only reads the good drive, `$GK`. The second overwrites `$NEW`,** and erases the signature of a file system that a used drive held without partitions. With the two drives swapped, it would destroy the good drive's partition table, and the host's only copy of its data with it.
+
 ```sh
 new_ok && sfdisk --dump "/dev/$GK" | sed -E '/^(label-id|device|last-lba):/d; s/, *uuid=[^,]*//' | sfdisk --wipe always "$NEW"
 ```
 
-- **The first `sfdisk` only reads the good drive, `$GK`. The second overwrites `$NEW`,** and erases the signature of a file system that a used drive held without partitions. With the two drives swapped, it would destroy the good drive's partition table, and the host's only copy of its data with it.
 - Without the good drive's ids, `sfdisk` gives the new drive GUIDs of its own. Two drives with the same ones confuse the kernel and GRUB, and the storage plan refuses to change either.
 - It ends with `The partition table has been altered.`
 

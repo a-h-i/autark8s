@@ -23,7 +23,7 @@ func moveOf(cluster, name, to string) Choice { return Choice{VM{cluster, name}, 
 func dropOf(cluster, name string) Choice     { return Choice{VM: VM{cluster, name}} }
 
 // seenOfAtlas is atlas seen in a project of testdata's two clusters, whose hosts are atlas, borealis and castor. The project's folder is returned too.
-func seenOfAtlas(t *testing.T) (Seen, string) {
+func seenOfAtlas(t *testing.T, edits ...func(files map[string]string)) (Seen, string) {
 	t.Helper()
 	root := t.TempDir()
 	text := func(name string) string {
@@ -38,6 +38,9 @@ func seenOfAtlas(t *testing.T) (Seen, string) {
 	for i, host := range hosts {
 		address := fmt.Sprintf("203.0.113.%d", 11+i)
 		files[topology.HostFile("", host)] = fmt.Sprintf(text("host.yaml.txt"), host, address, address, 65536, "vms: { on: a, encrypted: true }")
+	}
+	for _, edit := range edits {
+		edit(files)
 	}
 	for rel, content := range files {
 		path := filepath.Join(root, rel)

@@ -1,7 +1,7 @@
 component: Added
 kind: cli
 body: |-
-  `autark8s cluster dns writer add <cluster> <provider>` makes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` and the files that follow from it, so you no longer look up a driver's key names or a Secret's name. It asks for the credentials that the provider's driver takes and does not show them as you type. `--credentials` takes them from a file, or from stdin with `-`, and `--same-credentials` copies the project's own. `--writer` states the identity that sync grants the cluster's zones to. Run again, it replaces the credentials, also in a file made by hand. It needs a driver that speaks ADI 1.2: azure, google and route53 from 0.3.0, rfc2136 from 0.2.0 ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#the-clusters-writer)).
+  `autark8s cluster dns writer add <cluster> <provider>` makes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, so you no longer look up a driver's key names or a Secret's name. It asks for the credentials that the provider's driver takes and does not show them as you type. `--credentials` takes them from a file, or from stdin with `-`, and `--same-credentials` copies the project's own. `--writer` states the identity that sync grants the cluster's zones to. Run again, it replaces the credentials, also in a file made by hand. After a new writer or identity, `autark8s cluster sync` writes the files that follow. It needs a driver that speaks ADI 1.2: azure, google and route53 from 0.3.0, rfc2136 from 0.2.0 ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#the-clusters-writer)).
 custom:
   Title: |-
     `autark8s cluster dns writer add` gives a cluster its DNS credentials.

@@ -40,8 +40,9 @@ if ((artifacts)); then
     # Every line indented as code, which no text ends, so that a name after @ in it notifies nobody. A carriage
     # return ends a line in Markdown too.
     tr '\r' '\n' <"$work/all" | sed 's/^/    /' >"$work/code"
+    # A paragraph ends the list of jobs: straight after a list item, indented lines are its text, not code.
     # GitHub refuses a body over 65536 characters.
-    report=$(head -c 55000 "$work/code")
+    report="The run's report:"$'\n\n'$(head -c 55000 "$work/code")
   else
     report="The run's report could not be downloaded: see its artifacts."
   fi

@@ -56,6 +56,45 @@ func TestAMoveToAHostOfUnknownRoomIsRefused(t *testing.T) {
 	}
 }
 
+func TestMovesThatSplitAClusterOnNoVSwitchAreRefused(t *testing.T) {
+	t.Parallel()
+	const refused = "ci would have VMs on two hosts and is on no vSwitch, which `autark8s cluster sync` refuses: move all its VMs to one host, or first join a vSwitch (`autark8s vswitch cluster add <vswitch> ci`)"
+	const other = "name: v\nvlan: invalid\nclusters: {}\n"
+	const joined = "name: v\nvlan: 4000\nsubnets: [{ ip: 198.51.100.0, mask: 29, gateway: 198.51.100.1 }]\nclusters:\n  ci: { addresses: [{ ip: 198.51.100.2, prefix: 32 }] }\n"
+	const broken = "clusters: [\n"
+	apart := []Choice{moveOf("ci", "cp-1", "castor"), moveOf("ci", "worker-2", "borealis")}
+	together := []Choice{moveOf("ci", "cp-1", "castor"), moveOf("ci", "worker-2", "castor")}
+	for name, c := range map[string]struct {
+		vSwitch string
+		was     string // worker-2's host before
+		moves   []Choice
+		want    string // in the refusal
+	}{
+		"to two hosts":               {"", "atlas", apart, refused},
+		"to one host":                {"", "atlas", together, ""},
+		"to two hosts, on a vSwitch": {joined, "atlas", apart, ""},
+		"of one that was split":      {"", "borealis", []Choice{moveOf("ci", "cp-1", "castor")}, ""},
+		"to two hosts, beside a fault of another vSwitch": {other, "atlas", apart, refused},
+		"to two hosts, with a vSwitch that can't be read": {broken, "atlas", apart, "topology/vswitches/v.yaml: yaml: cannot read"},
+		"to one host, with a vSwitch that can't be read":  {broken, "atlas", together, ""},
+	} {
+		seen, root := seenOfAtlas(t, func(files map[string]string) {
+			ci := topology.ClusterFile("", "ci")
+			files[ci] = strings.Replace(files[ci], "worker-2: { host: borealis", "worker-2: { host: "+c.was, 1)
+			if c.vSwitch != "" {
+				files[topology.VSwitchFile("", "v")] = c.vSwitch
+			}
+		})
+		plan, err := seen.Decide(append(c.moves, dropOf("ci", "worker-1"), dropOf("obs", "worker-1")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.CheckRoom(t.Context(), tool.Plain(root)); (err == nil) != (c.want == "") || (err != nil && !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+}
+
 // The room is worked out from the plan's outcome, with the project's own files as they were.
 func TestTheRoomIsReadFromTheTopologyAsThePlanLeavesIt(t *testing.T) {
 	t.Parallel()

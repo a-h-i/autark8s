@@ -58,9 +58,13 @@ loki() { release loki "$1"; }
 mimir() { release mimir "$1"; }
 tempo() { release tempo "$1"; }
 
-# snapshot <yq expression>: the expression on the pod spec of the OpenBao snapshot job in the build on stdin.
-snapshot() {
-  yq -N "select(.kind == \"CronJob\" and .metadata.name == \"openbao-snapshot\") | .spec.jobTemplate.spec.template.spec | $1"
+# snapshot, etcd_backup <yq expression>: the expression on the pod spec of the OpenBao or the etcd snapshot job in the build on stdin.
+snapshot() { job openbao-snapshot "$1"; }
+etcd_backup() { job etcd-backup "$1"; }
+
+# job <name> <yq expression>: the expression on the pod spec of that CronJob in the build on stdin.
+job() {
+  yq -N "select(.kind == \"CronJob\" and .metadata.name == \"$1\") | .spec.jobTemplate.spec.template.spec | $2"
 }
 
 # stores <yq expression>: the expression on each Postgres object store in the build on stdin.
@@ -267,6 +271,13 @@ patch_release() {
 @test "without the callers, the snapshot job builds as the platform's base has it" {
   without_callers production controllers
   diff <(build production controllers | snapshot '.') <(kustomize build "$repo/kubernetes/controllers/openbao" | snapshot '.')
+}
+
+@test "with the callers, the etcd snapshot job mounts the bundle and its upload reads it" {
+  built=$(build production etcd-backup)
+  [ "$(etcd_backup '.volumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(etcd_backup '.containers[] | select(.name == "talos-backup") | .volumeMounts[] | select(.name == "trust-roots") | .mountPath' <<<"$built")" = /etc/trust-roots ]
+  [ "$(etcd_backup '.containers[] | select(.name == "talos-backup") | .env[] | select(.name == "SSL_CERT_FILE") | .value' <<<"$built")" = /etc/trust-roots/bundle.pem ]
 }
 
 @test "with the callers, every Postgres object store a starter writes names the bundle's Secret as its endpoint CA" {

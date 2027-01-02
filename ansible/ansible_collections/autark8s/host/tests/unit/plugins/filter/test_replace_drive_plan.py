@@ -367,6 +367,24 @@ def test_a_drive_with_several_names_is_offered_once_under_the_one_host_add_write
     assert [line for line in lines if " --new " in line] == [f"  {LOOK} --new {offered}"]
 
 
+@pytest.mark.parametrize("odd", ["ata-DISK_S3$(touch${IFS}ran)", "ata-DISK;reboot", "ata-DISK S3", "-ata", "ata-`id`"])
+def test_a_name_that_a_host_file_does_not_take_is_never_in_a_command(odd):
+    reading = with_new_drive(recorded("bios-gone"))
+    reading["links"] = {odd: "vde", **reading["links"]}
+    lines = advice(reading)
+    assert not [line for line in lines if odd in line]
+    assert [line for line in lines if " --new " in line] == [f"  {LOOK} --new virtio-VMNEW0001"]
+
+
+def test_a_drive_with_no_name_that_a_host_file_takes_is_named_and_not_offered():
+    reading = with_new_drive(recorded("bios-gone"))
+    del reading["links"]["virtio-VMNEW0001"]
+    reading["links"]["ata-DISK_S3$(touch${IFS}ran)"] = "vde"
+    lines = advice(reading)
+    assert not [line for line in lines if " --new " in line or "$(" in line]
+    assert "vde has no name in /dev/disk/by-id that a host file takes, so no command fills it." in lines
+
+
 def test_a_fill_that_may_have_begun_under_another_name_asks_for_the_command_that_started_it():
     reading = with_new_drive(recorded("bios-gone"), (1, 2, 3, 4))
     del reading["links"]["virtio-VMNEW0001"]

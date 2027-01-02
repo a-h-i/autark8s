@@ -34,4 +34,7 @@ if [ "$1" = configure ] && [ -z "$DPKG_ROOT" ] && [ -d /run/systemd/system ]; th
   elif allowed restart autark8s-dev-engined.service; then
     in_sessions try-restart autark8s-dev-engined.service
   fi
+  # The links that are there get what a new link gets.
+  /usr/bin/autark8s-dev-netd --repair-links \
+    || echo "autark8s-dev: a namespace's names may not resolve: once systemd-resolved runs, run /usr/bin/autark8s-dev-netd --repair-links as root" >&2
 fi

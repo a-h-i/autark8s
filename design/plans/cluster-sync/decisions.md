@@ -6,7 +6,7 @@
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
 - **Decided (the maintainer, 2027-01-02):** named choices and `skipped` come in iteration 4. A join waits only for paths taken.
-- **Why:** optional drain is the first choice. Iteration 3 needs only [the two edge conditions](design.md#the-states-of-a-step). A retry belongs inside a step so the graph stays acyclic.
+- **Why:** optional drain is the first choice. A PodDisruptionBudget blocking the built-in drain [left the node cordoned with the new Talos set to start at the next reboot](../cluster-versions/findings.md#when-a-talos-upgrade-fails-and-the-way-back). The plan needs a way on from there. Iteration 3 needs only [the two edge conditions](design.md#the-states-of-a-step). A retry belongs inside a step so the graph stays acyclic.
 - **Rejected:** middleware that changes the plan while it runs. `--apply` would then do what nobody saw.
 
 ### Decorators around steps and gatherers, and nowhere else
@@ -22,7 +22,7 @@
 ### Steps that do not depend on a failed one go on
 
 - **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
-- **Rejected:** stopping the whole sync, as it does today.
+- **Rejected:** stopping the whole sync.
 
 ### A run that is not done ends with how each change did
 
@@ -39,10 +39,8 @@
 
 ### One part can wait for another to have ended, done or not
 
-- **Decided (the line lead with Bram, 2027-01-02, from the discussion with the maintainer about branches):** an edge, `After`, has a condition: `done`, the default, or `ended`, which orders and never holds. DNS and files wait for Kubernetes to have ended.
+- **Decided (the line lead with Bram, 2027-01-02, from the discussion with the maintainer about branches):** an edge, `After`, has [a condition](../../cluster-plans.md#a-strategy): done, the default, or ended, which orders and never holds.
 - **Why:** a choice between paths will be a third condition on the same edge, so there is one mechanism and not two.
-- **Rejected:** `Part.Follows` beside `After`, a second kind of order.
-- **Rejected:** the place in the list as the order, which breaks without a word once Kubernetes waits for a part listed later.
 - **Rejected:** refusing an `After` that goes against the list. Deletes could then not come after the machines.
 
 ### Each DNS action is a sub-plan with its own order

@@ -45,7 +45,7 @@ setup() {
 
 teardown() {
   [ -n "$name" ] || return 0
-  podman rm -f -i -v -t 0 "$name" "$name"-{idp,peers} >/dev/null 2>&1 || true
+  podman rm -f -i -v -t 0 "$name" "$name"-{idp,peers,kubernetes} >/dev/null 2>&1 || true
   podman volume rm -f "$name" >/dev/null 2>&1 || true
   podman network rm -f "$name" >/dev/null 2>&1 || true
 }
@@ -104,10 +104,15 @@ peers_initialised() {
   answer peers "{\"initialized\":$1}"
 }
 
-# start_fake <name> <port> <podman run options>
+# start_fake <name> <port> <podman run options>: it reads the request before it answers, as Go drops an answer that comes sooner.
 start_fake() {
   podman run -d --name "$name-$1" --network "$name" "${@:3}" --timeout 300 -v "$BATS_TEST_TMPDIR/answers:/answers:ro,z" \
-    --entrypoint nc "$image" -lk -p "$2" -e cat "/answers/$1" >/dev/null
+    --entrypoint nc "$image" -lk -p "$2" -e sh -c 'length=0
+      while read -r header value && [ -n "${header%?}" ]; do
+        case $header in [Cc]ontent-[Ll]ength:) length=${value%?} ;; esac
+      done
+      head -c "$length" >/dev/null
+      cat "/answers/$1"' sh "$1" >/dev/null
 }
 
 # start_openbao: starts openbao-0 as the chart does, on the volume it had, and waits until it is active. Prints its log when it is not.
@@ -129,6 +134,20 @@ start_openbao() {
   return 1
 }
 
+# as <namespace> <service account> <role> <shell script>: runs the script in OpenBao's container, logged in as that service
+# account. A stand-in for the Kubernetes API says whose token it is.
+as() {
+  local user=system:serviceaccount:$1:$2 claims token part
+  answer kubernetes "$(jq -cn --arg user "$user" '{apiVersion: "authentication.k8s.io/v1", kind: "TokenReview",
+    status: {authenticated: true, audiences: ["openbao"], user: {username: $user, uid: $user, groups: ["system:serviceaccounts"]}}}')"
+  claims=$(jq -cn --arg user "$user" --arg namespace "$1" --arg name "$2" '{sub: $user, aud: ["openbao"], nbf: 1600000000, iat: 1600000000, exp: 4102444800,
+    "kubernetes.io": {namespace: $namespace, serviceaccount: {name: $name, uid: $user}}}')
+  for part in '{"alg":"RS256","typ":"JWT"}' "$claims" signature; do
+    token+=${token:+.}$(printf %s "$part" | openssl base64 -A | tr '+/' '-_' | tr -d =)
+  done
+  podman exec "$name" sh -euc 'BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role="$1" jwt="$2"); export BAO_TOKEN; eval "$3"' sh "$3" "$token" "$4"
+}
+
 # audit_devices: the devices there are, as path and type.
 audit_devices() {
   podman exec "$name" bao audit list -format=json | jq -r 'to_entries[] | "\(.key) \(.value.type)"'
@@ -141,6 +160,29 @@ only_the_declared_device() {
   run podman exec "$name" bao audit enable -path=another file file_path=discard
   [ "$status" -ne 0 ] || return
   [[ $output == *"cannot enable audit device via API"* ]]
+}
+
+@test "a service account reaches the secrets of its own namespace alone, and the snapshot job saves a snapshot" {
+  answer kubernetes '{}'
+  start_fake kubernetes 8001 --network-alias kubernetes
+  start_openbao
+  podman exec "$name" sh -euc 'bao write auth/kubernetes/config kubernetes_host=http://kubernetes:8001
+    bao kv put -mount=secret b/app key=of-b' >/dev/null
+
+  run as a openbao-store namespace-store 'bao kv put -mount=secret a/app key=of-a >/dev/null; bao kv get -mount=secret -field=key a/app'
+  [ "$output" = of-a ]
+  run as a openbao-store namespace-store 'bao kv get -mount=secret b/app'
+  [ "$status" -ne 0 ]
+  [[ $output == *"permission denied"* ]]
+  run as a openbao-store namespace-store 'bao kv list -mount=secret b'
+  [ "$status" -ne 0 ]
+  [[ $output == *"permission denied"* ]]
+
+  run as openbao openbao-snapshot snapshot 'bao operator raft snapshot save /tmp/openbao.snap; test -s /tmp/openbao.snap'
+  [ "$status" -eq 0 ]
+  run as a openbao-snapshot snapshot true
+  [ "$status" -ne 0 ]
+  [[ $output == *"namespace not authorized"* ]]
 }
 
 @test "a new OpenBao audits its first request to the one device it ever has, however it starts again" {

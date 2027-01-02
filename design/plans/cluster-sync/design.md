@@ -61,7 +61,7 @@ stateDiagram-v2
 ```
 
 - **They are the same for every kind of step,** so one pure function gives the next state.
-- **Iteration 3.** Every required order has an edge, even while steps run one at a time. `done` requires success. `ended` waits for any end, including `held`, failure or timeout.
+- **Iteration 3.** [The two edge conditions are built](../../cluster-plans.md#a-strategy). Every required order has an edge, even while steps run one at a time. `done` requires success. `ended` waits for any end, including `held`, failure or timeout.
 - **Iteration 4.** A step can answer with a name. Edges select the matching path. Steps on the other path end as `skipped` and a join ignores them.
 - **No loops.** Waiting and retries stay inside a step. Parallel execution comes later.
 - **After Ctrl-C, `Verify` and cleanups get a short time of their own,** since the run's is over.
@@ -419,7 +419,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plans.md).
 
-3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan.
+3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan. [A failed upgrade no longer stops DNS or file writes](../../cluster-plans.md#the-plan-of-cluster-sync).
 4. **Talos as a strategy.** First put `Machines()`, `Lines()` and `DeletedVolumes()` on [one set of node changes](#one-set-of-node-changes). Include only the fields they use and introduce the [protected configuration type](#machine-configuration) with its tests. Keep output, behaviour and the existing dry run and guard tests unchanged. The next change adds the view of changed paths.
 
    Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.

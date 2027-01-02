@@ -89,6 +89,30 @@ func HandSetDNSVars(root string) (map[string]string, error) {
 	return set, nil
 }
 
+// SelfSignsIngest says that selfsigned becomes the default issuer, which was another, of the cluster that receives the telemetry.
+func SelfSignsIngest(cluster string, ingest project.Ingest, was, is string) bool {
+	return cluster == ingest.Cluster && was != project.ReservedIssuer && is == project.ReservedIssuer
+}
+
+// writtenIssuer is the default issuer in the cluster-vars file, or "" where the file, which the plan writes anew, has none to read.
+func (p *Plan) writtenIssuer(vars string) (string, error) {
+	raw, err := p.text(vars)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	var m struct {
+		Data struct {
+			Issuer string `yaml:"CLUSTER_ISSUER"`
+		} `yaml:"data"`
+	}
+	if decode(raw, &m) != nil {
+		return "", nil
+	}
+	return m.Data.Issuer, nil
+}
+
 func readDNSVars(root string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, DNSVars))
 	if errors.Is(err, os.ErrNotExist) {
@@ -111,6 +135,6 @@ func (p *Plan) refuseSelfSignedComponent(cluster, ownConfigs string) error {
 	if err != nil || !listed {
 		return err
 	}
-	return fmt.Errorf("%s lists %s, which was retired: remove it there, list %q under certificates.issuers in topology/clusters/%s.yaml (or run `autark8s update`), and run `autark8s cluster sync %s --files-only`",
-		ownConfigs, selfSignedIssuer, project.ReservedIssuer, cluster, cluster)
+	return fmt.Errorf("%s lists %s, which was retired: remove it there, run `autark8s cluster issuer add %[3]s %[4]s`, which lists it under certificates.issuers in topology/clusters/%[3]s.yaml (or run `autark8s update`), and run `autark8s cluster sync %[3]s --files-only`",
+		ownConfigs, selfSignedIssuer, cluster, project.ReservedIssuer)
 }

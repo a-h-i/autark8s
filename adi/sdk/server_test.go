@@ -185,7 +185,7 @@ func TestCanonicalValueRefuses(t *testing.T) {
 		"CAA":   {`0 issue`, `256 issue "x"`, `0 issue "a"b"`},
 	} {
 		for _, value := range values {
-			if got, err := canonicalValue(kind, value); err == nil {
+			if got, err := CanonicalValue(kind, value); err == nil {
 				t.Errorf("%s %q is taken as %q", kind, value, got)
 			}
 		}
@@ -202,7 +202,7 @@ func TestCanonicalValueGivesOneForm(t *testing.T) {
 		{"TXT", "  Kept As Is ", "  Kept As Is "},
 		{"TLSA", "3 1  1 abcd", "3 1 1 abcd"},
 	} {
-		if got, err := canonicalValue(tc.kind, tc.value); err != nil || got != tc.want {
+		if got, err := CanonicalValue(tc.kind, tc.value); err != nil || got != tc.want {
 			t.Errorf("%s %q: got %q, %v, want %q", tc.kind, tc.value, got, err, tc.want)
 		}
 	}

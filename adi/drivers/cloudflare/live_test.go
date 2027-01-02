@@ -272,11 +272,21 @@ func probe(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[s
 // fill takes a zone over its quota, then adds a record a second until Cloudflare refuses one, as it counts late.
 func fill(t *testing.T, _ http.RoundTripper, p *provider, z zone) map[string]answered {
 	t.Helper()
-	if err := p.api.send(t.Context(), z, batch{Posts: addresses(z, "fill", quota-50)}); err != nil {
+	// Cloudflare's quota count lags behind recent deletes, so wait out zoneFull briefly.
+	initial := batch{Posts: addresses(z, "fill", quota-50)}
+	var err error
+	for start := time.Now(); ; time.Sleep(time.Second) {
+		err = p.api.send(t.Context(), z, initial)
+		var refused *refusal
+		if !errors.As(err, &refused) || !refused.has(zoneFull) || time.Since(start)+time.Second > time.Minute {
+			break
+		}
+	}
+	if err != nil {
 		t.Fatalf("filling the zone: %v", err)
 	}
 	pages(t, p, z)
-	err := p.api.send(t.Context(), z, batch{Posts: addresses(z, "full", 51)})
+	err = p.api.send(t.Context(), z, batch{Posts: addresses(z, "full", 51)})
 	start := time.Now()
 	for _, one := range addresses(z, "more", 60) {
 		if err != nil {

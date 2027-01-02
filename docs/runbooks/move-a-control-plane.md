@@ -290,4 +290,4 @@ Nothing changes in this step.
 
 **The move is done.** Keep `<old-host>` running until you [take it out of the cluster](../procedures/take-a-host-out-of-a-cluster.md).
 
-**Until its drives are wiped, `<old-host>` may still hold the cluster's CA keys:** the VM's config held them, and deleting it doesn't overwrite it. Before the server leaves your hands, [retire it](retire-a-host.md), which wipes every drive.
+**Until its drives are wiped, `<old-host>` may still hold the cluster's CA keys:** `<old>-config.iso` (in the `images` pool on `<old-host>`'s root) held them, and deleting that ISO does not overwrite its old bytes on the drive. Before the server leaves your hands, [retire it](retire-a-host.md), which wipes every drive.

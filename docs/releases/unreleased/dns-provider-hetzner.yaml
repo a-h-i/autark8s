@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  Use `autark8s dns provider add main --driver hetzner` for names and certificates in an existing Hetzner primary zone. Keep servers in another project because every cluster's token can manage all resources in the DNS project ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#the-rights-of-a-production-writer)).
+custom:
+  Title: |-
+    Hetzner is a built-in DNS provider.

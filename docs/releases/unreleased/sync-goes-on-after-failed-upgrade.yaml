@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  When the Kubernetes upgrade of a sync fails, the sync still makes its changes to the DNS and writes the files. When the DNS fails, it still writes the files. In both cases it holds the machines: OpenTofu's plan is not applied. When the files can't be written, it still applies the plan. Until now a failure stopped everything after it.
+
+  The sync still fails, and ends with what was done, what failed and what was held, and with the commands to go on with. After Ctrl-C nothing more starts, as before. In the list, `after` names only the changes that hold a line.
+custom:
+  Title: |-
+    `autark8s cluster sync` goes on with the DNS and the files after an upgrade that failed.
