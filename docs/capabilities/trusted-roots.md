@@ -70,7 +70,7 @@ When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into 
    autark8s cluster sync <cluster> --files-only
    ```
 
-   It says `this adds trust-manager to <cluster>`, and changes `controllers/generated/`, `controllers/kustomization.yaml` and `apps/kustomization.yaml`.
+   It says `this adds trust-manager to <cluster>`, and changes `controllers/generated/`, `controllers/kustomization.yaml`, `apps/kustomization.yaml` and, when the cluster states `etcd.backups`, `etcd-backup/kustomization.yaml`.
 
 3. Once Flux has applied them, check that the bundle is there, with your root in it:
 
