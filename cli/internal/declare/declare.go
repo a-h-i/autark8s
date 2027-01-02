@@ -20,7 +20,6 @@ import (
 // stated is one change of what the project states, in the words of its strategy.
 type stated struct {
 	title    string
-	lines    []string
 	changes  []output.Change
 	messages []syncplan.Message
 	// refuse is what the strategy refuses before the question, beside what the files themselves break; nil refuses nothing.
@@ -36,7 +35,7 @@ type files interface {
 // step saves the change that the files hold. saved gets what was written.
 func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
 	return syncplan.Step{
-		Title: s.title, Lines: s.lines, Changes: s.changes, Messages: s.messages,
+		Title: s.title, Changes: s.changes, Messages: s.messages,
 		Preview: func(context.Context) error {
 			if s.refuse != nil {
 				if err := s.refuse(); err != nil {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
@@ -94,4 +95,47 @@ func TestTheProjectFileIsRefusedBeforeTheQuestion(t *testing.T) {
 	if err := projectPlan(t, settings, said).Preview(t.Context()); err == nil || !strings.Contains(err.Error(), "changed while this ran") {
 		t.Errorf("got %v", err)
 	}
+}
+
+func TestNewZoneStatesItsMissingParentFirst(t *testing.T) {
+	settings, _ := settingsOf(t)
+	zone, err := settings.AddZone("apps.example.com", project.DNSZone{Provider: "main", Parent: "example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := syncplan.New(newZone(settings, "ci", zone, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := output.Field{Name: "provider", Is: output.Known("main")}
+	wantChanges(t, plan,
+		output.Change{Action: output.Update, Kind: output.File, Name: project.File},
+		output.Change{Action: output.Add, Kind: output.Setting, Name: "dns.zones.example.com", Fields: []output.Field{provider}},
+		output.Change{Action: output.Add, Kind: output.Setting, Name: "dns.zones.apps.example.com", Fields: []output.Field{provider, {Name: "parent", Is: output.Known("example.com")}}})
+}
+
+func TestRemovingAWriterShowsItsCredentialsFileBeforeTheTopologyEdit(t *testing.T) {
+	files := contents(t, sending(t, "[]", nil))
+	const credentials = "kubernetes/ci/controllers/dns-main.sops.yaml"
+	files[credentials] = "sealed"
+	files[ciFile] += "dns: { writers: { main: ci-writer } }\n"
+	root := sending(t, "[]", files)
+	c, err := model.Open(root).WholeCluster("ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, err := c.RemoveWriter("main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := NoWriter(c, root, "main", was, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := syncplan.New(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, plan, output.Change{Action: output.Remove, Kind: output.File, Name: credentials}, topologyUpdate,
+		output.Change{Action: output.Update, Kind: output.Setting, Name: "dns.writers", Fields: []output.Field{{Name: "main", Was: output.Known("ci-writer")}}})
 }

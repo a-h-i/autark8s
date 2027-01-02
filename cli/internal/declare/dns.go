@@ -13,19 +13,20 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // Writer states what the cluster writes its zones at the provider with, once change was made to it in memory: the credentials, whose
 // file is encrypted, and the identity. saved gets what was written.
-func Writer(c *model.Cluster, provider string, change model.WriterChange, saved func(model.Saved)) syncplan.Part {
+func Writer(c *model.Cluster, root, provider string, change model.WriterChange, saved func(model.Saved)) syncplan.Part {
 	return clusterTopology(c, stated{
-		title:    writerTitle(c.Name(), provider),
-		lines:    writerLines(c.Name(), provider, change),
+		title:    "DNS writer at " + provider,
+		changes:  withSetting(dnsFiles(c, root, provider), "dns.writers", provider, change.Was.Identity, change.Is.Identity),
 		messages: grantFirst(c.Name(), change),
 	}, saved)
 }
@@ -36,18 +37,15 @@ func newZone(settings *model.Settings, cluster string, zone model.ZoneChange, sa
 		return projectFile(settings, stated{}, saved)
 	}
 	name, is := printable.Text(zone.Name), zone.Zone
-	s := stated{title: "DNS zone: " + name + ", in " + project.File}
+	s := stated{title: "DNS zone " + zone.Name, changes: filechange.Of(".", model.Saved{Changed: []string{project.File}})}
 	if zone.ParentAdded {
-		s.lines = append(s.lines, fmt.Sprintf("dns.zones.%s: provider %s", is.Parent, is.Provider))
+		s.changes = append(s.changes, zoneAdd(is.Parent, is.Provider, ""))
 		s.messages = append(s.messages, syncplan.Message{Text: fmt.Sprintf("make sure %s exists at %s: the sync does not make it", is.Parent, is.Provider)})
 	}
-	line := fmt.Sprintf("dns.zones.%s: provider %s", name, is.Provider)
+	s.changes = append(s.changes, zoneAdd(zone.Name, is.Provider, is.Parent))
 	if is.Parent == "" {
 		s.messages = append(s.messages, syncplan.Message{Text: fmt.Sprintf("make sure %s exists at %s before %s is synced", name, is.Provider, cluster)})
-	} else {
-		line += ", parent " + is.Parent
 	}
-	s.lines = append(s.lines, line)
 	return projectFile(settings, s, saved)
 }
 
@@ -62,9 +60,9 @@ type ZoneWriter struct {
 
 // Zone gives the cluster the zone, once that was done in memory: first the settings get a zone they lack. added is false where the
 // cluster names it already, and sharing are the other clusters that do. saved gets what was written.
-func Zone(c *model.Cluster, settings *model.Settings, zone model.ZoneChange, added bool, sharing []string, writer ZoneWriter, saved func(model.Saved)) syncplan.Part {
+func Zone(c *model.Cluster, root string, settings *model.Settings, zone model.ZoneChange, added bool, sharing []string, writer ZoneWriter, saved func(model.Saved)) syncplan.Part {
 	name, provider := printable.Text(zone.Name), zone.Zone.Provider
-	s := stated{title: "DNS zone: " + c.Name() + " writes " + name}
+	s := stated{title: "DNS zone " + zone.Name + " for " + c.Name(), changes: dnsFiles(c, root, provider)}
 	if !zone.Added {
 		said := name + " is in " + project.File + " already"
 		if len(sharing) > 0 {
@@ -73,16 +71,16 @@ func Zone(c *model.Cluster, settings *model.Settings, zone model.ZoneChange, add
 		s.messages = append(s.messages, syncplan.Message{Text: said})
 	}
 	if added {
-		s.lines = append(s.lines, fmt.Sprintf("dns.app_zones in %s: %s added", clusterFile(c.Name()), name))
+		s.changes = append(s.changes, appZone(output.Field{Is: output.Known(zone.Name)}))
 	} else {
-		s.title = writerTitle(c.Name(), provider)
+		s.title = "DNS writer at " + provider
 		s.messages = append(s.messages, syncplan.Message{Text: c.Name() + " has " + name + " in dns.app_zones already"})
 	}
 	if writer.Kept != nil {
 		s.messages = append(s.messages, keptWriter(c.Name(), provider, name, writer)...)
 	}
 	if writer.Change != nil {
-		s.lines = append(s.lines, writerLines(c.Name(), provider, *writer.Change)...)
+		s.changes = withSetting(s.changes, "dns.writers", provider, writer.Change.Was.Identity, writer.Change.Is.Identity)
 		s.messages = append(s.messages, grantFirst(c.Name(), *writer.Change)...)
 	}
 	file, own := newZone(settings, c.Name(), zone, saved), clusterTopology(c, s, saved)
@@ -102,8 +100,25 @@ func keptWriter(cluster, provider, zone string, writer ZoneWriter) []syncplan.Me
 	return said
 }
 
-func writerTitle(cluster, provider string) string {
-	return "DNS writer: what " + cluster + " writes its zones at " + provider + " with"
+func zoneAdd(name, provider, parent string) output.Change {
+	var fields settingFields
+	fields.add("provider", output.Value{}, output.Known(provider))
+	fields.add("parent", output.Value{}, optional(parent))
+	return output.Change{Action: output.Add, Kind: output.Setting, Name: "dns.zones." + name, Fields: fields}
+}
+
+func appZone(member output.Field) output.Change {
+	return output.Change{Action: output.Update, Kind: output.List, Name: "dns.app_zones", Fields: []output.Field{member}}
+}
+
+// dnsFiles puts credentials first so the topology file stays with its settings.
+func dnsFiles(c *model.Cluster, root, provider string) []output.Change {
+	credentials := project.DNSWriterPath(c.Name(), provider)
+	files := filechange.Of(root, c.Files().Changes()).Replacing(credentials)
+	if len(files) == 2 && files[1].Name == credentials {
+		files[0], files[1] = files[1], files[0]
+	}
+	return files
 }
 
 // grantFirst says to sync before the push, where the push alone would give the cluster credentials without a grant.
@@ -112,26 +127,6 @@ func grantFirst(cluster string, change model.WriterChange) []syncplan.Message {
 		return nil
 	}
 	return []syncplan.Message{{Text: "run the sync before you push: it grants " + printable.Text(change.Is.Identity) + " the zones, and the push gives " + cluster + " the new credentials"}}
-}
-
-// writerLines name what changes of the writer. The credentials are never in them.
-func writerLines(cluster, provider string, change model.WriterChange) []string {
-	var lines []string
-	if change.Credentials {
-		what := "new, encrypted"
-		if change.Was.HasFile {
-			what = "new credentials in place of those there, encrypted"
-		}
-		lines = append(lines, change.Is.File+": "+what)
-	}
-	if change.Was.Identity != change.Is.Identity {
-		was := "none"
-		if change.Was.Identity != "" {
-			was = printable.Text(change.Was.Identity)
-		}
-		lines = append(lines, fmt.Sprintf("dns.writers.%s in %s: %s -> %s", provider, clusterFile(cluster), was, printable.Text(change.Is.Identity)))
-	}
-	return lines
 }
 
 // WriterNext says what to do once a change of the writer is stated. Flux applies new credentials in a file it applies already, so those
@@ -146,14 +141,13 @@ func WriterNext(cluster string, change model.WriterChange) syncplan.Message {
 // NoWriter takes out the writer that the cluster had at the provider, once that was done in memory. root is the project's, and saved
 // gets what was written.
 func NoWriter(c *model.Cluster, root, provider string, was model.StatedWriter, saved func(model.Saved)) (syncplan.Part, error) {
-	s := stated{title: "DNS writer: " + c.Name() + " has none at " + provider + " any more"}
+	s := stated{title: "DNS writer at " + provider, changes: withSetting(dnsFiles(c, root, provider), "dns.writers", provider, was.Identity, "")}
 	if was.Nothing() {
 		s.messages = []syncplan.Message{{Text: c.Name() + " has no writer for " + printable.Name(provider)}}
 		return clusterTopology(c, s, saved), nil
 	}
 	grant := "any grant to its writer"
 	if was.HasFile {
-		s.lines = append(s.lines, was.File+": removed")
 		keys, err := tsigKey(root, c.Name(), provider)
 		if err != nil {
 			return syncplan.Part{}, err
@@ -161,7 +155,6 @@ func NoWriter(c *model.Cluster, root, provider string, was model.StatedWriter, s
 		s.messages = append(s.messages, keys...)
 	}
 	if was.Identity != "" {
-		s.lines = append(s.lines, identityGone(c.Name(), provider, was.Identity))
 		grant = "the grants to " + printable.Text(was.Identity)
 	}
 	s.messages = append(s.messages, syncplan.Message{Warning: true,
@@ -171,21 +164,23 @@ func NoWriter(c *model.Cluster, root, provider string, was model.StatedWriter, s
 
 // NoZone takes the zone from the cluster, once removal was made in memory. root is the project's, and saved gets what was written.
 func NoZone(c *model.Cluster, root, zone string, removal model.AppZoneRemoval, saved func(model.Saved)) (syncplan.Part, error) {
-	s := stated{title: "DNS zone: " + c.Name() + " no longer writes " + printable.Text(zone)}
+	s := stated{title: "DNS zone " + zone + " for " + c.Name()}
 	if !removal.Removed {
 		s.messages = []syncplan.Message{{Text: c.Name() + " does not name " + printable.Name(zone) + " in dns.app_zones"}}
 		return clusterTopology(c, s, saved), nil
 	}
 	provider := removal.Zone.Provider
-	s.lines = []string{fmt.Sprintf("dns.app_zones in %s: %s removed", clusterFile(c.Name()), printable.Text(zone))}
+	s.changes = append(filechange.Of(root, c.Files().Changes()), appZone(output.Field{Was: output.Known(zone)}))
 	if removal.LastAtProvider && removal.Identity != "" {
-		s.lines = append(s.lines, identityGone(c.Name(), provider, removal.Identity)+": "+c.Name()+" writes no other zone at "+provider)
+		s.changes = withSetting(s.changes, "dns.writers", provider, removal.Identity, "")
+		s.messages = append(s.messages, syncplan.Message{Text: c.Name() + " writes no other zone at " + provider})
 	}
 	if provider != "" {
-		var err error
-		if s.messages, err = zoneLeft(c.Name(), root, zone, removal); err != nil {
+		left, err := zoneLeft(c.Name(), root, zone, removal)
+		if err != nil {
 			return syncplan.Part{}, err
 		}
+		s.messages = append(s.messages, left...)
 	}
 	return clusterTopology(c, s, saved), nil
 }
@@ -239,12 +234,6 @@ func tsigKey(root, cluster, provider string) ([]syncplan.Message, error) {
 	}
 	return []syncplan.Message{{Text: fmt.Sprintf("stays in the project: a key for %s in %s, if they hold one", provider, strings.Join(files, " and "))}}, nil
 }
-
-func identityGone(cluster, provider, identity string) string {
-	return fmt.Sprintf("dns.writers.%s in %s: %s removed", provider, clusterFile(cluster), printable.Text(identity))
-}
-
-func clusterFile(cluster string) string { return filepath.ToSlash(topology.ClusterFile("", cluster)) }
 
 func exists(root, file string) (bool, error) {
 	_, err := os.Stat(filepath.Join(root, file))

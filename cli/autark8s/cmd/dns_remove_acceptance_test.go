@@ -125,8 +125,8 @@ func TestScenarioTheLastZoneAClusterHasAtAProvider(t *testing.T) {
 	p.writesAtOther(t, "apps.example.org")
 	file, before := p.read(t, otherWriterFile), projectTree(t, p.root)
 	p.removeAtTerminal(t, []string{
-		"dns.app_zones in " + writerCluster + ": apps.example.org removed",
-		"dns.writers.other in " + writerCluster + ": " + otherIdentity + " removed",
+		"remove apps.example.org from dns.app_zones",
+		"remove dns.writers.other, which was " + otherIdentity,
 		otherWriterFile,
 		"apps.example.org in autark8s.yaml",
 		"stays at other",
@@ -171,7 +171,7 @@ func TestScenarioAWriterTheClusterStillWritesAZoneWith(t *testing.T) {
 	before := projectTree(t, p.root)
 	p.removeAtTerminal(t, []string{
 		"stays at main: the credentials and the grants to " + writerIdentity,
-		writerFile + ": removed",
+		"remove " + writerFile,
 	}, "cluster", "dns", "writer", "remove", "ci", "main")
 	p.changedSince(t, before, writerCluster, writerFile)
 	contains(t, p.synced(t),

@@ -108,8 +108,7 @@ func (d *dnsChange) run(next syncplan.Message, readable []string, part syncplan.
 			if ended.Err() != nil {
 				return planrun.Messages(d.again()...)
 			}
-			credentials.WarnReadable(d.cmd.ErrOrStderr(), readable)
-			return planrun.Messages(next)
+			return append(credentials.ReadableWarnings(readable), planrun.Messages(next)...)
 		},
 	}.Do(d.cmd)
 }
@@ -227,7 +226,7 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 		return err
 	}
 	d.newWriter = &change
-	return d.run(declare.WriterNext(cluster, change), files, declare.Writer(d.cluster, provider, change, d.saved))
+	return d.run(declare.WriterNext(cluster, change), files, declare.Writer(d.cluster, d.root, provider, change, d.saved))
 }
 
 // checkGrants refuses an identity for a driver that can't grant a writer its zones.

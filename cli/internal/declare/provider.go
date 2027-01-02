@@ -134,7 +134,7 @@ func settingValue(v any) output.Value {
 func infraChanges(c model.InfraChange) []output.Change {
 	var changes []output.Change
 	if c.ParentAdded {
-		changes = append(changes, output.Change{Action: output.Add, Kind: output.Setting, Name: "dns.zones." + c.Parent, Fields: []output.Field{{Name: "provider", Is: output.Known(c.Provider)}}})
+		changes = append(changes, zoneAdd(c.Parent, c.Provider, ""))
 	}
 	if c.Changes() {
 		var fields settingFields

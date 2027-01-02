@@ -18,12 +18,12 @@ func TestRemoveWithoutApplyWritesNothing(t *testing.T) {
 	before := projectTree(t, p.root)
 	for _, c := range []struct{ args, shown []string }{
 		{[]string{"cluster", "dns", "remove", "ci", "apps.example.org"}, []string{
-			"dns.app_zones in " + writerCluster + ": apps.example.org removed",
-			"dns.writers.other in " + writerCluster + ": " + otherIdentity + " removed: ci writes no other zone at other",
+			"remove apps.example.org from dns.app_zones",
+			"remove dns.writers.other, which was " + otherIdentity, "ci writes no other zone at other",
 		}},
 		{[]string{"cluster", "dns", "writer", "remove", "ci", "other"}, []string{
-			otherWriterFile + ": removed",
-			"dns.writers.other in " + writerCluster + ": " + otherIdentity + " removed",
+			"remove " + otherWriterFile,
+			"remove dns.writers.other, which was " + otherIdentity,
 		}},
 		{[]string{"dns", "zone", "remove", "www.example.org"}, []string{"would remove"}},
 	} {
