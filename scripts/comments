@@ -42,7 +42,10 @@ ACCOUNTS = pathlib.Path(__file__).resolve().parent.parent / ".agents/trusted-acc
 
 
 def gh(path):
-    done = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True, text=True)
+    env = os.environ.copy()
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("GH_FORCE_TTY", None)
+    done = subprocess.run(["gh", "api", "--paginate", "--slurp", path], capture_output=True, text=True, env=env)
     if done.returncode != 0:
         sys.exit(f"comments: gh api {path} failed: {done.stderr.strip()}")
     return [item for page in json.loads(done.stdout) for item in (page if isinstance(page, list) else [page])]

@@ -23,6 +23,10 @@ setup() {
   cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/bin/sh
 [ -z "$GH_FAIL" ] || { echo "$GH_FAIL" >&2; exit 1; }
+if { [ -n "${CLICOLOR_FORCE:-}" ] && [ "$CLICOLOR_FORCE" != 0 ]; } ||
+  { [ -n "${GH_FORCE_TTY:-}" ] && [ -z "${NO_COLOR:-}" ] && [ "${CLICOLOR:-}" != 0 ] && [ "${TERM:-}" != dumb ]; }; then
+  printf '\033[1m'
+fi
 for last; do :; done
 case "$last" in
 */issues/7/comments) cat "$GH/comments.json" ;;
@@ -75,6 +79,20 @@ PY
 # field <python expression over d>: prints it from the script's last output.
 field() {
   python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$output" "$1"
+}
+
+@test "comments: forced colour and terminal output leave the JSON unchanged" {
+  run env -u CLICOLOR_FORCE -u GH_FORCE_TTY "$repo/scripts/comments" 7
+  [ "$status" -eq 0 ]
+  local plain=$output
+
+  run env CLICOLOR_FORCE=1 NO_COLOR=1 "$repo/scripts/comments" 7
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain" ]
+
+  run env -u CLICOLOR_FORCE -u NO_COLOR GH_FORCE_TTY=1 CLICOLOR=1 TERM=xterm-256color "$repo/scripts/comments" 7
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain" ]
 }
 
 @test "comments: what a person and an app wrote is printed, oldest first" {
