@@ -6,7 +6,7 @@
 - **You lose:** with `no leader`, only writes that this control plane had not received. With an older snapshot, every change made after it.
 - **Time:** on a small cluster, about 15 minutes with lost control planes, about 5 for the only control plane.
 
-**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
+**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in if you have a snapshot or `db` file in the runtime folder: a logout can delete it. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 
 `<running>` is the control plane that still runs and `<ip>` its address, `10.32.<id>.<ip_last_octet>`, both from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in one shell.
 
