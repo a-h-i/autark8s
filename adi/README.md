@@ -125,6 +125,7 @@ It writes and deletes records in the zone it is given: use a zone nothing else d
 ### Hetzner
 
 - The [Cloud API](https://docs.hetzner.cloud/reference/cloud#tag/zones) takes existing primary zones. It cannot host a subdomain as a zone. The driver declares no optional capabilities.
+- The driver writes A, AAAA, CAA, CNAME, MX, NS, PTR, SRV and TXT. It lists other types too. Relative targets are listed as full names. Surviving records keep their spelling and comments.
 - Each operation reads the zone and all its record sets, 50 to a page. The driver follows `next_page`, checks page sizes and the apex sets, and ignores the reported total. A set without a TTL inherits the zone's.
 - The driver checks the whole batch against that read before sending changes. Hetzner has no conditional write. Another writer can change the same set between the read and the write.
 - Changes run in order, waiting for each action to finish. **TTL comes first.** If the second action fails, the old values still match the request, so a replay can finish the update. A replay skips completed changes. A large batch can take several attempts within ADI's time limits.
@@ -363,7 +364,7 @@ For the others, run the same command in `adi/drivers/cloudflare` with `ADI_CLOUD
 
 - In the environment `adi-live-hetzner`, set the secret `HCLOUD_TOKEN` to a Read & Write token for an empty project and the variable `ADI_HETZNER_ZONE` to a registered domain you own. The token can create billable resources. The test only makes a zone and records.
 - Leave the domain delegated elsewhere. The test uses only the API. It creates a primary zone with the label `autark8s.org/adi-live=hetzner` and deletes it afterwards. It first removes a zone of that name with the same label left by an interrupted run. Run only one at a time.
-- It compares comments, labels and TTL after a change with the fake and exercises ownership names and ADI conformance.
+- It compares refusals and metadata with the fake, checks relative targets and TXT encoding, and exercises ownership names and ADI conformance.
 
 **Cloudflare:**
 

@@ -15,14 +15,14 @@ import (
 )
 
 type cloud struct {
-	labels map[string]string
-	absent bool
-	sets   map[key]rrset
-	mode   string
+	labels       map[string]string
+	absent       bool
+	sets         map[key]rrset
+	mode, status string
 }
 
 func newCloud() *cloud {
-	c := &cloud{sets: map[key]rrset{}, mode: "primary"}
+	c := &cloud{sets: map[key]rrset{}, mode: "primary", status: "ok"}
 	c.put(rrset{Name: "@", Type: "SOA", Records: []record{{Value: "ns.example.com. hostmaster.example.com. 1 2 3 4 5"}}})
 	c.put(rrset{Name: "@", Type: "NS", Records: []record{{Value: "ns.example.com."}}})
 	return c
@@ -69,7 +69,7 @@ func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if path == testZone && req.Method == "GET" {
-		_ = json.NewEncoder(w).Encode(map[string]any{"zone": map[string]any{"id": 7, "name": testZone, "mode": c.mode, "status": "ok", "ttl": 3600, "labels": c.labels}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"zone": map[string]any{"id": 7, "name": testZone, "mode": c.mode, "status": c.status, "ttl": 3600, "labels": c.labels}})
 		return
 	}
 	if path == "7/rrsets" && req.Method == "GET" {
@@ -96,6 +96,22 @@ func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(404)
 		return
 	}
+	if strings.HasSuffix(path, "/actions/change_protection") {
+		var body struct{ Change bool }
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		parts := strings.Split(path, "/")
+		r, ok := c.sets[key{parts[2], parts[3]}]
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
+		*r.Protection.Change = body.Change
+		fmt.Fprint(w, `{"action":{"id":42,"status":"success"}}`)
+		return
+	}
 	var body rrset
 	if req.Method == "POST" {
 		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
@@ -104,6 +120,10 @@ func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	if path == "7/rrsets" {
+		if body.TTL != nil && *body.TTL < 60 {
+			w.WriteHeader(422)
+			return
+		}
 		for k := range c.sets {
 			if k.name == body.Name && (k.kind == body.Type || k.kind == "CNAME" || body.Type == "CNAME") {
 				w.WriteHeader(409)

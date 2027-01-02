@@ -40,7 +40,7 @@ func TestLive(t *testing.T) {
 }
 
 func clean(ctx context.Context, a api, name string) error {
-	z, err := a.zone(ctx, name)
+	z, err := a.lookup(ctx, name)
 	if err != nil {
 		if sdk.AsError(err).Code == sdk.NotFound {
 			return nil
@@ -96,6 +96,14 @@ func live(t *testing.T, transport http.RoundTripper, token, name string) {
 			t.Errorf("Hetzner returned %+v, fake returned %+v", got, want)
 		}
 	})
+	t.Run("refusals", func(t *testing.T) {
+		want := refusals(t, driver("fake", newCloud()), "fixture", testZone)
+		got := refusals(t, d, token, name)
+		if !maps.Equal(got, want) {
+			t.Errorf("Hetzner refused with %v, fake with %v", got, want)
+		}
+	})
+	t.Run("values", func(t *testing.T) { probeValues(t, p, z) })
 	t.Run("ownership", func(t *testing.T) { ownershipNames(t, conn, account(token), name) })
 	t.Run("conformance", func(t *testing.T) {
 		conformance.Run(t, conformance.Setup{Driver: conn, Provider: account(token), Zone: name})
@@ -148,6 +156,7 @@ func TestLiveOnFake(t *testing.T) {
 		t.Fatalf("unlabelled zone cleanup: %v", err)
 	}
 	c.labels = map[string]string{owner: "hetzner"}
+	c.status = "error"
 	t.Run("stale zone", func(t *testing.T) { live(t, c, "fixture", testZone) })
 	if !c.absent {
 		t.Fatal("test zone remains")
@@ -183,5 +192,71 @@ func (s *stopwatch) report(t *testing.T) {
 		took := slices.Sorted(slices.Values(s.took[operation]))
 		t.Logf("%-18s %4d calls: shortest %s, median %s, longest %s", operation, len(took),
 			took[0].Round(time.Millisecond), took[len(took)/2].Round(time.Millisecond), took[len(took)-1].Round(time.Millisecond))
+	}
+}
+
+func refusals(t *testing.T, d sdk.Driver, token, name string) map[string]sdk.Code {
+	t.Helper()
+	ctx := t.Context()
+	a := open(t, d, token).api
+	z, err := a.zone(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]sdk.Code{}
+	check := func(probe string, err error) {
+		if err == nil {
+			t.Fatalf("%s unexpectedly succeeded", probe)
+		}
+		codes[probe] = sdk.AsError(err).Code
+	}
+	_, err = open(t, d, strings.Repeat("0", 64)).api.zone(ctx, name)
+	check("bad token", err)
+	r := rrset{Name: "adi-refusal", Type: "A", Records: []record{{Value: "192.0.2.1"}}}
+	if err := a.change(ctx, mutation{"POST", z.path(), r}); err != nil {
+		t.Fatal(err)
+	}
+	alias := rrset{Name: r.Name, Type: "CNAME", Records: []record{{Value: "target.example.com."}}}
+	check("CNAME beside A", a.change(ctx, mutation{"POST", z.path(), alias}))
+	r.Name = "adi-short"
+	r.TTL = new(uint32(59))
+	check("short TTL", a.change(ctx, mutation{"POST", z.path(), r}))
+	path := z.path() + "/adi-refusal/A/actions/"
+	protect := func(on bool) error {
+		return a.change(ctx, mutation{"POST", path + "change_protection", map[string]bool{"change": on}})
+	}
+	if err := protect(true); err != nil {
+		t.Fatal(err)
+	}
+	err = a.change(ctx, mutation{"POST", path + "change_ttl", map[string]uint32{"ttl": 120}})
+	if undo := protect(false); undo != nil {
+		t.Fatal(undo)
+	}
+	check("protected set", err)
+	return codes
+}
+
+func probeValues(t *testing.T, p *provider, z zone) {
+	ctx := t.Context()
+	r := rrset{Name: "adi-relative", Type: "MX", Records: []record{{Value: "10 mail", Comment: "keep"}}}
+	if err := p.api.change(ctx, mutation{"POST", z.path(), r}); err != nil {
+		t.Fatal(err)
+	}
+	texts := []string{`a "quote" and \ slash ;`, "café", strings.Repeat("x", 255)}
+	txt := &adiv1.RecordSet{Name: "adi-text." + z.Name, Type: "TXT", Ttl: 120, Values: texts}
+	if err := p.Apply(ctx, z.Name, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: txt}}}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := p.api.list(ctx, z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mx := held[key{"adi-relative." + z.Name, "MX"}]
+	t.Logf("listed wire values for relative MX: %v", mx.records)
+	if !slices.Equal(mx.set.GetValues(), []string{"10 mail." + z.Name}) {
+		t.Errorf("relative MX listed as %v", mx.set)
+	}
+	if got := held[key{txt.Name, "TXT"}].set.GetValues(); !slices.Equal(got, texts) {
+		t.Errorf("TXT round trip got %q, want %q", got, texts)
 	}
 }

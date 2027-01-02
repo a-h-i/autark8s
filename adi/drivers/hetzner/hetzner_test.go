@@ -57,6 +57,9 @@ func TestRefusals(t *testing.T) {
 		part   string
 	}{
 		{401, "unauthorized", sdk.Unauthenticated, "token"},
+		{403, "maintenance", sdk.Unavailable, "maintenance"},
+		{403, "resource_limit_exceeded", sdk.Internal, "quota"},
+		{422, "service_error", sdk.Unavailable, "service_error"},
 		{403, "forbidden", sdk.PermissionDenied, "Read & Write"},
 		{409, "conflict", sdk.Unavailable, "temporarily"},
 		{422, "invalid_input", sdk.InvalidArgument, "422"},
@@ -124,6 +127,9 @@ func TestActions(t *testing.T) {
 	}{
 		{`{"action":{"id":42,"status":"success"}}`, "", ""},
 		{`{"action":{"id":42,"status":"error","error":{"code":"protected"}}}`, sdk.Conflict, "protection"},
+		{`{"action":{"id":42,"status":"error","error":{"code":"locked"}}}`, sdk.Unavailable, "locked"},
+		{`{"action":{"id":42,"status":"error","error":{"code":"action_failed"}}}`, sdk.Internal, "action_failed"},
+		{`{"action":{"id":42,"status":"error","error":{"code":"service_error"}}}`, sdk.Unavailable, "service_error"},
 		{`{"action":{"id":43,"status":"success"}}`, sdk.Unavailable, "mismatched"},
 		{`{"action":{"id":42,"status":"unknown"}}`, sdk.Unavailable, "unknown"},
 		{`{`, sdk.Unavailable, "incomplete"},
@@ -189,12 +195,12 @@ func TestProtected(t *testing.T) {
 
 func TestTexts(t *testing.T) {
 	for raw, want := range map[string]string{`"a\032" "b"`: "a b", `"\195\169"`: "é", `"\034"`: `"`, `""`: ""} {
-		if got, ok := valueOf("TXT", raw); !ok || got != want {
+		if got, ok := valueOf(testZone, "TXT", raw); !ok || got != want {
 			t.Errorf("%q became %q", raw, got)
 		}
 	}
 	for _, raw := range []string{`"unfinished`, `"\256"`, `"\2"`, `"\255"`, `"a"b`} {
-		if _, ok := valueOf("TXT", raw); ok {
+		if _, ok := valueOf(testZone, "TXT", raw); ok {
 			t.Errorf("accepted %q", raw)
 		}
 	}
@@ -232,21 +238,13 @@ func TestBadZoneData(t *testing.T) {
 		_, err := open(t, driver("test", tr), "fixture").Records(t.Context(), testZone)
 		wantFailure(t, err, sdk.Unavailable, tc.part)
 	}
-	for _, tc := range []struct {
-		r    rrset
-		part string
-	}{
-		{rrset{Name: "a", Type: "A"}, "incomplete"},
-		{rrset{Name: "a", Type: "A", Records: []record{{Value: "192.0.2.1"}, {Value: "192.0.2.1"}}}, "duplicate"},
-	} {
-		c := newCloud()
-		c.put(tc.r)
-		_, err := open(t, driver("test", c), "fixture").Records(t.Context(), testZone)
-		wantFailure(t, err, sdk.Unavailable, tc.part)
-	}
 	c := newCloud()
-	delete(c.sets, key{"@", "NS"})
+	c.put(rrset{Name: "a", Type: "A"})
 	_, err := open(t, driver("test", c), "fixture").Records(t.Context(), testZone)
+	wantFailure(t, err, sdk.Unavailable, "incomplete")
+	c = newCloud()
+	delete(c.sets, key{"@", "NS"})
+	_, err = open(t, driver("test", c), "fixture").Records(t.Context(), testZone)
 	wantFailure(t, err, sdk.Unavailable, "apex")
 }
 
@@ -266,6 +264,15 @@ func TestInvalidWrite(t *testing.T) {
 	}
 }
 
+func TestRateLimitWithoutDelay(t *testing.T) {
+	tr := transport(func(*http.Request) (*http.Response, error) { return reply(429, ""), nil })
+	_, err := open(t, driver("test", tr), "fixture").Records(t.Context(), testZone)
+	wantFailure(t, err, sdk.Unavailable, "rate limit")
+	if strings.Contains(err.Error(), "RateLimit-Reset") {
+		t.Errorf("unexpected reset time: %v", err)
+	}
+}
+
 func TestRateLimitWhilePolling(t *testing.T) {
 	tr := transport(func(req *http.Request) (*http.Response, error) {
 		if req.Method == "POST" {
@@ -277,4 +284,117 @@ func TestRateLimitWhilePolling(t *testing.T) {
 	})
 	err := open(t, driver("test", tr), "fixture").api.change(t.Context(), mutation{"POST", "/7/rrsets", nil})
 	wantFailure(t, err, sdk.Unavailable, "1888888888")
+}
+
+func TestSurvivingValues(t *testing.T) {
+	for _, tc := range []struct{ kind, raw, canonical, extra string }{
+		{"MX", "010  Mail", "10 mail.example.com", "20 backup.example.com"},
+		{"SRV", "01  2 0443 WEB.", "1 2 443 web", "2 2 443 backup.example.com"},
+		{"CAA", `0 ISSUE "ca.example.com"`, `0 issue "ca.example.com"`, `0 issue "other.example.com"`},
+		{"NS", "ns", "ns.example.com", "backup.example.com"},
+		{"PTR", "@", "example.com", "backup.example.com"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			c := newCloud()
+			keep := record{tc.raw, "keep"}
+			c.put(rrset{Name: "host", Type: tc.kind, Records: []record{keep}})
+			writes := 0
+			tr := transport(func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/set_records") {
+					writes++
+				}
+				return c.RoundTrip(req)
+			})
+			d := adiv1.NewDriverClient(client.InProcess(driver("test", tr)))
+			set := func(ttl uint32, values ...string) *adiv1.RecordSet {
+				return &adiv1.RecordSet{Name: "host.example.com", Type: tc.kind, Ttl: ttl, Values: values}
+			}
+			from := set(3600, tc.canonical)
+			for i, to := range []*adiv1.RecordSet{set(120, tc.canonical), set(120, tc.canonical, tc.extra)} {
+				_, err := d.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account("fixture"), Zone: testZone, Changes: []*adiv1.Change{update(from, to)}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := c.sets[key{"host", tc.kind}]
+				if writes != i || *r.TTL != 120 || len(r.Records) != i+1 || !slices.Contains(r.Records, keep) {
+					t.Fatalf("after %d replacements got %+v", writes, r)
+				}
+				from = to
+			}
+		})
+	}
+}
+
+func TestAmbiguousValues(t *testing.T) {
+	c := newCloud()
+	c.put(rrset{Name: "ambiguous", Type: "MX", Records: []record{{Value: "10 mail"}, {Value: "10 mail.example.com."}}})
+	c.put(rrset{Name: "other", Type: "MX", Records: []record{{Value: "0 ."}}})
+	d := adiv1.NewDriverClient(client.InProcess(driver("test", c)))
+	r, err := d.RecordsList(t.Context(), &adiv1.RecordsListRequest{Zone: testZone, Provider: account("fixture")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sets := r.GetRecords()
+	if len(sets) != 2 || sets[0].Name != "ambiguous.example.com" || len(sets[0].Values) != 0 || !slices.Equal(sets[1].Values, []string{"0 ."}) {
+		t.Fatalf("listed %v", sets)
+	}
+}
+
+func TestCreateRace(t *testing.T) {
+	for _, tc := range []struct {
+		ttl     uint32
+		value   string
+		matches bool
+	}{
+		{300, "192.0.2.1", true}, {60, "192.0.2.1", false}, {300, "192.0.2.9", false},
+	} {
+		c := newCloud()
+		tr := transport(func(req *http.Request) (*http.Response, error) {
+			if req.Method == "POST" {
+				c.put(rrset{Name: "race", Type: "A", TTL: &tc.ttl, Records: []record{{Value: tc.value}}})
+				return reply(409, `{"error":{"code":"conflict"}}`), nil
+			}
+			return c.RoundTrip(req)
+		})
+		target := &adiv1.RecordSet{Name: "race.example.com", Type: "A", Ttl: 300, Values: []string{"192.0.2.1"}}
+		err := open(t, driver("test", tr), "fixture").Apply(t.Context(), testZone, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: target}}})
+		if !tc.matches {
+			wantFailure(t, err, sdk.Conflict, "conflict")
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRelativeHostTargets(t *testing.T) {
+	c := newCloud()
+	c.put(rrset{Name: "www", Type: "CNAME", Records: []record{{Value: "web", Comment: "site"}}})
+	c.put(rrset{Name: "apexalias", Type: "CNAME", Records: []record{{Value: "@"}}})
+	c.put(rrset{Name: "@", Type: "MX", Records: []record{{Value: "10 mail", Comment: "mail"}}})
+
+	conn := client.InProcess(driver("test", c))
+	d := adiv1.NewDriverClient(conn)
+	resp, err := d.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account("fixture"), Zone: testZone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, s := range resp.GetRecords() {
+		got[s.GetType()+" "+s.GetName()] = s.GetValues()
+	}
+	if v := got["CNAME www.example.com"]; len(v) != 1 || v[0] != "web.example.com" {
+		t.Errorf("relative CNAME misread: got %q, want [\"web.example.com\"]", v)
+	}
+	if v := got["CNAME apexalias.example.com"]; len(v) != 1 || v[0] != "example.com" {
+		t.Errorf("apex CNAME @ misread: got %q, want [\"example.com\"]", v)
+	}
+	if v := got["MX example.com"]; len(v) != 1 || v[0] != "10 mail.example.com" {
+		t.Errorf("relative MX misread: got %q, want [\"10 mail.example.com\"]", v)
+	}
+	del := &adiv1.Change{Change: &adiv1.Change_Delete{Delete: &adiv1.RecordSet{
+		Name: "apexalias.example.com", Type: "CNAME", Ttl: 3600, Values: got["CNAME apexalias.example.com"],
+	}}}
+	if _, err := d.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account("fixture"), Zone: testZone, Changes: []*adiv1.Change{del}}); err != nil {
+		t.Errorf("deleting CNAME @ using listed value failed: %v", err)
+	}
 }

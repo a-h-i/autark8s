@@ -6,30 +6,34 @@ package hetzner
 
 import (
 	"fmt"
-	"net/netip"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
-func valueOf(kind, raw string) (string, bool) {
+func valueOf(zone, kind, raw string) (string, bool) {
 	switch kind {
 	case "TXT":
 		v, ok := unquote(raw)
 		return v, ok && utf8.ValidString(v)
-	case "A", "AAAA":
-		addr, err := netip.ParseAddr(raw)
-		if err != nil {
+	case "CNAME", "NS", "PTR", "MX", "SRV":
+		fields := strings.Fields(raw)
+		if len(fields) == 0 {
 			return "", false
 		}
-		return addr.String(), true
-	case "CNAME", "NS", "PTR", "MX", "SRV":
-		if raw == "." || strings.HasSuffix(raw, " .") {
-			return raw, true
+		last := len(fields) - 1
+		switch {
+		case fields[last] == "@":
+			fields[last] = zone
+		case !strings.HasSuffix(fields[last], "."):
+			fields[last] += "." + zone
 		}
-		return strings.ToLower(strings.TrimSuffix(raw, ".")), true
+		raw = strings.Join(fields, " ")
 	}
-	return raw, true
+	v, err := sdk.CanonicalValue(kind, raw)
+	return v, err == nil
 }
 
 func wire(kind, value string) string {

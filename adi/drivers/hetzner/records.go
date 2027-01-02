@@ -23,7 +23,7 @@ type zone struct {
 	Name, Mode, Status string
 	TTL                uint32
 	Labels             map[string]string
-	Protection         struct{ Delete, Change bool }
+	Protection         struct{ Delete bool }
 }
 
 type record struct {
@@ -48,7 +48,7 @@ type holding struct {
 	protected bool
 }
 
-func (a api) zone(ctx context.Context, name string) (zone, error) {
+func (a api) lookup(ctx context.Context, name string) (zone, error) {
 	var result struct{ Zone zone }
 	if !strings.Contains(name, ".") || strings.Contains(name, "/") {
 		return zone{}, sdk.Errorf(sdk.NotFound, "no Hetzner zone named %s", name)
@@ -63,7 +63,18 @@ func (a api) zone(ctx context.Context, name string) (zone, error) {
 	if z.Mode != "primary" {
 		return zone{}, sdk.Errorf(sdk.Unsupported, "%s needs a primary zone at Hetzner", name)
 	}
-	if z.Status != "ok" && z.Status != "updating" {
+	if z.Status != "ok" && z.Status != "updating" && z.Status != "error" {
+		return zone{}, sdk.Errorf(sdk.Unavailable, "unknown status for %s", name)
+	}
+	return z, nil
+}
+
+func (a api) zone(ctx context.Context, name string) (zone, error) {
+	z, err := a.lookup(ctx, name)
+	if err != nil {
+		return zone{}, err
+	}
+	if z.Status == "error" {
 		return zone{}, sdk.Errorf(sdk.Unavailable, "check publication of %s at Hetzner", name)
 	}
 	return z, nil
@@ -85,13 +96,10 @@ func (r rrset) read(z zone) (holding, error) {
 	}
 	h := holding{set: set, protected: *r.Protection.Change, records: map[string]record{}}
 	for _, rr := range r.Records {
-		value, ok := valueOf(r.Type, rr.Value)
-		if !ok || rr.Value == "" {
+		value, ok := valueOf(z.Name, r.Type, rr.Value)
+		if _, exists := h.records[value]; !ok || rr.Value == "" || exists {
 			set.Values = nil
 			return h, nil
-		}
-		if _, exists := h.records[value]; exists {
-			return holding{}, sdk.Errorf(sdk.Unavailable, "duplicate value in %s %s", r.Type, name)
 		}
 		h.records[value] = rr
 		set.Values = append(set.Values, value)
@@ -188,10 +196,40 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 	}
 	for _, m := range plan {
 		if err := p.api.change(ctx, m); err != nil {
+			if created, ok := m.body.(rrset); ok && sdk.AsError(err).Code == sdk.Conflict {
+				if err = p.api.checkCreate(ctx, z, created, err); err == nil {
+					continue
+				}
+			}
 			if sdk.AsError(err).Code == sdk.NotFound {
 				return sdk.Errorf(sdk.Unavailable, "Hetzner resource disappeared during change to %s", name)
 			}
 			return err
+		}
+	}
+	return nil
+}
+
+func (a api) checkCreate(ctx context.Context, z zone, want rrset, conflict error) error {
+	var result struct{ RRSet rrset }
+	path := z.path() + "/" + url.PathEscape(want.Name) + "/" + want.Type
+	if err := a.call(ctx, "GET", path, nil, &result); err != nil {
+		if sdk.AsError(err).Code == sdk.NotFound {
+			return conflict
+		}
+		return err
+	}
+	got, err := result.RRSet.read(z)
+	if err != nil {
+		return err
+	}
+	if result.RRSet.Name != want.Name || result.RRSet.Type != want.Type || got.set.Ttl != *want.TTL || len(got.set.Values) != len(want.Records) {
+		return conflict
+	}
+	for _, rr := range want.Records {
+		value, ok := valueOf(z.Name, want.Type, rr.Value)
+		if _, exists := got.records[value]; !ok || !exists {
+			return conflict
 		}
 	}
 	return nil
@@ -203,13 +241,13 @@ func (h holding) plan(z zone, c *adiv1.Change) ([]mutation, error) {
 		return nil, err
 	}
 	t := sdk.Target(c)
-	if h.protected || z.Protection.Change {
+	if h.protected {
 		return nil, sdk.Errorf(sdk.Conflict, "lift change protection at Hetzner for %s %s", t.Type, t.Name)
 	}
 	switch t.Type {
 	case "A", "AAAA", "CAA", "CNAME", "MX", "NS", "PTR", "SRV", "TXT":
 	default:
-		return nil, sdk.Errorf(sdk.Unsupported, "cannot write %s at Hetzner", t.Type)
+		return nil, sdk.Errorf(sdk.Unsupported, "the driver cannot write %s", t.Type)
 	}
 	name := strings.TrimSuffix(t.Name, "."+z.Name)
 	if t.Name == z.Name {
