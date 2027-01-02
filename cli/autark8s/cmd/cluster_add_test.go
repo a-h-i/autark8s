@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -55,14 +56,14 @@ func TestClusterAddListsTheClusterAndWaitsForApply(t *testing.T) {
 		"",
 		"ci: 1 change",
 		"",
-		" 1. New cluster: topology/clusters/ci.yaml",
-		"      a control plane node on host-1",
-		"      the API of ci is at k8s.ci.infra.example.com",
-		"      talos/ci/: its keys, its Talos secrets and its patch folders",
-		"      tofu/clusters/ci/: its OpenTofu root and the state's passphrase",
-		"      kubernetes/ci/: its layers and its Flux entry, at the platform's v0.0.1",
-		"      autark8s.yaml and .sops.yaml: its age key",
-		"      autark8s.yaml: its state's bucket, as the default of the next clusters",
+		" 1. Cluster ci",
+		"      create topology/clusters/ci.yaml (API k8s.ci.infra.example.com, control plane host-1)",
+		"      create talos/ci/ and tofu/clusters/ci/",
+		"      create kubernetes/ci/ (platform v0.0.1)",
+		"      update autark8s.yaml and .sops.yaml",
+		"      add clusters.ci.age_key",
+		"      add state.default",
+		"      set state.default.s3.bucket to state",
 		"",
 		"dry run: nothing changed; pass --apply to make the change",
 		"",
@@ -265,7 +266,7 @@ func TestClusterAddLeavesTheFilesThatFollowToTheSyncItNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, out, "    autark8s cluster sync ci --files-only\n")
+	contains(t, out, "`autark8s cluster sync ci --files-only`\n")
 	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(err.Error(), "run `autark8s cluster sync ci`\n  would create kubernetes/ci/cluster-vars.yaml") {
 		t.Errorf("before the sync: %v", err)
 	}
@@ -277,19 +278,35 @@ func TestClusterAddLeavesTheFilesThatFollowToTheSyncItNames(t *testing.T) {
 	}
 }
 
-func TestClusterAddPrintsTheDeployKeysPublicHalfAndNoPrivateKey(t *testing.T) {
+func TestClusterAddSaysWhatItWroteAndWhatComesNextWithoutAPrivateKey(t *testing.T) {
 	root := clusterProject(t)
 	out, err := runVerified(t, fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "\n    ssh-ed25519 ") {
-		t.Errorf("no deploy key's public half:\n%s", out)
-	}
-	for _, private := range []string{"PRIVATE KEY", "AGE-SECRET-KEY"} {
-		if strings.Contains(out, private) {
-			t.Errorf("the output holds a %s", private)
-		}
+	_, after, _ := strings.Cut(out, "set state.default.s3.bucket to state\n\n")
+	after = regexp.MustCompile(`ssh-ed25519 [A-Za-z0-9+/=]+ flux-ci`).ReplaceAllString(after, "PUBLIC-KEY")
+	want := strings.Join([]string{
+		"created topology/clusters/ci.yaml",
+		"created talos/ci/",
+		"created tofu/clusters/ci/",
+		"created kubernetes/ci/",
+		"changed autark8s.yaml",
+		"changed .sops.yaml",
+		"next:",
+		" 1. fill in the state bucket's credentials, as an admin: `sops edit tofu/clusters/ci/backend.sops.yaml`",
+		" 2. add this public key to the project's Git repository as a read-only deploy key named flux-ci",
+		"    PUBLIC-KEY",
+		" 3. have autark8s make the DNS records, or make the API's yourself: `autark8s dns provider add <provider> --driver <driver> --set-infra`",
+		" 4. add its workers in topology/clusters/ci.yaml",
+		" 5. make the files that follow: `autark8s cluster sync ci --files-only`",
+		" 6. check the project: `mise run check`",
+		" 7. commit and push",
+		" 8. once its hosts are installed: configure them, which makes the cluster's bridge: `autark8s host configure host-1`",
+		"",
+	}, "\n")
+	if after != want {
+		t.Errorf("printed:\n%s\nwant:\n%s", after, want)
 	}
 }
 
@@ -424,7 +441,7 @@ func TestClusterAddAsksForTheSameValuesInATerminal(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	raw, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", "ci", "versions.tf"))
-	if err != nil || !strings.Contains(string(raw), `"state"`) || !strings.Contains(out.String(), "autark8s.yaml: its state's bucket, as the default") {
+	if err != nil || !strings.Contains(string(raw), `"state"`) || !strings.Contains(out.String(), "set state.default.s3.bucket to state\n") {
 		t.Errorf("versions.tf %s, %v; output:\n%s", raw, err, out.String())
 	}
 }

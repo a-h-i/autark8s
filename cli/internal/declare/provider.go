@@ -40,7 +40,7 @@ func (p Provider) Part(settings *model.Settings, staged *model.Files, saved func
 		changes:  p.changes(staged.Changes(), settings.Dirty()),
 		messages: p.messages(statedDNS),
 	}
-	return s.part(project.File, staged.Dirty() || settings.Dirty(), providerFiles{staged, settings}, saved), nil
+	return s.part(project.File, staged.Dirty() || settings.Dirty(), texts{providerFiles{staged, settings}}, saved), nil
 }
 
 type providerFiles struct {

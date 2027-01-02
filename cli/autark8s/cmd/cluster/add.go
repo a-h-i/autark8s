@@ -6,7 +6,6 @@ package cluster
 
 import (
 	"errors"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -14,9 +13,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/declare"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
@@ -117,11 +116,8 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 				return err
 			}
 			var added model.ClusterAdded
-			plan, err := syncplan.New(declare.Cluster(env, c, planned, func(saved model.ClusterAdded) {
-				added = saved
-				report.Created(cmd.OutOrStdout(), root, added.Created...)
-				report.Changed(cmd.OutOrStdout(), root, filepath.Join(root, project.File), filepath.Join(root, project.SOPSFile))
-			}))
+			cluster := declare.Cluster{Root: root, Spec: c, DNSProvider: dns.Infra.Provider}
+			plan, err := syncplan.New(cluster.Part(env, planned, func(saved model.ClusterAdded) { added = saved }))
 			if err != nil {
 				return err
 			}
@@ -131,9 +127,9 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 				Plan: plan, Subject: name, Question: "add " + name + "?", Unchanged: "nothing changed",
 				Closing: func(ended syncplan.Results) []output.Part {
 					if ended.Err() != nil {
-						return nil
+						return filechange.Results(root, added.Saved)
 					}
-					return planrun.Messages(declare.NextForCluster(root, c, dns.Infra.Provider, added)...)
+					return append(filechange.Results(root, added.Saved, cluster.Folders()...), cluster.Next(added))
 				},
 			}.Do(cmd)
 		},

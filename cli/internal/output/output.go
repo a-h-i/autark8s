@@ -115,6 +115,8 @@ type Next []Instruction
 // Instruction is an action, the command that does it, or both, optionally conditional.
 type Instruction struct {
 	Command, Action, Condition string
+	// Copy is a value to copy. People send their output to others, so it is public, never a secret.
+	Copy string
 }
 
 func (p Plan) Accept(v Visitor)     { v.Plan(p) }

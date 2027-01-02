@@ -25,8 +25,7 @@ type NewCluster struct {
 
 // ClusterAdded is what saving a new cluster wrote.
 type ClusterAdded struct {
-	// Created lists every file of the cluster written, in order.
-	Created []string
+	Saved
 	// DeployKey is the public half of Flux's deploy key, for the Git host.
 	DeployKey string
 	// Skeletons lists the secrets files written with empty values, for a person to fill in.
@@ -142,6 +141,16 @@ func (n *NewCluster) put(files []project.FileText) {
 	}
 }
 
+// Changes are the paths of what a Save would do, but for the secrets, which it makes in the cluster's folders under talos/ and tofu/.
+func (n *NewCluster) Changes() Saved { return n.withKeys(n.cluster.files.Changes()) }
+
+// withKeys adds the two files that the cluster's age key changes, in the order they are written.
+func (n *NewCluster) withKeys(s Saved) Saved {
+	root := n.cluster.project.root
+	s.Changed = append(s.Changed, filepath.Join(root, project.File), filepath.Join(root, project.SOPSFile))
+	return s
+}
+
 // Check is what Save refuses, without writing: a file that appeared, or changed since the cluster was planned from it.
 func (n *NewCluster) Check() error {
 	settings, err := n.cluster.project.Settings()
@@ -214,5 +223,5 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env) (added ClusterAdded
 	if _, err := project.RenderSOPS(root, keys); err != nil {
 		return added, err
 	}
-	return ClusterAdded{Created: saved.Created, DeployKey: made.DeployKey, Skeletons: made.Skeletons}, nil
+	return ClusterAdded{Saved: n.withKeys(saved), DeployKey: made.DeployKey, Skeletons: made.Skeletons}, nil
 }

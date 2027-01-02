@@ -6,75 +6,92 @@ package declare
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Cluster states the new cluster c, and makes the keys and secrets that no sync can work out again. saved gets what was written, once all
-// of it is.
-func Cluster(env tool.Env, c project.NewCluster, planned *model.NewCluster, saved func(model.ClusterAdded)) syncplan.Part {
-	name := c.Topology.Name
-	step := syncplan.Step{
-		Title: "New cluster: " + shown(topology.ClusterFile("", name)),
-		Lines: []string{
-			"a control plane node on " + c.Topology.Hosts[0],
-			fmt.Sprintf("the API of %s is at %s", name, c.Topology.APIHostname),
-			shown(topology.TalosDir("", name)) + "/: its keys, its Talos secrets and its patch folders",
-			shown(topology.TofuDir("", name)) + "/: its OpenTofu root and the state's passphrase",
-			fmt.Sprintf("%s/: its layers and its Flux entry, at the platform's %s", shown(topology.KubernetesDir("", name)), c.Kubernetes.Tag),
-			fmt.Sprintf("%s and %s: its age key", project.File, project.SOPSFile),
-		},
-		Preview: func(context.Context) error { return planned.Check() },
-		Run: func(ctx context.Context) error {
-			added, err := planned.Save(ctx, env)
-			if err != nil {
-				return err
-			}
-			saved(added)
-			return nil
-		},
+// Cluster is a new cluster of the project at Root.
+type Cluster struct {
+	Root string
+	Spec project.NewCluster
+	// DNSProvider is dns.infra.provider, empty where the project states none.
+	DNSProvider string
+}
+
+// Part states the cluster that planned holds, and makes the keys and secrets that no sync can work out again. saved gets what was
+// written.
+func (c Cluster) Part(env tool.Env, planned *model.NewCluster, saved func(model.ClusterAdded)) syncplan.Part {
+	s := stated{title: "Cluster " + c.Spec.Topology.Name, changes: c.changes(planned)}
+	if c.Spec.Kubernetes.Signer() == nil {
+		s.messages = []syncplan.Message{{Warning: true, Stderr: true, Text: c.Spec.Kubernetes.Artifact + " is not oci://ghcr.io/<owner>/<repo>/kubernetes: neither Flux nor the autark8s tools verify its signature"}}
 	}
+	files := &clusterFiles{NewCluster: planned, env: env}
+	return s.part(c.Spec.Topology.Name, true, files, func(model.Saved) { saved(files.added) })
+}
+
+// clusterFiles are the files of a new cluster, whose secrets are made with the tools of env as they are saved.
+type clusterFiles struct {
+	*model.NewCluster
+	env   tool.Env
+	added model.ClusterAdded
+}
+
+func (f *clusterFiles) Save(ctx context.Context) (model.Saved, error) {
+	var err error
+	f.added, err = f.NewCluster.Save(ctx, f.env)
+	return f.added.Saved, err
+}
+
+func (c Cluster) changes(planned *model.NewCluster) []output.Change {
+	spec := c.Spec.Topology
+	changes := filechange.Of(c.Root, planned.Changes(), c.Folders()...).
+		With(filepath.ToSlash(topology.ClusterFile("", spec.Name)),
+			output.Field{Name: "API", Is: output.Known(spec.APIHostname)}, output.Field{Name: "control plane", Is: output.Known(spec.Hosts[0])}).
+		With(filepath.ToSlash(topology.KubernetesDir("", spec.Name))+"/", output.Field{Name: "platform", Is: output.Known(c.Spec.Kubernetes.Tag)})
+	changes = append(changes, output.Change{Action: output.Add, Kind: output.Setting, Name: "clusters." + spec.Name + ".age_key"})
 	if planned.StateDefault() {
-		step.Lines = append(step.Lines, project.File+": its state's bucket, as the default of the next clusters")
+		changes = append(changes, output.Change{Action: output.Add, Kind: output.Setting, Name: "state.default", Fields: []output.Field{{Name: "s3.bucket", Is: output.Known(c.Spec.Tofu.State.S3.Bucket)}}})
 	}
-	if c.Kubernetes.Signer() == nil {
-		step.Messages = []syncplan.Message{{Warning: true, Stderr: true, Text: "warning: " + c.Kubernetes.Artifact + " is not oci://ghcr.io/<owner>/<repo>/kubernetes: neither Flux nor the autark8s tools verify its signature"}}
-	}
-	return syncplan.Part{Name: name, Steps: []syncplan.Step{step}}
+	return changes
 }
 
-// NextForCluster says what a person does once the cluster is stated, in order; dnsProvider is dns.infra.provider.
-func NextForCluster(root string, c project.NewCluster, dnsProvider string, added model.ClusterAdded) []syncplan.Message {
-	name := c.Topology.Name
-	lines := []string{"  fill in the credentials, as an admin:"}
+// Folders are the cluster's own folders, from the project's root.
+func (c Cluster) Folders() []string {
+	name := c.Spec.Topology.Name
+	return []string{
+		filepath.ToSlash(topology.TalosDir("", name)),
+		filepath.ToSlash(topology.TofuDir("", name)),
+		filepath.ToSlash(topology.KubernetesDir("", name)),
+	}
+}
+
+// Next is what a person does once the cluster is stated, added being what was written.
+func (c Cluster) Next(added model.ClusterAdded) output.Next {
+	name := c.Spec.Topology.Name
+	var next output.Next
 	for _, path := range added.Skeletons {
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			rel = path
-		}
-		lines = append(lines, "    sops edit "+filepath.ToSlash(rel))
+		next = append(next, output.Instruction{Action: "fill in the state bucket's credentials, as an admin", Command: "sops edit " + project.FromRoot(c.Root, path)})
 	}
-	lines = append(lines, "  add this public key to the project's Git repository as a read-only deploy key named flux-"+name+":", "    "+added.DeployKey)
-	if dnsProvider == "" {
-		lines = append(lines, "  configure DNS: autark8s dns provider add <provider> --driver <driver> --set-infra (or make the API record that `autark8s cluster sync "+name+"` prints yourself)")
+	next = append(next, output.Instruction{Action: "add this public key to the project's Git repository as a read-only deploy key named flux-" + name, Copy: added.DeployKey})
+	if c.DNSProvider == "" {
+		next = append(next, output.Instruction{Action: "have autark8s make the DNS records, or make the API's yourself", Command: "autark8s dns provider add <provider> --driver <driver> --set-infra"})
 	} else {
-		lines = append(lines,
-			fmt.Sprintf("  give %s DNS for its API, Grafana, and Radar: autark8s cluster dns writer add %s %s", name, name, dnsProvider),
-			"  add an app zone (and set up its writer at the same time): autark8s cluster dns add "+name+" <zone>")
+		next = append(next,
+			output.Instruction{Action: "let " + name + " write DNS for its API, Grafana and Radar", Command: "autark8s cluster dns writer add " + name + " " + c.DNSProvider},
+			output.Instruction{Condition: "for an app zone", Command: "autark8s cluster dns add " + name + " <zone>"})
 	}
-	lines = append(lines,
-		"  add its workers in "+shown(topology.ClusterFile("", name))+", then make the files that follow, check, and commit and push:",
-		"    autark8s cluster sync "+name+" --files-only",
-		"    mise run check",
-		"  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure "+strings.Join(c.Topology.Hosts, " "))
-	return []syncplan.Message{{Text: "next:", Lines: lines}}
+	return append(next,
+		output.Instruction{Action: "add its workers in " + filepath.ToSlash(topology.ClusterFile("", name))},
+		output.Instruction{Action: "make the files that follow", Command: "autark8s cluster sync " + name + " --files-only"},
+		output.Instruction{Action: "check the project", Command: "mise run check"},
+		output.Instruction{Action: "commit and push"},
+		output.Instruction{Condition: "once its hosts are installed", Action: "configure them, which makes the cluster's bridge", Command: "autark8s host configure " + strings.Join(c.Spec.Topology.Hosts, " ")})
 }
-
-func shown(path string) string { return filepath.ToSlash(path) }

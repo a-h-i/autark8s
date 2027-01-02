@@ -166,7 +166,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 			t.Errorf("%v: output %q names no file", args, out)
 		}
 		pathsUnderRoot(t, root, out)
-		if args[0] == "cluster" && args[1] == "add" && !strings.Contains(out, "\n    sops edit tofu/clusters/ci/backend.sops.yaml\n") {
+		if args[0] == "cluster" && args[1] == "add" && !strings.Contains(out, "`sops edit tofu/clusters/ci/backend.sops.yaml`\n") {
 			t.Errorf("%v: output %q does not name the skeleton from the project's root", args, out)
 		}
 		if args[1] == "component" && !strings.Contains(out, "`autark8s secret new kubernetes/ci/apps/zot/zot-sync-credentials.sops.yaml ") {

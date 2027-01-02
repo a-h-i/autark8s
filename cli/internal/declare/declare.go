@@ -29,8 +29,19 @@ type stated struct {
 // files are changed in memory, and Save writes all that Check lets through.
 type files interface {
 	Check() error
-	Save() (model.Saved, error)
+	Save(context.Context) (model.Saved, error)
 }
+
+// texts are files whose whole text is there before the save, which then runs no tool.
+type texts struct {
+	held interface {
+		Check() error
+		Save() (model.Saved, error)
+	}
+}
+
+func (t texts) Check() error                              { return t.held.Check() }
+func (t texts) Save(context.Context) (model.Saved, error) { return t.held.Save() }
 
 // step saves the change that the files hold. saved gets what was written.
 func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
@@ -44,8 +55,8 @@ func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
 			}
 			return f.Check()
 		},
-		Run: func(context.Context) error {
-			written, err := f.Save()
+		Run: func(ctx context.Context) error {
+			written, err := f.Save(ctx)
 			saved(written)
 			return err
 		},
@@ -74,12 +85,12 @@ func (s stated) part(name string, changed bool, f files, saved func(model.Saved)
 
 // clusterTopology is the part, named after the cluster, that saves the change the cluster holds of its topology file.
 func clusterTopology(c *model.Cluster, s stated, saved func(model.Saved)) syncplan.Part {
-	return s.part(c.Name(), c.Files().Dirty(), c, saved)
+	return s.part(c.Name(), c.Files().Dirty(), texts{c}, saved)
 }
 
 // projectFile is the part, named after autark8s.yaml, that saves the change the settings hold of it.
 func projectFile(settings *model.Settings, s stated, saved func(model.Saved)) syncplan.Part {
-	return s.part(project.File, settings.Dirty(), settingsFile{settings}, saved)
+	return s.part(project.File, settings.Dirty(), texts{settingsFile{settings}}, saved)
 }
 
 // settingsFile is the settings as files.

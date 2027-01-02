@@ -62,7 +62,7 @@ func TestScenarioClusterAddFromAScriptFillsTheAPIName(t *testing.T) {
 	if got := apiName(t, root); got != defaultAPIName {
 		t.Errorf("api_hostname is %q", got)
 	}
-	if line := "the API of ci is at " + defaultAPIName + "\n"; !strings.Contains(out, line) {
+	if line := "(API " + defaultAPIName + ", "; !strings.Contains(out, line) {
 		t.Errorf("the output lacks %q:\n%s", line, out)
 	}
 }
@@ -77,14 +77,14 @@ func TestScenarioClusterAddNamesTheDNSCommandsOfTheProvider(t *testing.T) {
 	}
 	_, next, _ := strings.Cut(out, "next:\n")
 	for _, line := range []string{
-		"  give ci DNS for its API, Grafana, and Radar: autark8s cluster dns writer add ci main\n",
-		"  add an app zone (and set up its writer at the same time): autark8s cluster dns add ci <zone>\n",
+		"let ci write DNS for its API, Grafana and Radar: `autark8s cluster dns writer add ci main`\n",
+		"for an app zone: `autark8s cluster dns add ci <zone>`\n",
 	} {
 		if !strings.Contains(next, line) {
 			t.Errorf("the next steps lack %q:\n%s", line, out)
 		}
 	}
-	if strings.Contains(next, "configure DNS") {
+	if strings.Contains(next, "dns provider add") {
 		t.Errorf("a project with a provider is told to add one:\n%s", out)
 	}
 }
@@ -96,7 +96,7 @@ func TestScenarioClusterAddSaysHowToGetDNSWithoutAProvider(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	_, next, _ := strings.Cut(out, "next:\n")
-	want := "  configure DNS: autark8s dns provider add <provider> --driver <driver> --set-infra (or make the API record that `autark8s cluster sync ci` prints yourself)\n"
+	want := "have autark8s make the DNS records, or make the API's yourself: `autark8s dns provider add <provider> --driver <driver> --set-infra`\n"
 	if !strings.Contains(next, want) {
 		t.Errorf("the next steps lack %q:\n%s", want, out)
 	}

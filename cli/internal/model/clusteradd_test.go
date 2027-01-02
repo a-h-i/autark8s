@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -181,6 +182,22 @@ func sopsRecipientsOf(t *testing.T, path string) []string {
 		all = append(all, a.Recipient)
 	}
 	return all
+}
+
+func TestANewClusterSavesWhatItsChangesSayAndItsSecrets(t *testing.T) {
+	root := addable(t)
+	planned, err := Open(root).AddCluster(newCluster("ci", bucketA), noVerifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := planned.Changes()
+	for _, secret := range []string{"talos/ci/bootstrap.sops.yaml", "talos/ci/secrets.sops.yaml", "tofu/clusters/ci/state.sops.yaml", "tofu/clusters/ci/backend.sops.yaml", "talos/ci/kubernetes-ca.crt"} {
+		want.Created = append(want.Created, filepath.Join(root, secret))
+	}
+	added, err := planned.Save(context.Background(), tooltest.Env(t, root))
+	if err != nil || !reflect.DeepEqual(added.Saved, want) {
+		t.Errorf("%v, saved %+v, want %+v", err, added.Saved, want)
+	}
 }
 
 func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T) {

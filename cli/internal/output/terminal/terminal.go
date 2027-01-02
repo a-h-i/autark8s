@@ -74,6 +74,7 @@ func (v *View) Result(r output.Result) {
 func (v *View) Next(next output.Next) {
 	if len(next) == 1 {
 		fmt.Fprintf(&v.out, "next: %s\n", instruction(next[0]))
+		v.toCopy(next[0])
 		return
 	}
 	for i, step := range next {
@@ -81,6 +82,14 @@ func (v *View) Next(next output.Next) {
 			fmt.Fprintln(&v.out, "next:")
 		}
 		fmt.Fprintf(&v.out, "%2d. %s\n", i+1, instruction(step))
+		v.toCopy(step)
+	}
+}
+
+// toCopy gives the value a line of its own, so that nothing else is copied with it.
+func (v *View) toCopy(step output.Instruction) {
+	if step.Copy != "" {
+		fmt.Fprintf(&v.out, "    %s\n", printable.Text(step.Copy))
 	}
 }
 
