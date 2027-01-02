@@ -20,7 +20,7 @@ SOPS_PLAINTEXT_LEAVES='
   (.sops.encrypted_suffix // "") as $es |
   (.sops.unencrypted_regex // "") as $ur |
   (.sops.unencrypted_suffix // "") as $us |
-  .. | select(tag != "!!map" and tag != "!!seq" and tag != "!!null") | select(path[0] != "sops") |
+  .. | select(tag != "!!map" and tag != "!!seq") | select(tag != "!!null" or (to_string | test("^(~|null|Null|NULL)?$") | not)) | select(path[0] != "sops") |
   ([path[] | select(tag == "!!str")]) as $keys |
   select(
     ($er != "" and ([$keys[] | select(test($er))] | length > 0)) or
