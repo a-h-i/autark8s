@@ -204,7 +204,7 @@ var Answers = func(ctx context.Context, env tool.Env, address string) (bool, err
 	defer cancel()
 	args := openssh.Options("-o", "BatchMode=yes", "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=5", "-n", "root@"+address, "true")
 	_, err := openssh.Output(env.OutputCommand(limited, "ssh", args...))
-	return err == nil && ctx.Err() == nil, ctx.Err()
+	return err == nil, ctx.Err()
 }
 
 // accepts says whether a machine is at address: one that refuses the connection is.
