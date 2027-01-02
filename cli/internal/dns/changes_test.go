@@ -142,8 +142,8 @@ func TestChangesAreThoseOfThePlan(t *testing.T) {
 			}
 			w.fake.Put(t, zone, &adiv1.RecordSet{Name: "old." + zone, Type: "A", Ttl: 300, Values: []string{"198.51.100.7"}})
 		}, []dns.Change{
-			{Kind: dns.DeleteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: "old." + zone, Type: "A"}, Held: []string{"198.51.100.7"}},
 			{Kind: dns.DeleteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: "gone." + zone, Type: "A"}},
+			{Kind: dns.DeleteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: "old." + zone, Type: "A"}, Held: []string{"198.51.100.7"}},
 		}},
 		"a record no longer wanted that is an alias": {true, func(t *testing.T, w *world) { w.putMarked(t, zone, "old."+zone) }, []dns.Change{
 			{Kind: dns.DeleteRecord, Zone: zone, Provider: "main", Record: dns.Record{Name: "old." + zone, Type: "A"}, HeldWithoutValues: true},

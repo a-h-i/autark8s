@@ -74,8 +74,7 @@ Given a sync that changes VMs and deletes a record the cluster no longer wants. 
 Given a record with the cluster's marker that someone turned into an alias at the provider, and that the cluster no longer wants. When I run sync, then the list says that the marker goes and the record stays. After my yes only the marker is gone, and the next sync has nothing to change.
 
 ```text
- 1. DNS
-      delete the marker of old.ci.infra.example.com A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it
+ 1. DNS: delete the marker of old.ci.infra.example.com A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it
 ```
 
 **Held by:** a command test.
@@ -103,6 +102,8 @@ Given a record with the cluster's marker that someone turned into an alias at th
   - The step `cutoff` of the `upgrade` stage: its trace says that the machines were not started, and its end has both changes and both commands.
 - **What is said of the push after a failed apply:** `TestSyncWritesTheFilesWhenTheApplyFails`. The files are written, and the line says to commit them and to push once the machines are made.
 - **The list, and the line under it:** the transcripts of `TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream`, the tests of `cluster_sync_list_test.go`, `TestATraceTellsWhatASyncReadPlannedAndRan`, and the `upgrade` stage with its own test, `e2e-upgrade`. `after` names only what holds.
+- **Each delete has its own number.** `TestEveryDNSDeleteHasALineWithoutVerbose` and `TestARecordThatBecameAnAliasStaysWhenOnlyItsMarkerIsDeleted` hold the whole line in the list. `TestDNSNamesEachZoneRecordAndDelete` holds the titles of the deletes apart from the lines of the writes. `TestChangesAreThoseOfThePlan` holds the order of the actions, even when the first marker has lost its record.
+- **The DNS step comes from the actions.** `TestTheStepsASyncTakes`, `TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld` and `TestAnUpgradeComesFirstAndTheDNSBeforeTheFilesWhereverTheirPartsStand` give the sync a zone to make and hold the same order and dependencies.
 
 ## Live proof
 

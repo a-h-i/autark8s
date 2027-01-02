@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
@@ -25,6 +26,13 @@ func worker(name, version string) Running { return Running{Name: name, Kubelet: 
 // everyChange is a sync with every change to make, of a cluster on the version with a file on v1.37.4.
 func everyChange(version string) Facts {
 	return Facts{Cluster: "ci", File: "v1.37.4", DNS: true, Files: true, VMs: true, Nodes: []Running{controlPlane("cp", version), worker("w", version)}}
+}
+
+func changesFor(f Facts) Changes {
+	if f.DNS {
+		return Changes{DNS: []dns.Action{{Change: dns.Change{Kind: dns.MakeZone, Zone: "ci"}}}}
+	}
+	return Changes{}
 }
 
 // ids are the steps of a plan in their order, none of which is started.
@@ -61,7 +69,7 @@ func TestTheStepsASyncTakes(t *testing.T) {
 			if err := f.Refusal(); err != nil {
 				t.Error(err)
 			}
-			plan, err := syncplan.New(Sync(f, Changes{}))
+			plan, err := syncplan.New(Sync(f, changesFor(f)))
 			if got := ids(t, plan); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
 			}
@@ -75,16 +83,16 @@ func TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld(t *testing.T)
 		leave func(f *Facts)
 		want  []string
 	}{
-		"every step":         {func(*Facts) {}, []string{upgrade, " 2. DNS", " 3. Files: ", " 4. Machines    after 1, 2"}},
-		"no upgrade":         {func(f *Facts) { f.NoQuorum = true }, []string{" 1. DNS", " 2. Files: ", " 3. Machines    after 1"}},
+		"every step":         {func(*Facts) {}, []string{upgrade, " 2. DNS: zone ci made", " 3. Files: ", " 4. Machines    after 1, 2"}},
+		"no upgrade":         {func(f *Facts) { f.NoQuorum = true }, []string{" 1. DNS: zone ci made", " 2. Files: ", " 3. Machines    after 1"}},
 		"no DNS":             {func(f *Facts) { f.DNS = false }, []string{upgrade, " 2. Files: ", " 3. Machines    after 1"}},
-		"no files":           {func(f *Facts) { f.Files = false }, []string{upgrade, " 2. DNS", " 3. Machines    after 1, 2"}},
+		"no files":           {func(f *Facts) { f.Files = false }, []string{upgrade, " 2. DNS: zone ci made", " 3. Machines    after 1, 2"}},
 		"files and machines": {func(f *Facts) { f.DNS, f.NoQuorum = false, true }, []string{" 1. Files: ", " 2. Machines"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := everyChange("v1.36.8")
 			c.leave(&f)
-			plan, err := syncplan.New(Sync(f, Changes{}))
+			plan, err := syncplan.New(Sync(f, changesFor(f)))
 			if got := plan.List()[:plan.Len()]; err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
 			}
@@ -103,7 +111,7 @@ func TestAnUpgradeComesFirstAndTheDNSBeforeTheFilesWhereverTheirPartsStand(t *te
 		t.Run(name, func(t *testing.T) {
 			f := everyChange("v1.36.8")
 			f.DNS = c.dns
-			whole := Sync(f, Changes{})
+			whole := Sync(f, changesFor(f))
 			// The machines stay last: no edge orders them and the files.
 			slices.Reverse(whole.Parts[:3])
 			var ran []string
@@ -167,5 +175,17 @@ func TestAnUpgradeMakesNewFactsAndLeavesTheOldOnes(t *testing.T) {
 	}
 	if before.Nodes[0] != controlPlane("cp", "v1.36.8") {
 		t.Errorf("before is now %v", before.Nodes)
+	}
+}
+
+func TestADeleteHasOnePathSegmentEvenWithAProviderNameThatSpansLines(t *testing.T) {
+	action := dns.Action{ID: "old/name\nstep vms: done\x1b", Change: dns.Change{Kind: dns.DeleteRecord, Record: dns.Record{Name: "old/name\nstep vms: done\x1b", Type: "A"}}}
+	plan, err := syncplan.New(Sync(Facts{DNS: true}, Changes{DNS: []dns.Action{action}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ids(t, plan)
+	if len(got) != 1 || got[0] != "dns-deletes/old%2Fname%0Astep%20vms:%20done%1B" {
+		t.Errorf("delete IDs: %q", got)
 	}
 }

@@ -23,13 +23,11 @@ type Action struct {
 	Needs []string
 	// line says what the action would do.
 	line string
-	// gone is whether the action deletes a marker whose record is gone.
-	gone bool
 	// apply makes the change and returns what it did, a line for each part.
 	apply func(context.Context) ([]string, error)
 }
 
-// Actions are the plan's changes one by one, in the order Apply makes them. One can need a later one, where a zone above the
+// Actions are the plan's changes one by one, in the order Print shows them. One can need a later one, where a zone above the
 // cluster's own is delegated after it.
 func (p Plan) Actions() []Action {
 	actions := slices.Clone(p.actions)

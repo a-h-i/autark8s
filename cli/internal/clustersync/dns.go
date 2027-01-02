@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -16,33 +17,49 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
-// dnsChanges makes the plan's changes at the providers, once ready lets it.
-func dnsChanges(f Facts, plan dns.Plan, ready func() error, out io.Writer) syncplan.Part {
-	part := syncplan.Part{Name: DNSStep}
-	if !f.DNS {
-		return part
+// dnsChanges separates the guarded writes from the independent deletes.
+func dnsChanges(actions []dns.Action, ready func() error, out io.Writer) (syncplan.Part, syncplan.Part) {
+	writes := syncplan.Part{Name: DNSStep}
+	deletes := syncplan.Part{Name: DNSDeletes}
+	var before []dns.Action
+	for _, a := range actions {
+		if a.Kind != dns.DeleteRecord {
+			before = append(before, a)
+			continue
+		}
+		deletes.Steps = append(deletes.Steps, syncplan.Step{
+			ID: url.PathEscape(a.ID), Title: "DNS: " + recordLine(a.Change),
+			Run: func(ctx context.Context) error { return a.Apply(ctx, out) },
+		})
 	}
-	title, lines := dnsTitle(plan.Changes())
-	part.Steps = []syncplan.Step{{
+	if len(before) == 0 {
+		return writes, deletes
+	}
+	title, lines := dnsTitle(before)
+	writes.Steps = []syncplan.Step{{
 		Title: title, Lines: lines,
 		Guard: func(context.Context) error { return ready() },
-		Run:   func(ctx context.Context) error { return plan.Apply(ctx, out) },
+		Run: func(ctx context.Context) error {
+			for _, a := range before {
+				if err := a.Apply(ctx, out); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 	}}
-	return part
+	return writes, deletes
 }
 
 // dnsTitle is the title of the DNS step and its lines; a zone that is its only change is in the title.
-func dnsTitle(changes []dns.Change) (title string, lines []string) {
-	zones, records, deletes := zoneLines(changes), []string{}, []string{}
+func dnsTitle(changes []dns.Action) (title string, lines []string) {
+	zones := zoneLines(changes)
+	lines = zones
 	for _, c := range changes {
-		switch c.Kind {
-		case dns.WriteRecord, dns.ChangeAddresses:
-			records = append(records, recordLine(c))
-		case dns.DeleteRecord:
-			deletes = append(deletes, recordLine(c))
+		if c.Kind == dns.WriteRecord || c.Kind == dns.ChangeAddresses {
+			lines = append(lines, recordLine(c.Change))
 		}
 	}
-	lines = slices.Concat(zones, records, deletes)
 	if len(lines) == 1 && len(zones) == 1 {
 		return "DNS: " + zones[0], nil
 	}
@@ -50,7 +67,7 @@ func dnsTitle(changes []dns.Change) (title string, lines []string) {
 }
 
 // zoneLines say what becomes of each zone, in one line for each.
-func zoneLines(changes []dns.Change) []string {
+func zoneLines(changes []dns.Action) []string {
 	type place struct{ zone, app string }
 	var order []place
 	done := map[place][]string{}

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 )
@@ -138,17 +137,12 @@ func TestEveryDNSDeleteHasALineWithoutVerbose(t *testing.T) {
 	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	for _, set := range []*adiv1.RecordSet{
-		{Name: "old.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"198.51.100.7"}},
-		{Name: "_autark8s-a-old.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}},
-	} {
-		fake.Put(t, "ci.infra.example.com", set)
-	}
+	obsoleteRecord(t, fake, "old")
 	out, err := p.sync(t, noTerminal())
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	contains(t, out, "ci: 1 change\n\n 1. DNS\n      DELETE old.ci.infra.example.com A 198.51.100.7 from ci.infra.example.com at main\n\n")
+	contains(t, out, "ci: 1 change\n\n 1. DNS: DELETE old.ci.infra.example.com A 198.51.100.7 from ci.infra.example.com at main\n\n")
 	if strings.Contains(out, "dns: would ") {
 		t.Errorf("it is told twice:\n%s", out)
 	}
