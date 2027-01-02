@@ -95,9 +95,10 @@ func TestAnErrorIsShownWithoutWhatOthersWorded(t *testing.T) {
 		"a path elsewhere":     {fmt.Errorf("read: %w", noFile), "read: open (not shown): no such file or directory"},
 		"one that starts like another": {errors.Join(&tool.Quoted{Text: "bad", Err: errors.New("a")}, &tool.Quoted{Text: "bad " + secret, Err: errors.New("b")}),
 			"a (what it quotes is left out)\n    b (what it quotes is left out)"},
-		"a tool that is absent":              {noTool, "executable file not found in $PATH"},
-		"another library's":                  {fmt.Errorf("parse: %w", notJSON), "parse: an error *json.UnmarshalTypeError, (not shown)"},
-		"words that were changed on the way": {reworded{fmt.Errorf("x: %w", quoted)}, "an error synctrace_test.reworded, (not shown)"},
+		"a tool that is absent":                {noTool, "executable file not found in $PATH"},
+		"another library's":                    {fmt.Errorf("parse: %w", notJSON), "parse: an error *json.UnmarshalTypeError, (not shown)"},
+		"words that were cut short on the way": {fmt.Errorf("x: %.14w", quoted), "an error that quotes what others said, (not shown)"},
+		"words that were changed on the way":   {reworded{fmt.Errorf("x: %w", quoted)}, "an error synctrace_test.reworded, (not shown)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := written(t, root, func(trace *synctrace.Trace) {
@@ -115,6 +116,14 @@ type reworded struct{ error }
 
 func (r reworded) Error() string { return strings.ToUpper(r.error.Error()) }
 func (r reworded) Unwrap() error { return r.error }
+
+func TestACommandThatDidNotStartSaysWhyWithoutWhatOthersWorded(t *testing.T) {
+	_, noTool := exec.LookPath(secret)
+	got := written(t, t.TempDir(), func(trace *synctrace.Trace) { trace.Watch()("sops", []string{"decrypt"})(nil, noTool) })
+	if want := "command 1: sops decrypt\ncommand 1 did not start: executable file not found in $PATH"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
 
 // A text from elsewhere can't pass for a line of the trace, or reach the reader's terminal.
 func TestALineBreakOrAControlCharacterMakesNoLineOfTheTrace(t *testing.T) {
