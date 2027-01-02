@@ -144,7 +144,8 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 | `files`      | a file has a change                                                                                      | writes the files                                                  |
 | `vms`        | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
 
-- **The DNS and the files wait for the upgrade to have ended,** done or not. An upgrade comes first, and one that fails stops neither.
+- **The DNS waits for the upgrade to have ended, and the files for the DNS,** done or not. So an upgrade comes first, and a failure stops neither.
+  - **The files come after the DNS because of [its guard](#the-files-of-a-sync),** which refuses where a file to create is there already. Written first, the sync's own files would hold the DNS and the machines. The order can go once that guard no longer covers the files of another step.
 - **The machines need the upgrade and the DNS.** A node made on the newer version can't join an older API server, and OpenTofu reaches the control planes through the API's name. They don't need the files, which Flux reads once they are pushed.
 - **`cluster sync` and `cluster upgrade` share the upgrade** and differ in what is around it.
 - **A lost node and etcd without its quorum are no refusal.** They leave the `kubernetes` step out, and sync says so and goes on: the `vms` step is what makes a lost node again.

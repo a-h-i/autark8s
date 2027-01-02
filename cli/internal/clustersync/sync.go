@@ -62,7 +62,7 @@ func Sync(f Facts, c Changes) syncplan.Part {
 		},
 		After: map[string][]syncplan.Edge{
 			DNSStep:   {{Part: KubernetesStep, Once: syncplan.HasEnded}},
-			FilesStep: {{Part: KubernetesStep, Once: syncplan.HasEnded}},
+			FilesStep: {{Part: DNSStep, Once: syncplan.HasEnded}},
 			VMsStep:   {{Part: KubernetesStep}, {Part: DNSStep}},
 		},
 	}

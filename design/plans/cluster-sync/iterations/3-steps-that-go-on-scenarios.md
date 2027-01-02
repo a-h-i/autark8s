@@ -93,7 +93,7 @@ Given a record with the cluster's marker that someone turned into an alias at th
   - `TestDNSThatCannotBeChangedHoldsOnlyTheMachines`, once `TestDNSThatCannotBeChangedStopsTheFilesAndTheVMs`: the files are written, OpenTofu applies nothing, and the end says that the DNS holds the machines.
   - `TestAnUpgradeThatStopsLeavesThePlanAndTheNextSyncCarriesOn`: the file is written and nothing is applied. The way on is named once, in the end, and the next sync carries on as before.
   - `TestATraceSaysWhyAStepFailedAndWhatWasNotStarted`: after the failed upgrade the trace has the DNS and the files as done and the machines as held.
-  - `TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld` and `TestAnUpgradeComesFirstWhereverItsPartStands`, in place of `TestEachStepOfASyncWaitsForTheOneBeforeIt`: what holds each step, and that the upgrade runs first whatever the order of the parts.
+  - `TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld` and `TestAnUpgradeComesFirstAndTheDNSBeforeTheFilesWhereverTheirPartsStand`, in place of `TestEachStepOfASyncWaitsForTheOneBeforeIt`: what holds each step, and that the upgrade runs first and the DNS before the files, whatever the order of the parts.
 - **The upgrade's own words, in a sync with other changes:** the other tests of `cluster_sync_upgrade_test.go` that expected `none of the plan's changes are made`. They hold what the upgrade finished, when it can carry on, and the same two commands, in the end.
 - **The end, where a change is not done:**
   - `TestNoStepStartsOnceTheRunIsCancelled`: what is left after Ctrl-C is `not started`, and none of it was called.

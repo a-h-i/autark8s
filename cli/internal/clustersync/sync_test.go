@@ -6,6 +6,7 @@ package clustersync
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -91,12 +92,41 @@ func TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld(t *testing.T)
 	}
 }
 
-func TestAnUpgradeComesFirstWhereverItsPartStands(t *testing.T) {
-	whole := Sync(everyChange("v1.36.8"), Changes{})
-	slices.Reverse(whole.Parts)
-	plan, err := syncplan.New(whole)
-	if got, want := ids(t, plan), []string{KubernetesStep, FilesStep, DNSStep, VMsStep}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("got %q, %v, want %q", got, err, want)
+func TestAnUpgradeComesFirstAndTheDNSBeforeTheFilesWhereverTheirPartsStand(t *testing.T) {
+	for name, c := range map[string]struct {
+		dns  bool
+		want []string
+	}{
+		"with a DNS change": {true, []string{KubernetesStep, DNSStep, FilesStep, VMsStep}},
+		"without one":       {false, []string{KubernetesStep, FilesStep, VMsStep}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := everyChange("v1.36.8")
+			f.DNS = c.dns
+			whole := Sync(f, Changes{})
+			// The machines stay last: no edge orders them and the files.
+			slices.Reverse(whole.Parts[:3])
+			var ran []string
+			for _, part := range whole.Parts {
+				for i, s := range part.Steps {
+					part.Steps[i] = syncplan.Step{Title: s.Title, Run: func(context.Context) error {
+						ran = append(ran, part.Name)
+						if part.Name == KubernetesStep {
+							return errors.New("it stopped")
+						}
+						return nil
+					}}
+				}
+			}
+			plan, err := syncplan.New(whole)
+			if got := ids(t, plan); err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("the order is %q, %v, want %q", got, err, c.want)
+			}
+			plan.Execute(t.Context(), nil)
+			if want := c.want[:len(c.want)-1]; !slices.Equal(ran, want) {
+				t.Errorf("once the upgrade failed, %q ran, want %q", ran, want)
+			}
+		})
 	}
 }
 
