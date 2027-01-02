@@ -120,8 +120,7 @@ func TestATraceSaysWhyAStepFailedAndWhatWasNotStarted(t *testing.T) {
 		`^    etcd on small-cp-3 \(10\.32\.1\.13\): healthy$`,
 		`^    small-cp-1 \(10\.32\.1\.10\): Ready, kubelet v1\.\d+\.\d+$`,
 		`^    small-worker-1 \(10\.32\.1\.11\): not Ready, kubelet v1\.\d+\.\d+$`}
-	inOrder(t, trace, slices.Concat(health, []string{
-		at + `plan:$`,
+	inOrder(t, trace, slices.Concat([]string{at + `plan:$`}, health, []string{
 		at + `command \d+: talosctl .* upgrade-k8s --nodes 127\.0\.0\.1 --to v1\.37\.4$`,
 		at + `command \d+ ended: exit status 1, after `,
 		at + `the upgrade had finished, on each node:$`,
@@ -500,8 +499,8 @@ func TestATraceHoldsNoSecret(t *testing.T) {
 			t.Fatalf("%v:\n%s", err, out)
 		}
 		contains(t, out, known["what tofu prints"], known["what talosctl prints in upgrade"], known["the name of a node that is not in the file"])
-		inOrder(t, trace, at+`health of etcd and the nodes:$`, `^    etcd on small-cp-2 .*: healthy$`, `^    etcd on small-cp-3 .*: not read: talosctl failed$`,
-			`^    a node that is not in the cluster's file \(not shown\): not Ready, kubelet v1\.`, at+`plan:$`)
+		inOrder(t, trace, at+`plan:$`, at+`health of etcd and the nodes:$`, `^    etcd on small-cp-2 .*: healthy$`, `^    etcd on small-cp-3 .*: not read: talosctl failed$`,
+			`^    a node that is not in the cluster's file \(not shown\): not Ready, kubelet v1\.`)
 		inOrder(t, trace, at+`step vms: done$`, at+`sync ended well$`)
 		holdsNone(t, trace, known)
 	})

@@ -20,7 +20,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
    autark8s cluster sync <cluster>
    ```
 
-   It lists what it will do and asks: `1. Kubernetes <old> -> <version>, one component and one node at a time`, then under `Machines` the nodes that get the version written to their machine config and config ISO. Before that it runs `talosctl`'s dry run, which changes no version but is not free of effects: it pulls the new images onto every node and applies each control plane's machine config again. Answer `n` if a line says `RESTART <node>, to install` a Talos image: that is a Talos upgrade. Answer `y` to upgrade and then make the other changes. Outside a terminal, `--apply` does both without asking.
+   It shows the numbered list, starting with `1. Kubernetes <old> -> <version>, one component and one node at a time`, and names under `Machines` the nodes that get the version written to their machine config and config ISO. After the list and before the question, `talosctl`'s dry run pulls the new images onto every node and applies each control plane's machine config again. The dry run changes no version. Answer `n` if a line says `RESTART <node>, to install` a Talos image: that is a Talos upgrade. Answer `y` to upgrade and then make the other changes. Outside a terminal, `--apply` does both without asking.
 
    - Expected: the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when a node is not `Ready`, `kubectl get nodes` fails, or a node reports no kubelet version; see [What is checked](#what-is-checked)), `upgraded <cluster> to Kubernetes <version>: now the plan's changes` and the apply.
    - A sync with nothing else to apply, because an earlier one wrote the version to the config ISOs, upgrades and ends at `upgraded <cluster> to Kubernetes <version>`.
@@ -93,7 +93,7 @@ Fix what they show, then run the command again. If they show nothing you can fix
 
 ### A removed feature gate, flag or API version
 
-Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feature gate, flag, admission plugin or API version, and prints a table with the node's address, the component and the setting, or the API version and how many objects use it. Nothing has changed at that point.
+Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feature gate, flag, admission plugin or API version, and prints a table with the node's address, the component and the setting, or the API version and how many objects use it. The list stays visible and sync applies none of the planned changes.
 
 - **Objects of a removed API version:** move them to a newer one, then run the sync again.
 - **A setting from a patch of yours** can't be taken out by the next sync alone: the plan that holds the fix waits for the upgrade, which the old setting fails. Where the plan changes a machine config and the answering nodes all run one version, sync says so under the dry run's failure.

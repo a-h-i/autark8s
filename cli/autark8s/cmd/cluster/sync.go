@@ -100,9 +100,9 @@ func syncCommand() *cobra.Command {
 			"While `etcd.backups` in the cluster's topology file states a schedule, sync writes `etcd-backup.yaml` and the folder `etcd-backup/` in `kubernetes/<cluster>/`, a job that takes an encrypted etcd snapshot, and says whose age keys open one; it needs the object store's credential in that folder first, and leaves it there when the schedule goes. " +
 			"When the ingest's address is new, sync names every credential that will be sent there. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
-			"Then shows one numbered list of what it will do to these files, the cluster's DNS, its Kubernetes version and its machines, in the order it does it. What is deleted is written `DELETE`, a node that restarts `RESTART`, a VM that is not running and would run again `START`, " +
+			"Before the Kubernetes dry run, it shows one numbered list of the planned changes to these files, the cluster's DNS, its Kubernetes version and its machines, in the order it applies them. What is deleted is written `DELETE`, a node that restarts `RESTART`, a VM that is not running and would run again `START`, " +
 			"and a change sync has no words for has its address in OpenTofu. What can cost data follows the list, just above the question. " +
-			"`--verbose` first shows the name of each file, each DNS change, OpenTofu's whole plan and `talosctl`'s dry run; without it, OpenTofu's plan and the dry run are shown only when they fail.\n\n" +
+			"`--verbose` shows the name of each file, each DNS change and OpenTofu's whole plan before the list, and `talosctl`'s dry run after it. Otherwise OpenTofu's plan and the dry run are shown only when they fail.\n\n" +
 			"`--trace <file>` records the run in a new file, to find out later what happened or to send to someone who helps: what sync read, the health of etcd and the nodes around an upgrade, the list, your answer, how each step ended, and each command with its arguments, its exit code and how long it took. " +
 			"It is made to hold no secret: what a tool printed is left out, also where an error quotes it, and an argument that sync does not know as harmless is replaced. It does name hosts, addresses, domains and your own resources, so only you can read the file, and read it before you send it. It is written as the run goes, so a sync that is killed leaves what it had. Keep it out of git.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
@@ -137,7 +137,7 @@ func syncCommand() *cobra.Command {
 	interact.AddApply(cmd)
 	cmd.Flags().BoolVar(&check, "check", false, "only check the rendered files: name each that doesn't match the topology, and exit 1 when one doesn't")
 	cmd.Flags().BoolVar(&filesOnly, "files-only", false, "only write the rendered files, without asking")
-	cmd.Flags().BoolVar(&verbose, "verbose", false, "also show the name of each file, each DNS change, OpenTofu's whole plan and talosctl's dry run, before the list")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "also show the name of each file, each DNS change, OpenTofu's whole plan and talosctl's dry run")
 	cmd.Flags().StringVar(&traceFile, "trace", "", "record what the sync read, planned and ran in this new file, without secrets")
 	cmd.MarkFlagsMutuallyExclusive("check", "files-only", "apply")
 	cmd.MarkFlagsMutuallyExclusive("check", "files-only", "verbose")
