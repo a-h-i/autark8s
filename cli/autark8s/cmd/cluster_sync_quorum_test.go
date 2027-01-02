@@ -117,6 +117,13 @@ func TestSyncCountsOnlyEtcdVoters(t *testing.T) {
 		p.cluster().unhealthyEtcd(t, addresses[cp3])
 		p.omitsUpgrade(t, "could not verify", "etcd lists the local learner as a voter")
 	})
+	t.Run("a learner sees a leader but cannot list voters", func(t *testing.T) {
+		p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(wk1))
+		p.topology(t, "v1.37.4", cp1, wk1)
+		p.status(t, cp1, memberIDs[cp2], true)
+		p.cluster().unhealthyEtcd(t, addresses[cp1])
+		p.omitsUpgrade(t, "could not verify etcd quorum", "small-cp-1 (10.32.1.10): etcd is a learner")
+	})
 	t.Run("the only status read names no leader", func(t *testing.T) {
 		p := project(t)
 		p.noLeader(t, cp1)

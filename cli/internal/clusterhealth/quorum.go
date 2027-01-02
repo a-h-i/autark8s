@@ -93,6 +93,8 @@ func CheckQuorum(ctx context.Context, env tool.Env, config string, cluster topol
 		case status.Err == nil && status.Leader == "":
 			state = down
 			problem(i, "etcd has no leader")
+		case status.Learner:
+			problem(i, "etcd is a learner")
 		case service.Err == nil && !service.Healthy:
 			state = down
 			problem(i, "etcd is not healthy")
@@ -100,8 +102,6 @@ func CheckQuorum(ctx context.Context, env tool.Env, config string, cluster topol
 			problem(i, "could not read the local etcd member: "+status.Err.Error())
 		case service.Err != nil:
 			problem(i, "could not read etcd health: "+service.Err.Error())
-		case status.Learner:
-			problem(i, "etcd is a learner")
 		default:
 			state = working
 			if len(voters) == 0 {
@@ -117,7 +117,7 @@ func CheckQuorum(ctx context.Context, env tool.Env, config string, cluster topol
 	}
 
 	q.Voters = len(voters)
-	q.lostWithoutList = q.Voters == 0 && (answered && !withLeader || failed == len(planes))
+	q.lostWithoutList = q.Voters == 0 && !withLeader && (answered || failed == len(planes))
 	for _, id := range voters {
 		state, found := byID[id]
 		if !found {
