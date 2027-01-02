@@ -397,6 +397,7 @@ e2e_host_preflight() {
     { e2e_dev_offers service show "service show dns*registry" && e2e_dev_offers user add "user add"; } \
       || e2e_die "the $E2E_STAGE stage needs DNS, registry and OIDC users: install the current autark8s-dev package (dev-platform/README.md)"
   fi
+  [[ $E2E_STAGE != cluster ]] || e2e_need_tools system dig nsupdate
   free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
   ((free >= E2E_HOST_MEMORY_MIB)) \
     || e2e_die "the $E2E_STAGE stage needs ${E2E_HOST_MEMORY_MIB} MiB of free memory and this machine has ${free} MiB: stop other VMs or wait (free -m)"

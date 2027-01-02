@@ -305,6 +305,71 @@ e2e_access() {
   e2e_adopter autark8s cluster kubeconfig small >"$E2E_WORK/access"
 }
 
+# e2e_traced <step> <trace> <pattern>...: only its owner can read the trace, and the patterns match lines of it in this order.
+e2e_traced() {
+  local step=$1 trace=$2 pattern from=1 at
+  shift 2
+  [[ -n $(find "$trace" -perm 600) ]] || e2e_fail "$step" "only its owner may read the trace"
+  for pattern in "$@"; do
+    at=$(tail -n "+$from" "$trace" | grep -nEm 1 -- "$pattern" | cut -d: -f1) || true
+    [[ -n $at ]] || e2e_fail "$step" "the trace has no line, after line $((from - 1)), with: $pattern"
+    from=$((from + at))
+  done
+}
+
+# e2e_dns_answer <server:port> <name> <type> [<value>]: an authoritative answer, or NXDOMAIN when no value is expected.
+e2e_dns_answer() {
+  local answer
+  answer=$(dig "@${1%:*}" -p "${1##*:}" +norecurse +noall +comments +answer "$2." "$3") || e2e_fail deletes "could not query $2 $3"
+  echo "$answer"
+  [[ $answer == *"flags: qr aa"* ]] || e2e_fail deletes "no authoritative answer for $2 $3"
+  if [[ $# == 4 ]]; then
+    [[ $(awk -v type="$3" '$4 == type {print $5}' <<<"$answer") == "$4" ]] || e2e_fail deletes "expected $2 $3 $4"
+  else
+    [[ $answer == *"status: NXDOMAIN,"* ]] || e2e_fail deletes "$2 must be gone"
+  fi
+}
+
+# A refused apply leaves the old name in service. The next sync makes the machines and takes that name away.
+e2e_cluster_deletes() {
+  local api=$1 zone=${1#api.small.} old=old.${1#api.} marker=heritage=autark8s,cluster=small
+  local machines deletion address key=$E2E_WORK/dns.tsig trace=$E2E_WORK/apply.trace refused=$E2E_WORK/refused.log
+  address=$(e2e_service dns | jq -er .address)
+  (umask 077 && e2e_service dns | jq -er '"key \"\(.key.name)\" { algorithm \(.key.algorithm); secret \"\(.key.secret)\"; };"' >"$key")
+  nsupdate -k "$key" <<DNS
+server ${address%:*} ${address##*:}
+zone $zone.
+update add $api. 300 A 192.0.2.254
+update add _autark8s-a-$api. 300 TXT "$marker"
+update add $old. 300 A 192.0.2.253
+update add _autark8s-a-$old. 300 TXT "$marker"
+send
+DNS
+
+  if TF_CLI_ARGS_apply=-e2e-refuse e2e_adopter autark8s cluster sync small --apply >"$refused" 2>&1; then
+    e2e_fail deletes "OpenTofu accepted an unknown apply flag"
+  fi
+  cat "$refused"
+  rg -qF 'flag provided but not defined: -e2e-refuse' "$refused" || e2e_fail deletes "apply must fail on the unknown flag"
+  rg -qF "change $api A to $E2E_HOST_ADDRESS, from 192.0.2.254" "$refused" || e2e_fail deletes "no change of the API address"
+  machines=$(awk '$2 == "Machines" {print int($1)}' "$refused")
+  [[ $machines =~ ^[1-9][0-9]*$ ]] || e2e_fail deletes "no numbered Machines step"
+  deletion="DNS: DELETE $old A 192.0.2.253 from $zone at main"
+  rg -qF "$((machines + 1)). $deletion    after $machines" "$refused" || e2e_fail deletes "no delete after the machines"
+  rg -qF "$((machines + 1)). held     $deletion, by $machines" "$refused" || e2e_fail deletes "the machines must hold the delete"
+  e2e_dns_answer "$address" "$api" A "$E2E_HOST_ADDRESS"
+  e2e_dns_answer "$address" "$old" A 192.0.2.253
+  e2e_dns_answer "$address" "_autark8s-a-$old" TXT "\"$marker\""
+
+  e2e_adopter autark8s cluster sync small --apply --trace "$trace"
+  e2e_traced deletes "$trace" ': tofu .* apply ' ' step vms: done$' ' step dns-deletes/.*: running$' ' step dns-deletes/.*: done$' ' sync ended well$'
+  if e2e_broken cluster:deletes; then
+    printf 'server %s %s\nzone %s.\nupdate add %s. 300 TXT "%s"\nsend\n' "${address%:*}" "${address##*:}" "$zone" "_autark8s-a-$old" "$marker" | nsupdate -k "$key"
+  fi
+  e2e_dns_answer "$address" "$old" A
+  e2e_dns_answer "$address" "_autark8s-a-$old" TXT
+}
+
 e2e_cluster_stage() {
   local api step access
   e2e_select_host small-host
@@ -312,8 +377,12 @@ e2e_cluster_stage() {
   e2e_step project "$E2E_WORK/project.log" e2e_cluster_project
   e2e_step artifact "$E2E_WORK/artifact.log" e2e_cluster_artifact
   e2e_step files "$E2E_WORK/files.log" e2e_adopter autark8s cluster sync small --files-only
-  e2e_step apply "$E2E_WORK/apply.log" e2e_adopter autark8s cluster sync small --apply
   api=$(yq -er .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")
+  if [[ $E2E_STAGE == cluster ]]; then
+    e2e_step deletes "$E2E_WORK/apply.log" e2e_cluster_deletes "$api"
+  else
+    e2e_step apply "$E2E_WORK/apply.log" e2e_adopter autark8s cluster sync small --apply
+  fi
   e2e_step resolve "$E2E_WORK/resolve.log" e2e_wait 60 e2e_api_resolves "$api"
   e2e_step push "$E2E_WORK/push.log" e2e_push "Bring up the cluster"
   e2e_step bootstrap "$E2E_WORK/bootstrap.log" e2e_adopter autark8s cluster bootstrap small --apply
