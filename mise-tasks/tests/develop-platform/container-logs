@@ -78,8 +78,8 @@ podman rm -f -t 0 cid-host-1" ]
   export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs CONTAINER_RUNNING=false
   mkdir -p "$TEST_TASK_LOG_DIR"
   host_id=cid-stopped
-  BATS_TEST_NUMBER=2 stop_test_host
-  local saved=$TEST_TASK_LOG_DIR/containers/test-2-test-host
+  BATS_TEST_NUMBER=-1 stop_test_host
+  local saved=$TEST_TASK_LOG_DIR/containers/test-host
   [ "$(cat "$saved/podman.log")" = "stdout of cid-stopped
 stderr of cid-stopped" ]
   [ ! -e "$saved/journal.log" ]

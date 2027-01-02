@@ -110,7 +110,11 @@ save_container_logs() {
       echo "Could not prepare container log folder $dir" >&2
       exit 0
     }
-    base=${BATS_TEST_NUMBER:+test-${BATS_TEST_NUMBER}-}$label
+    if ((${BATS_TEST_NUMBER:-0} > 0)); then
+      base=test-${BATS_TEST_NUMBER}-$label
+    else
+      base=$label
+    fi
     target=$dir/$base
     while ! mkdir "$target" 2>/dev/null; do
       n=$((n + 1))
