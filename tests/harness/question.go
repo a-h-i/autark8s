@@ -55,27 +55,32 @@ func Wait(ctx context.Context, interval time.Duration, ask func(context.Context)
 	}
 
 	var last error
-	for {
-		if err := expired(ctx, deadline); err != nil {
-			if last != nil {
-				return fmt.Errorf("%w (last answer: %v)", err, last)
-			}
-			return err
-		}
-
+	err := expired(ctx, deadline)
+	for err == nil {
 		answer := ask(ctx)
-		last = answer.Err()
-		if answer.kind == yes {
-			return expired(ctx, deadline)
+		if err = expired(ctx, deadline); err != nil {
+			if answer.kind == yes {
+				return fmt.Errorf("%w (yes arrived too late)", err)
+			}
+			if last == nil {
+				last = answer.Err()
+			}
+			break
 		}
 		if answer.kind != no && answer.kind != unavailable {
-			return last
+			return answer.Err()
 		}
+		last = answer.Err()
 		select {
 		case <-ctx.Done():
 		case <-time.After(interval):
 		}
+		err = expired(ctx, deadline)
 	}
+	if last == nil {
+		return err
+	}
+	return fmt.Errorf("%w (last answer: %v)", err, last)
 }
 
 // A deadline can pass before the timer that cancels the context gets to run.

@@ -93,6 +93,26 @@ func TestWaitStopsOnPermanentFailure(t *testing.T) {
 	}
 }
 
+func TestWaitKeepsTheLastCompletedAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+		defer cancel()
+		first := true
+		err := Wait(ctx, time.Second, func(ctx context.Context) Answer {
+			if first {
+				first = false
+				return No("old boot")
+			}
+			<-ctx.Done()
+			return CouldNotAsk("command stopped")
+		})
+		const want = "context deadline exceeded (last answer: no: old boot)"
+		if !errors.Is(err, context.DeadlineExceeded) || err.Error() != want {
+			t.Fatalf("got %v, want %q", err, want)
+		}
+	})
+}
+
 func TestWaitRejectsLateSuccess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -101,8 +121,9 @@ func TestWaitRejectsLateSuccess(t *testing.T) {
 			<-ctx.Done()
 			return Yes()
 		})
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("late yes gave %v, want deadline exceeded", err)
+		const want = "context deadline exceeded (yes arrived too late)"
+		if !errors.Is(err, context.DeadlineExceeded) || err.Error() != want {
+			t.Fatalf("got %v, want %q", err, want)
 		}
 	})
 }
