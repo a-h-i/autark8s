@@ -220,16 +220,20 @@ sequenceDiagram
 
 Today [`tofu.Plan`](../../../cli/internal/tofu/plan.go) holds typed resource changes. No fact tells a strategy that a node leaves a host. Sync will read the addresses once into a set of node changes independent of OpenTofu.
 
-- Each change names the node, host and role. It says what is made, changed, restarted, replaced or deleted across the VM, system disk, data disks and configuration. A move deletes the node on one host and creates it on another.
-- Read the system disk address even for an unchanged disk. `system` means worker and `system_controlplane` means control plane, even after the node leaves the topology.
-- Upgrades and their guards, host configuration, leaving etcd, the list of lost volumes and the dry run all read this set. Show any unrecognised resource by address.
-- A bridge change appears as an in-place VM change. Today the reader drops the bridge. Keeping it lets sync plan host cleanup after Machines and name the downtime.
+Each node change names the node, host and role. A move deletes the node on one host and creates it on another. Read the system disk address even for an unchanged disk. `system` means worker and `system_controlplane` means control plane, even after the node leaves the topology.
+
+- For the VM, system disk, each data disk and configuration, keep the action (made, changed, replaced, deleted or none) and values before and after. The values alone cannot identify a replacement.
+- Before is empty on creation and after is empty on deletion. Mark a value known only at apply time as unknown. Never treat it as empty or unchanged.
+- Keep only named fields, each from its first use. Full before and after values contain the machine configuration and its secrets.
+- Show unrecognised resources by address. A known resource still counts as changed if only an unread field changed. Show OpenTofu's own plan with `--verbose` without listing unread fields.
+
+Upgrades, guards, host configuration, leaving etcd and the dry run derive consequences as needed. A bridge change appears as an in-place VM change. Today the reader drops the bridge. With it, sync can infer a restart, downtime and host runs before and after. A VM leaving a host calls for cleanup there. A deleted volume means lost data.
 
 ### Machines on a host that is not set up
 
 OpenTofu needs libvirt on every host to plan. Normally sync saves the plan before the question. On a new host, `host configure` must install libvirt first.
 
-- Build the same set from topology and OpenTofu state for the preview. Name the volumes lost in a move and say when the real plan follows.
+- For the preview, fill the same set with before values from OpenTofu state and after values from topology. Name the volumes lost in a move and say when the real plan follows.
 - After Hosts, compare the planned node changes with the preview. Apply without a second question unless the plan deletes a volume the preview did not name. OpenTofu plans the whole cluster, so this could be on another host. Name the volume, node and host and hold Machines.
 
 ### A control plane that leaves
