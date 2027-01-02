@@ -182,3 +182,23 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(6
   gone "$left"
   no_unit "$owner"
 }
+
+@test "TERM to the watcher allows the command to finish its cleanup before returning" {
+  user_systemd || skip "no user systemd"
+  # shellcheck disable=SC2016
+  "$repo/scripts/test-slice" --run bash -c '
+    dir=$1
+    cleanup() { sleep 1.2; echo done >"$dir/done"; exit 0; }
+    trap cleanup TERM
+    echo "$$" >"$dir/ready"
+    while :; do sleep 0.1; done
+  ' _ "$BATS_TEST_TMPDIR" 3>&- &
+  watcher=$!
+  wait_for test -s "$BATS_TEST_TMPDIR/ready"
+  kill -TERM "$watcher"
+  result=0
+  wait "$watcher" || result=$?
+  [ "$result" -eq 143 ]
+  [ -s "$BATS_TEST_TMPDIR/done" ]
+  no_unit "$(cat "$BATS_TEST_TMPDIR/ready")"
+}

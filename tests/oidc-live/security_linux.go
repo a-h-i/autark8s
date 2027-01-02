@@ -34,8 +34,8 @@ func (p *proof) signingKey(ns string) string {
 }
 
 func (p *proof) observer(folder string, args ...string) harness.Command {
-	command := []string{"podman", "run", "--rm", "--name", os.Getenv("observer"), "--cgroups=disabled", "--network=host", "--pid=host", "--user=4242:4242", "--cap-drop=all", "--pull=never", "--security-opt=label=disable",
-		"--volume=" + p.state + "/s3helper:/s3helper:ro", "--volume=" + folder + ":/seen:ro", "--entrypoint=/s3helper", os.Getenv("dns_image")}
+	command := []string{"podman", "run", "--rm", "--name", os.Getenv("observer"), p.cgroup, "--network=host", "--pid=host", "--user=4242:4242", "--cap-drop=all", "--pull=never", "--security-opt=label=disable",
+		"--volume=" + p.work + "/s3helper:/s3helper:ro", "--volume=" + folder + ":/seen:ro", "--entrypoint=/s3helper", os.Getenv("dns_image")}
 	return harness.Command{Args: append(command, args...)}
 }
 
@@ -62,7 +62,7 @@ func (p *proof) otherUser(before []string) {
 	expect("cannot bind gateway", p.command(p.observer(p.work, "bind", at)), 1, "cannot assign requested address")
 	p.listener()
 	etc := p.record + "/services/" + a + "/oidc/etc"
-	p.output("owner reads configuration", p.state+"/s3helper", "read", etc)
+	p.output("owner reads configuration", p.work+"/s3helper", "read", etc)
 	for _, dir := range []string{etc, p.record} {
 		expect("other user cannot read "+filepath.Base(dir), p.command(p.observer(dir, "read", "/seen")), 1, "permission denied")
 	}

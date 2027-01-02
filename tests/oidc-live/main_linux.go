@@ -31,10 +31,10 @@ const (
 )
 
 type proof struct {
-	ctx                         context.Context
-	runner                      harness.Runner
-	engine                      *devplatform.Engine
-	state, work, record, cliBin string
+	ctx                          context.Context
+	runner                       harness.Runner
+	engine                       *devplatform.Engine
+	work, record, cliBin, cgroup string
 }
 
 func issuer(ns string) string { return "https://" + host(ns) + ":8444/default" }
@@ -64,7 +64,7 @@ func run(mode string) (err error) {
 	defer cancel()
 	state := os.Getenv("state")
 	runner := harness.Runner{Logs: os.Getenv("logs")}
-	p := proof{ctx: ctx, runner: runner, engine: devplatform.NewEngine(runner), state: state, work: filepath.Join(state, "work"), record: filepath.Join(state, "state", "autark8s-dev"), cliBin: os.Getenv("cli_bin")}
+	p := proof{ctx: ctx, runner: runner, engine: devplatform.NewEngine(runner), work: filepath.Join(state, "work"), record: filepath.Join(state, "state", "autark8s-dev"), cliBin: os.Getenv("cli_bin")}
 	defer func() {
 		if v := recover(); v != nil {
 			f, ok := v.(failure)
@@ -165,7 +165,7 @@ func (p *proof) refuse(reason string, args ...string) {
 }
 
 func (p *proof) helper(args ...string) harness.Result {
-	return p.command(harness.Command{Args: append([]string{filepath.Join(p.state, "oidchelper")}, args...), Sensitive: args[0] == "signin" || args[0] == "wrong-verifier"})
+	return p.command(harness.Command{Args: append([]string{filepath.Join(p.work, "oidchelper")}, args...), Sensitive: args[0] == "signin" || args[0] == "wrong-verifier"})
 }
 
 func (p *proof) signIn(user string) string {
@@ -212,6 +212,8 @@ func (p *proof) sameAfter(label string) {
 }
 
 func (p *proof) prove() {
+	p.cgroup = strings.TrimSpace(p.output("read observer scope flag", filepath.Join(os.Getenv("module"), "..", "scripts", "test-slice"), "--container", "podman"))
+	check("observer stays in scope", p.cgroup != "")
 	p.cli("namespace", "create", a, "--gateway", gateway+"/24")
 	p.cli("namespace", "create", b, "--gateway", "203.0.113.1/24")
 	for _, kind := range []string{"oidc", "acme"} {

@@ -176,8 +176,8 @@ for needed in "$dns_image" "$acme_image" "$oidc_image"; do
 done
 ssh-keygen -q -t ed25519 -N '' -C oidc-live -f "$key" || die "ssh-keygen failed"
 say "building the helpers"
-(cd "$module" && CGO_ENABLED=0 go build -o "$state/" ./tests/oidc-live/oidchelper ./tests/s3-live/s3helper) || die "the helper build failed"
-chmod 0755 "$state/s3helper" || die "cannot make the observer helper executable"
+(cd "$module" && CGO_ENABLED=0 go build -o "$work/" ./tests/oidc-live/oidchelper ./tests/s3-live/s3helper) || die "the helper build failed"
+chmod 0755 "$work/s3helper" || die "cannot make the observer helper executable"
 go -C "$root/tests" build -o "$work/oidc-live" ./oidc-live || die "the proof build failed"
 store_sums >"$logs/store-before" || die "cannot record trust store"
 began=$(date '+%Y-%m-%d %H:%M:%S')
