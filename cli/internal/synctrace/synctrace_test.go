@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/etcdtake"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/synctrace"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -88,11 +89,12 @@ func TestAnErrorIsShownWithoutWhatOthersWorded(t *testing.T) {
 		err  error
 		want string
 	}{
-		"our own words":        {fmt.Errorf("a: %w", errors.Join(errors.New("b"), errors.New("c"))), "a: b\n    c"},
-		"the project's folder": {fmt.Errorf("mise env in %s", root), "mise env in <project>"},
-		"a tool's words":       {fmt.Errorf("decrypt x: %w", quoted), "decrypt x: sops: exit status 1 (what it quotes is left out)"},
-		"two of them":          {errors.Join(quoted, errors.New("b"), quoted), "sops: exit status 1 (what it quotes is left out)\n    b\n    sops: exit status 1 (what it quotes is left out)"},
-		"a path elsewhere":     {fmt.Errorf("read: %w", noFile), "read: open (not shown): no such file or directory"},
+		"no leader and a tool failure": {errors.Join(etcdtake.NoLeader{"cp-1", "cp-2"}, quoted), "etcd has no leader on cp-1, cp-2, so what it holds may be old\n    sops: exit status 1 (what it quotes is left out)"},
+		"our own words":                {fmt.Errorf("a: %w", errors.Join(errors.New("b"), errors.New("c"))), "a: b\n    c"},
+		"the project's folder":         {fmt.Errorf("mise env in %s", root), "mise env in <project>"},
+		"a tool's words":               {fmt.Errorf("decrypt x: %w", quoted), "decrypt x: sops: exit status 1 (what it quotes is left out)"},
+		"two of them":                  {errors.Join(quoted, errors.New("b"), quoted), "sops: exit status 1 (what it quotes is left out)\n    b\n    sops: exit status 1 (what it quotes is left out)"},
+		"a path elsewhere":             {fmt.Errorf("read: %w", noFile), "read: open (not shown): no such file or directory"},
 		"one that starts like another": {errors.Join(&tool.Quoted{Text: "bad", Err: errors.New("a")}, &tool.Quoted{Text: "bad " + secret, Err: errors.New("b")}),
 			"a (what it quotes is left out)\n    b (what it quotes is left out)"},
 		"a tool that is absent":                {noTool, "executable file not found in $PATH"},

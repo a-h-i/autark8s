@@ -80,7 +80,7 @@ func snapshotTakeCommand() *cobra.Command {
 			if err != nil {
 				var nodes etcdtake.NoLeader
 				if errors.As(err, &nodes) {
-					return fmt.Errorf("%w. To save it as it is, name the control plane: --node %s", err, nodes[0])
+					return fmt.Errorf("%w\nTo save it as it is, name the control plane: --node %s", err, nodes[0])
 				}
 				return err
 			}

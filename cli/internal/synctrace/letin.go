@@ -22,6 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/cli/internal/clustersync"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/etcdtake"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
@@ -187,7 +188,7 @@ func (t *Trace) foreign(err error) []foreign {
 		return []foreign{{e.Error(), e.Op + ": " + t.words(e.Err)}}
 	case *exec.Error:
 		return []foreign{{e.Error(), t.words(e.Err)}}
-	case *exec.ExitError, syscall.Errno:
+	case *exec.ExitError, syscall.Errno, etcdtake.NoLeader:
 		return nil
 	}
 	from := packageOf(err)

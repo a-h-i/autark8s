@@ -73,7 +73,7 @@ Today's guards, and what they are asked, are on [their page](../../cluster-plans
 
 - **Before the question every guard is asked,** and every refusal is shown, in the order of the steps. Today one on the whole sync, or on a skipped minor, is shown alone.
 - **Just before a step its guards judge what was read then,** not what the steps before it should have left.
-- **A lost node, no quorum and no Cilium yet are no guards.** Sync leaves the upgrade out, says why, and goes on. `cluster upgrade` still only reports them.
+- **A lost node, no quorum and no Cilium yet are no guards on sync.** Sync leaves the upgrade out, says why, and goes on. `cluster upgrade` refuses without a verified healthy majority of etcd voters.
 
 ## The timeline of facts
 
@@ -422,7 +422,7 @@ Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plan
 3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan. [A failed upgrade no longer stops DNS or file writes](../../cluster-plans.md#the-plan-of-cluster-sync).
 4. **Talos as a strategy.** First put `Machines()`, `Lines()` and `DeletedVolumes()` on [one set of node changes](#one-set-of-node-changes). Include only the fields they use and introduce the [protected configuration type](#machine-configuration) with its tests. Keep output, behaviour and the existing dry run and guard tests unchanged. The next change adds the view of changed paths.
 
-   Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.
+   Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases and the target annotation. Share the Kubernetes upgrade's snapshot step with Talos installs on control planes.
 
 5. **Commit and push** as one repeatable step, proven live from `main` and another branch. Include the commit in `host install`.
 6. **Hosts and leaving etcd.** Add the bridge and build node changes from topology and state on new hosts. Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half.
