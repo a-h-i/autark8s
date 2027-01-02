@@ -1,7 +1,9 @@
 component: Changed
 kind: cli
 body: |-
-  `autark8s dns provider add` shows the files and settings it will change in one numbered step. Commands using the shared plan stop before applying changes if they cannot print the preview, even with `--apply`.
+  `autark8s dns provider add` and the commands that change a cluster's DNS zones, DNS writers, signals or certificate issuers show a numbered plan. It names each file and setting that changes. For a list, it names the members that join or leave. After a successful change, the next steps come one per line.
+
+  Commands using the shared plan stop before applying changes if they cannot print the preview, even with `--apply`.
 custom:
   Title: |-
-    `autark8s dns provider add` previews the change as a plan.
+    DNS, signal and issuer commands preview the files and settings they change.
