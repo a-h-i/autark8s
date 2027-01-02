@@ -22,7 +22,7 @@ journalctl -u autark8s-host-updates --since -3d
 systemctl list-timers autark8s-host-updates.timer
 ```
 
-- Healthy: `autark8s_host_updates_check_success_timestamp_seconds` is a Unix timestamp from the last day (`date -d @<value>`; `0` means no look has ever succeeded), and the journal has no `<look> failed:` line above its trailing values line. A failed look also prints the previous values and exits 0.
+- Healthy: `autark8s_host_updates_check_success_timestamp_seconds` is a Unix timestamp from the last day (`date -d @<value>`; `0` means no look has ever succeeded), and the journal has no `<look> failed:` line above its trailing values line. A failed look exits 0 and prints a values line omitting any `0` metric, keeping the previous `success_timestamp_seconds` (or `0`).
 - To look now (not read only: refreshes `dnf` metadata and rewrites `host-updates.prom`; installs nothing): `systemctl start autark8s-host-updates.service`.
 - The look lists what waits with `dnf --quiet --refresh --setopt=*.skip_if_unavailable=False --disablerepo=autark8s,grafana updateinfo list --security --available` and leaves out packages already installed (`rpm -qa --qf '%{NEVRA}\n'`). For a reboot, it runs `dnf --quiet --disablerepo=* needs-restarting -r` and checks `/proc/<pid>/maps` for deleted executable files under `/usr/`.
 

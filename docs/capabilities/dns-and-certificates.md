@@ -59,7 +59,7 @@ In `autark8s.yaml`, once for every cluster. `autark8s dns provider add` and `aut
 
 Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when the cluster also opts into an ACME issuer in `topology/clusters/<cluster>.yaml`, its standalone ADI bridge and ACME `ClusterIssuer`s, once that file exists.
 
-`autark8s cluster dns add` in step 1 already writes this file when the cluster has none. Run `writer add` only if the cluster has no app zone, or when rotating or changing its writer ([DNS](../project/dns.md#the-clusters-writer)). It asks for the credentials the provider's driver takes, and writes the file:
+`autark8s cluster dns add` in step 1 already writes this file for that zone's provider when the cluster has none. Run `writer add` only for a provider with no app zone (such as `dns.infra.provider` alone, or a cluster with no app zones), or when rotating or changing its writer ([DNS](../project/dns.md#the-clusters-writer)). It asks for the writer identity (when the driver can grant zones) and the credentials the driver takes, and writes the file:
 
 ```sh
 autark8s cluster dns writer add <cluster> <provider>
