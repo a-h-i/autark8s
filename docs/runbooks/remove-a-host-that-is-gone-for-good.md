@@ -52,7 +52,7 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
 `--move <cluster>/<vm>=<new-host>` needs `<new-host>` in the project. Describe and install a replacement server before step 2, under a name of its own. If a cluster has lost most or all of its control planes, do the section above first.
 
 - **A cluster in no vSwitch file keeps all its VMs on one host:** move all of them to the same one. To put a running cluster on a vSwitch, which means downtime, follow [putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md).
-- **A cluster on a vSwitch:** connect the new host in step 3 below, as [step 3 of that procedure](../procedures/put-a-cluster-on-a-vswitch.md#3-the-hosts) says.
+- **A cluster on a vSwitch:** connect the new host before [step 3](#3-prepare-the-hosts-that-are-left), as [step 3 of that procedure](../procedures/put-a-cluster-on-a-vswitch.md#3-the-hosts) says.
 
 1. [Describe it](../procedures/describe-a-host.md), every step. Its `storage` block needs a volume group for each `storage_pool` of the VMs that move there.
 
@@ -60,23 +60,55 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
    autark8s host add <new-host> --address <ip> --region <region> --read-hardware
    ```
 
+   Expected: writes `topology/hosts/<new-host>.yaml` and `ansible/inventory/host_vars/<new-host>.sops.yaml`, and ends with `next, once the file describes the host:`.
+
    Add its `storage` block to `topology/hosts/<new-host>.yaml`, then:
 
    ```sh
    autark8s check --only topology-schema --only host-capacity
    ```
 
+   Expected: both checks report `PASS` and exit 0.
+
 2. [Install it](../procedures/install-a-host.md), every step:
+
+   It shows the dry run first and asks `install <new-host>?`. Answer `y` only when `refusals` is empty and the drives it erases are the new host's; otherwise answer `n` and stop.
 
    ```sh
    autark8s host install <new-host>
+   ```
+
+   Expected: ends with `<new-host> is installed, and its initramfs waits for the passphrase` (encrypted) or `its system answers` (unencrypted), the next command to run, and `commit ansible/inventory/host_vars/<new-host>.sops.yaml: git's history is the only copy of the passphrase it replaced`.
+
+   Only when the host has an encrypted root:
+
+   ```sh
    autark8s host unlock <new-host>
+   ```
+
+   Expected: prints `<ip>: passphrase accepted`, then `<ip>: the system answers over SSH`.
+
+   ```sh
    autark8s host pull <new-host>
+   ```
+
+   Expected: prints `the hardware block of topology/hosts/<new-host>.yaml matches the server`, or the `-`/`+` lines it changed in `hardware` (and exits 0 when `cpus` matches).
+
+   It shows the storage plan first, then what else would change, and asks `configure <new-host>?`. Answer `y` only when `refusals` is empty and the storage plan matches the new host's `storage` block; otherwise answer `n` and stop.
+
+   ```sh
    autark8s host configure <new-host>
+   ```
+
+   Expected: finishes without errors (a second run reports `changed=0`).
+
+   It lists the VMs that would stop and whether the host will be unlocked, and asks `reboot <new-host>?`. Answer `y` when it names only `<new-host>` and no unexpected VMs; otherwise answer `n` and stop.
+
+   ```sh
    autark8s host reboot <new-host>
    ```
 
-   `unlock` is for an encrypted root only.
+   Expected: finishes once the host answers over SSH again; `ssh root@<ip> systemctl is-system-running` then prints `running`.
 
 3. Commit `topology/hosts/<new-host>.yaml` and `ansible/inventory/host_vars/<new-host>.sops.yaml`.
 
