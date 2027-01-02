@@ -119,7 +119,13 @@ func (p *Project) clusterUse(dns project.DNS, name string) (ClusterUse, error) {
 		}
 		covers[zone.Provider] = append(covers[zone.Provider], zone.Name)
 	}
-	for _, provider := range slices.Sorted(maps.Keys(dns.Providers)) {
+	left, err := c.writerFiles()
+	if err != nil {
+		return use, err
+	}
+	left = slices.AppendSeq(left, maps.Keys(stated.DNS.Writers))
+	slices.Sort(left)
+	for _, provider := range slices.Compact(left) {
 		if covers[provider] == nil {
 			providers = append(providers, provider)
 		}
@@ -129,10 +135,7 @@ func (p *Project) clusterUse(dns project.DNS, name string) (ClusterUse, error) {
 		if err != nil {
 			return use, err
 		}
-		// A provider the cluster writes nothing at is listed only for what is left of a writer there.
-		if covers[provider] != nil || writer.HasFile || writer.Identity != "" {
-			use.Writers = append(use.Writers, ProviderWriter{Provider: provider, StatedWriter: writer, Zones: covers[provider]})
-		}
+		use.Writers = append(use.Writers, ProviderWriter{Provider: provider, StatedWriter: writer, Zones: covers[provider]})
 	}
 	return use, nil
 }
