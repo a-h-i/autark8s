@@ -49,6 +49,9 @@ type dnsChange struct {
 	root    string
 	project *model.Project
 	cluster *model.Cluster
+	// wrote says that a step wrote a file, and newWriter is the change of the writer, if there is one.
+	wrote     bool
+	newWriter *model.WriterChange
 }
 
 func openDNS(cmd *cobra.Command, cluster string) (*dnsChange, error) {
@@ -65,7 +68,22 @@ func openDNS(cmd *cobra.Command, cluster string) (*dnsChange, error) {
 }
 
 // saved names what a step wrote.
-func (d *dnsChange) saved(s model.Saved) { report.Saved(d.cmd.OutOrStdout(), d.root, s) }
+func (d *dnsChange) saved(s model.Saved) {
+	d.wrote = d.wrote || !s.Empty()
+	report.Saved(d.cmd.OutOrStdout(), d.root, s)
+}
+
+// again says how to finish a run that failed after it wrote a file.
+func (d *dnsChange) again() []syncplan.Message {
+	if !d.wrote {
+		return nil
+	}
+	text := "run this command again to finish"
+	if w := d.newWriter; w != nil && w.Credentials && w.Was.Identity != w.Is.Identity {
+		text = "run this command again with --writer " + printable.Text(w.Is.Identity) + " and the credentials to finish: one of the two can be saved without the other"
+	}
+	return []syncplan.Message{{Text: text, Warning: true, Stderr: true}}
+}
 
 // run shows the part, makes its changes once the person agrees, and then says what comes next. readable are the files that hold the
 // credentials readable.
@@ -87,7 +105,7 @@ func (d *dnsChange) run(next syncplan.Message, readable []string, part syncplan.
 		Question: question, Unchanged: "nothing changed",
 		Closing: func(ended syncplan.Results) []syncplan.Message {
 			if ended.Err() != nil {
-				return nil
+				return d.again()
 			}
 			credentials.WarnReadable(d.cmd.ErrOrStderr(), readable)
 			return []syncplan.Message{next}
@@ -207,6 +225,7 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	if err != nil {
 		return err
 	}
+	d.newWriter = &change
 	return d.run(declare.WriterNext(cluster, change), files, declare.Writer(d.cluster, provider, change, d.saved))
 }
 

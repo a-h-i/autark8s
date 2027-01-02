@@ -143,7 +143,7 @@ func TestClusterDNSAddThatFailsAfterTheProjectFileIsFinishedByRunningItAgain(t *
 	if err == nil {
 		t.Skip("the folder takes a write as this user")
 	}
-	contains(t, out, "changed autark8s.yaml")
+	contains(t, out, "changed autark8s.yaml", "run this command again to finish")
 	if strings.Contains(out, "next: ") {
 		t.Errorf("it goes on as if the zone was added:\n%s", out)
 	}

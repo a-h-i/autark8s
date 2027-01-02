@@ -134,6 +134,7 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 	if err != nil {
 		return err
 	}
+	d.newWriter = writer.Change
 	next := declare.Next(cluster)
 	if !change.Added && !added && writer.Change != nil {
 		next = declare.WriterNext(cluster, *writer.Change)
