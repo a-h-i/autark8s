@@ -176,10 +176,12 @@ sequenceDiagram
 | The cluster's last VM leaves                           | After Machines                                           | Its former host, to remove the bridge and VLAN port if unused                                        |
 | A running cluster joins, leaves or changes its vSwitch | Before and after Machines                                | Configure the hosts, move the VMs' network cards and restart the VMs, then configure the hosts again |
 
+Give the playbook a cluster's bridge and VLAN port only on hosts where the topology places a VM of that cluster. A host can stay in `hosts` after its last VM leaves.
+
 **Changing networks.** Before the question, show “down for about a minute (estimate)”. Sync accepts the downtime without trying to avoid it. [A move between two vSwitches](../../../docs/procedures/put-a-cluster-on-a-vswitch.md) has not been run yet.
 
 - Clusters share a vSwitch's bridge. If it already exists, there is nothing to add. The checksum still applies.
-- For a host's first port on a vSwitch, remind the operator to connect the server at the provider.
+- For a host's first port on a vSwitch, remind the operator to connect the server at the provider. Disconnect it from the old vSwitch only after this sync.
 
 **What else needs work?** Sync compares one SHA-256 checksum with the one in a file on the host that only root can read. A missing or different checksum calls for a dry run. No answer means unknown and holds what needs that host. A match still misses manual changes and a new autark8s release. Running `host configure` directly finds both.
 
@@ -212,7 +214,7 @@ sequenceDiagram
 - On a host still on the list, for example where a worker stays, sync may remove the proxy immediately. Clients can have a stale address for up to five minutes.
 - On a host the cluster has left completely, the proxy stays too long instead.
 
-**Before the question**, refuse a storage pool swap on one host. Name the volumes that go. The first sync adds the new pool and gives the VMs new, empty volumes there. No data moves. The second sync retires the old pool. Replace a control plane as in [a move](#a-control-plane-that-leaves).
+**Before the question**, refuse removal of any storage pool a VM on that host still uses. Name the volumes that go and show two syncs. First remove the VMs or move them to another pool, adding it if needed. A move creates empty volumes and copies no data. Then retire the old pool. Replace a control plane as in [a move](#a-control-plane-that-leaves).
 
 **Removing a host.** On a working host, remove its machines from the topology, sync to destroy them, then run `host wipe` and `host remove`. Only a person can distinguish permanent loss from silence. For permanent loss keep `host remove` whole, including forgetting the host's state so OpenTofu can plan.
 
@@ -231,13 +233,13 @@ Upgrades, guards, host configuration, leaving etcd and the dry run derive conseq
 
 ### Machine configuration
 
-Keep the full configurations before and after, secrets included, in memory only. Before comes from OpenTofu state, the last configuration it applied. Manual edits on the node are invisible.
+Keep the full configurations before and after, secrets included, in memory only. Before comes from OpenTofu state, the last configuration it applied. Manual edits on the node are invisible because [the provider skips the node read](../../research/opentofu-providers.md) with `client_configuration_wo`.
 
-- The configuration has its own type. One method gives access to the value so every use can be found by name. Whether the type is generic is for the builder.
-- Every output of the type gives `(not shown)`. Test every `fmt` verb, including inside another struct or a wrapped error, JSON, YAML and log values. Plant a secret and check that none prints it.
+- The configuration type keeps the value behind a function. One method gives access to it so every use can be found by name. Whether the type is generic is for the builder.
+- Plant a secret and check that it never appears with any `fmt` verb, wrapped errors, JSON, YAML or log values. Test both exported and unexported struct fields. Expect `(not shown)` for the exported field. For the unexported field check only that the secret stays hidden.
 - Today the plan says only `change the config of cp-1`. The plan and trace will use a view listing changed paths such as `machine.kubelet.extraArgs`, never values.
 
-[Provider 0.12.0](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L830-L831) uses `auto`. [Talos 1.15.0](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go#L267-L291) treats that as `no-reboot`. Applying configuration never reboots the node. A VM or Talos image change can. A setting can restart the kubelet or API server, or wait for the next reboot.
+[Provider 0.12.0](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L830-L831) uses `auto`. [Talos 1.15.0](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go#L267-L291) treats that as `no-reboot`. Applying configuration never reboots a node that is installed. A VM or Talos image change can. A setting can restart the kubelet or API server, or wait for the next reboot.
 
 **Open for iteration 4.** Read Talos's source and try changes on a running cluster to learn which paths have each effect. Until then, list the changed paths without promising which components restart.
 
@@ -251,13 +253,14 @@ OpenTofu needs libvirt on every host to plan. Normally sync saves the plan befor
 ### A control plane that leaves
 
 - **It leaves etcd before its VM is deleted,** in a step of its own between the API's record and the machines, as [the runbook](../../../docs/runbooks/move-a-control-plane.md) does by hand: a snapshot, the reset, the member gone, the node deleted.
+- **On a retry, do only what remains.** Ask the surviving control planes whether the departing node is still an etcd member. Skip the reset if it has left. Then delete its Kubernetes Node if still present.
 - **A guard asks first** that every control plane that stays is `Ready` and a member, and that at least one stays.
 - **The reset wipes its disk,** so the dry run always names it.
 - **A plan that adds one and removes another is refused,** with the way on: add it, sync, remove the other, sync. OpenTofu would do both in one apply, and the new member has to join first.
 
 ### Commit and push
 
-Any strategy can place this step wherever later work needs it. On [`main`, the branch Flux follows](../../../kubernetes/cluster/flux-system/flux-instance.yaml), fetch before the question. On another branch or if the remote does not answer, say so and leave both commit and push to the operator. The run can exit 0.
+Any strategy can place this step wherever later work needs it. Fetch before the question on every branch to check [`main`, the branch Flux follows](../../../kubernetes/cluster/flux-system/flux-instance.yaml). If the checkout is on another branch or the remote does not answer, say so and leave both commit and push to the operator. The run can exit 0.
 
 - Compare each step's files, including edited topology, with the remote's `main`. Count local changes from any run, committed or not. Ignore differences due only to the remote moving ahead.
 - Omit the step if none of its files needs pushing. Unrelated commits alone never trigger a push.

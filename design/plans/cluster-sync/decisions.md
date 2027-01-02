@@ -121,7 +121,7 @@
 - **Decided (the maintainer, 2027-01-02):** show each direct push to `main` and cover it with the one yes. Leave both operations to the operator on another branch. Flux follows only `main`.
 - **Rejected:** pausing for a person between steps or guessing who can bypass protection. With Git 2.98 and a local refusing hook, `git push --dry-run` succeeded. Only the push found the refusal.
 - **Decided (Ebbe and Bram, 2027-01-02):** [one step per file list](design.md#commit-and-push), before hosts in the iteration order. A held push must leave no commit. The next early push would carry it and Flux could apply files for absent nodes.
-- **Decided (Ebbe and Bram, 2027-01-02):** fetch before the question on `main`. Stop a checkout missing remote commits only when it needs to push. A remote-only change or an unrelated local commit is no reason to push. If the remote is silent, leave both operations to the operator.
+- **Decided (Ebbe and Bram, 2027-01-02):** fetch before the question on every branch. Only commit and push depend on the branch. Stop a checkout missing remote commits only when it needs to push. A remote-only change or an unrelated local commit is no reason to push. If the remote is silent, leave both operations to the operator.
 - **Rejected:** plain `git pull --rebase` refuses an uncommitted topology edit. Use `--autostash` with it.
 - **Decided (Ebbe and Bram, 2027-01-02):** omit the sign-in wait if the hash is missing or unconfirmed and this run will not push it. Omit a new cluster's Flux start if its files are missing from `main` and this run will not push them. Neither omission changes the exit code.
 - **Rejected:** parsing Git's messages to distinguish refusals. Fetch checks whether the remote answers and whether it is ahead.
