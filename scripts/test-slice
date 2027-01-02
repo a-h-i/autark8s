@@ -97,15 +97,6 @@ if ! "$required"; then
   exit 0
 fi
 
-# The watcher is the parent. Its death before release closes the gate.
-exec {input}<&0 {output}>&1
-coproc {
-  read -rt 15 gate && [[ $gate == start ]] || exit 1
-  exec "$@" <&"$input" >&"$output"
-}
-pid=$COPROC_PID
-gate=${COPROC[1]}
-
 stop_scope() {
   local left
   timeout 8 systemctl --user stop "$unit" >/dev/null 2>&1 || true
@@ -122,18 +113,16 @@ interrupted() {
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.1
   done
-  if [[ -n ${unit:-} ]]; then stop_scope || exit 1; fi
+  stop_scope || exit 1
   exit "$1"
 }
 
+unit=autark8s-tests-$$-$RANDOM.scope
+systemd-run --user --scope --quiet --collect --expand-environment=no --unit="$unit" --slice="$slice" \
+  -p TimeoutStopSec=5 -- "$@" <&0 &
+pid=$!
 trap 'interrupted 130' INT
 trap 'interrupted 143' TERM
-if ! start_scope || ! echo start >&"$gate"; then
-  echo "test-slice: scope did not start for $pid" >&2
-  exec {gate}>&-
-  wait "$pid" || true
-  exit 1
-fi
 status=0
 wait "$pid" || status=$?
 trap '' INT TERM

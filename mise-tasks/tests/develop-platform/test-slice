@@ -140,7 +140,7 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(6
   ((SECONDS < 10))
 }
 
-@test "a required scope refuses to run without a manager or when the scope never appears" {
+@test "a required scope refuses to run without a manager or when scope creation fails" {
   export mark=$BATS_TEST_TMPDIR/started
   run env AUTARK8S_TEST_SLICE= "$repo/scripts/test-slice" --run touch "$mark"
   [ "$status" -ne 0 ]
@@ -148,11 +148,11 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(6
   [ ! -e "$mark" ]
   user_systemd || skip "no user systemd"
   mkdir "$BATS_TEST_TMPDIR/bin"
-  printf '#!/bin/sh\nexit 0\n' >"$BATS_TEST_TMPDIR/bin/busctl"
-  chmod +x "$BATS_TEST_TMPDIR/bin/busctl"
+  printf '#!/bin/sh\necho "scope refused" >&2\nexit 78\n' >"$BATS_TEST_TMPDIR/bin/systemd-run"
+  chmod +x "$BATS_TEST_TMPDIR/bin/systemd-run"
   run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$repo/scripts/test-slice" --run touch "$mark"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"scope did not start"* ]]
+  [ "$status" -eq 78 ]
+  [[ "$output" == *"scope refused"* ]]
   [ ! -e "$mark" ]
 }
 
@@ -174,7 +174,7 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(6
   # shellcheck disable=SC2016
   run "$repo/scripts/test-slice" --run bash -c '
     setsid sleep 20 </dev/null >/dev/null 2>&1 3>&- &
-    echo "$! $$" >"$1/pids"
+    echo "$! $PPID" >"$1/pids"
     kill -KILL "$$"
   ' _ "$BATS_TEST_TMPDIR"
   [ "$status" -eq 137 ]
@@ -190,7 +190,7 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(6
     dir=$1
     cleanup() { sleep 1.2; echo done >"$dir/done"; exit 0; }
     trap cleanup TERM
-    echo "$$" >"$dir/ready"
+    echo "$PPID" >"$dir/ready"
     while :; do sleep 0.1; done
   ' _ "$BATS_TEST_TMPDIR" 3>&- &
   watcher=$!
@@ -201,4 +201,13 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(6
   [ "$result" -eq 143 ]
   [ -s "$BATS_TEST_TMPDIR/done" ]
   no_unit "$(cat "$BATS_TEST_TMPDIR/ready")"
+}
+
+@test "a watched command gets its stdin and literal arguments" {
+  user_systemd || skip "no user systemd"
+  # shellcheck disable=SC2016
+  run "$repo/scripts/test-slice" --run bash -c 'read -r line; echo "$line $1"' _ '$HOME' <<<input
+  [ "$status" -eq 0 ]
+  # shellcheck disable=SC2016
+  [ "$output" = 'input $HOME' ]
 }
