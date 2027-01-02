@@ -20,7 +20,6 @@ import (
 // stated is one change of what the project states, in the words of its strategy.
 type stated struct {
 	title    string
-	lines    []string
 	changes  []output.Change
 	messages []syncplan.Message
 	// refuse is what the strategy refuses before the question, beside what the files themselves break; nil refuses nothing.
@@ -36,7 +35,7 @@ type files interface {
 // step saves the change that the files hold. saved gets what was written.
 func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
 	return syncplan.Step{
-		Title: s.title, Lines: s.lines, Changes: s.changes, Messages: s.messages,
+		Title: s.title, Changes: s.changes, Messages: s.messages,
 		Preview: func(context.Context) error {
 			if s.refuse != nil {
 				if err := s.refuse(); err != nil {
@@ -54,8 +53,11 @@ func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
 }
 
 // Next says what to do once a change of the cluster is stated.
-func Next(cluster string) syncplan.Message {
-	return syncplan.Message{Text: "next: `autark8s cluster sync " + cluster + "`, which makes the files that follow, then commit and push"}
+func Next(cluster string) output.Next {
+	return output.Next{
+		{Command: "autark8s cluster sync " + cluster},
+		{Action: "commit and push"},
+	}
 }
 
 // part saves the change that the files hold, when they hold one; else it has the messages alone. saved gets what was written.
@@ -104,4 +106,27 @@ func noChange(cluster string, change model.ListChange) []syncplan.Message {
 		text = cluster + " lists " + Listed(same) + " already"
 	}
 	return []syncplan.Message{{Text: text}}
+}
+
+func listChange(key string, change model.ListChange) output.Change {
+	list := output.Change{Action: output.Update, Kind: output.List, Name: key}
+	for _, name := range change.Changed {
+		member := output.Field{}
+		if slices.Contains(change.Is, name) {
+			member.Is = output.Known(name)
+		} else {
+			member.Was = output.Known(name)
+		}
+		list.Fields = append(list.Fields, member)
+	}
+	return list
+}
+
+func withSetting(c []output.Change, parent, key, was, is string) []output.Change {
+	var fields settingFields
+	fields.add(key, optional(was), optional(is))
+	if len(fields) == 0 {
+		return c
+	}
+	return append(c, output.Change{Action: output.Update, Kind: output.Setting, Name: parent, Fields: fields})
 }

@@ -5,11 +5,11 @@
 package declare
 
 import (
-	"cmp"
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
@@ -17,13 +17,13 @@ import (
 // Issuers states which certificate issuers the cluster runs, once change was made to it in memory. It refuses a cluster that lists an
 // issuer which the project does not have. used is c as it is changed, and saved gets what was written.
 func Issuers(c *model.Cluster, change model.IssuerChange, used *model.Resolved, saved func(model.Saved)) syncplan.Part {
-	lines := []string{Listed(change.Was) + " -> " + Listed(change.Is)}
-	if change.StatedWas != change.StatedIs {
-		lines = append(lines, "default_issuer: "+statedDefault(change))
+	changes := filechange.Of(used.Root(), c.Files().Changes())
+	if len(change.Changed) > 0 {
+		changes = append(changes, listChange("certificates.issuers", change.ListChange))
 	}
 	return clusterTopology(c, stated{
-		title:    "Topology: which certificate issuers " + c.Name() + " runs, in " + clusterFile(c.Name()),
-		lines:    lines,
+		title:    "Certificate issuers of " + c.Name(),
+		changes:  withSetting(changes, "certificates", "default_issuer", change.StatedWas, change.StatedIs),
 		messages: append(listMessages(c.Name(), change), selfSignedIngest(change, used)...),
 		refuse:   func() error { return entail.CheckIssuers(used.Cluster, used.Settings.Certificates) },
 	}, saved)
@@ -39,8 +39,8 @@ func DefaultIssuer(c *model.Cluster, change model.IssuerChange, used *model.Reso
 		messages = append(messages, syncplan.Message{Text: unlisted(c.Name(), change.StatedIs, used)})
 	}
 	return clusterTopology(c, stated{
-		title:    "Topology: the default certificate issuer of " + c.Name() + ", in " + clusterFile(c.Name()),
-		lines:    []string{statedDefault(change)},
+		title:    "Default certificate issuer of " + c.Name(),
+		changes:  withSetting(filechange.Of(used.Root(), c.Files().Changes()), "certificates", "default_issuer", change.StatedWas, change.StatedIs),
 		messages: append(messages, selfSignedIngest(change, used)...),
 		refuse:   func() error { return entail.CheckIssuers(used.Cluster, used.Settings.Certificates) },
 	}, saved)
@@ -53,10 +53,6 @@ func unlisted(cluster, issuer string, used *model.Resolved) string {
 		from = "add it with `autark8s cluster issuer add " + cluster + " " + issuer + "`, or run a ClusterIssuer of your own with that name"
 	}
 	return cluster + " does not list " + issuer + ": " + from + ". `autark8s check` looks for it"
-}
-
-func statedDefault(change model.IssuerChange) string {
-	return cmp.Or(change.StatedWas, "none") + " -> " + cmp.Or(change.StatedIs, "none")
 }
 
 // listMessages says what a change of the list does to the default.

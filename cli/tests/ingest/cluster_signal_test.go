@@ -218,7 +218,7 @@ func TestASignalNamedTwiceOrNotListedIsSaidAndPasses(t *testing.T) {
 	p := newSendingProject(t)
 	saysAll(t, p.must(t, "cluster", "signal", "add", "ci", "metrics", "traces", "traces", "--apply"), "ci lists metrics already")
 	p.lists(t, "ci", "metrics", "logs", "audit", "traces")
-	saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "logs", "--apply"), "metrics, logs, audit, traces -> metrics, audit, traces")
+	saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "logs", "--apply"), "remove logs from telemetry.signals")
 	p.unchanged(t, func() {
 		saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "logs", "--apply"), "ci does not list logs", "nothing changed")
 	})
@@ -321,14 +321,14 @@ func TestASignalChangeWritesTheTopologyFileAloneAndRunsNoTool(t *testing.T) {
 		stubTool(t, tool, "#!/bin/sh\necho "+tool+" >>"+ran+"\nexit 1\n")
 	}
 	for _, c := range []struct{ change, signal, list string }{
-		{"add", "traces", "metrics, logs, audit -> metrics, logs, audit, traces"},
-		{"remove", "audit", "metrics, logs, audit, traces -> metrics, logs, traces"},
+		{"add", "traces", "add traces to telemetry.signals"},
+		{"remove", "audit", "remove audit from telemetry.signals"},
 	} {
 		before := projectTree(t, p.root)
 		out, err := p.says(t, yes(), "cluster", "signal", c.change, "ci", c.signal)
-		want := "\nci: 1 change\n\n 1. Topology: what ci sends, in topology/clusters/ci.yaml\n      " + c.list + "\n\n" +
+		want := "\nci: 1 change\n\n 1. Signals sent by ci\n      update topology/clusters/ci.yaml\n      " + c.list + "\n\n" +
 			"make this change to ci? [y/N] changed topology/clusters/ci.yaml\n" +
-			"next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push\n"
+			"next: `autark8s cluster sync ci`\nnext: commit and push\n"
 		if err != nil || out != want {
 			t.Errorf("%s: %v, says:\n%s\nwant:\n%s", c.change, err, out, want)
 		}
