@@ -12,19 +12,11 @@ import sys
 import uuid as uuidlib
 import xml.etree.ElementTree as ET
 
-try:
-    from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
-        report_change,
-        report_field,
-        report_part,
-    )
-except ModuleNotFoundError:
-    sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../..")))
-    from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
-        report_change,
-        report_field,
-        report_part,
-    )
+from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
+    report_change,
+    report_field,
+    report_part,
+)
 
 KEYS = {
     "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,START,LOG-SEC,MOUNTPOINTS",
