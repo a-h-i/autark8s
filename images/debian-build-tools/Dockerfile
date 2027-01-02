@@ -8,7 +8,7 @@ ARG RELEASE=trixie
 FROM docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS release-trixie
 
 # Go at images/go/mise.lock's pin, not Debian's.
-FROM ghcr.io/jdx/mise:2026.12.22-debian@sha256:a72fb7f95454e00d68ee063456b62ef714d6d23a962247c2a92d6f4a2f501bd0 AS go
+FROM ghcr.io/jdx/mise:2026.12.23-debian@sha256:dcd1fc6a2c7bf83893fc44e124544209e86879027d2b7e693b879e8369e50571 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=images/go/mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=images/go/mise.lock,target=/src/mise.lock \

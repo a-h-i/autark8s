@@ -9,7 +9,7 @@ ARG RELEASE=45
 FROM registry.fedoraproject.org/fedora:45@sha256:e6211d5eccca3efae455f5935b36c2a359b3e4a0d2350287f261786f84f13a2e AS release-45
 
 # Go at images/go/mise.lock's pin, not Fedora's.
-FROM ghcr.io/jdx/mise:2026.12.22-debian@sha256:a72fb7f95454e00d68ee063456b62ef714d6d23a962247c2a92d6f4a2f501bd0 AS go
+FROM ghcr.io/jdx/mise:2026.12.23-debian@sha256:dcd1fc6a2c7bf83893fc44e124544209e86879027d2b7e693b879e8369e50571 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=images/go/mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=images/go/mise.lock,target=/src/mise.lock \

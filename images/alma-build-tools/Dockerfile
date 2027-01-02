@@ -8,7 +8,7 @@ ARG RELEASE=10
 FROM quay.io/almalinuxorg/almalinux:10.3@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6 AS release-10
 
 # Go at images/go/mise.lock's pin, not AlmaLinux's.
-FROM ghcr.io/jdx/mise:2026.12.22-debian@sha256:a72fb7f95454e00d68ee063456b62ef714d6d23a962247c2a92d6f4a2f501bd0 AS go
+FROM ghcr.io/jdx/mise:2026.12.23-debian@sha256:dcd1fc6a2c7bf83893fc44e124544209e86879027d2b7e693b879e8369e50571 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=images/go/mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=images/go/mise.lock,target=/src/mise.lock \
