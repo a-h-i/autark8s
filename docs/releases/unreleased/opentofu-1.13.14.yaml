@@ -1,0 +1,7 @@
+component: Fixed
+kind: cluster
+body: |-
+  Security fix, medium severity. With OpenTofu 1.13.13, a remote module could use symlinks to read files on your disk during `tofu init`, before you could inspect it ([GHSA-9jm2-7fph-28cr](https://github.com/opentofu/opentofu/security/advisories/GHSA-9jm2-7fph-28cr)). It matters if your roots use modules you don't control.
+custom:
+  Title: |-
+    OpenTofu 1.13.14 stops a remote module from reading your local files during `tofu init`.
