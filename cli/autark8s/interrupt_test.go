@@ -287,6 +287,8 @@ func TestCtrlCDuringTheCheckAfterASyncsUpgradeIsAStop(t *testing.T) {
 	for image in Kubelet:kubelet KubeAPIServer:kube-apiserver KubeControllerManager:kube-controller-manager KubeScheduler:kube-scheduler; do
 		printf '  ---\n  kind: %sConfig\n  image: example.com/%s:v1.32.9\n' "${image%:*}" "${image#*:}"
 	done ;;
+*"etcd members"*) printf 'NODE         ID                 LEARNER\n10.32.1.10   5d0d12a43b2d2c28   false\n' ;;
+*"etcd status"*) printf 'NODE         MEMBER             LEADER             LEARNER\n10.32.1.10   5d0d12a43b2d2c28   5d0d12a43b2d2c28   false\n' ;;
 *"get services"*) printf 'metadata: { id: etcd }\nspec: { running: true, healthy: true, unknown: false }\n' ;;
 *kubeconfig*) for file; do :; done; echo kubeconfig >"$file" ;;
 *upgrade-k8s*) printf 'updating "kubelet" to version "1.33.0"\n > "10.32.1.10": starting update\n'
