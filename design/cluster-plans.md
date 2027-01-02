@@ -235,21 +235,22 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove` are built so, and are what to copy.
+A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove` are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
 | `declare`, such as `Signals`          | The strategy: the title and the lines of the change, every message on a step, and what it refuses        |
 | `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
+| `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |
 
 - **It shows the change of what is stated,** and gives no warning on what a sync will do with it: the sync says that, whichever command made the change.
 - **Its [messages](#messages) are about the statement itself,** such as that the project states no ingest. What is stated already is a step with a message and nothing to run.
-- **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions`.
+- **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions`.
 - **Saving checks again:** a file that changed since it was read is refused, and stays.
 - **An error cleans what it quotes from a file** where it is made: only what a plan shows is cleaned for it.
 - **It closes with the sync to run,** then the commit and the push.
 - **No `--verbose` and no `--trace`** where the change is a line of one file.
-- **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync.
+- **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync. [The DNS commands](dns.md#5-what-the-cluster-runs) have theirs.
 - **`autark8s check` finds a sync that was forgotten:** the files then don't follow from the topology.

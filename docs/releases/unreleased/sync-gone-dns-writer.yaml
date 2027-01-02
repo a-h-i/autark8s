@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  When the credentials file of a cluster's DNS writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, is gone, `autark8s cluster sync` takes its line out of the controllers' `kustomization.yaml`, with that provider's external-dns. Before, it refused until you took the line out by hand. It names the zones whose external-dns and certificates stop before it asks, also when you take a zone out of `dns.app_zones`. Their records stay as they are.
+custom:
+  Title: |-
+    `autark8s cluster sync` names the zones a cluster stops writing, and takes out a DNS writer whose file is gone.

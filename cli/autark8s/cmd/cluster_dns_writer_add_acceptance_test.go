@@ -143,7 +143,7 @@ func (p writerProject) refused(t *testing.T, in io.Reader, args []string, named 
 	return out + err.Error()
 }
 
-// holds checks the whole of the writer's Secret, and that the cluster lists it and runs an external-dns for it.
+// holds checks the whole of the writer's Secret, and that after a sync the cluster lists it and runs an external-dns for it.
 func (p writerProject) holds(t *testing.T, want map[string]string) {
 	t.Helper()
 	raw, err := secrets.Open(t.Context(), tooltest.Env(t, p.root), writerFile)
@@ -171,6 +171,7 @@ func (p writerProject) holds(t *testing.T, want map[string]string) {
 	if !maps.Equal(secret.StringData, want) {
 		t.Errorf("the writer file holds %v, with other values or keys than were given", slices.Sorted(maps.Keys(secret.StringData)))
 	}
+	p.synced(t)
 	contains(t, p.read(t, "kubernetes/ci/controllers/kustomization.yaml"), "- dns-main.sops.yaml")
 	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml"), "nameSuffix: -main")
 }
@@ -189,7 +190,7 @@ func (p writerProject) identity(t *testing.T) string {
 	return c.DNS.Writers["main"]
 }
 
-// nextSyncGrants checks that a sync would grant ci's zones to the identity, and would change no file.
+// nextSyncGrants checks that a sync would grant ci's zones to the identity.
 func (p writerProject) nextSyncGrants(t *testing.T) {
 	t.Helper()
 	t.Setenv("PATH", p.stubPath)
@@ -201,13 +202,18 @@ func (p writerProject) nextSyncGrants(t *testing.T) {
 	contains(t, out,
 		"dns: would grant "+writerIdentity+" the right to write ci.infra.example.com",
 		"dns: would grant "+writerIdentity+" the right to write dev.example.com")
-	if strings.Contains(out, "would create kubernetes/") || strings.Contains(out, "would change kubernetes/") {
-		t.Errorf("the command left files to sync:\n%s", out)
-	}
 }
 
+// typed is a terminal where each line is an answer: like a real one, it gives one line a read.
 func typed(lines ...string) io.Reader {
-	return interact.AsTerminal(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+	return interact.AsTerminal(readerFunc(func(b []byte) (int, error) {
+		if len(lines) == 0 {
+			return 0, io.EOF
+		}
+		n := copy(b, lines[0]+"\n")
+		lines = lines[1:]
+		return n, nil
+	}))
 }
 
 // asksNothing holds when the output has no question in it: of a credential, an identity or a yes.
@@ -245,8 +251,10 @@ func TestScenarioAWriterTypedAtThePrompt(t *testing.T) {
 
 func TestScenarioCredentialsPipedFromASecretTool(t *testing.T) {
 	p := newWriterProject(t)
+	before := projectTree(t, p.root)
 	out := p.must(t, strings.NewReader(`{"key_id":"`+firstID+`","token":"`+firstToken+`"}`), "main", "--credentials", "-", "--apply")
-	contains(t, out, "next: `autark8s cluster sync ci`, then commit and push these files\n")
+	contains(t, out, "next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push\n")
+	p.changedSince(t, before, writerFile)
 	asksNothing(t, out)
 	p.holds(t, map[string]string{"key_id": firstID, "token": firstToken})
 }
@@ -278,9 +286,12 @@ func TestScenarioAWriterThatIsThereAlready(t *testing.T) {
 	p := newWriterProject(t)
 	p.hasWriterByHand(t)
 	p.statesIdentity(t)
+	p.synced(t)
+	before := projectTree(t, p.root)
 	out := p.must(t, typed("1", secondID, secondToken, "", "y"), "main")
-	contains(t, out, "commit and push these files: Flux applies them\n")
-	replaces, asks := strings.Index(out, "replace "+writerFile), strings.Index(out, "[y/N]")
+	contains(t, out, "next: commit and push, and Flux gives ci the new credentials. ")
+	p.changedSince(t, before, writerFile)
+	replaces, asks := strings.Index(out, writerFile+": new credentials in place of those there"), strings.Index(out, "[y/N]")
 	if replaces < 0 || asks < replaces {
 		t.Errorf("it does not name the file it replaces before it asks:\n%s", out)
 	}

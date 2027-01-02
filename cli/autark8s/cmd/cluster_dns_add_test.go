@@ -53,7 +53,7 @@ func TestClusterDNSAddWithSeveralProviders(t *testing.T) {
 	contains(t, err.Error(), "missing --provider: the project has main, other")
 	// A zone that the project states needs no --provider.
 	out = p.mustZoneAdd(t, noTerminal(), "ci", "example.com", "--credentials", p.credentialsFile(t))
-	contains(t, out, "would add example.com to dns.app_zones")
+	contains(t, out, "dns.app_zones in topology/clusters/ci.yaml: example.com added")
 	if !maps.Equal(before, projectTree(t, p.root)) {
 		t.Error("a dry run changed the project")
 	}
@@ -64,14 +64,14 @@ func TestClusterDNSAddAsksOnlyWhatTheZoneNeeds(t *testing.T) {
 		p := newWriterProject(t)
 		p.hasWriterByHand(t)
 		p.statesIdentity(t)
-		p.atTerminal(t, []string{"y"}, []string{"example.com is already in autark8s.yaml", "dns.writers.main is " + writerIdentity + "; sync grants it example.com"}, "ci", "example.com")
+		p.atTerminal(t, []string{"y"}, []string{"example.com is in autark8s.yaml already", "dns.writers.main is " + writerIdentity + ": the sync grants it example.com"}, "ci", "example.com")
 	})
 	t.Run("a new zone whose provider's driver can't make zones", func(t *testing.T) {
 		p := newWriterProject(t)
 		p.write(t, "autark8s.yaml", strings.ReplaceAll(p.read(t, "autark8s.yaml"), ", parent: example.com", ""))
 		dnstest.Capabilities(t, "fake", "")
 		p.hasWriterByHand(t)
-		p.atTerminal(t, []string{"y", "y"}, []string{"would add dns.zones.apps.example.org (provider: main)", "make sure apps.example.org exists at main"}, "ci", "apps.example.org")
+		p.atTerminal(t, []string{"y", "y"}, []string{"dns.zones.apps.example.org: provider main\n", "make sure apps.example.org exists at main"}, "ci", "apps.example.org")
 	})
 }
 
@@ -87,8 +87,7 @@ func TestClusterDNSAddWithAWriterThatIsThere(t *testing.T) {
 	p := newWriterProject(t)
 	p.hasWriterByHand(t)
 	p.statesIdentity(t)
-	// The first run writes the files that the hand-made writer lacked.
-	p.mustZoneAdd(t, noTerminal(), "ci", "dev.example.com", "--apply")
+	p.synced(t)
 	before := projectTree(t, p.root)
 	out := p.mustZoneAdd(t, noTerminal(), "ci", "dev.example.com", "--apply")
 	contains(t, out, "nothing changed")
@@ -97,7 +96,7 @@ func TestClusterDNSAddWithAWriterThatIsThere(t *testing.T) {
 	}
 	file := p.credentialsFile(t)
 	out = p.mustZoneAdd(t, noTerminal(), "ci", "dev.example.com", "--credentials", file, "--apply")
-	contains(t, out, "would replace "+writerFile, "delete "+file)
+	contains(t, out, writerFile+": new credentials in place of those there", "delete "+file, "next: commit and push, and Flux gives ci the new credentials")
 	p.holds(t, map[string]string{"key_id": secondID, "token": secondToken})
 }
 
@@ -105,7 +104,7 @@ func TestClusterDNSAddWithApplyAsksNoParent(t *testing.T) {
 	p := newWriterProject(t)
 	p.hasWriterByHand(t)
 	out := p.mustZoneAdd(t, typed(), "ci", "apps.example.org", "--apply")
-	contains(t, out, "would add dns.zones.apps.example.org (provider: main) to autark8s.yaml")
+	contains(t, out, "dns.zones.apps.example.org: provider main\n")
 	if strings.Contains(out, "parent zone") {
 		t.Errorf("it asked for a parent:\n%s", out)
 	}
@@ -134,20 +133,24 @@ func TestClusterDNSAddGivesAClusterWithoutDNSItsFirstZone(t *testing.T) {
 func TestClusterDNSAddThatFailsAfterTheProjectFileIsFinishedByRunningItAgain(t *testing.T) {
 	p := newWriterProject(t)
 	p.hasWriterByHand(t)
-	controllers := filepath.Join(p.root, "kubernetes", "ci", "controllers")
-	if err := os.Chmod(controllers, 0o500); err != nil {
+	topology := filepath.Join(p.root, "topology", "clusters")
+	if err := os.Chmod(topology, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(controllers, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(topology, 0o700) })
 	args := []string{"ci", "apps.example.org", "--apply"}
-	_, err := p.zoneAdd(t, noTerminal(), args...)
+	out, err := p.zoneAdd(t, noTerminal(), args...)
 	if err == nil {
 		t.Skip("the folder takes a write as this user")
 	}
-	contains(t, err.Error(), "autark8s.yaml is changed already: run this command again to finish")
-	if err := os.Chmod(controllers, 0o700); err != nil {
+	contains(t, out, "changed autark8s.yaml", "run this command again to finish")
+	if strings.Contains(out, "next: ") {
+		t.Errorf("it goes on as if the zone was added:\n%s", out)
+	}
+	if err := os.Chmod(topology, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	p.mustZoneAdd(t, noTerminal(), args...)
-	p.nothingToSync(t)
+	before := projectTree(t, p.root)
+	contains(t, p.mustZoneAdd(t, noTerminal(), args...), "apps.example.org is in autark8s.yaml already")
+	p.changedSince(t, before, writerCluster)
 }

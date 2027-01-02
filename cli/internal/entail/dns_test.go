@@ -506,14 +506,92 @@ func TestAClusterWithNoProviderKeepsTheNamespaceOfAWriterFileItStillLists(t *tes
 	}
 }
 
-func TestDNSRefusesAWriterFileTheClusterListsThatIsGone(t *testing.T) {
+// statesProviders states the DNS providers in the project file of dnsProject.
+func statesProviders(t *testing.T, root string, names ...string) {
+	t.Helper()
+	providers := "dns:\n  infra: { zone: infra.example.com }\n  providers:\n"
+	for _, name := range names {
+		providers += "    " + name + ": { driver: fake, credentials: dns/" + name + ".sops.yaml }\n"
+	}
+	settings := read(t, root, "autark8s.yaml")
+	if is := strings.Replace(settings, "dns: { infra: { zone: infra.example.com } }\n", providers, 1); is != settings {
+		write(t, root, "autark8s.yaml", is)
+		return
+	}
+	t.Fatalf("no dns to change in:\n%s", settings)
+}
+
+func TestAWriterFileThatIsGoneTakesItsLineAndItsExternalDNSAlong(t *testing.T) {
 	root := dnsProject(t, "main", "aws")
+	statesProviders(t, root, "main", "aws")
 	syncDNS(t, root, twoProviders)
+	write(t, root, ownFile, read(t, root, ownFile)+"  - extra.yaml\n")
+	write(t, root, "kubernetes/t/controllers/extra.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: extra }\n")
 	if err := os.Remove(filepath.Join(root, "kubernetes/t/controllers/dns-aws.sops.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := forCluster(root, "t", twoProviders)
-	if err == nil || !strings.Contains(err.Error(), "kubernetes/t/controllers/kustomization.yaml lists dns-aws.sops.yaml, which doesn't exist") {
+	p := syncDNS(t, root, twoProviders)
+	if want := []string{"shop.example.org"}; !slices.Equal(p.StoppedDNS, want) {
+		t.Errorf("stops %v, want %v", p.StoppedDNS, want)
+	}
+	if !slices.Contains(changes(p), "change t/controllers/kustomization.yaml") {
+		t.Errorf("the plan does not name the list it changes: %v", changes(p))
+	}
+	if own := read(t, root, ownFile); strings.Contains(own, "dns-aws") || strings.Contains(own, "write aws with") || !strings.Contains(own, "- dns-main.sops.yaml") || !strings.Contains(own, "- extra.yaml") {
+		t.Errorf("the line of dns-aws.sops.yaml alone should go:\n%s", own)
+	}
+	if out := build(t, root, "kubernetes/t/controllers"); strings.Contains(out, "dns-aws") || !strings.Contains(out, "secretName: dns-main") {
+		t.Errorf("the build should need the Secret of main alone:\n%s", out)
+	}
+	if again, err := forCluster(root, "t", twoProviders); err != nil || len(again.Changes) != 0 || len(again.StoppedDNS) != 0 {
+		t.Errorf("a second sync changes %v and stops %v: %v", changes(again), again.StoppedDNS, err)
+	}
+}
+
+func TestNamesThatStopAreThoseNoExternalDNSWritesAnyMore(t *testing.T) {
+	main, aws := twoProviders[0], twoProviders[1]
+	fewer, moved := main, aws
+	fewer.Names = []string{"t.infra.example.com"}
+	moved.Names = []string{"shop.example.org", "example.com"}
+	for name, c := range map[string]struct {
+		to   []DNSProvider
+		want []string
+	}{
+		"one zone of several":              {[]DNSProvider{fewer, aws}, []string{"apps.example.com"}},
+		"names that another provider gets": {[]DNSProvider{moved}, nil},
+		"no zone at all":                   {nil, []string{"shop.example.org", "t.infra.example.com", "apps.example.com"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := dnsProject(t, "main", "aws")
+			syncDNS(t, root, twoProviders)
+			p, err := forCluster(root, "t", c.to)
+			if err != nil || !slices.Equal(p.StoppedDNS, c.want) {
+				t.Errorf("stops %v, want %v: %v", p.StoppedDNS, c.want, err)
+			}
+		})
+	}
+}
+
+func TestAZoneUnderAnothersStopsWithItsOwnWriter(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	statesProviders(t, root, "main", "aws")
+	nested := []DNSProvider{twoProviders[0], twoProviders[1]}
+	nested[0].Zones, nested[0].Names = []string{"example.org"}, []string{"example.org"}
+	syncDNS(t, root, nested)
+	if err := os.Remove(filepath.Join(root, "kubernetes/t/controllers/dns-aws.sops.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if p := syncDNS(t, root, nested); !slices.Equal(p.StoppedDNS, []string{"shop.example.org"}) {
+		t.Errorf("stops %v, want shop.example.org, which main leaves to aws", p.StoppedDNS)
+	}
+}
+
+func TestDNSRefusesAMissingFileTheClusterListsForNoProviderOfTheProject(t *testing.T) {
+	root := dnsProject(t, "main")
+	statesProviders(t, root, "main")
+	write(t, root, ownFile, "kind: Kustomization\nresources: [dns-resolver.sops.yaml]\n")
+	_, err := forCluster(root, "t", twoProviders[:1])
+	if err == nil || !strings.Contains(err.Error(), "kubernetes/t/controllers/kustomization.yaml lists dns-resolver.sops.yaml, which doesn't exist") {
 		t.Fatalf("got %v", err)
 	}
 }
