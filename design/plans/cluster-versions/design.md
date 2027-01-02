@@ -18,7 +18,7 @@ What the spikes showed, with its evidence, is in [findings.md](findings.md).
 
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
-After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 11 is designed with Talos, as an option. 6 comes later and can run beside the others. v0.3 holds 12, 13, 7 and Talos upgrades.
+After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, 6, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 11 is designed with Talos, as an option. v0.3 holds 12, 13, 7, the snapshot (6) and Talos upgrades.
 
 1. **`cluster upgrade`: the dry run, then the upgrade** is built ([how and why](../../kubernetes-upgrades.md)).
    - **1b: a container test guards the recorded output.** It runs `autark8s cluster upgrade` on three control planes and a worker in rootless podman, across a minor and then by a patch, from versions pinned in the test, checks every component's version, and compares `talosctl`'s step lines with the recording the Go tests use ([decision](decisions.md#the-guard-of-the-recorded-output-is-a-container-test), [findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).
@@ -40,11 +40,4 @@ After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, then [Talos
 
 ## Talos upgrades
 
-The command is built as a strategy of [the new `cluster sync`](../cluster-sync/design.md), after its first three iterations.
-
-They come after minor upgrades, and their discovery runs beside the iterations. The first two spikes say a command that drives `talosctl upgrade` can do it, once `talos_machine` ignores a change of its image, and that the command has to check etcd and the nodes itself and take one node at a time ([findings](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu)). A third spike on failures says the command reads each node's version and schematic itself, names what blocks a drain, sets its own limit on a reboot, and takes one worker first ([findings](findings.md#when-a-talos-upgrade-fails-and-the-way-back)). What was proposed for them, not decided:
-
-- **Talos:** one version per cluster, with room for an optional value per node pool, never per node.
-- **Checks:** Kubernetes within the range the cluster's Talos release supports, and both versions within the range the platform release supports.
-- **The upgrade** goes one node at a time, control planes first, waits for each node to be healthy, and carries on when run again after a stop.
-- **Spikes it needs:** `talosctl upgrade` on one worker against `talos_machine` with `drain_on_upgrade`; control planes one at a time with etcd's health checked; a cluster that can't fit its pods once a node is cordoned; draining a node whose pods hold TopoLVM volumes; a minor upgrade whose config contract changes; a failed upgrade and `talosctl rollback`.
+[Cluster sync](../cluster-sync/design.md#talos-in-cluster-sync) will upgrade one node at a time, control planes first.

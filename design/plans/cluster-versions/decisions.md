@@ -38,15 +38,13 @@
 - **The ranges belong to the platform (maintainer, 2026-12-28):** a range is declared beside the component's version in the platform's manifests, so a release carries the ranges of what it ships. A check keeps them fresh: a component's version can't change without its range being looked at.
 - **Open:** which version of a component the check reads, the one a platform release ships or the one a cluster runs, and how the check knows a range was looked at.
 
-### A plain sync after a Talos bump stays as it is until the Talos command
+### Talos upgrades belong to cluster sync
 
-- **Decided (maintainer, 2026-12-29):** nothing is built now against a plain `cluster sync` that, after a change of `talos_version`, upgrades every node in one apply. `ignore_changes = [image]` on `talos_machine` ships with the Talos command, which is then the way to upgrade.
-- **Why:** adopters know it, and [the procedure](../../../docs/procedures/upgrade-talos.md) tells them to apply one node at a time.
-- **Rejected:** a refusal in sync of a plan that changes a running node's Talos image, a rule by case of the kind taken out of sync. And `ignore_changes = [image]` now, by itself (recommended by the line lead and the tech lead): it makes a plain sync harmless, but today's procedure stops working, and it would have to be rewritten to `talosctl upgrade` by hand before the command's checks exist.
+- **Decided (maintainer, 2027-01-02):** [the Talos strategy](../cluster-sync/design.md#talos-in-cluster-sync) upgrades running nodes in `cluster sync`. The [handover from OpenTofu](../cluster-sync/decisions.md#talos-images-on-running-nodes) ships with it.
 
-### Sync learns of an unfinished upgrade from the cluster, never from a marker
+### Sync reads upgrade progress from the cluster
 
-- **Decided (maintainer, 2026-12-30):** `cluster sync` keeps no marker of an upgrade it started. Where it cannot tell today that an upgrade is unfinished (a stop at the last kubelet or at the manifests leaves every machine config on the file's version), it will ask the cluster: the versions the kubelets report, and what else of an upgrade can be read from it. That is built with the Talos upgrade, which needs the same. Until then the message after a stop names `autark8s cluster upgrade`, then `autark8s cluster sync`.
+- **Decided (maintainer, 2026-12-30):** a Kubernetes upgrade has no marker. After a stop at the last kubelet or the manifests, machine configs alone can look current. Check the kubelet versions and other live facts. Until that is built, the way on for Kubernetes is `autark8s cluster upgrade`, then `autark8s cluster sync`.
 - **For a Talos upgrade, an annotation on the node names its target** (the maintainer, 2026-12-31). It records intent, and progress is still read from the nodes ([the new sync](../cluster-sync/decisions.md#annotations-on-the-nodes-and-no-state-of-syncs-own)).
 - **Why:** a tool's state comes apart from what is real, which is the trouble with OpenTofu's. What the cluster answers is always true.
 - **Its cost until then:** a job that ignores a failed sync and syncs again with `--apply` applies the plan and exits 0 with a kubelet behind.
@@ -54,13 +52,10 @@
 
 ### The order after iteration 3
 
-- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 13 (an upgrade starts with the first control plane lost), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
-- **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. A Talos upgrade needs a drain, a snapshot and a wait for each node too, so those are designed once for both.
-- **The discovery for Talos starts now,** beside the iterations, as spikes that commit nothing. It answers whether `autark8s` can upgrade a cluster's Talos with one command, as safely as `cluster upgrade` does for Kubernetes, and what that needs. The live runs of 9, 10 and 7 go first on the machine they share; if a spike would hold up 10, 10 wins.
-- **v0.3 waits for Talos upgrades (maintainer, 2026-12-29).** It holds 12, 13, 7 and the Talos upgrade command. 5, 8 and the etcd snapshot (6) can come after it.
-- **The etcd snapshot (6) is not part of the Talos design (maintainer, 2026-12-29):** it comes later, and can be built beside the other iterations.
+- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 13 (an upgrade starts with the first control plane lost), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos.
+- **v0.3 waits for Talos upgrades in sync.** It includes 12, 13, 7 and [the snapshot before upgrades](../cluster-sync/design.md#etcd). The view of versions and supported-versions warning can follow.
 - **The drain (11) belongs first to the Talos upgrade (maintainer, 2026-12-29),** since that is the one that restarts nodes. It is optional there: a restart is usually very fast.
-  - **Decided (maintainer, 2027-01-02):** no drain by default. [Sync](../cluster-sync/design.md#before-a-node-or-host-goes-down) drains before installation only on request and runs `talosctl upgrade --drain=false`. The [built-in drain](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu) can block after the new version is already the boot default.
+  - **Decided (maintainer, 2027-01-02):** no drain by default. [Sync](../cluster-sync/design.md#before-a-node-or-host-goes-down) drains before installation only on request and runs `talosctl upgrade --no-reboot`, then `talosctl reboot`. The [built-in drain](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu) can block after the new version is already the boot default.
 - **Until iteration 8 exists,** the procedure for a minor upgrade tells the adopter to check that Cilium and the platform's other components support the new version. It is part of iteration 7.
 - **The upgrade work ships with v0.3,** not in a patch of v0.2: #1632 and #1655 are not backported.
 - **Before (maintainer, 2026-12-28):** 4, 7, 5, 8, 6, with Talos deferred until after Kubernetes.

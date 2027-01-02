@@ -32,7 +32,7 @@ flowchart TB
 
 ## The parts
 
-- **The strategy of `cluster sync`** chains Kubernetes, the parts of the DNS, files, hosts, machines, commit and push steps, and the bootstrap. Kubernetes, the DNS as one step, files and machines are there.
+- **The strategy of `cluster sync`** chains Talos, Kubernetes, the parts of the DNS, files, hosts, machines, commit and push steps, and the bootstrap. Kubernetes, the DNS as one step, files and machines are there.
 - **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A failed step holds only those that require success. Gatherers get the time limit the same way.
 - **Every command that changes a cluster's files uses the strategies,** so each says the same of a change ([messages](../../cluster-plans.md#messages)). `cluster sync` and `cluster upgrade` do. The others print their own choice today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
 - **Every command shows a plan through one view,** with `--verbose` and `--trace`. OpenTofu's plan, Ansible's dry run and `talosctl`'s are shown with `--verbose` alone. A plan made during the run is shown the same way.
@@ -73,7 +73,7 @@ Today's guards, and what they are asked, are on [their page](../../cluster-plans
 
 - **Before the question every guard is asked,** and every refusal is shown, in the order of the steps. Today one on the whole sync, or on a skipped minor, is shown alone.
 - **Just before a step its guards judge what was read then,** not what the steps before it should have left.
-- **A lost node, no quorum and no Cilium yet are no guards.** Sync leaves the upgrade out, says why, and goes on. `cluster upgrade` still only reports them.
+- **A lost node, no quorum and no Cilium yet are no guards.** Sync names omitted upgrades and says to sync again after node replacement, quorum recovery or bootstrap. `cluster upgrade` still only reports them.
 
 ## The timeline of facts
 
@@ -102,7 +102,7 @@ What a machine needs next depends on where it stands: on the old version, with t
 
 - **Only what was shown is run.** A branch is declared in the plan and shown with it. Middleware never adds a step.
 - **A command is not undone.** A cleanup, such as making a node schedulable again, is a step of its own. It also runs after Ctrl-C.
-- **Every step can be run again.** A new sync gathers again and carries on. After an upgrade that stopped, `cluster upgrade` comes first.
+- **Every step can be run again.** A new sync gathers again and carries on. After a stopped Talos upgrade, repeat `cluster sync`.
 - **Failure holds only steps that require success.** [What is said at the end](../../cluster-plans.md#the-end-of-a-run) is built.
 
 ## One run
@@ -146,21 +146,22 @@ sequenceDiagram
 
 ## What waits for what
 
-| Sub-plan                         | Waits for                                                                                          | Why                                                                                                                                                                                          |
-| -------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| etcd snapshot                    | nothing                                                                                            | Before anything that can cost etcd its state                                                                                                                                                 |
-| Talos                            | the snapshot                                                                                       | A new Kubernetes minor can need the newer Talos                                                                                                                                              |
-| Kubernetes                       | the snapshot, Talos                                                                                | Where the version needs the newer Talos, `talosctl`'s dry run can only pass after it. It then runs just before the step, and the preview says so                                             |
-| Files                            | Kubernetes ended                                                                                   | Local writes can go on after failure. They include external-dns, the bridge and issuers. Issuers need no graph of their own                                                                  |
-| DNS                              | Kubernetes ended, then [each action's needs](#dns)                                                 | A failed upgrade need not stop an independent zone                                                                                                                                           |
-| Early commit and push            | Files done and [an early push planned](#telemetry)                                                 | Give the gateway time to accept the writer before it starts                                                                                                                                  |
-| Wait for Flux or sign-in         | The corresponding push done, or the files already on `main`                                        | A refused push holds the wait. Delivery alone does not prove the change is live                                                                                                              |
-| Hosts, before                    | Planned upgrades and Files done, any hosts' sign-in wait ended                                     | A VM needs its bridge and firewall. The API record needs the [proxies](../../networking/api-proxy.md)                                                                                        |
-| Control plane leaves etcd        | Snapshot, planned upgrades, Hosts before and any change to the API record done                     | Even without a DNS change, a failed upgrade or host setup must hold the reset                                                                                                                |
-| Commit and push of cluster files | Files and Machines done, and for a running cluster any sign-in wait ended                          | Flux can now apply files that need the new nodes                                                                                                                                             |
-| Machines                         | Talos, Kubernetes, Hosts before, a control plane leaving etcd, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies |
-| Hosts, after                     | Files and Machines done, and five minutes since the API's record changed                           | `host configure`: remove obsolete entries only where no defined VM needs them. Clients can still use the old address until its time to live expires                                          |
-| Bootstrap                        | each phase for itself, [below](#bootstrap)                                                         | Cilium, the core policies and Flux, on a cluster that Flux does not manage yet                                                                                                               |
+| Sub-plan                            | Waits for                                                                                          | Why                                                                                                                                                                                          |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Settle](#resuming-a-talos-upgrade) | nothing                                                                                            | Finish interrupted waits, verification and cleanup before fresh disruption                                                                                                                   |
+| etcd snapshot                       | Settle done                                                                                        | One snapshot when a control plane installs Talos, Kubernetes upgrades or a control plane leaves                                                                                              |
+| Talos                               | Settle and any required snapshot done                                                              | Control planes before workers. A new Kubernetes minor can need newer Talos                                                                                                                   |
+| Kubernetes                          | The snapshot and any planned Talos upgrade done                                                    | When the dry run needs newer Talos, announce the delay and run it just before this step                                                                                                      |
+| Files                               | Planned upgrades ended                                                                             | Local writes can go on after failure. They include external-dns, the bridge and issuers. Issuers need no graph of their own                                                                  |
+| DNS                                 | Planned upgrades ended, then [each action's needs](#dns)                                           | A failed upgrade need not stop an independent zone                                                                                                                                           |
+| Early commit and push               | Files done and [an early push planned](#telemetry)                                                 | Give the gateway time to accept the writer before it starts                                                                                                                                  |
+| Wait for Flux or sign-in            | The corresponding push done, or the files already on `main`                                        | A refused push holds the wait. Delivery alone does not prove the change is live                                                                                                              |
+| Hosts, before                       | Planned upgrades and Files done, any hosts' sign-in wait ended                                     | A VM needs its bridge and firewall. The API record needs the [proxies](../../networking/api-proxy.md)                                                                                        |
+| Control plane leaves etcd           | Snapshot, planned upgrades, Hosts before and any change to the API record done                     | Even without a DNS change, a failed upgrade or host setup must hold the reset                                                                                                                |
+| Commit and push of cluster files    | Files and Machines done, and for a running cluster any sign-in wait ended                          | Flux can now apply files that need the new nodes                                                                                                                                             |
+| Machines                            | Talos, Kubernetes, Hosts before, a control plane leaving etcd, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies |
+| Hosts, after                        | Files and Machines done, and five minutes since the API's record changed                           | `host configure`: remove obsolete entries only where no defined VM needs them. Clients can still use the old address until its time to live expires                                          |
+| Bootstrap                           | each phase for itself, [below](#bootstrap)                                                         | Cilium, the core policies and Flux, on a cluster that Flux does not manage yet                                                                                                               |
 
 ### Hosts
 
@@ -181,7 +182,7 @@ Give the playbook a cluster's bridge and VLAN port only on hosts where the topol
 **Changing networks.** Before the question, show “down for about a minute (estimate)”. Sync accepts the downtime without trying to avoid it. [A move between two vSwitches](../../../docs/procedures/put-a-cluster-on-a-vswitch.md) has not been run yet.
 
 - Clusters share a vSwitch's bridge. If it already exists, there is nothing to add. The checksum still applies.
-- For a host's first port on a vSwitch, remind the operator to connect the server at the provider. Disconnect it from the old vSwitch only after this sync.
+- For a host's first port on a vSwitch, remind the operator to connect the server at the provider. Disconnect the server from the old vSwitch only after this sync and only if no other cluster on that server uses it.
 
 **What else needs work?** Sync compares one SHA-256 checksum with the one in a file on the host that only root can read. A missing or different checksum calls for a dry run. No answer means unknown and holds what needs that host. A match still misses manual changes and a new autark8s release. Running `host configure` directly finds both.
 
@@ -229,7 +230,7 @@ Each node change names the node, host and role. A move deletes the node on one h
 - Add fields when a reader first needs them. Keep the full machine configuration as one protected value.
 - Show unrecognised resources by address. A known resource still counts as changed if only an unread field changed. Show OpenTofu's own plan with `--verbose` without listing unread fields.
 
-Upgrades, guards, host configuration, leaving etcd and the dry run derive consequences as needed. A bridge change appears as an in-place VM change. Today the reader drops the bridge. With it, sync can infer a restart, downtime and host runs before and after. A VM leaving a host calls for cleanup there. A deleted volume means lost data.
+Host configuration, guards, leaving etcd and the dry run derive consequences as needed. A bridge change appears as an in-place VM change. Today the reader drops the bridge. With it, sync can infer a restart, downtime and host runs before and after. A VM leaving a host calls for cleanup there. A deleted volume means lost data.
 
 ### Machine configuration
 
@@ -241,7 +242,7 @@ Keep the full configurations before and after, secrets included, in memory only.
 
 [Provider 0.12.0](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L830-L831) uses `auto`. [Talos 1.15.0](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go#L267-L291) treats that as `no-reboot`. Applying configuration never reboots a node that is installed. A VM or Talos image change can. A setting can restart the kubelet or API server, or wait for the next reboot.
 
-**Open for iteration 4.** Read Talos's source and try changes on a running cluster to learn which paths have each effect. Until then, list the changed paths without promising which components restart.
+**Open for iteration 6.** Read Talos's source and try changes on a running cluster to learn which paths have each effect. Until then, list the changed paths without promising which components restart.
 
 ### Machines on a host that is not set up
 
@@ -264,7 +265,7 @@ Any strategy can place this step wherever later work needs it. Fetch before the 
 
 - Compare each step's files, including edited topology, with the remote's `main`. Count local changes from any run, committed or not. Ignore differences due only to the remote moving ahead.
 - Omit the step if none of its files needs pushing. Unrelated commits alone never trigger a push.
-- If there is something to push and the remote's `main` has commits this checkout lacks, stop before the question. Tell the operator to run `git pull --rebase --autostash`. With nothing to push, go on even if behind.
+- Only on the `main` branch, if there is something to push and the remote's `main` has commits this checkout lacks, stop before the question. Tell the operator to run `git pull --rebase --autostash`. With nothing to push, go on even if behind.
 
 Before the question, fix each file list. Show the files, message, remote, direct push to `main` and earlier unpushed commits it takes along. Yes or `--apply` covers every push, even when an admin can bypass a pull request rule.
 
@@ -307,7 +308,7 @@ Steps waiting only for the test to end still run, even if a refused push held th
 
 ### etcd
 
-- **A snapshot is a step before anything that can cost etcd its state:** a Talos upgrade, a Kubernetes upgrade, and a control plane that leaves. It is what [`cluster snapshot take`](../../etcd-snapshots.md) does, and leaves the same encrypted file, which the report names.
+- **Take one encrypted snapshot** for the changes in [the table](#what-waits-for-what). Use [`cluster snapshot take`](../../etcd-snapshots.md) and report its path. Talos installs on workers alone need none.
 - **A snapshot that fails holds what waits for it.**
 - **Scheduled snapshots need no step of their own.** Sync writes `etcd.backups` of the topology as files, as today, and the push then takes them to Flux.
 - **Restoring is never a step.** Which snapshot to go back to, and which control planes are gone, is the operator's to say, and state is lost with it. Where etcd has no quorum, sync names `cluster snapshot restore` as the way on.
@@ -376,38 +377,53 @@ The list of a sync and `--verbose` are built ([how](../../cluster-plans.md#the-l
 - **An app zone is one line,** though its actions are steps of their own.
 - **Without `--verbose`** the steps of each node are folded into one box.
 
-## Before a node or host goes down
+## Talos in cluster sync
 
-Talos upgrades and [`host reboot` first check availability](https://github.com/a-h-i/autark8s/issues/461). Group the nodes going down by cluster. Ask each cluster whether it can spare the whole group. Refuse if it normally could and now cannot. With only one or two control planes, losing one always costs quorum. Name the downtime in the plan and go on.
+Change `talos_version` or `extensions` and run `autark8s cluster sync <cluster>`. One question covers the image changes, restarts, optional drain and downtime. Repeat the command after a stop.
 
-For each Talos node, read etcd and the node again before proceeding. Drain only on request, before installation. Use `talosctl upgrade --drain=false` so it does not drain during installation.
+**Before the question**, the guards in `clustersync` check [each Talos upgrade path](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/compatibility/talos_version.go#L120-L148) and [each intermediate and final Kubernetes pairing](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/compatibility/kubernetes_version.go#L79-L102). Refuse unsupported paths and incompatible pairings. For a target unknown to the pinned compatibility package, refuse and name a newer CLI. [Talos 1.15](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/compatibility/talos115/talos115.go#L15-L28) accepts upgrades from 1.13 and Kubernetes ≥1.33.0 and <1.38.99. Show and allow patch downgrades.
 
-```mermaid
-flowchart TD
-  read{"Drain requested?"} -- no --> install[Install and reboot]
-  read -- yes --> drain{Drain}
-  drain -- blocked --> stop[Make schedulable again and stop]
-  drain -- done --> install
-  install -- failed --> failed[Make schedulable if drained and stop]
-  install -- installed --> ready{"Back, Ready and on target version in time?"}
-  ready -- no --> lost[Stop and name the node and console<br/>Hold Machines and keep the target annotation]
-  ready -- yes --> drained{"Drained?"}
-  drained -- yes --> uncordon[Make schedulable again]
-  uncordon --> pods[Wait for its pods to run again]
-  drained -- no --> pods
-  pods --> next[Next node]
-```
+**Lower minor.** Count a silent node with a target as running that target unless Machines will install it anew (`Machines().Made`). A node that keeps its disk still counts. Refuse and tell the operator to set the file to the higher running version. If only workers moved or the control planes would keep the same etcd minor, also offer manual `talosctl rollback` on the nodes that moved, provided the old image is still in the previous boot slot. Roll back one control plane at a time, then repeat sync. Sync never runs rollback. A completed node needs no further work after rollback. An unfinished install still needs [one reinstall](#resuming-a-talos-upgrade).
 
-## Markers on the nodes
+Read the running image, upgrade intent and health from the nodes. Take order and role from the topology. Talos needs only the planned schematic from OpenTofu.
 
-An annotation on a node records intent: who is changing it, and towards which version. It never records progress, which the node's running versions show.
+Compare each running node's [version](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/runtime/version.go#L42-L48) and [schematic](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/runtime/image_factory_schematic.go#L66-L87) even when OpenTofu plans no changes. Preview the [canonical ID](https://github.com/siderolabs/image-factory/blob/v1.6.0/pkg/schematic/schematic.go#L144-L164) from the [planned YAML](../../../tofu/modules/cluster/main.tf#L28). Register that same content as needed and verify the ID before installation.
 
-- **The target of an upgrade,** an annotation under `autark8s.org/`, comes with the Talos strategy. It explains a node that an interrupted install left on the old Talos with the new one set to start at the next reboot, and a cluster on two versions. A Kubernetes upgrade needs none.
-- **Set the target before touching the node.** Clear it when the node is done.
-- **Mark sync's own cordon** with a separate annotation when draining. If interrupted before cleanup, the next sync removes a cordon with that marker. Leave the operator's cordon alone. [Talos 1.15](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/constants/constants.go#L1069) marks its own with `talos.dev/client-cordoned`.
-- **A target that is not what the node runs is always said,** also when the file was set back: any reboot can still start the new Talos. The way on is to finish, or `talosctl rollback`. Sync does not clear it because the node matches the file.
-- **A marker is a hint.** Sync compares it with what the node runs, which wins. It can't read one while the Kubernetes API is down, and one on a lost node says nothing about whether the node comes back.
-- **One package has the constants,** and only it sets, reads and clears them.
+### Before a node or host goes down
+
+Talos and later [`host reboot`](https://github.com/a-h-i/autark8s/issues/461) group the nodes going down by cluster. Ask each cluster whether it can spare the group. Require a healthy majority of all [actual etcd voters](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go#L2073-L2092) without those nodes. Count the control planes in the file excluding additions in this plan. With three or more, refuse if the majority would be lost. With one or two, announce downtime for a voter restart and proceed.
+
+`clustersync.Sync` orders the parts. The Talos strategy visits control planes first, then workers, one at a time in file order within each role except that an unmarked silent worker comes last. Each node supplies only its own steps. `syncplan` runs the declared branches.
+
+1. Only when no node with a target remains to verify, name existing workload faults before the question and exempt them for this run. Check availability and name any voter blocking the restart.
+2. Drain only with `--drain`. If schedulable, atomically cordon and mark ownership first. A blocked drain stops the rollout.
+3. Ensure the image exists, recheck availability and mark the target under `autark8s.org/` immediately before [`talosctl upgrade --no-reboot`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/talos/upgrade.go#L637). This skips drain and prevents a surviving installer client from rebooting later.
+4. Check availability again immediately before [`talosctl reboot`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/talos/reboot.go#L94-L157), which defaults to no drain. On refusal, stop, keep the target and warn that any reboot will start the new Talos.
+5. Allow 20 minutes for a new boot, the target image, Kubernetes `Ready` for this boot, quorum and a healthy returning etcd member where applicable. [Machine readiness can skip NodeReady](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/runtime/machine_status.go#L389-L419). On timeout stop, keep the target, name the missing conditions and point to the console. The [January 2 run](https://github.com/a-h-i/autark8s/issues/2249) waited over eight minutes for Cilium.
+6. Release only sync's cordon. Wait separately for this node's nonterminal pods to be Ready and [disruption budgets](https://kubernetes.io/docs/reference/kubernetes-api/policy/pod-disruption-budget-v1/) to report the current generation with `currentHealthy >= desiredHealthy`. Unbound replacements without budgets can escape this check.
+7. Clear the target when that wait ends, including in Settle. On timeout, name the affected pods and budgets and stop before the next node. The restart may have caused the fault. The next sync reports it as existing and can proceed after a yes.
+
+If sync stops before sending the reboot, it releases only its own cordon. After a kill, Settle releases it on retry. Ctrl-C starts no further node and exits 130.
+
+### Resuming a Talos upgrade
+
+- When [`Lost`](../../../cli/internal/tofu/machines.go) names a node the cluster had that Machines will make or start again, omit Settle, the upgrade snapshot and upgrades. Let Machines repair it. Say that targets and sync's cordons stay for the next sync. The sole exception is a node being installed anew. Clear its target after the yes, just before Machines. Adding a node alone leaves the upgrade in place.
+- One package reads the Kubernetes annotations for targets and cordon ownership. An unreadable target is unknown. Explain why no Talos step is planned and never claim the cluster matches. Machines goes on as today.
+- Before a snapshot, Settle handles pending waits and cleanup only for nodes with a target or sync's cordon. Other silent control planes belong to the availability check. Name an unmarked silent worker before the question. If other nodes need the upgrade, upgrade them and stop at that worker with Machines held. Otherwise plan no Talos step and let Machines go on. Never report a match in either case. Wait for a rebooting node. If the target booted, finish verification and cleanup even if already Ready.
+- If still on the old image, wait for the [installer service](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/lifecycle/container.go#L183-L231) to finish. It may still be starting when first absent. [Concurrent calls fail](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/lifecycle/lifecycle.go#L186-L191), so read again. As in the January 2 run, a killed client can leave the old image running. Take a fresh snapshot if required, then retry installation in the rollout.
+- If the file conflicts with a recorded target, reinstall the allowed image from the file even if already running. Preserve the conflict until verified so a second interruption cannot hide it.
+
+### Iteration 4 in order
+
+Sync already [counts voters and checks the leader](decisions.md#sync-judges-etcd-by-its-voters-and-the-leader-each-member-sees). For Talos, extend [`clusterhealth.CheckQuorum`](../../../cli/internal/clusterhealth/quorum.go) to return each voter's state and node. Move address matching into `clusterhealth`. Display topology names and require unique API identities for writes.
+
+1. Talos needs [stopped nodes in `Lost`](https://github.com/a-h-i/autark8s/pull/2550) and [a snapshot before a Kubernetes upgrade](https://github.com/a-h-i/autark8s/pull/2554) first. Share `etcdtake.Take`, health findings and retry advice across upgrades. Keep Kubernetes progress parsing private.
+2. Ship the strategy and OpenTofu handover together. Set `ignore_changes = [image]` on `talos_machine`, turn off [`drain_on_upgrade`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L316-L329) and remove its drain kubeconfig. Machines updates each running node's configuration and the install and config ISOs after the rollout without another restart.
+3. Add optional drain with named choices and `skipped`.
+
+Use [`wait.Until`](../../../cli/internal/wait/wait.go) for Talos waits as access, bootstrap, unlock and etcd restore do today. Let `access.Once` read once directly.
+
+**Proof.** The [scenarios](iterations/4-talos-scenarios.md) cover command tests and live runs. [Earlier runs](../cluster-versions/findings.md#a-talos-upgrade-with-talosctl-outside-opentofu) cover existing nodes and a recreated worker. Run B also checks a recreated control plane.
 
 ## Tests
 
@@ -420,12 +436,9 @@ An annotation on a node records intent: who is changing it, and towards which ve
 Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plans.md).
 
 3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan. [A failed upgrade no longer stops DNS or file writes](../../cluster-plans.md#the-plan-of-cluster-sync).
-4. **Talos as a strategy.** First put `Machines()`, `Lines()` and `DeletedVolumes()` on [one set of node changes](#one-set-of-node-changes). Include only the fields they use and introduce the [protected configuration type](#machine-configuration) with its tests. Keep output, behaviour and the existing dry run and guard tests unchanged. The next change adds the view of changed paths.
-
-   Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.
-
+4. **[Talos as a strategy](#iteration-4-in-order).** Take a snapshot before Kubernetes upgrades, hand upgrades over to sync and then add optional drain.
 5. **Commit and push** as one repeatable step, proven live from `main` and another branch. Include the commit in `host install`.
-6. **Hosts and leaving etcd.** Add the bridge and build node changes from topology and state on new hosts. Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half.
+6. **Hosts and leaving etcd.** First put `Machines()`, `Lines()` and `DeletedVolumes()` on [one set of node changes](#one-set-of-node-changes). Include only the fields they use and introduce the [protected configuration type](#machine-configuration) with its tests. Keep output, behaviour and the existing dry run and guard tests unchanged. The next change adds the view of changed paths. Add the bridge and build node changes from topology and state on new hosts. Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half.
 7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps. The quickstart then has one sync for `host configure`, `cluster sync`, `cluster bootstrap` and the pushes between them. Install and unlock the host and add the deploy key at the Git host before that sync. Restart the host afterwards to test it.
 
 **Later**, [`host reboot`](https://github.com/a-h-i/autark8s/issues/461) uses the same availability check.

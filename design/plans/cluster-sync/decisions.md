@@ -16,7 +16,7 @@
 
 ### etcd is saved before what can cost it its state, and never restored by a sync
 
-- **Decided (the maintainer, 2026-12-31):** a snapshot is a step before an upgrade and before a control plane leaves. One that fails holds what waits for it. A restore stays a command of its own.
+- **Decided (the maintainer, 2027-01-02):** take a snapshot before a Kubernetes upgrade, a control plane Talos install or a control plane leaving. Worker-only Talos installs need none. One that fails holds what waits for it. A restore stays a command of its own.
 - **Why:** a restore loses state, and only the operator can say which snapshot to go back to and which control planes are gone.
 
 ### Sync judges etcd by its voters and the leader each member sees
@@ -101,6 +101,8 @@
 ### Read node changes once
 
 - **Decided (Ebbe and Bram, 2027-01-02):** share [one set of node changes](design.md#one-set-of-node-changes) across strategies and the dry run. It must also describe a new host before OpenTofu can plan.
+- **Decided (Ebbe, Bram and the Talos builder, 2027-01-02):** move node changes, protected machine configuration and the view of changed paths to iteration 6. Hosts is their first reader.
+- **Why:** Talos reads the image, intent and health from nodes and takes order and role from topology. Only the planned schematic comes from OpenTofu, even with no changes.
 - **Rejected:** a fourth reader of resource addresses for hosts. `Machines()`, `Lines()` with its private `vms`, and `DeletedVolumes()` already interpret them separately.
 
 ### Machine configuration in memory
@@ -139,11 +141,21 @@
 - **Decided (Ebbe, 2027-01-02, after review):** once the [sign-in wait](design.md#telemetry) starts, retry every unsuccessful attempt until the deadline. A single lost connection could otherwise start a writer before the gateway accepts it.
 - **Cost (Iris, 2027-01-02):** after the second push the writer's Flux can apply it before the ingest's, just as with a single push. For a few minutes Grafana lacks the tenant, [Alertmanager refuses alerts until its config loads](../../observability/observability.md) and rules send them again at the next evaluation. A new retention period takes effect late without loss.
 
+### Talos images on running nodes
+
+- **Decided (the maintainer, 2027-01-02):** only [`cluster sync`](design.md#talos-in-cluster-sync) upgrades running Talos images. One plan orders restarts and Kubernetes upgrades. OpenTofu still gives new nodes the declared image.
+- **Rejected:** one worker first. [Omni upgrades control planes first](https://docs.siderolabs.com/omni/cluster-management/upgrading-clusters). Workers renew Talos certificates through them, so running workers ahead is less tested. [One worker setting needs all control planes on 1.15](https://docs.siderolabs.com/talos/v1.15/configure-your-talos-cluster/lifecycle-management/upgrading-talos). A panic costs a control plane and, with only one, the API until someone selects the old slot at the console.
+- **Decided (the maintainer, 2027-01-02):** ship the strategy and handover in one release. Ignoring image changes alone would break [the current procedure](../../../docs/procedures/upgrade-talos.md) before sync can replace it.
+- **Decided (Ebbe, 2027-01-02):** keep `image` and ignore its changes. [Live runs](../cluster-versions/findings.md#a-talos-upgrade-with-talosctl-outside-opentofu) show running nodes stay put and a recreated worker gets the declared version and extensions. Dropping the attribute lacks that proof.
+- **At the next Talos provider upgrade**, check whether a lost node repair can apply the new configuration contract to nodes still running the older minor.
+- **Decided (the maintainer, 2027-01-02):** allow downgrades only within a minor. The default etcd stayed within 3.6 across [Talos 1.13.0–14](https://github.com/siderolabs/talos/blob/v1.13.14/pkg/machinery/constants/constants.go#L428) and 3.7 across [1.14.0–9](https://github.com/siderolabs/talos/blob/v1.14.9/pkg/machinery/constants/constants.go#L443). [1.15.0](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/constants/constants.go#L445) has no second patch to compare. Revisit if a patch changes the etcd minor.
+- **Decided (the maintainer, 2027-01-02):** when the file names an allowed image that conflicts with the marked target, reinstall the file's image even if it is running. Our [BIOS VMs use GRUB](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/runtime/v1alpha1/bootloader/bootloader.go#L83-L90). The running image cannot tell us [which image the installer selected for the next boot](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/runtime/v1alpha1/bootloader/grub/install.go#L301-L305).
+
 ### The core and the new dry run come before Talos
 
-- **Decided (the maintainer, 2026-12-31):** iterations 1 to 3 come before the Talos command.
+- **Decided (the maintainer, 2026-12-31):** iterations 1 to 3 come before the Talos strategy.
 - **Why:** the branches of a Talos upgrade need a dry run that can show them.
-- **Cost:** v0.3 waits for the Talos command, and so for these.
+- **Cost:** v0.3 waits for the Talos strategy, and so for these.
 
 ### A timeline of facts, and states where behaviour differs
 
