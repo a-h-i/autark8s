@@ -66,7 +66,8 @@
 
 ### What host configuration may remove
 
-- **Decided (the maintainer, 2027-01-02):** any sync can update another cluster's proxy, but [keep the network](design.md#hosts) of every cluster with machines still defined there. A worker needs the bridge and VLAN port. Only a control plane needs the proxy. Keep everything if the host cannot list its machines.
+- **Decided (the maintainer, 2027-01-02):** any sync can update another cluster's proxy, but [keep the network](design.md#hosts) that defined machines still use. Only a control plane needs the proxy. Keep everything if the host cannot list its machines.
+- **Decided (Ebbe and Rowan, 2027-01-02):** keep both bridge and VLAN port for every attached VM, including stopped VMs and those of other clusters. Today the network role can keep the old bridge but remove its VLAN port. Nodes on different hosts then lose contact until their network cards move.
 - **Decided (Ebbe, 2027-01-02, after review):** identify local control planes from topology and [HAProxy's local servers](design.md#hosts). A VM missing from the control plane inventory can be a worker. Treating every such VM as unknown would keep the proxy forever.
 - **Why:** edited topology can be ahead of running machines. Applying removals immediately could cut them off. One pass cannot both add what new machines need and wait for old machines to leave.
 - **Rejected:** asking DNS adds a read and gives the wrong answer between the record change and VM deletion. Refusing every change to another cluster would block safe additions.

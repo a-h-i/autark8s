@@ -166,21 +166,27 @@ sequenceDiagram
 
 **Which hosts does sync check?** Before the question, sync fixes the list of hosts named in the cluster's topology or still holding its machines according to OpenTofu's state. If sync stops after deleting the last machine on a host the cluster has left, the next sync omits that host. What it kept stays until `host configure` runs there directly or as part of another cluster's sync.
 
-**Which runs do machine changes require?** Plan these `host configure` steps from the changes to the machines even if the dry run shows no change. A control plane move takes two syncs, one for each half.
+**Which runs do machine and network changes require?** Plan these `host configure` steps from the changes to machines and networks even if the dry run shows no change. A control plane move takes two syncs, one for each half.
 
-| Change on a host               | When to configure                                        | Which hosts                                                                               |
-| ------------------------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| A control plane arrives        | Before Machines                                          | Its host and every other host with a control plane of this cluster, to add the new backup |
-| A control plane leaves         | After Machines and the API record's five-minute lifetime | Its former host and every host that had it as a backup                                    |
-| The cluster's first VM arrives | Before Machines                                          | Its host needs the bridge and VLAN port                                                   |
-| The cluster's last VM leaves   | After Machines                                           | Its former host can drop the bridge and VLAN port                                         |
+| Change on a host                               | When to configure                                        | Which hosts                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A control plane arrives                        | Before Machines                                          | Its host and every other host with a control plane of this cluster, to add the new backup    |
+| A control plane leaves                         | After Machines and the API record's five-minute lifetime | Its former host and every host that had it as a backup                                       |
+| The cluster's first VM arrives                 | Before Machines                                          | Its host, to provide any missing bridge and VLAN port                                        |
+| The cluster's last VM leaves                   | After Machines                                           | Its former host, to remove the bridge and VLAN port if unused                                |
+| A cluster joins, leaves or changes its vSwitch | Before Machines, then after for a running cluster        | Each current or new host missing the new bridge, then each host where no VM uses the old one |
+
+**Changing networks.** A cluster without a vSwitch uses `br-local-<id>`. Clusters on the same vSwitch share `br-vlan<vlan>`. If the host already has that bridge, joining it adds no network work. The checksum still applies.
+
+- For a host's first port on a vSwitch, remind the operator to connect the server at the provider. That stays outside sync. Without it, nodes on different hosts cannot reach each other.
+- For a running cluster, Machines moves the VMs' network cards and restarts the VMs. Before the question, show the downtime, about a minute by [the procedure](../../../docs/procedures/put-a-cluster-on-a-vswitch.md). The change can proceed.
 
 **What else needs work?** Sync compares one SHA-256 checksum with the one in a file on the host that only root can read. A missing or different checksum calls for a dry run. No answer means unknown and holds what needs that host. A match still misses manual changes and a new autark8s release. Running `host configure` directly finds both.
 
 - Hash everything the playbook receives for that host, including its inventory entry, shared variables, host variables and secrets. This covers the ingest address, resolvers, SSH keys, trusted roots, telemetry password and disk passphrase.
 - Take the checksum from the inputs before the run starts. Remove the old checksum at the start. On success write the value taken at the start so an edit during the run still shows up next time.
 - Write none if the run kept anything due for removal or used the operator's own `ANSIBLE_INVENTORY`.
-- Where machine changes require no work on this host and the dry run shows no change, plan a step only if it can write the checksum. Say that it only records the checksum.
+- Where machine and network changes require no work on this host and the dry run shows no change, plan a step only if it can write the checksum. Say that it only records the checksum.
 
 **Hosts' password.** In any sync that configures hosts, Hosts waits for Files to succeed and only reads the password. With the operator's own `ANSIBLE_INVENTORY`, make no password and ask for none. The following applies to the project inventory.
 
@@ -193,8 +199,8 @@ sequenceDiagram
 - Run the full `host configure` on one host at a time. A failure stops the next host. Only when the dry run changes networking, ask each cluster whether it can [spare its nodes on that host](#before-a-node-or-host-goes-down).
 - Show storage first, including every erase, resize and creation. An erase missing from the preview stops the step.
 - Add the bridge, firewall rules and proxy entries. A new proxy can forward to those hosts before its own control plane runs.
-- Keep a cluster's bridge and VLAN port while any of its VMs is defined on the host, even stopped.
-- Keep its proxy entry, API firewall ports and SELinux labels while a control plane is defined there or a VM's role is unknown. A worker alone needs no proxy.
+- Keep a bridge and its VLAN port while any VM defined on the host is attached to that bridge, whichever cluster owns it. Read the attachment from the libvirt domain definition so stopped VMs count.
+- Keep a cluster’s proxy entry, API firewall ports and SELinux labels while a control plane is defined there or a VM's role is unknown. A worker alone needs no proxy.
 - Apply both rules to every cluster, including the one being synced. If the host cannot list its machines, keep everything. Say what stayed.
 
 **Which VMs are control planes?** Count a VM if the topology says so or if a `server` line in `/etc/haproxy/haproxy.cfg` names it without `backup`. Otherwise, a readable file means the VM is a worker. An unreadable file leaves the role unknown. With no file there is no proxy to keep.
@@ -387,7 +393,7 @@ Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plan
 3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan.
 4. **Talos as a strategy.** Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.
 5. **Commit and push** as one repeatable step, proven live from `main` and another branch. Include the commit in `host install`.
-6. **Hosts and leaving etcd.** Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half.
+6. **Hosts and leaving etcd.** Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half. Of the vSwitch changes, only a move between two vSwitches is untried. Test it live before replacing the procedure.
 7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps. The quickstart then has one sync for `host configure`, `cluster sync`, `cluster bootstrap` and the pushes between them. Install and unlock the host and add the deploy key at the Git host before that sync. Restart the host afterwards to test it.
 
 **Later**, [`host reboot`](https://github.com/a-h-i/autark8s/issues/461) uses the same availability check.
