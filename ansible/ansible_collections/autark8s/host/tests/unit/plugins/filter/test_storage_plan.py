@@ -2603,9 +2603,8 @@ def test_an_array_member_that_holds_something_else_is_wiped_and_another_array_on
         },
         "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
         "warnings": {
-            DEV_C: f"the array old no longer writes to {C}: what the array held isn't erased there, and can still be "
-            "read, with the old key or passphrase if it was encrypted. Wipe the whole drive or destroy it before it is used again or leaves the host: "
-            "docs/troubleshooting/host-storage.md"
+            DEV_C: f"the array old doesn't write to {C}: what the array held isn't erased there, and can still be "
+            f"read, with the old key or passphrase if it was encrypted. {WIPE_IT}"
         },
         "devs": ["/dev/md5", DEV_C],
     }
@@ -2641,14 +2640,19 @@ def test_an_undeclared_array_is_stopped_after_its_volume_group_and_luks_volume_a
 
 
 NO_HDD = {"decl": declared(hardware_drives=[A, B, C, D])}
-WIPE_IT = "Wipe the whole drive or destroy it before it is used again or leaves the host: docs/troubleshooting/host-storage.md"
+WIPE_IT = (
+    "A new volume on that space can hold it too. Before the drive leaves the host, and only once nothing on the host uses any of it, "
+    "wipe it whole or destroy it: docs/troubleshooting/host-storage.md"
+)
 STILL_OPENS = (
-    f"the array hdd no longer writes to {D}: its LUKS keys aren't erased there, and it still opens with the old key or "
+    f"the array hdd doesn't write to {D}: its LUKS keys aren't erased there, and it still opens with the old key or "
     f"passphrase. {WIPE_IT}"
 )
-STILL_READABLE = f"the array hdd no longer writes to {D}: what the array held isn't overwritten there, and can still be read. {WIPE_IT}"
+STILL_READABLE = (
+    f"the array hdd doesn't write to {D}: what the array held isn't overwritten there, and can still be read. {WIPE_IT}"
+)
 STILL_THERE = (
-    f"the array hdd no longer writes to {D}: what the array held isn't erased there, and can still be read, with the old key "
+    f"the array hdd doesn't write to {D}: what the array held isn't erased there, and can still be read, with the old key "
     f"or passphrase if it was encrypted. {WIPE_IT}"
 )
 
@@ -2685,6 +2689,46 @@ def test_removing_an_unencrypted_mirror_with_a_failed_member_says_which_drive_it
     )
 
 
+def hdd_on_partitions():
+    """host() with an undeclared encrypted hdd array over a partition of the system drive, which failed in it, and one of B."""
+    sc = host()
+    sc["drives"][A]["partitions"].append({"n": 4, "start": 85987328, "size": 2**21, "content": {"md": "hdd"}})
+    sc["drives"][B]["partitions"] = [{"n": 1, "start": 2048, "size": 2**21, "content": {"md": "hdd"}}]
+    sc["arrays"] = {"hdd": {"dev": HDD_MD, "degraded": 1, "failed": [DEV_A + "p4"]}}
+    sc["arrays"]["hdd"]["content"] = data_luks(label="hdd", uuid=HDD_LUKS)
+    return sc
+
+
+def test_a_failed_member_on_the_system_drive_is_named_by_its_partition_and_the_drive_is_wiped_only_once_unused():
+    result = plan(hdd_on_partitions(), declared(("data", {"on": B, "encrypted": True})))
+    assert (result["errors"], result["notes"]) == ([], [STILL_OPENS.replace(D, f"partition 4 of {A}")])
+    assert [x for x in storage_erases(result["actions"]) if A in x] == [
+        f"erase_luks {HDD_MD} (but not on partition 4 of {A})",
+        f"delete_partition {A}:4 (keeps what the array held)",
+    ]
+
+
+def test_a_failed_drive_that_gets_a_new_volume_group_in_the_same_plan_is_wiped_only_once_unused():
+    sc = hdd_built()
+    sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D])
+    later = declared(("later", {"on": D, "encrypted": False}), hardware_drives=[A, B, C, D])
+    result = plan(sc, later)
+    assert (result["errors"], result["notes"]) == ([], [STILL_OPENS])
+    assert [storage_describe(a) for a in result["actions"] if D in storage_describe(a)][1:] == [
+        f"wipe_drive {D} (holds linux_raid_member, and keeps what the array held)",
+        f"create_vg later (on {D})",
+    ]
+
+
+def test_a_drive_wiped_with_the_partition_that_failed_says_that_it_keeps_its_data():
+    sc = hdd_on_partitions()
+    sc["arrays"]["hdd"]["failed"] = [DEV_B + "p1"]
+    result = plan(sc, declared(("vms", {"on": A, "size_gib": 100, "encrypted": True})))
+    assert [x for x in storage_erases(result["actions"]) if x.startswith("wipe_drive")] == [
+        f"wipe_drive {B} (holds a gpt partition table, partition 1: linux_raid_member, and keeps what the array held)"
+    ]
+
+
 @pytest.mark.parametrize("degraded", [0, 1], ids=["whole", "being rebuilt"])
 def test_removing_a_mirror_that_writes_to_both_drives_warns_of_nothing(degraded):
     sc = hdd_built()
@@ -2712,11 +2756,13 @@ MDSTAT = {
     "failed": "md127 : active raid1 nvme2n1[1](F) nvme1n1[0]",
     "removed": "md127 : active raid1 nvme1n1[0]",
     "being rebuilt": "md127 : active raid1 nvme2n1[2] nvme1n1[0]",
+    "spare": "md127 : active raid1 nvme2n1[3](S) nvme3n1[2] nvme1n1[0]",
 }
 
 
 @pytest.mark.parametrize(
-    "state, left", [("whole", []), ("being rebuilt", []), ("failed", ["second"]), ("removed", ["second"])]
+    "state, left",
+    [("whole", []), ("being rebuilt", []), ("failed", ["second"]), ("spare", ["second"]), ("removed", ["second"])],
 )
 def test_a_run_warns_of_the_members_the_array_did_not_write_to_when_it_was_stopped(state, left):
     mdstat = (
@@ -2830,6 +2876,7 @@ def test_an_undeclared_volume_group_on_the_system_drive_goes_from_the_pool_down_
         "drive": A,
         "number": 4,
         "at": part_at(A, 4, 85987328),
+        "keeps_data": False,
         "devs": [A4],
     }
 

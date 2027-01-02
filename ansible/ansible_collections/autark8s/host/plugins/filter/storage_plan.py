@@ -126,15 +126,15 @@ def ref_name(ref):
 
 
 def md_written(mdstat, array):
-    """Returns the devices an array writes to, from /proc/mdstat: its members but those marked (F), for failed. None when it isn't there."""
+    """Returns the devices an array writes to, from /proc/mdstat: its members but those marked (F), failed, or (S), spare. None when it isn't there."""
     line = re.search(rf"(?m)^{re.escape(os.path.basename(array))} : (.*)$", mdstat)
     if not line:
         return None
     members = re.findall(r"(\S+)\[\d+\]((?:\([A-Z]\))*)", line.group(1))
-    return {"/dev/" + name for name, marks in members if "(F)" not in marks}
+    return {"/dev/" + name for name, marks in members if not {"(F)", "(S)"} & set(re.findall(r"\([A-Z]\)", marks))}
 
 
-# What stays on a member that an array to remove no longer writes to, by what the run erases on the array.
+# What stays on a member that an array to remove doesn't write to, by what the run erases on the array.
 STAYS = {
     "erase_luks": "its LUKS keys aren't erased there, and it still opens with the old key or passphrase",
     "remove_vg": "what the array held isn't overwritten there, and can still be read",
@@ -143,10 +143,11 @@ STAYS = {
 
 
 def unwritten_warning(array, member, erased):
-    """Says what stays on a member that an array to remove no longer writes to, and what to do about it."""
+    """Says what stays on a member that an array to remove doesn't write to, and what to do about it."""
     return (
-        f"the array {array} no longer writes to {member}: {STAYS[erased]}. Wipe the whole drive or destroy it before it is used "
-        "again or leaves the host: docs/troubleshooting/host-storage.md"
+        f"the array {array} doesn't write to {member}: {STAYS[erased]}. A new volume on that space can hold it too. Before the "
+        "drive leaves the host, and only once nothing on the host uses any of it, wipe it whole or destroy it: "
+        "docs/troubleshooting/host-storage.md"
     )
 
 
@@ -1954,6 +1955,7 @@ class Planner:
                     drive=did,
                     number=p["n"],
                     at=partition_ref(did, p["n"], p["uuid"], p["start"]),
+                    keeps_data=pd in self.unwritten,
                     devs=[pd] if pd else [],
                 )
                 if pd:
@@ -1968,7 +1970,7 @@ class Planner:
                 drive=did,
                 at={"drive": did},
                 holds=held,
-                keeps_data=dev in self.unwritten,
+                keeps_data=bool({dev, *parts} & self.unwritten),
                 # Last first: a logical partition of an MBR drive goes before the extended one that holds its entry.
                 partitions=[
                     partition_ref(did, p["n"], p["uuid"], p["start"])
@@ -2021,7 +2023,7 @@ class Planner:
                 )
 
     def _unwritten_members(self, array, md):
-        """Notes each member the array no longer writes to, and has the actions that erase through the array name it.
+        """Notes each member the array doesn't write to, and has the actions that erase through the array name it.
         Returns the warning for each member, by its device, for one that fails while the run erases."""
         o = self.o
         above = {md} | set(o.descendants(md))
@@ -2847,12 +2849,13 @@ def storage_describe(action):
     """Returns one line saying what an action does, for the shown plan."""
     a = action
     not_on = f", but not on {', '.join(a['misses'])}" if a.get("misses") else ""
+    keeps = "keeps what the array held" if a.get("keeps_data") else ""
     extra = {
         "remove_vg": lambda: a.get("overwrites") and a["overwrites"] + not_on,
         "erase_luks": lambda: not_on.removeprefix(", "),
+        "delete_partition": lambda: keeps,
         "wipe_drive": lambda: (
-            f"holds {', '.join(a.get('holds') or []) or 'nothing'}"
-            f"{', and keeps what the array held' if a.get('keeps_data') else ''}"
+            f"holds {', '.join(a.get('holds') or []) or 'nothing'}{', and ' + keeps if keeps else ''}"
         ),
         "create_partition": lambda: (
             f"partition {a['number']} on {a['drive']}, sectors {a['start']}-{a['end']}{', new GPT' if a.get('new_table') else ''}"
