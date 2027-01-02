@@ -492,9 +492,10 @@ order() {
   [ "$(calls '^(vgremove|pvremove|wipefs --all|blkdiscard) ')" -eq 0 ]
 }
 
-@test "an encrypted group's keys are destroyed while the group still exists, and nothing is overwritten" {
+# remove_encrypted_vg [<what is on its LUKS mapping as lsblk's JSON>]: removes the volume group in the LUKS volume on partition 5.
+remove_encrypted_vg() {
   export STUB_LUKS=$luks
-  local mapper="{\"name\": \"/dev/mapper/luks-$luks\", \"maj:min\": \"253:5\", \"type\": \"crypt\", \"start\": null}"
+  local mapper="{\"name\": \"/dev/mapper/luks-$luks\", \"maj:min\": \"253:5\", \"type\": \"crypt\", \"start\": null, \"children\": [${1:-}]}"
   local on="{$at5, \"holds\": {\"type\": \"crypto_LUKS\", \"uuid\": \"$luks\"}}"
   host_has "$(with_child 5 2048 "$mapper")" "$part6"
   holds /dev/nvme0n1p5 crypto_LUKS "$luks"
@@ -502,10 +503,24 @@ order() {
   STUB_PV_AT='  253 5\n' op ops/remove_vg "{\"action\": \"remove_vg\", \"target\": \"vms\", \"vg\": \"vms\", \"vg_uuid\": \"vg-1\",
     \"pvs\": [{\"mapper\": \"luks-$luks\", \"on\": $on, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}],
     \"luks\": [{\"target\": \"/dev/nvme0n1p5\", \"at\": $on, \"uuid\": \"$luks\"}], \"overwrite\": []}"
+}
+
+@test "an encrypted group's keys are destroyed while the group still exists, and nothing is overwritten" {
+  remove_encrypted_vg
   passes
   order '^vgchange --activate n ' '^cryptsetup erase --batch-mode /dev/nvme0n1p5$' '^vgremove '
   scrubbed "/dev/mapper/luks-$luks"
   only_devices_scrubbed 2
+}
+
+@test "a volume group with a volume still open is not overwritten, and its keys are not destroyed" {
+  host_has "$(with_child 5 2048 "$held")" "$part6"
+  remove_vg
+  stops "/dev/nvme0n1p5: /dev/mapper/old-a (lvm) is open on it"
+  [ "$(calls '^(blkdiscard|vgremove|pvremove|wipefs --all) ')" -eq 0 ]
+  remove_encrypted_vg "$held"
+  stops "/dev/mapper/old-a (lvm) is open on it"
+  [ "$(calls '^(cryptsetup erase|vgremove|pvremove|wipefs --all) ')" -eq 0 ]
 }
 
 @test "removing a volume group blanks the device of its physical volume" {
