@@ -20,6 +20,8 @@ func TestDNSNamesEachZoneRecordAndDelete(t *testing.T) {
 		return dns.Change{Kind: dns.DelegateZone, Zone: "shop.example.net", Provider: "main", App: true,
 			Record: dns.Record{Name: "shop.example.net", Type: "NS", Values: []string{"ns1"}}, Held: held}
 	}
+	emptyTXT := record(dns.DeleteRecord, "old", []string{""}, nil)
+	emptyTXT.Record.Type = "TXT"
 	app := dns.Change{Kind: dns.MakeZone, Zone: "shop.example.net", Provider: "main", App: true}
 	grant := dns.Change{Kind: dns.GrantZone, Zone: "shop.example.net", Provider: "main", Writer: "w\x1b", App: true}
 	for name, c := range map[string]struct {
@@ -33,6 +35,7 @@ func TestDNSNamesEachZoneRecordAndDelete(t *testing.T) {
 		"another delegation":            {[]dns.Change{delegation("ns9")}, "DNS: app zone shop.example.net delegated to other name servers", nil, nil},
 		"a delegation that is marked":   {[]dns.Change{delegation("ns1")}, "DNS: app zone shop.example.net delegated", nil, nil},
 		"a delete alone":                {[]dns.Change{record(dns.DeleteRecord, "old", []string{"1.1.1.1"}, nil)}, "", nil, []string{"DNS: DELETE old A 1.1.1.1 from ci.example.net at main"}},
+		"an empty TXT value":            {[]dns.Change{emptyTXT}, "", nil, []string{`DNS: DELETE old TXT "" from ci.example.net at main`}},
 		"the API's record alone": {[]dns.Change{record(dns.ChangeAddresses, "k8s", []string{"1.1.1.1"}, []string{"2.2.2.2"})}, "DNS",
 			[]string{"change k8s A to 2.2.2.2, from 1.1.1.1"}, nil},
 		"everything, the deletes last": {[]dns.Change{

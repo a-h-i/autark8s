@@ -110,9 +110,12 @@ func recordLine(c dns.Change) string {
 	switch {
 	case c.HeldWithoutValues:
 		line = fmt.Sprintf("delete the marker of %s at %s. The record stays: it is an alias or the like, so delete it there if nothing uses it", record, c.Provider)
-	case c.Kind == dns.DeleteRecord && held == "":
+	case c.Kind == dns.DeleteRecord && len(c.Held) == 0:
 		line = fmt.Sprintf("delete the marker of %s, which is gone, from %s at %s", record, c.Zone, c.Provider)
 	case c.Kind == dns.DeleteRecord:
+		if held == "" {
+			held = `""`
+		}
 		line = fmt.Sprintf("DELETE %s %s from %s at %s", record, held, c.Zone, c.Provider)
 	case c.Kind == dns.ChangeAddresses:
 		line = fmt.Sprintf("change %s to %s, from %s", record, values, held)
