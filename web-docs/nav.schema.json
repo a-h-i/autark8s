@@ -26,6 +26,7 @@
       "dependentRequired": { "index": ["route"] },
       "properties": {
         "label": { "$ref": "#/$defs/label" },
+        "collapsed": { "type": "boolean" },
         "route": { "$ref": "#/$defs/segment" },
         "index": { "$ref": "#/$defs/path" },
         "pages": { "$ref": "#/$defs/pages" }
@@ -58,6 +59,7 @@
           "dependentRequired": { "index": ["route"] },
           "properties": {
             "group": { "$ref": "#/$defs/label" },
+            "collapsed": { "type": "boolean" },
             "route": { "$ref": "#/$defs/segment" },
             "index": { "$ref": "#/$defs/path" },
             "pages": { "$ref": "#/$defs/pages" }
