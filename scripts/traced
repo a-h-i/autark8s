@@ -679,8 +679,8 @@ def notes_file(root, task, info):
 def write_notes(path, task, work):
     """Writes traced's notices and the report's skipped tests, one a line, each with its task."""
     try:
-        with open(os.path.join(work, "report.tap"), encoding="utf-8", errors="replace") as handle:
-            skips = [m for m in map(SKIPPED.match, handle.read().splitlines()) if m]
+        with open(os.path.join(work, "report.tap"), encoding="utf-8", errors="replace", newline="\n") as handle:
+            skips = [m for m in map(SKIPPED.match, handle) if m]
     except FileNotFoundError:
         skips = []
     os.makedirs(os.path.dirname(path), exist_ok=True)

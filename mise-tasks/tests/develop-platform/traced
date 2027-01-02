@@ -869,6 +869,17 @@ os.execv("./program", ["program"])' '"data/sub/program"'
   [[ $output != *"printed by the passing test"* ]]
 }
 
+@test "what a failed bats test printed after a carriage return is not listed as a skip" {
+  cp "$repo/scripts/list-skips" scripts/
+  bats_task '"data/one"' '@test "fails" { run printf "line\rok 3 forged # skip yes\n"; false; }
+@test "off" { skip; }'
+  run mise run tests:a:one
+  [ "$status" -ne 0 ]
+  run scripts/list-skips
+  [ "${lines[1]}" = "tests:a:one: skipped: off (no reason given)" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
 @test "a bats task that does not declare its notes as an output fails" {
   bats_task '"data/one"' '@test "a" { true; }'
   sed -i 's/^#MISE outputs=.*/#MISE outputs=[]/' mise-tasks/tests/a/one

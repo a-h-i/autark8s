@@ -3668,9 +3668,18 @@ stand_in() {
   [[ "$output" == *"DL3007"* ]]
 }
 
-# environment_of <check>: what the tools of a check of that name see, run as a task file runs it.
+# environment_of <check> [<name>...]: which of the names the tools of such a check see, and their two fixture paths.
 environment_of() {
-  printf 'source "$1/scripts/lib/check-task.sh"\ncheck_%s() { env; }\nrun_check %s "$2"\n' "${1//-/_}" "$1" >probe
+  cat >probe <<EOF
+source "\$1/scripts/lib/check-task.sh"
+check_${1//-/_}() {
+  local name value
+  for name in ${*:2}; do printenv "\$name" >/dev/null && echo "\$name="; done
+  for name in TF_PLUGIN_CACHE_DIR ANSIBLE_COLLECTIONS_PATH; do value=\$(printenv "\$name") && echo "\$name=\$value"; done
+  true
+}
+run_check $1 "\$2"
+EOF
   bash probe "$repo" "$fx"
 }
 
@@ -3679,7 +3688,7 @@ environment_of() {
     TF_VAR_a TF_WORKSPACE TOFU_X TALOS_HOME AUTARK8S_PROJECT SOPS_AGE_KEY GOFLAGS GOTOOLCHAIN GOOS GOARCH GOWORK GODEBUG CGO_ENABLED)
   for name in "${names[@]}"; do export "$name=from-the-caller"; done
   export TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers
-  run environment_of probe
+  run environment_of probe "${names[@]}"
   [ "$status" -eq 0 ]
   for name in "${names[@]}"; do
     [[ $'\n'$output != *$'\n'"$name="* ]] || {
