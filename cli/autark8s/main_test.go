@@ -119,6 +119,26 @@ func TestAPassphraseIsPrintedAsItIs(t *testing.T) {
 	}
 }
 
+func TestTofusColoursReachTheReaderOfAPlan(t *testing.T) {
+	root, stubs := project(t), clusterStubs(t)
+	write(t, filepath.Join(root, "kubernetes", "c", "controllers", "kustomization.yaml"), "kind: Kustomization\n", 0o644)
+	stubs["tofu"] = `case " $* " in *" plan "*) printf '\033[32m+ made\033[0m\n'; printf '\033[31mrefused\033[0m\n' >&2; exit 1 ;; esac`
+	for _, args := range [][]string{{}, {"--verbose"}} {
+		cmd, _ := command(t, root, stubs, append([]string{"cluster", "sync", "c"}, args...)...)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err == nil {
+			t.Errorf("%v: a failed plan passed", args)
+		}
+		if !strings.Contains(stdout.String(), "\x1b[32m+ made\x1b[0m\n") {
+			t.Errorf("%v: stdout %q", args, stdout.String())
+		}
+		if !strings.Contains(stderr.String(), "\x1b[31mrefused\x1b[0m\n") {
+			t.Errorf("%v: stderr %q", args, stderr.String())
+		}
+	}
+}
+
 func TestAToolThatHadTheTerminalGivesItsExitCode(t *testing.T) {
 	code, stderr := run(t, project(t), map[string]string{"ansible-playbook": "echo its own words >&2; exit 4"}, "host", "configure", "a")
 	if code != 4 || stderr != "its own words\n" {
