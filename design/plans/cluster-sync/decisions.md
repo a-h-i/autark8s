@@ -5,7 +5,7 @@
 ### Middleware can branch, and only along what the plan declares
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
-- **Decided (the maintainer, 2027-01-01):** the branches are built in iteration 3 and do not wait for the Talos upgrade.
+- **Decided (the maintainer, 2027-01-02):** named choices, the branches a plan declares, are built in iteration 4 and not in 3. The drain option of a Talos upgrade is their first use. A new host needs none.
 - **Why:** a drain that a PodDisruptionBudget blocks leaves the node cordoned with the new Talos set to start at any reboot ([findings](../cluster-versions/findings.md)). The plan needs a way on from there.
 - **Rejected:** middleware that changes the plan while it runs. `--apply` would then do what nobody saw.
 
@@ -22,7 +22,7 @@
 ### Steps that do not depend on a failed one go on
 
 - **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
-- **Rejected:** stopping the whole sync, as it does today.
+- **Rejected:** stopping the whole sync.
 
 ### A run that is not done ends with how each change did
 
@@ -39,10 +39,8 @@
 
 ### One part can wait for another to have ended, done or not
 
-- **Decided (the line lead with Bram, 2027-01-02, from the discussion with the maintainer about branches):** an edge, `After`, has a condition: `done`, the default, or `ended`, which orders and never holds. DNS and files wait for Kubernetes to have ended.
+- **Decided (the line lead with Bram, 2027-01-02, from the discussion with the maintainer about branches):** an edge, `After`, has [a condition](../../cluster-plans.md#a-strategy): done, the default, or ended, which orders and never holds.
 - **Why:** a choice between paths will be a third condition on the same edge, so there is one mechanism and not two.
-- **Rejected:** `Part.Follows` beside `After`, a second kind of order.
-- **Rejected:** the place in the list as the order, which breaks without a word once Kubernetes waits for a part listed later.
 - **Rejected:** refusing an `After` that goes against the list. Deletes could then not come after the machines.
 
 ### Each DNS action is a sub-plan with its own order

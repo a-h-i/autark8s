@@ -18,8 +18,30 @@ type Part struct {
 	// Steps need only each other. In the plan the ID of a step has the path of its part before it, or is that path where it has none.
 	Steps []Step
 	Parts []Part
-	// After has, by the path of a part below this one, the paths of those that all have to be done before it starts: "dns", "dns/zones".
-	After map[string][]string
+	// After has, by the path of a part below this one, all those that it waits for: "dns", "dns/zones".
+	After map[string][]Edge
+}
+
+// Edge names a part that another one waits for, by its path, and how that part has to have ended.
+type Edge struct {
+	Part string
+	Once Condition
+}
+
+// Condition is how what comes first has to have ended. A lower one is stricter.
+type Condition int
+
+const (
+	// IsDone holds what waits where the first is not done.
+	IsDone Condition = iota
+	// HasEnded gives only the order: the first may be done, failed or held.
+	HasEnded
+)
+
+// wait is a node that another one waits for.
+type wait struct {
+	node *node
+	once Condition
 }
 
 // node is a step, or the point where a part begins or ends, and the nodes that it waits for.
@@ -27,10 +49,10 @@ type node struct {
 	// name is the step's ID in the plan, or the path of the part.
 	name  string
 	step  *Step
-	after []*node
-	// Once it is settled, needs are the nearest steps that it waits for, and behind are all those that they wait for.
-	needs   []*node
-	behind  map[*node]bool
+	after []wait
+	// Once it is settled, nearest are the steps that it waits for, without those that these wait for as strictly, which are in behind.
+	nearest []wait
+	behind  map[*node]Condition
 	settled bool
 }
 
@@ -58,7 +80,7 @@ type graph []*node
 func (g *graph) add(p Part, whole, path string) (place, error) {
 	at := strings.TrimSuffix(whole+"/"+path, "/")
 	here := place{&node{name: path}, &node{name: path}, map[string]place{}}
-	here.end.after = []*node{here.begin}
+	here.end.after = []wait{{here.begin, IsDone}}
 	*g = append(*g, here.begin)
 	if len(p.Steps) > 0 && len(p.Parts) > 0 {
 		return here, fmt.Errorf("%s: it has both steps and parts", at)
@@ -77,13 +99,14 @@ func (g *graph) add(p Part, whole, path string) (place, error) {
 		if err != nil {
 			return here, err
 		}
-		child.begin.after = append(child.begin.after, here.begin)
-		here.end.after = append(here.end.after, child.end)
+		child.begin.after = append(child.begin.after, wait{here.begin, IsDone})
+		here.end.after = append(here.end.after, wait{child.end, IsDone})
 		here.parts[part.Name] = child
 	}
 	*g = append(*g, here.end)
 	for _, later := range slices.Sorted(maps.Keys(p.After)) {
-		for _, earlier := range p.After[later] {
+		for _, edge := range p.After[later] {
+			earlier := edge.Part
 			waits, known := here.find(later)
 			if !known {
 				return here, fmt.Errorf("%s: %q is to wait for %q, and is no part of it", at, later, earlier)
@@ -92,7 +115,7 @@ func (g *graph) add(p Part, whole, path string) (place, error) {
 			if !known {
 				return here, fmt.Errorf("%s: %q waits for %q, which is no part of it", at, later, earlier)
 			}
-			waits.begin.after = append(waits.begin.after, first.end)
+			waits.begin.after = append(waits.begin.after, wait{first.end, edge.Once})
 		}
 	}
 	return here, nil
@@ -102,13 +125,13 @@ func (g *graph) add(p Part, whole, path string) (place, error) {
 func (g *graph) addSteps(steps []Step, here place, at string) error {
 	own := map[string]*node{}
 	for _, s := range steps {
-		n := &node{name: below(here.begin.name, s.ID), step: &s, after: []*node{here.begin}}
+		n := &node{name: below(here.begin.name, s.ID), step: &s, after: []wait{{here.begin, IsDone}}}
 		if own[s.ID] != nil {
 			return fmt.Errorf("the plan has two steps %s", n.name)
 		}
 		own[s.ID] = n
 		if !s.tells() {
-			here.end.after = append(here.end.after, n)
+			here.end.after = append(here.end.after, wait{n, IsDone})
 		}
 		*g = append(*g, n)
 	}
@@ -120,7 +143,7 @@ func (g *graph) addSteps(steps []Step, here place, at string) error {
 			if s.tells() || own[id].step.tells() {
 				return fmt.Errorf("%s: step %q waits for %q, and one of them has nothing to run", at, s.ID, id)
 			}
-			own[s.ID].after = append(own[s.ID].after, own[id])
+			own[s.ID].after = append(own[s.ID].after, wait{own[id], IsDone})
 		}
 	}
 	return nil
@@ -137,29 +160,47 @@ func (n *node) settle(way []*node) error {
 	if i := slices.Index(way, n); i >= 0 {
 		return circle(way[i:])
 	}
-	n.behind = map[*node]bool{}
+	n.behind = map[*node]Condition{}
+	near := map[*node]Condition{}
+	var found []*node
 	for _, before := range n.after {
-		if err := before.settle(append(way, n)); err != nil {
+		if err := before.node.settle(append(way, n)); err != nil {
 			return err
 		}
-		maps.Copy(n.behind, before.behind)
-		if before.step == nil {
-			n.needs = append(n.needs, before.needs...)
-			continue
+		if before.node.step != nil {
+			found = append(found, before.node)
+			keepStrictest(near, before)
 		}
-		n.needs = append(n.needs, before)
-		for _, further := range before.needs {
-			n.behind[further] = true
+		for _, w := range before.node.nearest {
+			// Along one way the loosest condition is what is left.
+			w.once = max(w.once, before.once)
+			if before.node.step != nil {
+				keepStrictest(n.behind, w)
+				continue
+			}
+			found = append(found, w.node)
+			keepStrictest(near, w)
+		}
+		for step, once := range before.node.behind {
+			keepStrictest(n.behind, wait{step, max(once, before.once)})
 		}
 	}
-	nearest := map[*node]bool{}
-	n.needs = slices.DeleteFunc(n.needs, func(s *node) bool {
-		drop := n.behind[s] || nearest[s]
-		nearest[s] = true
-		return drop
-	})
+	for _, step := range found {
+		once, left := near[step]
+		if behind, isBehind := n.behind[step]; left && (!isBehind || behind > once) {
+			n.nearest = append(n.nearest, wait{step, once})
+		}
+		delete(near, step)
+	}
 	n.settled = true
 	return nil
+}
+
+// keepStrictest keeps the strictest condition of every way to a step.
+func keepStrictest(all map[*node]Condition, w wait) {
+	if once, known := all[w.node]; !known || w.once < once {
+		all[w.node] = w.once
+	}
 }
 
 // circle names the parts that wait for each other, or the steps where only those do.
@@ -196,8 +237,12 @@ func (whole Part) steps() ([]Step, error) {
 		}
 		s := *n.step
 		s.ID, s.Needs = n.name, nil
-		for _, before := range n.needs {
-			s.Needs = append(s.Needs, before.name)
+		for _, before := range n.nearest {
+			if before.once == IsDone {
+				s.Needs = append(s.Needs, before.node.name)
+			} else {
+				s.follows = append(s.follows, before.node.name)
+			}
 		}
 		steps = append(steps, s)
 	}

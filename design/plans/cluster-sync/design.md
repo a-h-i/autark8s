@@ -299,8 +299,8 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plans.md).
 
-3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. The branches come with it, as the plan declares them and the list shows them.
-4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node, their branches, and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
+3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. An upgrade that fails no longer stops the DNS and the files: [built](../../cluster-plans.md#the-plan-of-cluster-sync).
+4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node, the named choices that a plan declares and the list shows, with the drain option as their first use, and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
 7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps. The quickstart then has one sync for `host configure`, `cluster sync`, `cluster bootstrap` and the pushes between them. Installing and unlocking the host, committing its passphrase and adding the deploy key at the Git host stay before it, and the restart that tries the host comes after it.

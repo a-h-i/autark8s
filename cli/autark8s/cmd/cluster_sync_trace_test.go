@@ -82,7 +82,7 @@ func TestATraceTellsWhatASyncReadPlannedAndRan(t *testing.T) {
 		`^    has changes: DNS, files, OpenTofu's plan$`,
 		at+`plan:$`,
 		`^     1\. Kubernetes v1\.36\.8 -> v1\.37\.4`,
-		`^     4\. Machines +after 3$`,
+		`^     4\. Machines +after 1, 2$`,
 		at+`asked: upgrade ci to Kubernetes v1\.37\.4 and then make these changes\? yes, by --apply$`,
 		at+`step kubernetes: running$`,
 		at+`command \d+: talosctl --talosconfig …/talosconfig upgrade-k8s --nodes 127\.0\.0\.1 --to v1\.37\.4$`,
@@ -130,7 +130,7 @@ func TestATraceSaysWhyAStepFailedAndWhatWasNotStarted(t *testing.T) {
 	}, health)...)
 	inOrder(t, trace,
 		at+`step kubernetes: failed: talosctl upgrade-k8s failed with exit status 1`,
-		at+`step dns: held$`, at+`step files: held$`, at+`step vms: held$`,
+		at+`step dns: done$`, at+`step files: done$`, at+`step vms: held$`,
 		at+`sync ended: talosctl upgrade-k8s failed with exit status 1`)
 }
 

@@ -98,7 +98,7 @@ func (r Run) list(cmd *cobra.Command) {
 	}
 	fmt.Fprintf(out, "\n%s: %s\n\n%s\n\n", r.Subject, changes, strings.Join(r.Plan.List(), "\n"))
 	if r.Plan.Len() > 1 {
-		fmt.Fprint(out, "If a step fails, those after it are not started.\n\n")
+		fmt.Fprint(out, "What needs a step that fails is held, and the rest goes on.\n\n")
 	}
 	show(cmd, r.Plan.Messages())
 }
