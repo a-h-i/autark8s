@@ -107,7 +107,7 @@ Four steps differ. Run their commands in your project's folder.
   ```sh
   domain="try.u$(id -u).autark8s.internal"
   autark8s cluster add demo --host host-1 --api-hostname "k8s.demo.$domain" \
-    --state-s3-bucket state --state-s3-endpoint "https://s3.$domain:9000" --state-s3-region us-east-1
+    --state-s3-bucket state --state-s3-endpoint "https://s3.$domain:9000" --state-s3-region us-east-1 --apply
   autark8s-dev git-key add flux-demo -n try --access read \
     --key <(sops decrypt --extract '["flux_deploy_key_pub_unencrypted"]' talos/demo/bootstrap.sops.yaml)
   ```

@@ -117,7 +117,7 @@ e2e_init_cluster() {
   local p=$E2E_PROJECT root=$E2E_PROJECT/tofu/clusters/small
   e2e_adopter autark8s cluster add small --host "$E2E_HOST_NAME" --api-hostname "api.small.$(e2e_init_suffix)" \
     --state-s3-bucket "$E2E_BUCKET" --state-s3-endpoint "$(e2e_s3 .endpoint)" --state-s3-region us-east-1 \
-    --modules "$E2E_ROOT/tofu/modules" --tag "$E2E_RELEASE" >"$E2E_WORK/cluster-add.log" 2>&1 \
+    --modules "$E2E_ROOT/tofu/modules" --tag "$E2E_RELEASE" --apply >"$E2E_WORK/cluster-add.log" 2>&1 \
     || {
       cat "$E2E_WORK/cluster-add.log"
       e2e_fail init-cluster "autark8s cluster add failed"

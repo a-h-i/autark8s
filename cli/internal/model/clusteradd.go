@@ -31,16 +31,10 @@ type ClusterAdded struct {
 	DeployKey string
 	// Skeletons lists the secrets files written with empty values, for a person to fill in.
 	Skeletons []string
-	// StateDefault says the cluster's state backend became the project's default.
-	StateDefault bool
 }
 
-// Entailed is the files that follow from a cluster's topology, planned and not yet written.
-type Entailed interface {
-	// Paths are the files Write creates, changes or removes, relative to the project's root.
-	Paths() []string
-	Write(ctx context.Context, env tool.Env) error
-}
+// StateDefault says the cluster's state backend becomes the project's default.
+func (n *NewCluster) StateDefault() bool { return n.stateDefault }
 
 // AddCluster plans a new cluster, and refuses what Resolve refuses of one that is there. A state backend that the spec leaves empty
 // is the project's default. An artifact is verified only once everything else has passed.
@@ -148,15 +142,24 @@ func (n *NewCluster) put(files []project.FileText) {
 	}
 }
 
-// Save makes the cluster's secrets and writes all of it: its files, its age key in the project file, .sops.yaml, and then what entail
-// plans from the cluster. It writes all of it or nothing.
-func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *Resolved) (Entailed, error)) (added ClusterAdded, err error) {
+// Check is what Save refuses, without writing: a file that appeared, or changed since the cluster was planned from it.
+func (n *NewCluster) Check() error {
+	settings, err := n.cluster.project.Settings()
+	if err != nil {
+		return err
+	}
+	return errors.Join(settings.checkUnchanged(), n.cluster.files.Check())
+}
+
+// Save makes the cluster's secrets and writes all of it: its files, its age key in the project file, and .sops.yaml. It writes all of
+// it or nothing.
+func (n *NewCluster) Save(ctx context.Context, env tool.Env) (added ClusterAdded, err error) {
+	if err := n.Check(); err != nil {
+		return added, err
+	}
 	root, files := n.cluster.project.root, n.cluster.files
 	settings, err := n.cluster.project.Settings()
 	if err != nil {
-		return added, err
-	}
-	if err := errors.Join(settings.checkUnchanged(), files.Check()); err != nil {
 		return added, err
 	}
 	made, err := n.spec.Secrets(ctx, env)
@@ -204,7 +207,6 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *R
 	if err != nil {
 		return added, err
 	}
-	files.hold(settings.path, settings.raw)
 	keys, err := settings.Keys()
 	if err != nil {
 		return added, err
@@ -212,17 +214,5 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *R
 	if _, err := project.RenderSOPS(root, keys); err != nil {
 		return added, err
 	}
-	entailed, err := entail(n.used)
-	if err != nil {
-		return added, err
-	}
-	var paths []string
-	for _, rel := range entailed.Paths() {
-		paths = append(paths, filepath.Join(root, rel))
-	}
-	if err := hold(paths...); err != nil {
-		return added, err
-	}
-	added = ClusterAdded{Created: saved.Created, DeployKey: made.DeployKey, Skeletons: made.Skeletons, StateDefault: n.stateDefault}
-	return added, entailed.Write(ctx, env)
+	return ClusterAdded{Created: saved.Created, DeployKey: made.DeployKey, Skeletons: made.Skeletons}, nil
 }

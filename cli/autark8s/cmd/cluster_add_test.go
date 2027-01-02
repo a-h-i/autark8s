@@ -11,8 +11,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"filippo.io/age"
 
@@ -44,29 +46,30 @@ func projectTree(t *testing.T, root string) map[string]string {
 	return files
 }
 
-func TestClusterAddThatCannotRenderWritesNothingAndCanBeRunAgain(t *testing.T) {
+func TestClusterAddListsTheClusterAndWaitsForApply(t *testing.T) {
 	root := clusterProject(t)
-	two := filepath.Join(root, "topology", "vswitches")
-	for _, name := range []string{"one", "two"} {
-		writeFile(t, filepath.Join(two, name+".yaml"), "name: "+name+"\nclusters:\n  ci: { addresses: [] }\n")
-	}
-	args := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1")...)
 	before := projectTree(t, root)
-	out, err := run(t, args...)
-	if err == nil || !strings.Contains(err.Error(), "more than one vSwitch file") {
-		t.Fatalf("got %v, want the vSwitch files named", err)
-	}
-	if strings.Contains(out, "created ") || strings.Contains(out, "next:") {
-		t.Errorf("a failed run reports success:\n%s", out)
+	args := slices.DeleteFunc(clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1"), func(arg string) bool { return arg == "--apply" })
+	out, err := run(t, append([]string{"--project", root}, args...)...)
+	want := `
+ci: 1 change
+
+ 1. New cluster: topology/clusters/ci.yaml
+      a control plane node on host-1
+      the API of ci is at k8s.ci.infra.example.com
+      talos/ci/: its keys, its Talos secrets and its patch folders
+      tofu/clusters/ci/: its OpenTofu root and the state's passphrase
+      kubernetes/ci/: its layers and its Flux entry, at the platform's v0.0.1
+      autark8s.yaml and .sops.yaml: its age key
+      autark8s.yaml: its state's bucket, as the default of the next clusters
+
+dry run: nothing changed; pass --apply to make the change
+`
+	if err != nil || out != want {
+		t.Errorf("%v, printed:\n%s\nwant:\n%s", err, out, want)
 	}
 	if !maps.Equal(before, projectTree(t, root)) {
-		t.Error("a failed run changed the project")
-	}
-	if err := os.Remove(filepath.Join(two, "two.yaml")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run(t, args...); err != nil {
-		t.Errorf("after the fix: %v", err)
+		t.Error("changed the project without --apply")
 	}
 }
 
@@ -158,7 +161,7 @@ func TestClusterAddSaysTheRepositoryIsMissingBeforeItAsksForAnything(t *testing.
 // clusterArgs are cluster add's arguments for the cluster name on host-1 with a state bucket, then extra.
 func clusterArgs(name string, extra ...string) []string {
 	return append([]string{"cluster", "add", name, "--host", "host-1", "--api-hostname", "k8s." + name + ".infra.example.com",
-		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1"}, extra...)
+		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1", "--apply"}, extra...)
 }
 
 // clusterProject makes a project with host-1 and an admin's throwaway age key, ready for a cluster.
@@ -239,7 +242,7 @@ func TestClusterAddWritesNothingWhenTheModulesAreNotVerified(t *testing.T) {
 	}
 }
 
-func TestClusterAddRendersTheFilesThatFollowFromTheTopology(t *testing.T) {
+func TestClusterAddLeavesTheFilesThatFollowToTheSyncItNames(t *testing.T) {
 	root := clusterProject(t)
 	add := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)
 	settings := filepath.Join(root, "autark8s.yaml")
@@ -260,7 +263,13 @@ func TestClusterAddRendersTheFilesThatFollowFromTheTopology(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, out, "created kubernetes/ci/cluster-vars.yaml", "created kubernetes/ci/controllers/generated/kustomization.yaml")
+	contains(t, out, "    autark8s cluster sync ci --files-only\n")
+	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(err.Error(), "run `autark8s cluster sync ci`\n  would create kubernetes/ci/cluster-vars.yaml") {
+		t.Errorf("before the sync: %v", err)
+	}
+	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--files-only"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err != nil {
 		t.Error(err)
 	}
@@ -407,13 +416,13 @@ func TestClusterAddAsksForTheSameValuesInATerminal(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	cmd.SetIn(interact.AsTerminal(strings.NewReader("ci\nhost-1\nk8s.ci.infra.example.com\nstate\nhttps://s3.example.com\nregion-1\n")))
+	cmd.SetIn(interact.AsTerminal(iotest.OneByteReader(strings.NewReader("ci\nhost-1\nk8s.ci.infra.example.com\nstate\nhttps://s3.example.com\nregion-1\ny\n"))))
 	cmd.SetArgs([]string{"--project", root, "cluster", "add", "--tag", "v0.0.1", "--modules", "../m"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	raw, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", "ci", "versions.tf"))
-	if err != nil || !strings.Contains(string(raw), `"state"`) || !strings.Contains(out.String(), "set state.default in autark8s.yaml") {
+	if err != nil || !strings.Contains(string(raw), `"state"`) || !strings.Contains(out.String(), "autark8s.yaml: its state's bucket, as the default") {
 		t.Errorf("versions.tf %s, %v; output:\n%s", raw, err, out.String())
 	}
 }

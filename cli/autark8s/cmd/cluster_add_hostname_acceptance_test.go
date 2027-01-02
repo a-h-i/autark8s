@@ -21,7 +21,7 @@ func addCI(t *testing.T, root string, in io.Reader, name ...string) (string, err
 	t.Helper()
 	args := append([]string{"--project", root, "cluster", "add"}, name...)
 	return runIn(t, in, append(args, "--host", "host-1", "--modules", "../m", "--tag", "v0.0.1",
-		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1")...)
+		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1", "--apply")...)
 }
 
 func apiName(t *testing.T, root string) string {

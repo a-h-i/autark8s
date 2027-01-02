@@ -6,23 +6,22 @@ package cluster
 
 import (
 	"errors"
-	"fmt"
-	"slices"
-	"strings"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
-	"github.com/a-h-i/autark8s/cli/internal/effects"
-	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
 // stateFlags are the flags of the S3 state backend, with their prompts.
@@ -42,20 +41,20 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 	cmd := &cobra.Command{
 		Use:   "add <name>",
 		Short: "Add a cluster: its files, its keys and its secrets",
-		Long: "Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; " +
-			"`tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release, with the files `autark8s cluster sync` renders from the topology. " +
+		Long: "Writes every part of a new cluster that is made once: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; " +
+			"`tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release. " +
 			"It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.\n\n" +
 			"Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.\n\n" +
-			"In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it.\n\n" +
+			"`autark8s cluster sync <name> --files-only` then writes the files that follow from the topology, and until it has, `autark8s check` fails and names it. Run it once the topology file says what you want, such as its workers.\n\n" +
 			"The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.\n\n" +
 			"The state bucket's credentials are left empty in `backend.sops.yaml`, and the command prints how to fill them in.\n\n" +
 			"Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. It pins autark8s's own Kubernetes artifact by its verified digest too; one on a mirror or of a fork needs `--digest`.\n\n" +
 			"The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.\n\n" +
 			"Without `--api-hostname` the API's name is `k8s.<name>.<dns.infra.zone>`.\n\n" +
-			"In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing.",
+			"In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing. In a terminal it also asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example: "  autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com\n" +
 			"  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com \\\n" +
-			"    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1",
+			"    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1 --apply",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env, err := flags.ProjectEnv(cmd)
@@ -116,22 +115,29 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			if err != nil {
 				return err
 			}
-			warn(cmd, p)
-			var files entail.Plan
-			added, err := planned.Save(cmd.Context(), env, func(used *model.Resolved) (model.Entailed, error) {
-				var err error
-				files, err = entail.ForSync(cmd.Context(), env, used, nil)
-				return files, err
-			})
+			var added model.ClusterAdded
+			plan, err := syncplan.New(declare.Cluster(env, c, planned, func(saved model.ClusterAdded) {
+				added = saved
+				report.Created(cmd.OutOrStdout(), root, added.Created...)
+				report.Changed(cmd.OutOrStdout(), root, filepath.Join(root, project.File), filepath.Join(root, project.SOPSFile))
+			}))
 			if err != nil {
 				return err
 			}
-			nameRetention(cmd, files)
-			report.Created(cmd.OutOrStdout(), root, added.Created...)
-			report.Plan(cmd.OutOrStdout(), files)
-			return printAdded(cmd, root, c, dns.Infra.Provider, added, files)
+			warn(cmd, p)
+			name := c.Topology.Name
+			return planrun.Run{
+				Plan: plan, Subject: name, Question: "add " + name + "?", Unchanged: "nothing changed",
+				Closing: func(ended syncplan.Results) []syncplan.Message {
+					if ended.Err() != nil {
+						return nil
+					}
+					return declare.NextForCluster(root, c, dns.Infra.Provider, added)
+				},
+			}.Do(cmd)
 		},
 	}
+	interact.AddApply(cmd)
 	f := cmd.Flags()
 	f.StringSliceVar(&c.Topology.Hosts, "host", nil, "a host the cluster may run VMs on; repeat it, the first gets the control plane node")
 	f.StringVar(&c.Topology.APIHostname, "api-hostname", "", "the DNS name of the cluster's API (default: k8s.<name>.<dns.infra.zone>)")
@@ -161,42 +167,6 @@ func stateGiven(cmd *cobra.Command) bool {
 		}
 	}
 	return false
-}
-
-// printAdded prints what else was written, then what a person does next; dnsProvider is dns.infra.provider.
-func printAdded(cmd *cobra.Command, root string, c project.NewCluster, dnsProvider string, added model.ClusterAdded, files entail.Plan) error {
-	out, name := cmd.OutOrStdout(), c.Topology.Name
-	fmt.Fprintf(out, "set clusters.%s.age_key in %s\n", name, project.File)
-	if added.StateDefault {
-		fmt.Fprintf(out, "set state.default in %s: the next cluster keeps its state there too\n", project.File)
-	}
-	fmt.Fprintf(out, "wrote %s\n", project.SOPSFile)
-	fmt.Fprintf(out, "the API of %s is at %s\n", name, c.Topology.APIHostname)
-	if c.Kubernetes.Signer() == nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s is not oci://ghcr.io/<owner>/<repo>/kubernetes: neither Flux nor the autark8s tools verify its signature\n", c.Kubernetes.Artifact)
-	}
-	fmt.Fprintln(out, "next:")
-	fmt.Fprintf(out, "  fill in the credentials, as an admin:\n")
-	for _, path := range added.Skeletons {
-		fmt.Fprintf(out, "    sops edit %s\n", project.FromRoot(root, path))
-	}
-	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
-	fmt.Fprintf(out, "  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure %s\n", strings.Join(c.Topology.Hosts, " "))
-	if dnsProvider == "" {
-		fmt.Fprintf(out, "  configure DNS: autark8s dns provider add <provider> --driver <driver> --set-infra (or make the API record that `autark8s cluster sync %s` prints yourself)\n", name)
-	} else {
-		fmt.Fprintf(out, "  give %s DNS for its API, Grafana, and Radar: autark8s cluster dns writer add %s %s\n", name, name, dnsProvider)
-		fmt.Fprintf(out, "  add an app zone (and set up its writer at the same time): autark8s cluster dns add %s <zone>\n", name)
-	}
-	lines := slices.Concat(effects.Stack(files.Stack, files.Tenants), effects.Alloy(name, files.Alloy), effects.Passwords(files.Passwords))
-	lines = append(lines, effects.Tenants(files.Tenants)...)
-	if line := effects.Resent(files.Resent); line != "" {
-		lines = append(lines, line)
-	}
-	for _, line := range lines {
-		fmt.Fprintf(out, "  %s\n", line)
-	}
-	return nil
 }
 
 // defaultRelease fills the artifact and the tag the flags left out from the build's release.

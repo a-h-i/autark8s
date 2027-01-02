@@ -565,11 +565,12 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 		p := project.copied(t)
 		p.hasFolder(t, "mon", p.syncs(t, "mon"))
 	})
-	t.Run("cluster add mon, the ingest stated first", func(t *testing.T) {
+	t.Run("the sync after cluster add mon, the ingest stated first", func(t *testing.T) {
 		t.Parallel()
 		p := newPasswordProject(t, "prod")
 		p.hasIngest(t, map[string]any{"cluster": "mon"})
-		p.hasFolder(t, "mon", p.must(t, ingestClusterArgs("mon")...))
+		p.must(t, ingestClusterArgs("mon")...)
+		p.hasFolder(t, "mon", p.syncs(t, "mon"))
 		p.hasLines(t, "mon", 0, 0)
 	})
 	for name, run := range map[string]func(ingestProject) (string, error){

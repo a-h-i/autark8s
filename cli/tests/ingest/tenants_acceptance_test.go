@@ -320,10 +320,11 @@ func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
 		}
 		p.unchanged(t, func() { p.must(t, "cluster", "sync", "mon", "--files-only") })
 	}
-	t.Run("cluster add", func(t *testing.T) {
+	t.Run("the sync after cluster add", func(t *testing.T) {
 		t.Parallel()
 		p := newTenantsProject(t, []string{"mon"})
-		isAdded(t, p, ingestClusterArgs("ci")...)
+		p.must(t, ingestClusterArgs("ci")...)
+		isAdded(t, p, "cluster", "sync", "ci", "--files-only")
 	})
 	project := newTenantsProject(t, []string{"mon", "ci"}, "ci")
 	for name, c := range map[string]struct {
@@ -699,7 +700,6 @@ func TestTenantsAcceptanceAProjectThatHasNotMoved(t *testing.T) {
 		{"cluster", "sync", "ci", "--files-only"},
 		{"cluster", "sync", "observability", "--files-only"},
 		{"cluster", "signal", "add", "ci", "traces", "--apply"},
-		ingestClusterArgs("later"),
 	} {
 		t.Run(strings.Join(args[:min(len(args), 4)], " "), func(t *testing.T) {
 			t.Parallel()
