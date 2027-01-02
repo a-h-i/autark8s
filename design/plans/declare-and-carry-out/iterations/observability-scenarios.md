@@ -24,10 +24,12 @@ Given `prod` has no destination, when I accept `autark8s observability slack add
 
 _PR 1 · Command test._
 
-Given `prod` sends to Slack, when I accept `autark8s observability slack remove prod`, then its webhook goes and the others stay. With the last webhook the Secret and its entry go too. The route still needs the missing webhook. The last line reads:
+Given `prod` sends to Slack, when I accept `autark8s observability slack remove prod`, then its webhook goes and the others stay. With the last webhook the Secret and its entry go too. The route still needs the missing webhook. The last three lines read:
 
 ```text
-Run autark8s cluster sync mon before you push. If you push first, prod has no Alertmanager until you push the sync.
+next: `autark8s cluster sync mon`
+next: commit and push
+warning: if you push before that sync, prod has no Alertmanager until you push the sync
 ```
 
 `autark8s check` fails in between. After the sync it passes and `prod` keeps an Alertmanager with no Slack destination.
