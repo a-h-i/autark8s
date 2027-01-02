@@ -3,7 +3,7 @@ kind: cli
 body: |-
   `autark8s cluster add` now shows the cluster it would add, and asks before it writes. Outside a terminal it writes only with `--apply`.
 
-  It makes what is made once: the topology file, the keys and secrets, the OpenTofu root and the Flux folder. `autark8s cluster sync <cluster> --files-only` then writes the files that follow from the topology, and makes the cluster's password for the project's ingest, so they follow the workers and settings you add first. Until it has run, `autark8s check` fails on the new cluster and names the sync. No other cluster changes.
+  It makes what is made once: the topology file, the keys and secrets, the OpenTofu root and the Flux folder. `autark8s cluster sync <cluster> --files-only` then writes the files that follow from the topology, and makes the cluster's password for the project's ingest, so they follow the workers and settings you add first. Until it has run, `autark8s check` fails on the new cluster and names the sync.
 custom:
   Title: |-
     `autark8s cluster add` asks before it writes, and leaves the files that follow to the sync.
