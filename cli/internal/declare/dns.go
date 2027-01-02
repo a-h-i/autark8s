@@ -135,10 +135,10 @@ func writerLines(cluster, provider string, change model.WriterChange) []string {
 }
 
 // WriterNext says what to do once a change of the writer is stated. Flux applies new credentials in a file it applies already, so those
-// alone need no sync.
+// alone need no sync, unless the identity or the driver they belong to waits for one: the project's files don't tell which was synced.
 func WriterNext(cluster string, change model.WriterChange) syncplan.Message {
 	if change.Was.Listed && change.Was.HasFile && change.Was.Identity == change.Is.Identity {
-		return syncplan.Message{Text: "next: commit and push, and Flux gives " + cluster + " the new credentials"}
+		return syncplan.Message{Text: "next: commit and push, and Flux gives " + cluster + " the new credentials. If the identity or the provider's driver changed since the last sync, run `autark8s cluster sync " + cluster + "` first"}
 	}
 	return Next(cluster)
 }

@@ -572,6 +572,20 @@ func TestNamesThatStopAreThoseNoExternalDNSWritesAnyMore(t *testing.T) {
 	}
 }
 
+func TestAZoneUnderAnothersStopsWithItsOwnWriter(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	statesProviders(t, root, "main", "aws")
+	nested := []DNSProvider{twoProviders[0], twoProviders[1]}
+	nested[0].Zones, nested[0].Names = []string{"example.org"}, []string{"example.org"}
+	syncDNS(t, root, nested)
+	if err := os.Remove(filepath.Join(root, "kubernetes/t/controllers/dns-aws.sops.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if p := syncDNS(t, root, nested); !slices.Equal(p.StoppedDNS, []string{"shop.example.org"}) {
+		t.Errorf("stops %v, want shop.example.org, which main leaves to aws", p.StoppedDNS)
+	}
+}
+
 func TestDNSRefusesAMissingFileTheClusterListsForNoProviderOfTheProject(t *testing.T) {
 	root := dnsProject(t, "main")
 	statesProviders(t, root, "main")

@@ -35,7 +35,7 @@ func TestOnlyNewCredentialsThatFluxAppliesAlreadyNeedNoSync(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			next := WriterNext("ci", c.change).Text
-			if push := !strings.Contains(next, "cluster sync"); push != c.push {
+			if push := strings.HasPrefix(next, "next: commit and push") && strings.Contains(next, "changed since the last sync, run `autark8s cluster sync ci` first"); push != c.push {
 				t.Errorf("next is %q", next)
 			}
 			if first := len(grantFirst("ci", c.change)) > 0; first != c.first {

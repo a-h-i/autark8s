@@ -537,7 +537,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, stated ma
 	if b.providers, p.Unwritten, err = p.written(controllers, dns); err != nil {
 		return b, err
 	}
-	if p.StoppedDNS, err = p.stoppedDNS(path.Join(controllers, Folder), b.providers); err != nil {
+	if p.StoppedDNS, err = p.stoppedDNS(path.Join(controllers, Folder), b.providers, b.all); err != nil {
 		return b, err
 	}
 	p.HasACMEIssuers = len(selectedACME.Issuers) > 0
@@ -674,8 +674,9 @@ func (p *Plan) unlistGoneWriters(own string, stated map[string]project.DNSProvid
 	return listed, nil
 }
 
-// stoppedDNS are the names that an external-dns in the generated folder writes, and that none of the providers' does.
-func (p *Plan) stoppedDNS(generated string, providers []DNSProvider) ([]string, error) {
+// stoppedDNS are the names that an external-dns in the generated folder writes, and that none of the providers' does. all are
+// the providers the cluster states zones at.
+func (p *Plan) stoppedDNS(generated string, providers, all []DNSProvider) ([]string, error) {
 	files, err := filepath.Glob(filepath.Join(p.root, generated, instancePrefix+"*", instancePatch))
 	if err != nil {
 		return nil, err
@@ -687,7 +688,7 @@ func (p *Plan) stoppedDNS(generated string, providers []DNSProvider) ([]string, 
 			return nil, err
 		}
 		for _, name := range writtenNames(raw) {
-			if !servedByAny(providers, name) && !slices.Contains(stopped, name) {
+			if !servedByAny(providers, all, name) && !slices.Contains(stopped, name) {
 				stopped = append(stopped, name)
 			}
 		}
@@ -713,10 +714,11 @@ func writtenNames(raw []byte) []string {
 	return names
 }
 
-// servedByAny says whether one of the providers' external-dns writes the name.
-func servedByAny(providers []DNSProvider, name string) bool {
+// servedByAny says whether one of the providers' external-dns writes the name: it leaves the zones below its own to the others of all.
+func servedByAny(providers, all []DNSProvider, name string) bool {
+	in := func(zone string) bool { return name == zone || strings.HasSuffix(name, "."+zone) }
 	return slices.ContainsFunc(providers, func(p DNSProvider) bool {
-		return slices.ContainsFunc(p.Names, func(n string) bool { return name == n || strings.HasSuffix(name, "."+n) })
+		return slices.ContainsFunc(p.Names, in) && !slices.ContainsFunc(lowerZones(p, all), in)
 	})
 }
 

@@ -80,15 +80,15 @@ Without a terminal:
   --credentials - --apply
 ```
 
-| You want to                               | Do                                                                                                    |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Rotate the credentials                    | Run the command again, then commit and push. The identity stays, and no sync is needed.               |
-| State or change the identity alone        | `--writer <identity>`                                                                                 |
-| Try it with the project's own credentials | `--same-credentials`, as an admin. The cluster then has all the project's rights: not for production. |
+| You want to                               | Do                                                                                                                                            |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rotate the credentials                    | Run the command again, then commit and push. The identity stays. Run the sync first if the identity or the driver changed since the last one. |
+| State or change the identity alone        | `--writer <identity>`                                                                                                                         |
+| Try it with the project's own credentials | `--same-credentials`, as an admin. The cluster then has all the project's rights: not for production.                                         |
 
 New credentials for another identity: run the sync before you push, so that the identity has its grant when the cluster gets them.
 
-If the command fails while it writes, run it again with both `--writer` and the credentials: one of the two can be new and the other old.
+If the command fails while it writes, run it again with both `--writer` and the credentials: one of the two can be new and the other old. Then run the sync before you push.
 
 ## An app zone for a cluster
 

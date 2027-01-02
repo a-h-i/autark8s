@@ -111,7 +111,7 @@ func writerAddCommand() *cobra.Command {
 			"`--writer` states the identity that sync grants the cluster's zones to, in `dns.writers` of the topology file, whose comments and layout may change. Leave it out for a writer that has its rights already, and for a Route 53 role. With only `--writer`, a cluster that has its credentials keeps them, and the driver can be one too old to say what it takes.\n\n" +
 			"It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and new credentials with a driver too old to say what it takes. It does not ask the provider whether the credentials work.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. " +
-			"For a new writer or identity, then run `autark8s cluster sync <cluster>`, which writes the files that follow and grants the identity its zones, and commit and push. New credentials alone, for a writer the cluster runs with, need no sync: commit and push, and Flux applies them.",
+			"For a new writer or identity, then run `autark8s cluster sync <cluster>`, which writes the files that follow and grants the identity its zones, and commit and push. New credentials alone, for a writer the cluster runs with, need no sync, unless its identity or the provider's driver changed since the last one: commit and push, and Flux applies them.",
 		Example: "  autark8s cluster dns writer add ci main\n" +
 			"  autark8s cluster dns writer add ci main --credentials writer.yaml\n" +
 			"  secret-tool lookup dns ci | autark8s cluster dns writer add ci main --credentials - --apply\n" +

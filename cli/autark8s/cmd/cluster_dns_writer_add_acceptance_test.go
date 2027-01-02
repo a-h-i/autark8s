@@ -289,7 +289,7 @@ func TestScenarioAWriterThatIsThereAlready(t *testing.T) {
 	p.synced(t)
 	before := projectTree(t, p.root)
 	out := p.must(t, typed("1", secondID, secondToken, "", "y"), "main")
-	contains(t, out, "next: commit and push, and Flux gives ci the new credentials\n")
+	contains(t, out, "next: commit and push, and Flux gives ci the new credentials. ")
 	p.changedSince(t, before, writerFile)
 	replaces, asks := strings.Index(out, writerFile+": new credentials in place of those there"), strings.Index(out, "[y/N]")
 	if replaces < 0 || asks < replaces {
