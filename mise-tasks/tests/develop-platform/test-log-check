@@ -112,3 +112,31 @@ setup() {
   [[ $output == *"::warning::Test log scan did not complete. Upload skipped."* ]]
   [ ! -s "$gh_out" ]
 }
+
+@test "stage-test-logs emits ::warning:: lines from staged warnings.log files" {
+  local gh_out=$BATS_TEST_TMPDIR/github-output
+  : >"$gh_out"
+  mkdir -p logs/tests-a-one
+  printf 'Could not save podman logs for test-host\n' >logs/tests-a-one/warnings.log
+  RUNNER_TEMP=$BATS_TEST_TMPDIR GITHUB_OUTPUT=$gh_out run "$stage" logs
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning::Could not save podman logs for test-host"* ]]
+}
+
+@test "stage-test-logs still fails with exit 1 when scan times out after finding a token" {
+  local gh_out=$BATS_TEST_TMPDIR/github-output
+  : >"$gh_out"
+  printf 'credential=ghp_%036d\n' 0 >logs/a-token.log
+  python3 -I -c 'import gzip; f = gzip.open("logs/z-huge.log.gz", "wb"); [f.write(b"x\n" * 500000) for _ in range(40)]; f.close()'
+  TEST_LOG_SCAN_TIMEOUT=1 RUNNER_TEMP=$BATS_TEST_TMPDIR GITHUB_OUTPUT=$gh_out run "$stage" logs
+  [ "$status" -eq 1 ]
+  [[ $output == *"Token found in 'a-token.log'"* ]]
+}
+
+@test "stage-test-logs warns instead of failing when GITHUB_OUTPUT is unwritable" {
+  mkdir "$BATS_TEST_TMPDIR/gh-out-dir"
+  printf 'clean\n' >logs/ok.log
+  RUNNER_TEMP=$BATS_TEST_TMPDIR GITHUB_OUTPUT=$BATS_TEST_TMPDIR/gh-out-dir run "$stage" logs
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning::Could not publish the staged test log path"* ]]
+}

@@ -45,12 +45,22 @@ case "$1" in
     [[ ${JOURNAL_FAIL:-} != 1 ]] || { echo "journalctl failed" >&2; exit 1; }
     echo "journal of $2"
     ;;
-  rm|network)
+  rm)
+    [[ ${PODMAN_RM_FAIL:-} != 1 ]] || { echo "podman rm failed" >&2; exit 1; }
+    exit 0
+    ;;
+  network)
     exit 0
     ;;
 esac
 SH
   chmod +x "$BATS_TEST_TMPDIR/bin/podman"
+  cat >"$BATS_TEST_TMPDIR/bin/journalctl" <<'SH'
+#!/usr/bin/env bash
+echo "journalctl $*" >>"$CALLS"
+echo "offline journal from $*"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/journalctl"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   # shellcheck source=tests/scripts/test_host.bash
   source "$repo/tests/scripts/test_host.bash"
@@ -74,21 +84,21 @@ podman exec cid-host-1 journalctl --no-pager --output=short-iso
 podman rm -f -t 0 cid-host-1" ]
 }
 
-@test "stop_test_host skips journalctl when the container is already stopped" {
+@test "stop_test_host reads the persistent journal directory when the container is stopped" {
   export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs CONTAINER_RUNNING=false
-  mkdir -p "$TEST_TASK_LOG_DIR"
+  mkdir -p "$TEST_TASK_LOG_DIR" "$BATS_TEST_TMPDIR/journal"
   host_id=cid-stopped
   BATS_TEST_NUMBER=-1 stop_test_host
   local saved=$TEST_TASK_LOG_DIR/containers/test-host
   [ "$(cat "$saved/podman.log")" = "stdout of cid-stopped
 stderr of cid-stopped" ]
-  [ ! -e "$saved/journal.log" ]
+  [[ $(cat "$saved/journal.log") == *"offline journal from --no-pager --output=short-iso -D $BATS_TEST_TMPDIR/journal"* ]]
   run grep '^podman exec ' "$CALLS"
   [ "$status" -ne 0 ]
   grep -qx 'podman rm -f -t 0 cid-stopped' "$CALLS"
 }
 
-@test "stop_talos_containers and remove_talos_container save logs before removal without overwriting restarts" {
+@test "stop_talos_containers and remove_talos_container save logs strictly before removal without overwriting restarts" {
   export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs
   mkdir -p "$TEST_TASK_LOG_DIR"
   name=autark8s-snap-1
@@ -100,12 +110,47 @@ stderr of autark8s-snap-1-small-cp-1" ]
 stderr of autark8s-snap-1-small-cp-1" ]
   [ "$(cat "$TEST_TASK_LOG_DIR/containers/test-1-proxy/podman.log")" = "stdout of autark8s-snap-1-proxy
 stderr of autark8s-snap-1-proxy" ]
-  grep -qx 'podman rm -f -i -v -t 0 autark8s-snap-1-small-cp-1' "$CALLS"
-  grep -qx 'podman rm -f -i -v -t 0 autark8s-snap-1-proxy autark8s-snap-1-small-cp-1' "$CALLS"
-  grep -qx 'podman network rm -f autark8s-snap-1' "$CALLS"
+  [ "$(cat "$CALLS")" = "podman container exists autark8s-snap-1-small-cp-1
+podman logs autark8s-snap-1-small-cp-1
+podman rm -f -v -t 0 autark8s-snap-1-small-cp-1
+podman container exists autark8s-snap-1-proxy
+podman logs autark8s-snap-1-proxy
+podman container exists autark8s-snap-1-small-cp-1
+podman logs autark8s-snap-1-small-cp-1
+podman rm -f -i -v -t 0 autark8s-snap-1-proxy autark8s-snap-1-small-cp-1
+podman network rm -f autark8s-snap-1" ]
 }
 
-@test "a failed or timed-out log save is reported, does not fail the caller, and still removes the container" {
+@test "remove_talos_container surfaces podman rm failures" {
+  export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs PODMAN_RM_FAIL=1
+  mkdir -p "$TEST_TASK_LOG_DIR"
+  name=autark8s-strict
+  run remove_talos_container small-cp-1
+  [ "$status" -ne 0 ]
+  [[ $output == *"podman rm failed"* ]]
+}
+
+@test "save_container_logs recovers persistent log file when an auto-removed container is gone" {
+  export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs MISSING_CONTAINERS=cid-vanished
+  mkdir -p "$TEST_TASK_LOG_DIR"
+  printf 'crashed before teardown\n' >"$BATS_TEST_TMPDIR/vanished.log"
+  BATS_TEST_NUMBER=1 save_container_logs --log-file "$BATS_TEST_TMPDIR/vanished.log" cid-vanished proxy
+  [ "$(cat "$TEST_TASK_LOG_DIR/containers/test-1-proxy/podman.log")" = "crashed before teardown" ]
+}
+
+@test "an unwritable containers folder does not spin and still removes the container" {
+  export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs
+  mkdir -p "$TEST_TASK_LOG_DIR/containers"
+  chmod 0500 "$TEST_TASK_LOG_DIR/containers"
+  export host_id=cid-readonly
+  run timeout -k 1s 5 bash -c 'source "$1"; stop_test_host' _ "$repo/tests/scripts/test_host.bash"
+  chmod 0700 "$TEST_TASK_LOG_DIR/containers"
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not create container log folder"* ]]
+  grep -qx 'podman rm -f -t 0 cid-readonly' "$CALLS"
+}
+
+@test "a failed or timed-out log save is reported to warnings.log, does not fail the caller, and still removes the container" {
   export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs PODMAN_LOGS_FAIL=1 JOURNAL_SLEEP=5 CONTAINER_LOG_TIMEOUT=1
   mkdir -p "$TEST_TASK_LOG_DIR"
   host_id=cid-slow
@@ -113,6 +158,7 @@ stderr of autark8s-snap-1-proxy" ]
   [ "$status" -eq 0 ]
   [[ $output == *"Could not save podman logs for test-host"* ]]
   [[ $output == *"Could not save systemd journal for test-host"* ]]
+  grep -q 'Could not save podman logs for test-host' "$TEST_TASK_LOG_DIR/warnings.log"
   grep -qx 'podman rm -f -t 0 cid-slow' "$CALLS"
 }
 
@@ -161,7 +207,7 @@ teardown() {
 }
 '
   local log_root=$XDG_CACHE_HOME/autark8s/test-logs/tests-a-sample
-  mkdir -p "$log_root"/failure-20200101T00000{1,2,3,4}Z-old
+  mkdir -p "$log_root"/failure-20200101T00000{1,2,3,4}.000000Z-aaaaaa "$log_root/failure-000-personal"
 
   NO_COLOR=1 SHOULD_FAIL=1 run mise run -f tests:a:sample
   [ "$status" -ne 0 ]
@@ -175,7 +221,7 @@ stderr of cid-local" ]
 
   shopt -s nullglob dotglob
   local folders=("$log_root"/*)
-  [ "${folders[*]}" = "$log_root/failure-20200101T000003Z-old $log_root/failure-20200101T000004Z-old $newest" ]
+  [ "${folders[*]}" = "$log_root/failure-000-personal $log_root/failure-20200101T000003.000000Z-aaaaaa $log_root/failure-20200101T000004.000000Z-aaaaaa $newest" ]
 
   rm -rf "$log_root"
   SHOULD_FAIL=0 run mise run -f tests:a:sample
@@ -231,13 +277,13 @@ teardown() {
 interrupt_traced_test() {
   local sig=$1
   setup_traced_project
-  local started=$BATS_TEST_TMPDIR/started
-  write_bats_task "$(printf 'teardown() {\n  host_id=cid-%s\n  stop_test_host\n}\n@test "waits" {\n  python3 -I -c '\''import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(30)'\'' "%s"\n}\n' "$sig" "$started")"
+  local started=$BATS_TEST_TMPDIR/started in_teardown=$BATS_TEST_TMPDIR/in-teardown release=$BATS_TEST_TMPDIR/release
+  write_bats_task "$(printf 'teardown() {\n  touch "%s"\n  while [ ! -e "%s" ]; do sleep 0.05; done\n  host_id=cid-%s\n  stop_test_host\n}\n@test "waits" {\n  python3 -I -c '\''import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(30)'\'' "%s"\n}\n' "$in_teardown" "$release" "$sig" "$started")"
   local log_root=$XDG_CACHE_HOME/autark8s/test-logs/tests-a-sample
-  run python3 -I - "$started" "$sig" "$co" <<'PY'
+  run python3 -I - "$started" "$in_teardown" "$release" "$sig" "$co" <<'PY'
 import os, signal, subprocess, sys, time
 
-started, sig_name, co = sys.argv[1:4]
+started, in_teardown, release, sig_name, co = sys.argv[1:6]
 sig = signal.Signals["SIG" + sig_name]
 env = {k: v for k, v in os.environ.items() if not k.startswith("BATS_")}
 bats = os.path.join(os.environ["BATS_ROOT"], "bin/bats")
@@ -261,7 +307,15 @@ for _ in range(200):
     time.sleep(0.05)
 assert os.path.exists(started), "test did not start in time"
 os.killpg(p.pid, sig)
-out, _ = p.communicate(timeout=15)
+for _ in range(200):
+    if os.path.exists(in_teardown):
+        break
+    time.sleep(0.05)
+assert os.path.exists(in_teardown), "teardown did not start in time"
+time.sleep(0.4)
+assert p.poll() is None, "traced exited before teardown finished"
+open(release, "w").close()
+out, _ = p.communicate(timeout=25)
 print(out, end="")
 sys.exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
 PY
@@ -279,4 +333,19 @@ stderr of cid-$sig" ]
 
 @test "saves container logs and removes the container on SIGTERM" {
   interrupt_traced_test TERM
+}
+
+@test "TRACED_LIMIT waits for teardown to save container logs and remove the container" {
+  setup_traced_project
+  write_bats_task "$(printf 'teardown() {\n  sleep 0.5\n  host_id=cid-overdue\n  stop_test_host\n}\n@test "hangs" {\n  sleep 30\n}\n')"
+  local log_root=$XDG_CACHE_HOME/autark8s/test-logs/tests-a-sample
+  NO_COLOR=1 TRACED_LIMIT=1 run mise run -f tests:a:sample
+  [ "$status" -ne 0 ]
+  local last_line
+  last_line=$(printf '%s\n' "$output" | sed -nE 's/.*(Test logs: .*)/\1/p' | tail -n 1)
+  [[ $last_line == "Test logs: $log_root/failure-"* ]]
+  local saved=${last_line#Test logs: }
+  [ "$(cat "$saved/containers/test-1-test-host/podman.log")" = "stdout of cid-overdue
+stderr of cid-overdue" ]
+  grep -qx 'podman rm -f -t 0 cid-overdue' "$CALLS"
 }

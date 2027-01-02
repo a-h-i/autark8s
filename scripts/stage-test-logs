@@ -23,15 +23,21 @@ if ! upload=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-upload.XXXXXX"); t
 fi
 
 status=0
-timeout -k 2s "${TEST_LOG_SCAN_TIMEOUT:-90}s" "$(dirname -- "$0")/test-log-check" "$log_dir" "$upload" || status=$?
+timeout --preserve-status -k 2s "${TEST_LOG_SCAN_TIMEOUT:-90}s" "$(dirname -- "$0")/test-log-check" "$log_dir" "$upload" || status=$?
 case $status in
   0 | 3)
+    while IFS= read -r -d '' wf; do
+      while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        echo "::warning::$line"
+      done <"$wf" || true
+    done < <(find "$upload" -maxdepth 2 -name warnings.log -type f -print0 2>/dev/null | sort -z)
     if [[ -n ${GITHUB_OUTPUT:-} ]]; then
-      printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT"
+      printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT" 2>/dev/null || echo "::warning::Could not publish the staged test log path"
     fi
     ;;
   *)
-    rm -rf -- "$upload"
+    rm -rf -- "$upload" || true
     echo "::warning::Test log scan did not complete. Upload skipped."
     ;;
 esac

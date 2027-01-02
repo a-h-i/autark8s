@@ -45,6 +45,7 @@ import glob
 import json
 import os
 import re
+import secrets
 import select
 import shutil
 import signal
@@ -574,19 +575,25 @@ def processes_below(root_pid):
     return found
 
 
-def stop_overdue(process, limit):
+def stop_overdue(process, limit, read_fd):
     """Prints what a command that ran over its limit still runs, and stops all of it."""
     running = processes_below(process.pid)
     print(f"traced: stopped after {limit:g} seconds, with these processes running:", file=sys.stderr)
     for pid, depth, line in running:
         print(f"  {'  ' * depth}{pid} {line[:200]}", file=sys.stderr)
     sys.stderr.flush()
-    for number, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, None)):
-        for pid, _, _ in running:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, number)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(wait)
+    for pid, _, _ in running:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGTERM)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(10)
+    if wait_descendants(read_fd, timeout=20):
+        return
+    for pid, _, _ in processes_below(process.pid) or running:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(5)
 
 
 def wait_descendants(read_fd, timeout=20):
@@ -595,12 +602,12 @@ def wait_descendants(read_fd, timeout=20):
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            break
+            return False
         ready, _, _ = select.select([read_fd], [], [], remaining)
         if not ready:
-            break
+            return False
         if not os.read(read_fd, 64):
-            break
+            return True
 
 
 def run_command(command, env):
@@ -608,11 +615,6 @@ def run_command(command, env):
     limit = float(os.environ.get("TRACED_LIMIT") or 3600)
     overdue = False
     read_fd, write_fd = os.pipe()
-    # Keep the sentinel off fd 3, which bats uses and container helpers close.
-    if write_fd == 3:
-        new_fd = os.dup(write_fd)
-        os.close(write_fd)
-        write_fd = new_fd
     RUNNING.append(command)
     try:
         process = subprocess.Popen(command, env=env, pass_fds=(write_fd,))
@@ -622,8 +624,8 @@ def run_command(command, env):
             process.wait(limit)
         except subprocess.TimeoutExpired:
             overdue = True
-            stop_overdue(process, limit)
-        if SIGNALS:
+            stop_overdue(process, limit, read_fd)
+        if SIGNALS and not overdue:
             wait_descendants(read_fd)
     finally:
         if write_fd >= 0:
@@ -768,6 +770,9 @@ def prepare_task_logs(task, work):
     return path, False
 
 
+OWNED_FAILURE = re.compile(r"^failure-\d{8}T\d{6}\.\d{6}Z-[0-9a-f]{6}$")
+
+
 def finish_task_logs(task, log_dir, in_ci, failed):
     """Keeps local failure logs (newest three) and prints their folder; in CI removes an empty folder."""
     if not log_dir:
@@ -779,24 +784,32 @@ def finish_task_logs(task, log_dir, in_ci, failed):
         return
     if not failed:
         return
+    staged = None
     try:
         if not os.listdir(log_dir):
             return
         cache_home = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
         dest_root = os.path.join(cache_home, "autark8s", "test-logs", task_log_name(task))
+        if os.path.islink(dest_root):
+            raise OSError(f"{dest_root} is a symlink")
         os.makedirs(dest_root, mode=0o700, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        dest = tempfile.mkdtemp(prefix=f"failure-{stamp}-", dir=dest_root)
-        shutil.copytree(log_dir, dest, dirs_exist_ok=True)
+        staged = tempfile.mkdtemp(prefix=".staging-", dir=dest_root)
+        shutil.copytree(log_dir, staged, dirs_exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        dest = os.path.join(dest_root, f"failure-{stamp}-{secrets.token_hex(3)}")
+        os.replace(staged, dest)
+        staged = None
         failures = sorted(
             entry.path
             for entry in os.scandir(dest_root)
-            if entry.name.startswith("failure-") and entry.is_dir(follow_symlinks=False)
+            if OWNED_FAILURE.match(entry.name) and entry.is_dir(follow_symlinks=False)
         )
         for old in failures[:-3]:
             remove_folder(old)
         print(f"Test logs: {dest}", flush=True)
     except OSError as error:
+        if staged and os.path.exists(staged):
+            remove_folder(staged)
         print(f"traced: could not save logs for {task}: {error}", file=sys.stderr)
 
 

@@ -103,10 +103,12 @@ jobs:
         run: |
           set -o pipefail
           if [[ $PART == hosts || $PART == others ]]; then
-            export TEST_LOG_DIR=$RUNNER_TEMP/test-logs
-            mkdir -p "$TEST_LOG_DIR"
-            export MISE_TASK_REPORT_FILE=$TEST_LOG_DIR/tasks.json
-            printf 'TEST_LOG_DIR=%s\n' "$TEST_LOG_DIR" >>"$GITHUB_ENV"
+            if mkdir -p "$RUNNER_TEMP/test-logs" && printf 'TEST_LOG_DIR=%s\n' "$RUNNER_TEMP/test-logs" >>"$GITHUB_ENV"; then
+              export TEST_LOG_DIR=$RUNNER_TEMP/test-logs
+              export MISE_TASK_REPORT_FILE=$TEST_LOG_DIR/tasks.json
+            else
+              echo "::warning::Could not prepare the test log folder"
+            fi
           fi
           scripts/check-part "$PART" 2>&1 | tee "$RUNNER_TEMP/run.log"
       # A step of its own: no other task gets the token, which its downloads need for GitHub's rate limit.

@@ -45,7 +45,8 @@ setup_file() {
   podman image exists "$image" || podman build -q -t "$image" -f "$folder/Containerfile" "$folder" >/dev/null || return
   [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
   # --timeout ends the container of a run that was killed before its teardown.
-  shell_host=$(podman run -d --rm --network=none --timeout 300 "${slice[@]}" \
+  shell_host=$(podman run -d --rm --log-driver k8s-file --log-opt "path=$BATS_FILE_TMPDIR/shell-host.log" \
+    --network=none --timeout 300 "${slice[@]}" \
     -v "$BATS_FILE_TMPDIR/project:/project:Z" -v "$BATS_FILE_TMPDIR/release:/release:ro,z" "$image" sleep 300) || return
   export shell_host
 
@@ -72,7 +73,7 @@ SH
 
 teardown_file() {
   [ -n "$shell_host" ] || return 0
-  save_container_logs "$shell_host" shell-host
+  save_container_logs --log-file "$BATS_FILE_TMPDIR/shell-host.log" "$shell_host" shell-host
   podman rm -f -t 0 "$shell_host" >/dev/null 2>&1 || true
 }
 
