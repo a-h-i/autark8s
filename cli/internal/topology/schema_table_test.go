@@ -58,6 +58,10 @@ func failed(at, keyword string) string {
 	return fault(at, "failed "+keyword+" validation")
 }
 
+func badKey(key, section string) string {
+	return "  - invalid propertyName '" + key + "' in " + section
+}
+
 type docEdit func(t *testing.T, root *yamledit.Node)
 
 func set(value any, keys ...string) docEdit {
@@ -200,6 +204,12 @@ func TestTopologySchemas(t *testing.T) {
 			edit: del("storage", "volume_groups", "vms", "encrypted"),
 			want: []string{missing("/storage/volume_groups/vms", "encrypted")},
 		},
+		{
+			name: "host storage volume_group named images",
+			doc:  hostStorageDoc,
+			edit: set(map[string]any{"on": "nvme-a", "encrypted": true}, "storage", "volume_groups", "images"),
+			want: []string{badKey("images", "volume_groups")},
+		},
 
 		// Cluster schema
 		{
@@ -340,6 +350,12 @@ func TestTopologySchemas(t *testing.T) {
 			doc:  vswitchDoc,
 			edit: del("clusters"),
 			want: []string{missing("", "clusters")},
+		},
+		{
+			name: "vSwitch invalid cluster key",
+			doc:  vswitchDoc,
+			edit: set(map[string]any{"bad_name": map[string]any{"addresses": []any{}}}, "clusters"),
+			want: []string{badKey("bad_name", "clusters")},
 		},
 		{
 			name: "vSwitch vlan at minimum",
