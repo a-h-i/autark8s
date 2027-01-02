@@ -1,0 +1,4 @@
+---
+- name: Remove the volume that a cut-off overwrite left in {{ storage_action.vg }}
+  ansible.builtin.command: lvremove --yes --select lv_tags={autark8s.temporary} {{ storage_action.vg }}/autark8s-overwrite
+  changed_when: true

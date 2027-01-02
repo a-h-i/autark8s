@@ -1,13 +1,11 @@
 ---
-# Writes zeros over every extent that a logical volume has on the physical volume storage_ref names. By extent and not
+# Writes zeros over every extent that a logical volume has on the physical volume storage_ref names, or had before a move. By extent and not
 # through the volumes: what is written to a volume doesn't reach a snapshot's copies of it.
 - name: "Check that nothing on it is active before overwriting it: {{ storage_action.vg }}"
   ansible.builtin.include_tasks: claim.yml
 
 - name: "Read which extents have a logical volume: {{ storage_device }}"
-  ansible.builtin.command: >-
-    pvs --noheadings --segments --units b --nosuffix --separator ,
-    -o pe_start,vg_extent_size,pvseg_start,pvseg_size,lv_name {{ storage_device }}
+  ansible.builtin.command: "{{ storage_read_segments }}"
   register: storage_segments
   changed_when: false
 

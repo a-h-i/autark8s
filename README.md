@@ -25,7 +25,7 @@ You don't need bare-metal servers to inspect or try autark8s:
 - **Walk day-2 changes** on [autark8s.org](https://autark8s.org/) (generated directly from the `autark8s` CLI).
 - **Browse a complete project** in [examples/reference/](examples/reference/README.md): hosts, clusters, vSwitches, Talos patches, and Flux layers.
 - **Try the CLI locally:** run `autark8s init` in an empty folder to inspect the starter project layout and run `autark8s check` without a cluster or age key (after `mise trust && mise install` fetches the pinned tools).
-- **Try a cluster on your own Linux machine:** follow [Trying autark8s on your own machine](https://autark8s.org/docs/latest/runbooks/try-on-your-own-machine/) to run the quickstart on a single `x86_64` workstation (Fedora, AlmaLinux 10, Debian 13, or Ubuntu 26.04; more than 32 GiB of RAM, 20 GiB of it free, and 30 GiB of free disk) with the [dev platform](https://autark8s.org/docs/latest/architecture/dev-platform/), which provides a local VM server, Git repository, S3 bucket, DNS, and a private CA.
+- **Try a cluster on your own Linux machine:** follow [Trying autark8s on your own machine](https://autark8s.org/docs/latest/try-on-your-own-machine/) to run the quickstart on a single `x86_64` workstation (Fedora, AlmaLinux 10, Debian 13, or Ubuntu 26.04; more than 32 GiB of RAM, 20 GiB of it free, and 30 GiB of free disk) with the [dev platform](https://autark8s.org/docs/latest/architecture/dev-platform/), which provides a local VM server, Git repository, S3 bucket, DNS, and a private CA.
 
 ## Principles
 
@@ -65,9 +65,9 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 Read the versioned adopter documentation at **[autark8s.org/docs](https://autark8s.org/docs/latest/)** (where release tags and cross-links are rendered for each release):
 
 - **[Quickstart](https://autark8s.org/docs/latest/quickstart/):** from an empty folder to a first cluster.
-- **[Project](https://autark8s.org/docs/latest/project/):** how a project repository is structured and configured.
-- **[Capabilities](https://autark8s.org/docs/latest/capabilities/):** optional features you can switch on per cluster.
-- **[Runbooks](https://autark8s.org/docs/latest/runbooks/):** one per day-2 goal, such as adding a host, cluster, or app.
+- **[Project files](https://autark8s.org/docs/latest/project/):** how a project repository is structured and configured.
+- **[Capabilities](https://autark8s.org/docs/latest/guides/capabilities/):** optional features you can switch on per cluster.
+- **[Runbooks](https://autark8s.org/docs/latest/runbooks/):** one per day-2 goal, such as adding a host or cluster.
 - **[Procedures](https://autark8s.org/docs/latest/procedures/):** steps several runbooks share, such as installing a host or upgrading Talos.
 - **[Troubleshooting](https://autark8s.org/docs/latest/troubleshooting/):** what healthy looks like, how to check it, and the causes seen.
 - **[Concepts](https://autark8s.org/docs/latest/concepts/):** terms the other pages use, explained briefly.

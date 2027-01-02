@@ -16,17 +16,14 @@ You keep a single Git repository—your **project**—that declares your hosts, 
 
 ## Where to start
 
-| If you want to                                                       | Go to                                                                  |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Build your first cluster from an empty folder                        | [Quickstart](quickstart.md)                                            |
-| Understand the files and folders in your project repo                | [Project](project/README.md)                                           |
-| Switch on HTTPS, Postgres, observability, CI runners, or private CAs | [Capabilities](capabilities/README.md)                                 |
-| Perform a day-2 task (new cluster, host, app, upgrade)               | [Runbooks](runbooks/README.md)                                         |
-| Execute a shared step (install a host, upgrade Talos, add an admin)  | [Procedures](procedures/README.md)                                     |
-| Diagnose a failing host, node, or cluster                            | [Troubleshooting](troubleshooting/README.md)                           |
-| Look up a term used across the docs                                  | [Concepts](concepts/README.md)                                         |
-| Check exact CLI flags or host playbook tasks                         | [CLI](cli/autark8s.md) and [Playbooks](reference/playbooks/install.md) |
-| Read how a subsystem works and why it was built that way             | [Architecture](../design/README.md)                                    |
+| Section                 | What you can do                                                                                                                                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Get started             | Follow the [quickstart](quickstart.md), [try a cluster locally](runbooks/try-on-your-own-machine.md), or [run your first app](tutorials/your-app-runs.md).                                                              |
+| Guides                  | [Set up a workstation](runbooks/set-up-a-workstation.md), [start with several servers](runbooks/start-with-several-servers.md), [add an app](runbooks/add-an-app.md), or [enable a capability](capabilities/README.md). |
+| Operations              | Follow a [runbook](runbooks/README.md) for a task or a [procedure](procedures/README.md) for one step.                                                                                                                  |
+| Troubleshooting         | [Diagnose a problem](troubleshooting/README.md) with a host, node, or cluster.                                                                                                                                          |
+| Reference               | Look up [project files](project/README.md), [CLI commands](cli/autark8s.md), or [host playbooks](reference/playbooks/install.md).                                                                                       |
+| Concepts & Architecture | [Look up a term](concepts/README.md) or [see how the platform works](../design/README.md).                                                                                                                              |
 
 ## Inspect without hardware
 

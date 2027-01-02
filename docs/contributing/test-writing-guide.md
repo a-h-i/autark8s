@@ -10,7 +10,8 @@ A test is evidence for a claim about what our code does. It is judged by two que
 - **Assert the reason.** A test that expects a failure also requires the message, or the rule that should fire. Otherwise it passes when the tool can't run at all. The `gitleaks` test requires the rule name `private-key` in the output.
 - **Assert the whole result the test is about,** such as the full list of problems or steps, so that an extra or a missing item fails it. An error matched by one word passes for the wrong error.
 - **Test behaviour, never structure.** No test asserts who imports what, and none greps or parses the source to check how it is written: such a test breaks on a refactor and passes on a fault. Holding files to a rule is the work of a check ([§8](#8-writing-a-check)).
-- **The subject of a test is our code.**
+- **The subject of a test is our platform:** our code, our configuration of a component, and what we put around it.
+  - None tests what a component does by itself. That CloudNativePG promotes a replica or starts from a backup is its own project's to test. That our network policies, placement and volumes let it do so is ours. Where the line is blurred, name the file of ours, its pinned versions included, that would have to be wrong, or no longer fit the component, for the test to fail. With no such file, there is no test. Whether our configuration still works with the version we pin is always ours to test.
   - None has a metric as its subject, neither a definition nor a value. The code around a recording call keeps its normal tests, and the `alert-rules` check holds the alert rules. The one agreed exception: Loki's kind test checks that the two numbers the alert `LokiTenantNearStreamLimit` compares, a tenant's active streams and its limit, are there, because without them the alert stays silent.
   - None only proves that a cascade or a key works in a store we don't implement. A test of our behaviour around one is fine.
   - None asserts what one cluster or app was configured to do, such as a cluster's default StorageClass. A test covers the platform's own machinery, in the general case. It may copy real topology files into its fixture to test generic behaviour.
@@ -207,6 +208,8 @@ A component's test is the file task `mise-tasks/kind/<its folder's name>` ([test
 - **Take its line out** of [tests/kind/left-out](../../tests/kind/left-out).
 
 ## 5. Go tests
+
+Run `mise run unit:test-harness` for the offline tests in [tests/](../../tests/). They exercise the command runner, questions, recorded tables and proof decisions. A live proof builds its program afresh and runs it through `scripts/test-slice --run`. It never replays an offline pass.
 
 The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage. The CLI's tests also run under Go's race detector each night (`mise run unit:cli-race`, with no coverage or minimum), so a test of code that goroutines share calls it from more than one.
 

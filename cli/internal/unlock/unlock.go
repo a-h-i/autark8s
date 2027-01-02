@@ -198,19 +198,9 @@ func (u Unlocker) inInitramfs(ctx context.Context, address string) bool {
 // ssh runs command on the host and returns its output.
 func (u Unlocker) ssh(ctx context.Context, address, command string) ([]byte, error) {
 	args := append(append(openssh.Options(checked...), "-o", "ConnectTimeout=5"), u.SSHOptions...)
-	cmd := exec.CommandContext(ctx, "ssh", append(args, "root@"+address, command)...)
+	cmd := tool.Command(ctx, "ssh", append(args, "root@"+address, command)...)
 	cmd.Env = u.Env
-	// A proxy that outlives a stopped ssh holds its pipes open.
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
-	// ssh succeeded, and only such a proxy is left.
-	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil
-	}
-	if err != nil {
-		tool.AwaitCancel(ctx)
-	}
-	return out, err
+	return openssh.Output(cmd)
 }
 
 // session is the password agent's prompt on the host, in a terminal of its own.
@@ -267,8 +257,11 @@ func (s *session) stop() { s.cmd.Process.Signal(syscall.SIGTERM) }
 func (s *session) wait() int {
 	err := s.cmd.Wait()
 	s.terminal.Close()
-	for range s.chunks {
-	}
+	// A proxy that outlives ssh can keep the terminal read blocked even after Close.
+	go func() {
+		for range s.chunks {
+		}
+	}()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode()

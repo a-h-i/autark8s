@@ -8,9 +8,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
+	"github.com/a-h-i/autark8s/cli/internal/openssh/opensshtest"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
@@ -27,5 +29,19 @@ func TestAHostBehindAJumpHostAnswersToTheOperatorsSSH(t *testing.T) {
 		if got, err := answersForReal(context.Background(), env, "no address"); err != nil || got != want {
 			t.Errorf("ssh that exits %s: %t, %v, want %t", code, got, err, want)
 		}
+	}
+}
+
+func TestHostRemoveRefusesVMsBehindALingeringProxy(t *testing.T) {
+	p := newRemovalProject(t)
+	previous := hostremoval.Answers
+	t.Cleanup(func() { hostremoval.Answers = previous })
+	hostremoval.Answers = func(ctx context.Context, env tool.Env, _ string) (bool, error) {
+		return answersForReal(ctx, env, "no address")
+	}
+	opensshtest.Proxy(t, "exit 0")
+	_, err := p.changesNothing(t, strings.NewReader(""), append([]string{"--apply"}, everyChoice...)...)
+	if err == nil || !strings.Contains(err.Error(), "answers at 203.0.113.11 and has VMs: ci/cp-1, ci/worker-1, obs/worker-1\n") {
+		t.Errorf("want refusal for the running VMs, got %v", err)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 )
 
 const (
@@ -134,7 +134,7 @@ func TestWhatTheReadAfterAnUpgradeFinds(t *testing.T) {
 		},
 		"nodes that hang": {
 			func(t *testing.T, p upgradeProject) string {
-				upgrade.AnswerLimit = time.Second
+				clusterhealth.AnswerLimit = time.Second
 				return p.becomes(t, "nodes", "exec sleep 60\n")
 			},
 			nodesUnread + "no answer within 1s\n" + upgradedLine, "",

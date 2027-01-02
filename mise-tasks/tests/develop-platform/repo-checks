@@ -352,7 +352,7 @@ plugin_collection() {
   mkdir -p "$c/tests/sanity"
   cp -R "$host/galaxy.yml" "$host/meta" "$c/"
   cp "$host/tests/config.yml" "$c/tests/"
-  for file in plugins/{action,modules,plugin_utils}/install_jump.py; do
+  for file in plugins/{action,modules,plugin_utils}/install_jump.py plugins/plugin_utils/ssh.py; do
     mkdir -p "$c/${file%/*}"
     cp "$host/$file" "$c/$file"
   done
@@ -441,6 +441,7 @@ YAML
 
 @test "web-docs passes for a layout that reaches or excludes every page" {
   web_docs_tree
+  yq -i '.sections[0].collapsed = false | .sections[2].pages[1].collapsed = true' "$fx/web-docs/nav.yaml"
   run check web-docs
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -600,6 +601,16 @@ web_docs_alert() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
   [[ "$output" != *"not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs rejects a non-boolean collapsed on a section or group" {
+  for node in '.sections[0]' '.sections[2].pages[1]'; do
+    web_docs_tree
+    yq -i "$node.collapsed = \"false\"" "$fx/web-docs/nav.yaml"
+    run check web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  done
 }
 
 @test "web-docs fails for sections that is not a list" {

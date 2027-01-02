@@ -1041,6 +1041,8 @@ The Go tests run the engine against a stand-in for mock-oauth2-server. This prov
 dev-platform/tests/oidc-live/run
 ```
 
+The proof needs a user systemd session. It builds the [Go driver](../tests/oidc-live/) once and runs it in a fresh scope. On failure the last line names a private log folder under `$XDG_STATE_HOME/autark8s/tests/oidc-live` (by default `~/.local/state/autark8s/tests/oidc-live`). Keep these logs on the workstation. The next failure keeps the newest three. A successful run deletes its logs.
+
 It makes two namespaces and a server, signs three users in by the code flow with PKCE, with a program playing the browser, and holds each token to its claims, the key set and the engine's own key. It tries what the issuer refuses, has another user ID of the workstation try the service's port, files and process, restarts the service, and removes everything, the root in the trust store included. The server's image is the one `engine-live` takes.
 
 ### Proof of the ACME service
