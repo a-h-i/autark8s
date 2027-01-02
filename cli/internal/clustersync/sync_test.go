@@ -13,6 +13,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // controlPlane runs one version in every component.
@@ -49,13 +50,13 @@ func TestTheStepsASyncTakes(t *testing.T) {
 		want  []string
 	}{
 		"every change on the file's version": {func(f *Facts) {}, "v1.37.4", changes},
-		"an upgrade due":                     {func(f *Facts) {}, "v1.36.8", append([]string{KubernetesStep}, changes...)},
-		"an upgrade and nothing else":        {func(f *Facts) { f.DNS, f.Files, f.VMs = false, false, false }, "v1.36.8", []string{KubernetesStep}},
+		"an upgrade due":                     {func(f *Facts) {}, "v1.36.8", append([]string{SnapshotStep, KubernetesStep}, changes...)},
+		"an upgrade and nothing else":        {func(f *Facts) { f.DNS, f.Files, f.VMs = false, false, false }, "v1.36.8", []string{SnapshotStep, KubernetesStep}},
 		"nothing to do":                      {func(f *Facts) { f.DNS, f.Files, f.VMs = false, false, false }, "v1.37.4", nil},
 		"a lost node":                        {func(f *Facts) { f.Machines.Lost = []string{"cp-2"} }, "v1.36.8", changes},
 		"no quorum":                          {func(f *Facts) { f.Quorum.Healthy = 0 }, "v1.36.8", changes},
 		"no node answers":                    {func(f *Facts) { f.Nodes = nil }, "v1.36.8", changes},
-		"a changed node, and the upgrade that lets it have the file's version": {func(f *Facts) { f.Machines.Changed = []string{"w"} }, "v1.36.8", append([]string{KubernetesStep}, changes...)},
+		"a changed node, and the upgrade that lets it have the file's version": {func(f *Facts) { f.Machines.Changed = []string{"w"} }, "v1.36.8", append([]string{SnapshotStep, KubernetesStep}, changes...)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := everyChange(c.from)
@@ -63,7 +64,7 @@ func TestTheStepsASyncTakes(t *testing.T) {
 			if err := f.Refusal(); err != nil {
 				t.Error(err)
 			}
-			plan, err := syncplan.New(Sync(f, Changes{}))
+			plan, err := syncplan.New(Sync(f, Changes{Snapshot: &Snapshot{}}))
 			if got := ids(t, plan); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
 			}
@@ -72,42 +73,46 @@ func TestTheStepsASyncTakes(t *testing.T) {
 }
 
 func TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld(t *testing.T) {
-	const upgrade = " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time"
+	const snapshot = " 1. etcd snapshot, saved encrypted in the current folder"
+	const file = "      create ci-<time>.snap.zst.age"
+	const upgrade = " 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1"
+	const machines = "Machines                                                               after 2"
 	for name, c := range map[string]struct {
 		leave func(f *Facts)
 		want  []string
 	}{
-		"every step":         {func(*Facts) {}, []string{upgrade, " 2. DNS", " 3. Files: ", " 4. Machines    after 1, 2"}},
+		"every step":         {func(*Facts) {}, []string{snapshot, file, upgrade, " 3. DNS", " 4. Files: ", " 5. " + machines + ", 3"}},
 		"no upgrade":         {func(f *Facts) { f.Quorum.Healthy = 0 }, []string{" 1. DNS", " 2. Files: ", " 3. Machines    after 1"}},
-		"no DNS":             {func(f *Facts) { f.DNS = false }, []string{upgrade, " 2. Files: ", " 3. Machines    after 1"}},
-		"no files":           {func(f *Facts) { f.Files = false }, []string{upgrade, " 2. DNS", " 3. Machines    after 1, 2"}},
+		"no DNS":             {func(f *Facts) { f.DNS = false }, []string{snapshot, file, upgrade, " 3. Files: ", " 4. " + machines}},
+		"no files":           {func(f *Facts) { f.Files = false }, []string{snapshot, file, upgrade, " 3. DNS", " 4. " + machines + ", 3"}},
 		"files and machines": {func(f *Facts) { f.DNS, f.Quorum.Healthy = false, 0 }, []string{" 1. Files: ", " 2. Machines"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := everyChange("v1.36.8")
 			c.leave(&f)
-			plan, err := syncplan.New(Sync(f, Changes{}))
-			if got := plan.List()[:plan.Len()]; err != nil || !slices.Equal(got, c.want) {
+			plan, err := syncplan.New(Sync(f, Changes{Snapshot: &Snapshot{Cluster: topology.Cluster{Name: "ci"}}}))
+			c.want = append(c.want, "      a change that only OpenTofu's plan shows: see it with --verbose")
+			if got := plan.List(); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
 			}
 		})
 	}
 }
 
-func TestAnUpgradeComesFirstAndTheDNSBeforeTheFilesWhereverTheirPartsStand(t *testing.T) {
+func TestASnapshotComesBeforeTheUpgradeAndTheDNSBeforeTheFilesWhereverTheirPartsStand(t *testing.T) {
 	for name, c := range map[string]struct {
 		dns  bool
 		want []string
 	}{
-		"with a DNS change": {true, []string{KubernetesStep, DNSStep, FilesStep, VMsStep}},
-		"without one":       {false, []string{KubernetesStep, FilesStep, VMsStep}},
+		"with a DNS change": {true, []string{SnapshotStep, KubernetesStep, DNSStep, FilesStep, VMsStep}},
+		"without one":       {false, []string{SnapshotStep, KubernetesStep, FilesStep, VMsStep}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := everyChange("v1.36.8")
 			f.DNS = c.dns
-			whole := Sync(f, Changes{})
+			whole := Sync(f, Changes{Snapshot: &Snapshot{}})
 			// The machines stay last: no edge orders them and the files.
-			slices.Reverse(whole.Parts[:3])
+			slices.Reverse(whole.Parts[:4])
 			var ran []string
 			for _, part := range whole.Parts {
 				for i, s := range part.Steps {

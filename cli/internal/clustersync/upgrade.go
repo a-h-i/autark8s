@@ -6,17 +6,30 @@ package clustersync
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
+// RequireQuorum checks the cluster before a direct upgrade, which has no OpenTofu plan.
+func (k Kubernetes) RequireQuorum(ctx context.Context) error {
+	q := checkQuorum(ctx, k.run.Env, k.run.Talosconfig, k.cluster, nil)
+	if ctx.Err() != nil || q.HasMajority() {
+		return ctx.Err()
+	}
+	lines := append(quorumProblems(q), withoutQuorum(q, k.cluster.Name, "upgrade", ""))
+	return errors.New(strings.Join(lines, "\n"))
+}
+
 // Upgrade is the strategy of cluster upgrade: Kubernetes, whether an upgrade is due or not.
-func Upgrade(k Kubernetes) syncplan.Part {
+func Upgrade(snapshot *Snapshot, k Kubernetes) syncplan.Part {
 	name, version := k.cluster.Name, k.run.Version
 	k.Again = fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)
-	return syncplan.Part{Name: "upgrade", Parts: []syncplan.Part{{Name: KubernetesStep, Steps: []syncplan.Step{{
+	step := syncplan.Step{
+		Title: "Kubernetes " + version + ", one component and one node at a time",
 		Preview: func(ctx context.Context) error {
 			_, err := k.Preview(ctx)
 			return err
@@ -28,20 +41,18 @@ func Upgrade(k Kubernetes) syncplan.Part {
 			}
 			return nil
 		},
-	}}}}}
+	}
+	return syncplan.Part{Name: "upgrade", Parts: []syncplan.Part{snapshot.part(), {Name: KubernetesStep, Steps: []syncplan.Step{step}}},
+		After: map[string][]syncplan.Edge{KubernetesStep: {{Part: SnapshotStep}}}}
 }
 
 // beforeChanges is the upgrade in the words of a sync, once ready lets it; changes is whether others follow. done gets the facts as it
 // leaves them.
 func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, done func(Facts)) syncplan.Step {
 	name, version := k.cluster.Name, k.run.Version
-	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
-	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", name, name)
-	now, run := "", ": run "+wayOn
-	k.Again = "Run " + wayOn
+	now := ""
 	if changes {
-		// The end of a run with more changes names the way on.
-		now, run, k.Again = ": now the plan's changes", "", ""
+		now = ": now the plan's changes"
 	}
 	k.FailedDry = f.heldFix()
 	return syncplan.Step{
@@ -62,7 +73,7 @@ func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, don
 			case ctx.Err() != nil:
 				return fmt.Errorf("%w: %s is upgraded to Kubernetes %s", ctx.Err(), name, version)
 			case behind:
-				return fmt.Errorf("%s is not on Kubernetes %s on every node%s", name, version, run)
+				return fmt.Errorf("%s is not on Kubernetes %s on every node", name, version)
 			}
 			k.tell(syncplan.Message{Text: fmt.Sprintf("upgraded %s to Kubernetes %s%s", name, version, now)})
 			done(upgraded(f))

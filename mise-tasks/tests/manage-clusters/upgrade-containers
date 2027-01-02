@@ -220,6 +220,7 @@ set_version() { VERSION=$1 yq -i '.kubernetes_version = strenv(VERSION)' "$proje
 # every component's version and talosctl's step lines.
 upgrades_to() {
   local version=$1 question dry upgrade
+  local -a snapshots
   question="upgrade small to Kubernetes $version?"
   run there timeout $((900 * slower)) python3 -P "$repo/tests/scripts/answer.py" "$question" y -- autark8s cluster upgrade small
   printf '%s\n' "$output"
@@ -231,10 +232,13 @@ upgrades_to() {
   same_lines "all 4 nodes of small are Ready on Kubernetes $version"$'\n'"upgraded small to Kubernetes $version: run \`autark8s cluster sync small\` next" \
     "$(tr -d '\r' <<<"$output" | tail -n 2)" || return
   same_lines "" "$(checked "$output")" || return
+  snapshots=("$project"/small-*.snap.zst.age)
+  [ "${#snapshots[@]}" -eq 1 ] && [ -s "${snapshots[0]}" ] || return 1
+  mv "${snapshots[0]}" "$BATS_TEST_TMPDIR/$version.snap.zst.age" || return
   # kube-proxy's pods are replaced after the command ends.
   eventually 120 is_on "$version" || return
   dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
-  upgrade=$(awk -v question="$question" 'index($0, question) { on = 1; next } on { print } on && /^done\r?$/ { exit }' <<<"$output")
+  upgrade=$(awk -v question="$question" 'index($0, question) { asked = 1 } asked && /^automatically detected/ { on = 1 } on { print } on && /^done\r?$/ { exit }' <<<"$output")
   same_steps "$2" "$dry" || return
   same_steps "$3" "$upgrade"
 }

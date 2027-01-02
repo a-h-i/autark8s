@@ -10,14 +10,16 @@ err|   in two lines
 err| a warning of tofu
 err| could not read the Kubernetes version of small-cp-3 (10.32.1.13): not checked.
 out|
-out| ci: 4 changes
+out| ci: 5 changes
 out|
-out|  1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
-out|  2. DNS
+out|  1. etcd snapshot, saved encrypted in the current folder
+out|       create ci-<time>.snap.zst.age
+out|  2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1
+out|  3. DNS
 out|       zone ci.infra.example.com made and delegated
 out|       write api.ci.infra.example.com A 203.0.113.6
-out|  3. Files: 1 written
-out|  4. Machines    after 1, 2
+out|  4. Files: 1 written
+out|  5. Machines                                                               after 2, 3
 out|       change the config of small-cp-1, small-cp-2, small-cp-3 and small-worker-1
 out|       DELETE small-worker-1's system disk on h6, and make an empty one
 out|
@@ -29,6 +31,7 @@ err| an upgrade can stop halfway while this lasts
 out| this replaces volumes of ci:
 out|     small-worker-1's system disk on h6
 out|   the data does not move to the new volume
+out| saved an etcd snapshot from small-cp-1 in <snapshot>
 out| automatically detected the lowest Kubernetes version 1.37.3
 out| discovered controlplane nodes ["10.32.1.10" "10.32.1.12" "10.32.1.13"]
 out| discovered worker nodes ["10.32.1.11"]

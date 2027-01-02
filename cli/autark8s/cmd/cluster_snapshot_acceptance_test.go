@@ -183,14 +183,17 @@ exec sleep 60
 func TestTakeRefusesAnEtcdWithoutALeaderAndNamesTheWayOn(t *testing.T) {
 	p := newSnapshotProject(t)
 	p.allPlanes(t, "no-leader")
-	said, err := p.command(t, "take", "small")
-	if err == nil {
-		t.Errorf("take succeeded:\n%s", said)
+	for _, third := range []string{"no-leader", "gone"} {
+		p.plane(t, "small-cp-3", third)
+		said, err := p.command(t, "take", "small")
+		if err == nil {
+			t.Errorf("take succeeded:\n%s", said)
+		}
+		contains(t, said, "leader", "small-cp-3", "\nTo save it as it is, name the control plane: --node small-cp-1")
+		saysOneOf(t, said, "old", "stale", "behind", "out of date")
+		folderHolds(t, p.here)
+		p.leavesNoCopy(t)
 	}
-	contains(t, said, "leader", "--node")
-	saysOneOf(t, said, "old", "stale", "behind", "out of date")
-	folderHolds(t, p.here)
-	p.leavesNoCopy(t)
 }
 
 func TestTakeFromANamedControlPlaneSavesItsStateAndSaysItHadNoLeader(t *testing.T) {

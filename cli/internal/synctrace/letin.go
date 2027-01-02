@@ -22,6 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/cli/internal/clustersync"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/etcdtake"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
@@ -38,7 +39,7 @@ var arguments = map[string][]string{
 	"sops":    {"--config", "decrypt", "--extract", "--output-type", "json", "encrypt", "--filename-override", "--input-type", "yaml", "/dev/stdin", "set", "--value-stdin", "unset"},
 	"findmnt": {"-no", "FSTYPE", "--target"},
 	"talosctl": {"--talosconfig", "--nodes", "get", "machineconfig", "v1alpha1", "services", "--output", "yaml", "kubeconfig", "--force", "--merge=false",
-		"upgrade-k8s", "--to", "--dry-run", "etcd", "status", "members"},
+		"upgrade-k8s", "--to", "--dry-run", "etcd", "status", "members", "snapshot"},
 	"kubectl": {"--kubeconfig", "get", "nodes", "--output", "json", "crd", "logicalvolumes.topolvm.io", "--ignore-not-found", "-o", "name"},
 	"tofu":    {"-chdir", "init", "-input=false", "-no-color", "plan", "-detailed-exitcode", "-out", "-json-into", "show", "-json", "apply"},
 	// macOS has these for its RAM disk.
@@ -51,7 +52,7 @@ var arguments = map[string][]string{
 var fields = []string{"certs", "os", "k8s", "crt", "key", "passphrase", "access_key_id", "secret_access_key", "data", "stringData", "username", "password"}
 
 // ownFiles are the files that sync makes in its private folder.
-var ownFiles = []string{"plan", "plan.log", "talosconfig", "kubeconfig"}
+var ownFiles = []string{"plan", "plan.log", "talosconfig", "talosconfig-etcd-backup", "kubeconfig", "snapshot"}
 
 var (
 	keyPath = regexp.MustCompile(`^(\["[^"\\]+"\])+$`)
@@ -187,7 +188,7 @@ func (t *Trace) foreign(err error) []foreign {
 		return []foreign{{e.Error(), e.Op + ": " + t.words(e.Err)}}
 	case *exec.Error:
 		return []foreign{{e.Error(), t.words(e.Err)}}
-	case *exec.ExitError, syscall.Errno:
+	case *exec.ExitError, syscall.Errno, etcdtake.NoLeader:
 		return nil
 	}
 	from := packageOf(err)

@@ -130,6 +130,13 @@ type answer struct {
 	err           error
 }
 
+// NoLeader names the control planes that reported no etcd leader.
+type NoLeader []string
+
+func (nodes NoLeader) Error() string {
+	return fmt.Sprintf("etcd has no leader on %s, so what it holds may be old", strings.Join(nodes, ", "))
+}
+
 // choose picks the control plane to take a snapshot from: the leader itself, since another may lack the last writes. An etcd without a leader is taken only when it is named.
 func choose(answers []answer, named bool) (answer, error) {
 	for _, a := range answers {
@@ -137,22 +144,23 @@ func choose(answers []answer, named bool) (answer, error) {
 			return a, nil
 		}
 	}
-	var without, silent []string
+	var without NoLeader
+	var silent []error
 	for _, a := range answers {
 		switch {
 		case a.err != nil:
-			silent = append(silent, a.node.Name+": "+a.err.Error())
+			silent = append(silent, fmt.Errorf("%s: %w", a.node.Name, a.err))
 		case a.leader || named:
 			return a, nil
 		default:
 			without = append(without, a.node.Name)
 		}
 	}
-	if len(without) == 0 {
-		return answer{}, fmt.Errorf("no control plane gave an answer about its etcd\n%s", strings.Join(silent, "\n"))
+	reason := errors.New("no control plane gave an answer about its etcd")
+	if len(without) > 0 {
+		reason = without
 	}
-	text := fmt.Sprintf("etcd has no leader on %s, so what it holds may be old. To save it as it is, name the control plane: --node %s", strings.Join(without, ", "), without[0])
-	return answer{}, errors.New(strings.Join(append([]string{text}, silent...), "\n"))
+	return answer{}, errors.Join(reason, errors.Join(silent...))
 }
 
 // talosctl asks the cluster's nodes through the hosts' API proxy.

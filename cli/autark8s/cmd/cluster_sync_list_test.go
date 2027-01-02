@@ -38,14 +38,16 @@ func TestSyncListsWhatItWillDoAndAsksOnce(t *testing.T) {
 	}
 	contains(t, out, strings.Join([]string{
 		"",
-		"ci: 4 changes",
+		"ci: 5 changes",
 		"",
-		" 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time",
-		" 2. DNS",
+		" 1. etcd snapshot, saved encrypted in the current folder",
+		"      create ci-<time>.snap.zst.age",
+		" 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1",
+		" 3. DNS",
 		"      zone ci.infra.example.com made and delegated",
 		"      write api.ci.infra.example.com A 203.0.113.6",
-		" 3. Files: 1 written",
-		" 4. Machines    after 1, 2",
+		" 4. Files: 1 written",
+		" 5. Machines                                                               after 2, 3",
 		"      make small-worker-2 on h6",
 		"      change the config of small-worker-1",
 		"      DELETE small-worker-1's data disk `fast` on h6",
@@ -62,7 +64,7 @@ func TestSyncListsWhatItWillDoAndAsksOnce(t *testing.T) {
 	if n := strings.Count(out, "[y/N]"); n != 1 {
 		t.Errorf("asks %d questions:\n%s", n, out)
 	}
-	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "upgrade:run", "tofu:apply"}) {
+	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "snapshot", "upgrade:run", "tofu:apply"}) {
 		t.Errorf("ran %v", calls)
 	}
 }
@@ -92,7 +94,7 @@ func TestVerboseShowsOpenTofuBeforeTheListAndTalosAfterIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	const start = "\nci: 4 changes\n"
+	const start = "\nci: 5 changes\n"
 	const preview = "waiting for talosctl's dry run"
 	above, rest, listed := strings.Cut(out, start)
 	list, after, previewed := strings.Cut(rest, preview)

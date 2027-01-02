@@ -33,7 +33,7 @@ func everythingProject(t *testing.T) (skewProject, dnstest.Fake) {
 	dnstest.Capabilities(t, "fake", "zones")
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
 		"case \"$*\" in *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
-	p.write(t, "autark8s.yaml", dnsProject)
+	p.write(t, "autark8s.yaml", dnsProject+snapshotAdmin)
 	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -93,10 +93,13 @@ func TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream(t *testing.T) {
 			if err := cmd.ExecuteContext(t.Context()); err != nil {
 				t.Fatalf("%v:\n%s", err, shown.text.String())
 			}
-			path := filepath.Join("testdata", name)
+			path := filepath.Join(commandFolder, "testdata", name)
 			want, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if name == "sync-apply.txt" {
+				want = bytes.Replace(want, []byte("<snapshot>"), []byte(savedSnapshot(t, "ci")), 1)
 			}
 			if got := shown.text.String(); got != string(want) {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -156,9 +159,9 @@ func TestAnUpgradeThatFailsHoldsOnlyTheMachines(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "talosctl upgrade-k8s failed") {
 		t.Errorf("got %v", err)
 	}
-	contains(t, out, "      app zone dev.example.com made and delegated\n", "ci: 2 of 4 changes done\n\n 1. FAILED   Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n               talosctl upgrade-k8s failed",
-		" 2. done     DNS\n 3. done     Files: 1 written\n 4. held     Machines, by 1\n\n"+
-			"Commit the files, and push them once the machines are made: Flux applies what is pushed.\n"+wayOnCI)
+	contains(t, out, "      app zone dev.example.com made and delegated\n", "ci: 3 of 5 changes done\n\n 1. done     etcd snapshot, saved encrypted in the current folder\n 2. FAILED   Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n               talosctl upgrade-k8s failed",
+		" 3. done     DNS\n 4. done     Files: 1 written\n 5. held     Machines, by 2\n\n"+
+			"etcd snapshot saved in "+savedSnapshot(t, "ci")+"\nCommit the files, and push them once the machines are made: Flux applies what is pushed.\n"+wayOnCI)
 	if strings.Contains(out, "none of the plan") || strings.Count(out, "autark8s cluster upgrade ci") != 1 {
 		t.Errorf("got:\n%s", out)
 	}
@@ -239,7 +242,7 @@ func TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS(t *testing.T
 			if slices.Contains(p.calls(t), "upgrade:run") != c.during {
 				t.Errorf("ran %v", p.calls(t))
 			}
-			if said := strings.Contains(out, " 1. done     Kubernetes v"); said != c.during {
+			if said := strings.Contains(out, " 2. done     Kubernetes v"); said != c.during {
 				t.Errorf("says that the upgrade is done: %t:\n%s", said, out)
 			}
 			contains(t, out, "To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n")

@@ -64,7 +64,7 @@ esac
 exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 `)
 	p.write(t, "autark8s.yaml", "observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n")
-	host, err := os.ReadFile(filepath.Join("..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
+	host, err := os.ReadFile(filepath.Join(commandFolder, "..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

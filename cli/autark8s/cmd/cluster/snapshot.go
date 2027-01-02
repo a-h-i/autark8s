@@ -6,6 +6,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/clustersync"
 	"github.com/a-h-i/autark8s/cli/internal/etcdsnapshot"
 	"github.com/a-h-i/autark8s/cli/internal/etcdtake"
 	"github.com/a-h-i/autark8s/cli/internal/model"
@@ -60,15 +63,7 @@ func snapshotTakeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			settings, err := p.Settings()
-			if err != nil {
-				return err
-			}
-			keys, err := settings.Keys()
-			if err != nil {
-				return err
-			}
-			recipients, err := keys.AgeRecipients()
+			recipients, err := snapshotRecipients(p)
 			if err != nil {
 				return err
 			}
@@ -83,6 +78,10 @@ func snapshotTakeCommand() *cobra.Command {
 			}
 			taken, err := etcdtake.Take(cmd.Context(), env, stated, node, here, recipients)
 			if err != nil {
+				var nodes etcdtake.NoLeader
+				if errors.As(err, &nodes) {
+					return fmt.Errorf("%w\nTo save it as it is, name the control plane: --node %s", err, nodes[0])
+				}
 				return err
 			}
 			fmt.Fprintf(cmd.ErrOrStderr(), "took a snapshot of %s from %s\n", args[0], taken.Node)
@@ -96,6 +95,37 @@ func snapshotTakeCommand() *cobra.Command {
 	cmd.Flags().StringVar(&node, "node", "", "take it from the control plane of that name, also when its etcd has no leader")
 	_ = cmd.RegisterFlagCompletionFunc("node", completion.ControlPlane)
 	return cmd
+}
+
+func snapshotRecipients(p *model.Project) ([]age.Recipient, error) {
+	settings, err := p.Settings()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := settings.Keys()
+	if err != nil {
+		return nil, err
+	}
+	return keys.AgeRecipients()
+}
+
+func upgradeSnapshot(cmd *cobra.Command, env tool.Env, cluster topology.Cluster) (clustersync.Snapshot, error) {
+	recipients, err := snapshotRecipients(model.Open(env.Root()))
+	if err != nil {
+		return clustersync.Snapshot{}, fmt.Errorf("cannot encrypt the etcd snapshot: %w", err)
+	}
+	here, err := os.Getwd()
+	if err != nil {
+		return clustersync.Snapshot{}, err
+	}
+	probe, err := os.CreateTemp(here, ".autark8s-*.snap.zst.age")
+	if err == nil {
+		err = errors.Join(probe.Close(), os.Remove(probe.Name()))
+	}
+	if err != nil {
+		return clustersync.Snapshot{}, fmt.Errorf("cannot save the etcd snapshot in the current folder: %w", err)
+	}
+	return clustersync.Snapshot{Cluster: cluster, Env: env, Recipients: recipients, Folder: here, Tell: planrun.Tell(cmd)}, nil
 }
 
 // ownKeys gives the person's age keys, from where sops finds them.

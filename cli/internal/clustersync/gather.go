@@ -132,15 +132,19 @@ func GatherVersions(ctx context.Context, env tool.Env, cluster topology.Cluster,
 		}
 	}
 	if f.needsQuorum() {
-		var planes []topology.Node
-		for _, node := range cluster.Nodes {
-			if node.ControlPlane && !slices.Contains(f.Machines.Added, node.Name) {
-				planes = append(planes, node)
-			}
-		}
-		f.Quorum = clusterhealth.CheckQuorum(ctx, env, talosconfig, cluster, planes)
+		f.Quorum = checkQuorum(ctx, env, talosconfig, cluster, f.Machines.Added)
 	}
 	return f, ctx.Err()
+}
+
+func checkQuorum(ctx context.Context, env tool.Env, config string, cluster topology.Cluster, added []string) clusterhealth.Quorum {
+	var planes []topology.Node
+	for _, node := range cluster.Nodes {
+		if node.ControlPlane && !slices.Contains(added, node.Name) {
+			planes = append(planes, node)
+		}
+	}
+	return clusterhealth.CheckQuorum(ctx, env, config, cluster, planes)
 }
 
 // running reads the Kubernetes images' tags in what `talosctl get` printed, and whether it found each the node has.

@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  After a yes or `--apply`, both commands save `<cluster>-<time>.snap.zst.age` in the current folder, encrypted to the admins in `autark8s.yaml`. Even a preview of an upgrade needs an admin age key and a writable folder. If saving fails, sync still makes the DNS and writes the files, but holds Kubernetes and the machines. Fix the cause and run the same command again.
+
+  `autark8s cluster upgrade` now refuses to start when etcd has lost quorum or a healthy majority of voters cannot be verified. Check the control planes it names. Sync leaves out both steps in that case.
+custom:
+  Title: |-
+    `autark8s cluster sync` and `autark8s cluster upgrade` save an etcd snapshot before upgrading Kubernetes.

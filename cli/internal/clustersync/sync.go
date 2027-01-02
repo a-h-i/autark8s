@@ -16,6 +16,7 @@ import (
 
 // The names of the parts, each one kind of change, and the IDs of their steps.
 const (
+	SnapshotStep   = "snapshot"
 	KubernetesStep = "kubernetes"
 	DNSStep        = "dns"
 	FilesStep      = "files"
@@ -24,7 +25,8 @@ const (
 
 // Changes is what the parts of a sync make their changes with, and what they say of them.
 type Changes struct {
-	// Kubernetes is used only where the facts say that the sync upgrades.
+	// Snapshot and Kubernetes are used only where the facts say that the sync upgrades.
+	Snapshot   *Snapshot
 	Kubernetes Kubernetes
 	DNS        dns.Plan
 	Files      entail.Plan
@@ -44,8 +46,10 @@ type Changes struct {
 // Sync is the strategy of cluster sync: each kind of change that the facts call for, and what it waits for.
 func Sync(f Facts, c Changes) syncplan.Part {
 	facts := &timeline{[]Facts{f}}
+	snapshot := syncplan.Part{Name: SnapshotStep}
 	upgrade := syncplan.Part{Name: KubernetesStep}
 	if f.Upgrades() {
+		snapshot = c.Snapshot.part()
 		upgraded := func(f Facts) {
 			facts.add(f)
 			c.Upgraded(f)
@@ -55,15 +59,16 @@ func Sync(f Facts, c Changes) syncplan.Part {
 	return syncplan.Part{
 		Name: "sync",
 		Parts: []syncplan.Part{
-			upgrade,
+			snapshot, upgrade,
 			dnsChanges(f, c.DNS, c.Files.Conflicts, c.Out),
 			fileChanges(f, c.Files, c.Volumes, c.WriteFiles),
 			vmChanges(facts, c.VMs, c.Machines, c.PlanFile, c.Out, c.ErrOut),
 		},
 		After: map[string][]syncplan.Edge{
-			DNSStep:   {{Part: KubernetesStep, Once: syncplan.HasEnded}},
-			FilesStep: {{Part: DNSStep, Once: syncplan.HasEnded}},
-			VMsStep:   {{Part: KubernetesStep}, {Part: DNSStep}},
+			KubernetesStep: {{Part: SnapshotStep}},
+			DNSStep:        {{Part: KubernetesStep, Once: syncplan.HasEnded}},
+			FilesStep:      {{Part: DNSStep, Once: syncplan.HasEnded}},
+			VMsStep:        {{Part: KubernetesStep}, {Part: DNSStep}},
 		},
 	}
 }

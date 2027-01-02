@@ -117,8 +117,8 @@ func syncCommand() *cobra.Command {
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
 			"Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run and the checks, and then applies the plan it showed. " +
-			"It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails, the DNS and the files are made all the same, and the machines are held. When you interrupt it, nothing more starts. Sync then says what was made, and how to go on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. " +
-			"When the plan starts a stopped VM or brings back a missing node, sync leaves the upgrade for another sync once the nodes are ready. It starts no upgrade without etcd's quorum, never runs an upgrade to an older version and skips no minor. " +
+			"It asks once. After a yes or `--apply` it first saves a fresh etcd snapshot as `<cluster>-<time>.snap.zst.age` in the current folder, encrypted to the admins in `autark8s.yaml`. Even a dry run needs a writable folder and an admin age key when the plan includes an upgrade. If the snapshot fails, sync still makes the DNS and writes the files, but holds Kubernetes and the machines. Fix the cause and sync again. A plan with nothing else to apply upgrades too. When the upgrade fails, the DNS and the files are made all the same, and the machines are held. When you interrupt it, nothing more starts. Sync then says what was made, and how to go on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. " +
+			"When the plan starts a stopped VM or brings back a missing node, sync leaves the upgrade for another sync once the nodes are ready. It starts no upgrade without a verified majority of healthy etcd voters, never runs an upgrade to an older version and skips no minor. " +
 			"Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy, and one that makes and changes no node while a node is newer than the file, and says the way on. Within a minor it refuses no change of a node, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
@@ -332,12 +332,16 @@ func (s *sync) run() error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var snapshot clustersync.Snapshot
 	var kubernetes clustersync.Kubernetes
 	if facts.Upgrades() {
 		// A reader of the output that is gone must not end the command before talosctl does.
 		broken := make(chan os.Signal, 1)
 		signal.Notify(broken, syscall.SIGPIPE)
 		defer signal.Stop(broken)
+		if snapshot, err = upgradeSnapshot(s.cmd, s.env, s.topology); err != nil {
+			return err
+		}
 		if kubernetes, err = newKubernetes(s.cmd, s.env, s.topology, found.private); err != nil {
 			return err
 		}
@@ -345,7 +349,7 @@ func (s *sync) run() error {
 		kubernetes.Checked = s.trace.Checked
 	}
 	plan, err := syncplan.New(clustersync.Sync(facts, clustersync.Changes{
-		Kubernetes: kubernetes, DNS: found.dns, Files: s.files, Volumes: volumes,
+		Snapshot: &snapshot, Kubernetes: kubernetes, DNS: found.dns, Files: s.files, Volumes: volumes,
 		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) },
 		VMs:        found.root, Machines: found.machines, PlanFile: found.planFile, Out: out, ErrOut: errOut, Upgraded: s.trace.Upgraded,
 	}))
@@ -355,14 +359,17 @@ func (s *sync) run() error {
 	question, unchanged := "make these changes to "+s.cluster+"?", found.nothing
 	if facts.Upgrades() {
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, s.topology.KubernetesVersion)
-		if plan.Len() > 1 {
+		if facts.DNS || facts.Files || facts.VMs {
 			question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, s.topology.KubernetesVersion)
 		}
 		unchanged = fmt.Sprintf("%s: %s still runs Kubernetes %s", unchanged, s.cluster, facts.From())
 	}
 	return planrun.Run{
 		Plan: plan, Subject: s.cluster, Nothing: fmt.Sprintf("%s matches its topology: %s", s.cluster, found.nothing),
-		Question: question, Unchanged: unchanged, Closing: s.closing, Trace: s.trace,
+		Question: question, Unchanged: unchanged, Trace: s.trace,
+		Closing: func(ended syncplan.Results) []output.Part {
+			return append(snapshot.Reminder(ended), clustersync.Closing(s.cluster, ended, ctx.Err() != nil)...)
+		},
 	}.Do(s.cmd)
 }
 
@@ -427,11 +434,6 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 	found.private, found.planFile = private, filepath.Join(private, "plan")
 	found.vms, found.machines, err = clustersync.GatherVMs(ctx, found.root, s.cluster, found.planFile, s.verbose, out, errOut)
 	return found, remove, err
-}
-
-// closing says what the steps that ended leave to do.
-func (s sync) closing(ended syncplan.Results) []output.Part {
-	return clustersync.Closing(s.cluster, ended, s.cmd.Context().Err() != nil)
 }
 
 // nameFiles names the files that would change.

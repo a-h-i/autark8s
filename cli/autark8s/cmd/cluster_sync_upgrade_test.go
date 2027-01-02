@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	wouldUpgrade   = " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n"
+	wouldSnapshot  = " 1. etcd snapshot, saved encrypted in the current folder\n      create ci-<time>.snap.zst.age\n"
+	wouldUpgrade   = wouldSnapshot + " 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1\n"
 	afterAFailure  = "What needs a step that fails is held, and the rest goes on.\n"
 	upgradeAndMake = "upgrade ci to Kubernetes v1.37.4 and then make these changes? [y/N] "
 	nowThePlan     = "all 4 nodes of ci are Ready on Kubernetes v1.37.4\nupgraded ci to Kubernetes v1.37.4: now the plan's changes\n"
@@ -52,7 +53,7 @@ func lastLine(out string) string {
 func (p skewProject) untouched(t *testing.T, files string, dry bool) {
 	t.Helper()
 	calls := p.calls(t)
-	if slices.Contains(calls, "tofu:apply") || slices.Contains(calls, "upgrade:run") || slices.Contains(calls, "upgrade:dry") != dry {
+	if slices.Contains(calls, "tofu:apply") || slices.Contains(calls, "snapshot") || slices.Contains(calls, "upgrade:run") || slices.Contains(calls, "upgrade:dry") != dry {
 		t.Errorf("ran %v", calls)
 	}
 	if p.files(t) != files {
@@ -82,7 +83,7 @@ func TestOneSyncUpgradesAndThenAppliesThePlan(t *testing.T) {
 				t.Fatalf("%v:\n%s", err, out)
 			}
 			calls := p.calls(t)
-			if want := []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "upgrade:run", "tofu:apply"}; !slices.Equal(calls, want) {
+			if want := []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "snapshot", "upgrade:run", "tofu:apply"}; !slices.Equal(calls, want) {
 				t.Errorf("ran %v, want %v", calls, want)
 			}
 			if strings.Count(out, "[y/N]") != c.asked || c.asked == 1 && !strings.Contains(out, upgradeAndMake) {
@@ -135,7 +136,7 @@ func TestABumpAloneUpgradesWithinAMinorAndAcrossOne(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			p := on(t, version, "v1.36.8", bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
 			p.cluster().nodes(t, strings.ReplaceAll(testdata(t, "kubectl-get-nodes.json"), "v1.37.4", version))
-			out := p.upgrades(t, "ci: 2 changes\n\n 1. Kubernetes v1.36.8 -> "+version+", one component and one node at a time\n 2. Machines    after 1\n")
+			out := p.upgrades(t, "ci: 3 changes\n\n"+wouldSnapshot+" 2. Kubernetes v1.36.8 -> "+version+", one component and one node at a time    after 1\n 3. Machines                                                               after 2\n")
 			contains(t, out, "upgraded ci to Kubernetes "+version+": now the plan's changes\n")
 		})
 	}
@@ -148,12 +149,12 @@ func TestASyncWithNothingToApplyUpgradesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	contains(t, out, "ci: 1 change\n\n"+wouldUpgrade+"\n",
+	contains(t, out, "ci: 2 changes\n\n"+wouldUpgrade+"\n",
 		"upgrade ci to Kubernetes v1.37.4? [y/N] ", "upgraded ci to Kubernetes v1.37.4\n")
 	if strings.Contains(out, "plan's changes") || strings.Contains(out, "matches its topology") {
 		t.Errorf("got:\n%s", out)
 	}
-	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "upgrade:run"}) {
+	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "snapshot", "upgrade:run"}) {
 		t.Errorf("ran %v", calls)
 	}
 }
@@ -332,7 +333,7 @@ func TestAPlanThatCannotBeAppliedAfterTheUpgradeIsNotMadeAgain(t *testing.T) {
 	if err == nil {
 		t.Fatal("the sync succeeded")
 	}
-	contains(t, out, "THE APPLY", " 1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n", " FAILED   Machines\n",
+	contains(t, out, "THE APPLY", " 2. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n", " FAILED   Machines\n",
 		"To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n")
 	calls := p.calls(t)
 	if strings.Count(strings.Join(calls, " "), "tofu:plan") != 1 {
@@ -377,6 +378,8 @@ func TestSyncStartsAStoppedVMAndUpgradesOnTheNextRun(t *testing.T) {
 	start := startVM(cp3)
 	p := on(t, "v1.37.4", "v1.37.3", start, bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
 	p.silence(cp3)
+	admins := p.read(t, "autark8s.yaml")
+	p.write(t, "autark8s.yaml", strings.TrimSuffix(admins, snapshotAdmin))
 	trace, out, err := p.traced(t, "--apply")
 	if calls := p.calls(t); err != nil || !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "tofu:show", "tofu:apply"}) {
 		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
@@ -385,10 +388,11 @@ func TestSyncStartsAStoppedVMAndUpgradesOnTheNextRun(t *testing.T) {
 		"run `autark8s cluster sync ci` again once all nodes are ready")
 	contains(t, trace, "OpenTofu brings back small-cp-3")
 
+	p.write(t, "autark8s.yaml", admins)
 	p.runs(t, "v1.37.3", cp3)
 	p.answer(t, "plan", "0")
 	out, err = p.sync(t, noTerminal(), "--apply")
-	if calls := p.calls(t); err != nil || !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "upgrade:run"}) {
+	if calls := p.calls(t); err != nil || !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "snapshot", "upgrade:run"}) {
 		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
 	}
 	contains(t, out, "Kubernetes v1.37.3 -> v1.37.4")
@@ -512,8 +516,9 @@ func TestAFailedDryRunNamesTheWayOnForAFixThatWaitsInThePlan(t *testing.T) {
 			}
 			out := shown.text.String()
 			inOrder(t, out,
-				`^out\|  1\. Kubernetes v1\.36\.8 -> v1\.37\.4`,
-				`^out\|  2\. Machines +after 1$`,
+				`^out\|  1\. etcd snapshot, saved encrypted in the current folder$`,
+				`^out\|  2\. Kubernetes v1\.36\.8 -> v1\.37\.4.*after 1$`,
+				`^out\|  3\. Machines +after 2$`,
 				"^out\\| +DELETE small-worker-1's data disk `fast` on h6$",
 				`^err\| waiting for talosctl's dry run`,
 				`^err\| unsupported upgrade path 1\.37->1\.39`,
@@ -532,7 +537,8 @@ func TestAFailedDryRunNamesTheWayOnForAFixThatWaitsInThePlan(t *testing.T) {
 				t.Fatal(unread)
 			}
 			inOrder(t, string(trace),
-				at+`plan:$`, `^     1\. Kubernetes v1\.36\.8 -> v1\.37\.4`,
+				at+`plan:$`, `^     1\. etcd snapshot, saved encrypted in the current folder$`,
+				`^     2\. Kubernetes v1\.36\.8 -> v1\.37\.4.*after 1$`,
 				"^ +DELETE small-worker-1's data disk `fast` on h6$",
 				at+`command \d+: talosctl .* upgrade-k8s .* --dry-run$`,
 				at+`sync ended: talosctl upgrade-k8s failed with exit status 1`)
@@ -637,7 +643,7 @@ func TestAKubeletLeftBehindWithEveryConfigOnTheVersionNamesTheUpgradeCommand(t *
 func TestControlPlanesThePlanAddsDoNotCountForTheQuorum(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", append(added(cp2), added(cp3)...)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1)
-	p.members(t, cp1)
+	p.cluster().members(t, cp1)
 	p.cluster().unhealthyEtcd(t, "10.32.1.12")
 	p.cluster().unhealthyEtcd(t, "10.32.1.13")
 	p.upgrades(t)
@@ -646,8 +652,8 @@ func TestControlPlanesThePlanAddsDoNotCountForTheQuorum(t *testing.T) {
 func TestTwoControlPlanesWithOneUnhealthyHaveNoQuorum(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(cp2), bumped(wk1))
 	p.topology(t, "v1.37.4", cp1, cp2, wk1)
-	p.members(t, cp1, cp2)
-	p.noLeader(t, cp1, cp2)
+	p.cluster().members(t, cp1, cp2)
+	p.cluster().noLeader(t, cp1, cp2)
 	p.cluster().unhealthyEtcd(t, "10.32.1.12")
 	out, err := p.sync(t, noTerminal(), "--apply")
 	if calls := p.calls(t); err != nil || slices.Contains(calls, "upgrade:dry") {
@@ -667,7 +673,7 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 	noQuorum := func(t *testing.T, file string, changes ...planned) skewProject {
 		t.Helper()
 		p := on(t, file, "v1.36.8", changes...)
-		p.noLeader(t, cp1, cp2, cp3)
+		p.cluster().noLeader(t, cp1, cp2, cp3)
 		p.cluster().unhealthyEtcd(t, "10.32.1.12")
 		p.cluster().unhealthyEtcd(t, "10.32.1.13")
 		return p
@@ -678,7 +684,7 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v:\n%s", err, out)
 		}
-		contains(t, out, "etcd of ci has no quorum, so this sync does not upgrade: run `autark8s cluster upgrade ci` once etcd is recovered\n")
+		contains(t, out, "etcd of ci has no quorum, so this sync does not upgrade: run `autark8s cluster sync ci` again once etcd is recovered\n")
 		if calls := p.calls(t); slices.Contains(calls, "upgrade:dry") || strings.Contains(out, "one component and one node at a time") {
 			t.Errorf("ran %v:\n%s", calls, out)
 		}
@@ -697,8 +703,8 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 	t.Run("a sole voter must be healthy", func(t *testing.T) {
 		p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(wk1))
 		p.topology(t, "v1.37.4", cp1, wk1)
-		p.members(t, cp1)
-		p.noLeader(t, cp1)
+		p.cluster().members(t, cp1)
+		p.cluster().noLeader(t, cp1)
 		p.cluster().unhealthyEtcd(t, "10.32.1.10")
 		p.omitsUpgrade(t, "etcd of ci has no quorum", "small-cp-1 (10.32.1.10)")
 	})

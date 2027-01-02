@@ -62,9 +62,9 @@ func newSkewProject(t *testing.T, version string) skewProject {
 	t.Helper()
 	p := skewProject{newSyncProject(t, noDisk)}
 	p.topology(t, version, cp1, cp2, cp3, wk1)
+	p.write(t, "autark8s.yaml", p.read(t, "autark8s.yaml")+snapshotAdmin)
 	u := p.cluster()
 	u.serve(t)
-	p.members(t, cp1, cp2, cp3)
 	u.replay(t, "dry", "dry-run")
 	u.replay(t, "upgrade", "upgrade")
 	t.Cleanup(func() { upgrade.Limit, clusterhealth.AnswerLimit = 10*time.Minute, 20*time.Second })
@@ -75,19 +75,7 @@ case " $* " in
 	echo "$4" >>`+p.answers+`/asked
 	[ -e `+p.answers+`/node-$4 ] || { echo "rpc error: connection refused" >&2; exit 1; }
 	. `+p.answers+`/node-$4 ;;
-*" etcd status "*)
-	[ -s `+p.answers+`/status-$4 ] || { echo "status unavailable" >&2; exit 1; }
-	cat `+p.answers+`/status-$4 ;;
-*" etcd members "*)
-	case "$(cat `+p.answers+`/status-$4)" in
-	*0000000000000000*)
-		echo "NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER"
-		echo "error from node $4: rpc error: code = Unknown desc = etcdserver: no leader" >&2
-		exit 1 ;;
-	""|*"   true "*) echo "member list unavailable" >&2; exit 1 ;;
-	esac
-	cat `+p.answers+`/members-$4 ;;
-*" get services "*) . `+p.answers+`/services-$4 ;;
+`+u.etcdCommands()+`*" get services "*) . `+p.answers+`/services-$4 ;;
 *" kubeconfig "*) . `+p.answers+`/kubeconfig ;;
 *" upgrade-k8s "*)
 	echo $$ >`+p.answers+`/pid
@@ -365,13 +353,14 @@ func TestSyncAddsANodeWithinAMinorWithoutAnUpgrade(t *testing.T) {
 	}
 }
 
-// upgrades runs sync with --apply and requires the dry run, the upgrade and then the plan, in that order.
+// upgrades runs sync with --apply and requires the dry run, the snapshot, the upgrade and then the plan, in that order.
 func (p skewProject) upgrades(t *testing.T, want ...string) string {
 	t.Helper()
 	out, err := p.sync(t, noTerminal(), "--apply")
 	calls := p.calls(t)
-	dry, run, apply := slices.Index(calls, "upgrade:dry"), slices.Index(calls, "upgrade:run"), slices.Index(calls, "tofu:apply")
-	if err != nil || dry < 0 || run < dry || apply < run {
+	dry, snapshot := slices.Index(calls, "upgrade:dry"), slices.Index(calls, "snapshot")
+	run, apply := slices.Index(calls, "upgrade:run"), slices.Index(calls, "tofu:apply")
+	if err != nil || dry < 0 || snapshot < dry || run < snapshot || apply < run {
 		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
 	}
 	if strings.Contains(out, "also moves") || strings.Contains(out, "does not bring") || strings.Contains(out, held) {
@@ -388,7 +377,7 @@ func TestSyncFindsAnotherMinorInEachComponentAlone(t *testing.T) {
 			versions := slices.Repeat([]string{"v1.37.4"}, 4)
 			versions[i] = "v1.36.8"
 			p.components(t, cp1, versions...)
-			p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+			p.upgrades(t, wouldUpgrade)
 		})
 	}
 }
@@ -401,13 +390,13 @@ func TestSyncUpgradesAheadOfAReplacedMachineOfARunningNodeAcrossAMinor(t *testin
 func TestSyncUpgradesWhileANodeThePlanLeavesIsAMinorBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patched(cp1))
 	p.runs(t, "v1.37.3", cp1)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 and v1.37.3 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldSnapshot+" 2. Kubernetes v1.36.8 and v1.37.3 -> v1.37.4, one component and one node at a time    after 1\n")
 }
 
 func TestSyncUpgradesBeforeAnAddedNodeJoins(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldUpgrade)
 	if got := p.asked(t); slices.Contains(got, addresses[wk2]) {
 		t.Errorf("it asked the node that is not made yet: %v", got)
 	}
@@ -417,7 +406,7 @@ func TestSyncUpgradesBeforeAMadeNodeWithOneAPIServerStillBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.4", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
 	p.components(t, cp2, "v1.36.8", "v1.36.7", "v1.36.8", "v1.36.8")
-	p.upgrades(t, " 1. Kubernetes v1.36.7 and v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldSnapshot+" 2. Kubernetes v1.36.7 and v1.36.8 -> v1.37.4, one component and one node at a time    after 1\n")
 }
 
 // without is the way on a refusal names where no upgrade can run.
@@ -456,12 +445,12 @@ func TestSyncLetsALostNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
 func TestSyncFinishesAStoppedUpgradeBeforeAnAddedNode(t *testing.T) {
 	p := halfway(t, added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldUpgrade)
 }
 
 func TestSyncFinishesAStoppedUpgradeBeforeAConfigChange(t *testing.T) {
 	p := halfway(t, patchedAll()...)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldUpgrade)
 }
 
 func TestSyncOfMixedMinorsWithTheFileBehindHasTheUpgradeRunBeforeTheSync(t *testing.T) {
@@ -537,7 +526,7 @@ func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
 func TestSyncDecidesByTheNodesThatAnswerAndNamesThoseThatDoNot(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patchedAll()...)
 	p.silence(wk1)
-	p.upgrades(t, worker1Unread+"\n", " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, worker1Unread+"\n", wouldUpgrade)
 }
 
 func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {

@@ -1,6 +1,6 @@
 # Taking an etcd snapshot
 
-Saves etcd's whole state, which is the cluster's, in one encrypted file. Nothing takes one for you unless the cluster has [a schedule](schedule-etcd-snapshots.md).
+Saves etcd's whole state, which is the cluster's, in one encrypted file. The CLI also saves one here before each [Kubernetes upgrade](upgrade-kubernetes.md). For regular backups, [set a schedule](schedule-etcd-snapshots.md).
 
 - **Needs:** a cluster whose etcd has a leader. If yours has none or doesn't answer, see [a control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Leaves:** `<cluster>-<time>.snap.zst.age`, which every admin's age key in `autark8s.yaml` opens (even if the cluster sets `etcd.backups.recipients`, which `take` ignores), in a private place of your own.

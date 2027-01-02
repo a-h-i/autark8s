@@ -35,7 +35,7 @@ type recorded struct {
 
 func recording(t *testing.T, name string) recorded {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "upgrade", "testdata", "talosctl-upgrade-k8s.yaml"))
+	raw, err := os.ReadFile(filepath.Join(commandFolder, "..", "..", "internal", "upgrade", "testdata", "talosctl-upgrade-k8s.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +63,8 @@ func newUpgradeProject(t *testing.T) upgradeProject {
 	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) exit 1 ;; esac\n")
 	stubTool(t, "talosctl", `#!/bin/sh
 talosconfig=$2
+case " $* " in
+`+p.etcdCommands()+`esac
 shift 2
 case "$*" in
 *"get services"*) . `+p.answers+`/services-$2; exit ;;
@@ -81,7 +83,7 @@ case "$*" in *--dry-run*) . `+p.answers+`/dry ;; *) . `+p.answers+`/upgrade ;; e
 			"  controlplane:\n    role: controlplane\n    nodes:\n"+node("small-cp-1", "a", "10")+node("small-cp-2", "b", "12")+node("small-cp-3", "c", "13")+
 			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "a", "11"))
 	writeFile(t, filepath.Join(p.root, "talos/small/secrets.sops.yaml"), "{}\n")
-	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "repo: { url: \"ssh://git@github.com/o/p\" }\n")
+	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "repo: { url: \"ssh://git@github.com/o/p\" }\n"+snapshotAdmin)
 	t.Cleanup(func() { upgrade.Limit, clusterhealth.AnswerLimit = 10*time.Minute, 20*time.Second })
 	p.serve(t)
 	p.replay(t, "dry", "dry-run")
@@ -238,7 +240,7 @@ func TestUpgradeRunsTheDryRunThenTheUpgradeAndNamesSync(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := p.calls(t); !slices.Equal(got, []string{dryCall, upgradeCall}) {
+			if got := p.calls(t); !slices.Equal(got, []string{dryCall, "snapshot", upgradeCall}) {
 				t.Errorf("talosctl ran %q", got)
 			}
 			holds(t, out, "skipped in dry-run", `"10.32.1.11": successfully updated`)
