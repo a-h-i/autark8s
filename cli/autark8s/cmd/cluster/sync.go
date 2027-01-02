@@ -198,6 +198,7 @@ func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.P
 // nameEffects says what the files leave out of the cluster, and what they add to it or take away, for a run that asks the cluster
 // nothing.
 func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
+	printLines(cmd, effects.StoppedDNS(cluster, files))
 	nameUnwritten(cmd, cluster, files)
 	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
