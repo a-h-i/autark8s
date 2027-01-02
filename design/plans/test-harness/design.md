@@ -2,53 +2,54 @@
 
 Status: draft
 
-“Are all the nodes Ready?” has one Go function. The caller supplies the expected names. The function owns the command, reads the answer and names every missing, extra or unready node.
+One Go function asks “Are all the nodes Ready?” Given expected names, it runs the command and reports every missing, extra or unready node.
 
-## What a run shares
+## What runs share
 
-One module, `tests/go.mod`, keeps the proofs independent of product code. Build each live program once and run it directly, without caching a pass. Unknown or empty selections fail. Use `go test` offline.
+`tests/go.mod` keeps proofs independent of product code. Build live programs once per run. Invoke named steps directly, rejecting empty or unknown selections. Never replay a pass. Use `go test` offline.
 
-- **The public harness** runs commands and waits for answers. For one question it can start a child, wait for the readiness signal the question specifies, then stop and reap it on exit. Both the OIDC listener and `kubectl port-forward` need this. An early exit fails the observation. No pooling or automatic restart.
-- **Questions** about a cluster or a store use the harness. Each takes a command result or asks afresh. A pure reader extracts facts. A pure check lists differences from independent expectations. Neither knows how the run made a fault.
-- **The run** calls questions in order. It shows a deliberate fault took effect before asking the usual question. Neither trial needs a suite framework.
+- **The harness** runs commands and waits. For one question it can start a child, await the question's readiness signal, then stop and reap it. This serves both the OIDC listener and `kubectl port-forward`. Early death invalidates the observation. No automatic restart.
+- **Questions** take results or ask afresh. Pure readers extract facts. Pure checks compare them with independent expectations. A store package adds queries, readers and checks without changing the harness. Send a probe once and retry reading that same trace or line.
+- **The run** orders questions and proves a deliberate fault took effect before asking the unchanged check. Neither trial needs a suite framework.
 
-A separate package adds store queries, readers and checks using the existing runner and wait without changing the harness. A question may send its own probe once, such as a trace. Retries look for that same trace.
+Ask once or **wait for yes**. Retry **no** and **could not ask** under one deadline. Report the last answer and reason. Only errors no retry can fix, like missing tools or invalid flags, are always permanent. Callers name others per question. Access can fail transiently during reboot. Check which system and boot answered.
 
-Prefer JSON. Runbooks rely on the tables of `talosctl etcd members` and `status`. Use one strict reader per table with recordings from 1.14 and 1.15. An unknown header or column is a permanent read error. Defer a Talos client until a check needs a field the table lacks.
+A refusal requires its expected status and reason. **To prove absence over time**, read back before the fixed start and require another event in the same record at the end. Each store needs its own control. Gaps fail. Neither trial needs interval polling.
 
-Ask once or **wait for yes**. Retry both **no** and **could not ask** through a reboot under one deadline. Permanent errors such as a missing tool, invalid flag or rejected credentials stop immediately. Report the last answer with its differences or error.
+## Talos upgrade
 
-A refusal requires the expected status and reason. **To show something never happened**, read back to before the start of the period and require the same record to show another event at the end. Keep the start fixed across retries. A quiet host needs a fresh control in each store. Missing evidence fails. Polling can miss events, so omit an interval check.
+Bash owns VMs and runs ordinary page commands verbatim. One helper in `tests/e2e/lib.sh` hands Go each step.
 
-## What survives a run
+| Input                     | What Bash supplies                                                          |
+| ------------------------- | --------------------------------------------------------------------------- |
+| Step                      | Exact name and deadline from `E2E_STEP_SECONDS`, reserving time for checks  |
+| Expectations              | Values or paths to earlier facts and records the run saves under `E2E_WORK` |
+| Completed command, if any | Private `stdout`, `stderr`, `status` and optional sync trace                |
+| Project access            | `E2E_ADOPTER` executable, `KUBECONFIG` and `TALOSCONFIG` paths              |
 
-- **On the machine**, write all logs from setup through cleanup, including each attempt's raw stdout and stderr, to a folder only the user can read. Save consoles before removing resources. On failure the last line names the folder. After cleanup the runner discards a pass's logs and prunes completed failures to the newest three per test, as [kind](../../../tests/kind/lib.sh) does.
-- **Exception.** Never save a stream that can carry credentials still usable after cleanup. The OIDC leak check reads the user's journal and process arguments, which can include unrelated credentials. Check those in memory. Keep the ID token from `oidchelper signin` and signing keys out of logs too. Name each omission and keep the verdict.
-- **Reports and CI downloads** contain only fields the question names as safe, even on error. Keep a safe log of every step in CI for 30 days, pass or fail. [The token check](../../../scripts/test-log-check) excludes a matching file and fails the job without printing the token. An incomplete scan prevents upload. The private folder is never uploaded. See [#2473](https://github.com/a-h-i/autark8s/issues/2473).
+Go never repeats a change to judge it. **Go owns a command it interrupts.** It starts it, observes progress, makes the fault, verifies the intended interruption and checks the resulting state. A harness timeout always fails.
 
-## The two trials
+Prefer JSON. Read `talosctl etcd members` and `status` with one strict reader per table and 1.14 and 1.15 recordings. Unknown headers or columns are permanent errors. Ask each control plane separately. Require agreement on voters and leader and unchanged member IDs. No Talos client needed.
 
-**Talos upgrade.** Bash owns the VMs and runs the page's commands verbatim. One helper in `tests/e2e/lib.sh` passes each step to Go.
+**Open for this trial.** Which independent record shows each node recovered before the next went down, and how long does it survive? Boot IDs and the latest Ready transitions cannot exclude overlap. Kubernetes Events are best effort. Sync's own trace cannot prove this alone.
 
-| Input                  | What Bash supplies                                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Step                   | Exact name, expectations and an absolute deadline set from `E2E_STEP_SECONDS` before the command                         |
-| Command result, if any | A fresh private directory under `E2E_WORK` containing `stdout`, `stderr` and `status`, separate from the printed command |
-| Further reads          | The `E2E_ADOPTER` executable for the project environment and the `KUBECONFIG` and `TALOSCONFIG` paths                    |
+## OIDC
 
-Go judges that result without repeating the change, checks the booted versions and membership, and waits for readiness. A command that never started or timed out fails the step. Bash saves the streams with the run's logs before removing the work folder.
+Bash retains the lock and preflight, reusing `dev-platform/tests/lib/` for installation checks, images, trust and namespace access. Go leads, using `oidchelper` for sign-in and verification and `s3helper` for connection counts with a loopback control. It checks the product's 75-second timeout and recorded service failure.
 
-**OIDC.** Bash keeps the lock and preflight, reusing `dev-platform/tests/lib/` for installation checks, images, trust and namespace access. Go leads, calling `oidchelper` for sign-in and verification and `s3helper` for connection counts with a loopback control. It distinguishes the product's 75-second timeout and recorded service failure from a harness timeout, which always fails.
+A Go fixture beside the harness replaces the `oidc-live` engine lifecycle in the same change. Five Bash copies remain. Each migration removes one. Drop the Go version if the trial fails.
 
-A dev platform fixture beside the harness replaces the engine lifecycle in `oidc-live` in the same change. Five Bash copies remain. Each run that moves removes its copy. Drop the Go version if the trial fails.
+## Logs and cleanup
 
-## Who cleans up
+- **Locally**, save all logs from setup through cleanup, including serial consoles and each attempt's raw streams, outside the work folder where only the user can read them. On failure the last line names the folder. The runner deletes passing logs and keeps the newest three completed failures per test.
+- **Exceptions.** Exclude streams with credentials usable after cleanup. Check OIDC's journal and process arguments in memory because they can contain unrelated credentials. Omit signing keys and the ID token from `oidchelper signin`. Record omissions and verdicts.
+- **Reports and CI downloads** hold only fields the question names as safe. CI keeps these logs for 30 days, pass or fail ([#2473](https://github.com/a-h-i/autark8s/issues/2473)). [The token check](../../../scripts/test-log-check) excludes matching files and fails the job. Incomplete scans prevent upload.
 
-Both programs use [scripts/test-slice](../../../scripts/test-slice). Its watcher stops the scope when the program dies. A late scope can miss its watcher. A nested run can share its parent's scope. Either can leave children behind. Both trials require a mode that confirms a fresh scope and watcher before work starts, even inside the slice.
+Both trials require [scripts/test-slice](../../../scripts/test-slice) to confirm a fresh scope and watcher before work, even inside the slice. Late scopes can miss their watcher. Shared scopes can outlive a step.
 
-On interruption Bash sends TERM and waits longer than Go's bounded cleanup before KILL. Go stops local command groups, including SSH, and reaps children on cancellation or timeout. Bash waits for the scope to empty. It registers a separate, bounded exit trap before setup for resources outside the scope.
+Bash sends TERM and allows longer than Go's bounded cleanup before KILL. Go stops command groups, including local SSH, and reaps children. Bash waits for an empty scope. Its bounded exit trap, armed before setup, handles the rest.
 
-- **Talos.** Unless `--keep`, remove `E2E_NS` with its servers and networks, `E2E_WORK` and `$E2E_RUNS/cp-$E2E_NS`. Retain the `.pid` and `.work` records until removal succeeds.
-- **OIDC.** Under the lock, rerun the fixture against `.cache/oidc-live/state` to remove `oidc-live-a` and `oidc-live-b` with their servers, then the user's test CA. Bash compares trust with `store-before`, removes private state and work files, restores the engine socket and stops the sudo keeper.
+- **Talos.** Unless `--keep`, remove `E2E_NS` with servers and networks, `E2E_WORK` and `$E2E_RUNS/cp-$E2E_NS`. Retain `.pid` and `.work` until removal succeeds.
+- **OIDC.** Under lock, rerun the fixture against `.cache/oidc-live/state` to remove `oidc-live-a` and `oidc-live-b` with servers, then the user's test CA. Bash compares trust with `store-before`, removes working files, restores the engine socket and stops the sudo keeper.
 
-Before other runs move, send SIGKILL to each Go program mid-step with a child and real resources present. Require a failed run and its private logs. Independently verify an empty scope and no leftover units, links, containers, trust changes or working files. Cleanup failures fail the run and name what remains.
+Before other runs move, kill each Go program mid-step with SIGKILL while a child and real resources exist. Require failure and private logs. Independently verify an empty scope and no leftover units, links, containers, trust changes or working files. Cleanup failures fail the run and name what remains.
