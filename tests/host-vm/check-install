@@ -125,6 +125,60 @@ done
 [[ -z $(ls /etc/systemd/network) ]] || fail "/etc/systemd/network holds $(ls /etc/systemd/network | xargs)"
 [[ ! -e /sys/class/net/inst0 ]] || fail "the uplink still has the installer's name, inst0"
 [[ -z $(ls /root/*.cfg 2>/dev/null) ]] || fail "the installer left $(ls /root/*.cfg | xargs)"
-held=$(grep -rlF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run -e "$passphrase" / 2>/dev/null || true)
-[[ -z $held ]] || fail "these files hold the passphrase: $(xargs <<<"$held")"
+if ! python3 - "$passphrase" <<'PY'
+import os
+import secrets
+import stat
+import sys
+import tempfile
+
+passphrase = os.fsencode(sys.argv[1])
+marker = secrets.token_hex(16).encode()
+overlap = max(len(passphrase), len(marker)) - 1
+excluded = {"/dev", "/proc", "/run", "/sys"}
+pending = ["/"]
+found_marker = leaked = incomplete = False
+
+try:
+    with tempfile.NamedTemporaryFile(dir="/root") as control:
+        control.write(marker)
+        control.flush()
+        while pending:
+            path = pending.pop()
+            if path in excluded:
+                continue
+            try:
+                mode = os.lstat(path).st_mode
+                if stat.S_ISDIR(mode):
+                    pending.extend(os.path.join(path, name) for name in os.listdir(path))
+                elif stat.S_ISREG(mode):
+                    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    with os.fdopen(fd, "rb") as source:
+                        tail = b""
+                        while chunk := source.read(1024 * 1024):
+                            window = tail + chunk
+                            if path == control.name and marker in window:
+                                found_marker = True
+                            if passphrase in window:
+                                safe_path = path.replace(os.fsdecode(passphrase), "[redacted]")
+                                print(f"not as expected: file holds the disk passphrase: {safe_path!r}")
+                                leaked = True
+                                break
+                            tail = window[-overlap:]
+            except FileNotFoundError:
+                continue
+            except OSError:
+                incomplete = True
+except OSError:
+    incomplete = True
+
+if not found_marker:
+    print("not as expected: the passphrase scan did not find its control file")
+if incomplete:
+    print("not as expected: the passphrase scan could not finish reading the installed system")
+sys.exit(leaked or incomplete or not found_marker)
+PY
+then
+  bad=1
+fi
 exit "$bad"
