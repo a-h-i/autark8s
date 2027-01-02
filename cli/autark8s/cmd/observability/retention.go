@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
@@ -25,9 +26,8 @@ import (
 const (
 	retentionScope = "The scope is `clusters` for every cluster of the project, `hosts` for its hosts, or the name of one cluster, whose own periods win over those of `clusters`. " +
 		"The signals are `metrics`, `logs`, `audit` and `traces`; the hosts have no traces."
-	retentionWrites = "It also writes the files that follow for every cluster of the project that runs LGTM, and nothing else `autark8s cluster sync` would bring. Where none runs it, the command says that the periods have no effect yet.\n\n" +
-		"A period that becomes shorter is named first: once the change has reached the cluster, what is older is deleted for good. " +
-		"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them."
+	retentionNext = "It changes that file alone, and refuses a period that a patch of your own would block. Where no cluster of the project runs LGTM, it says that the periods have no effect yet.\n\n" +
+		"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run the `autark8s cluster sync` it names, and commit and push. That one sync writes the periods for every cluster of the project that runs LGTM, and names each that becomes shorter before it asks: once the change has reached the cluster, what is older is deleted for good. Until then the stores keep what they kept, and `autark8s check` names the files that don't follow yet."
 )
 
 func retentionCommand() *cobra.Command {
@@ -45,7 +45,7 @@ func retentionSetCommand() *cobra.Command {
 		Short: "State how long signals are kept",
 		Long: "States how long LGTM keeps the signals: in `observability.retention` of `" + project.File + "` for `clusters` and `hosts`, and in `telemetry.retention` of its topology file for one cluster, whose comments and layout may change. " + retentionScope + "\n\n" +
 			"A period is a Prometheus duration of `24h` or more, such as `48h`, `30d`, `4w` or `1y`. The scope's other periods stay. A period the scope states already is named and left. When one can't be set, none is.\n\n" +
-			retentionWrites,
+			retentionNext,
 		Example: "  autark8s observability retention set clusters metrics=60d traces=4w\n" +
 			"  autark8s observability retention set hosts logs=2y\n" +
 			"  autark8s observability retention set ci logs=14d --apply",
@@ -56,7 +56,7 @@ func retentionSetCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return changeRetention(cmd, args[0], "%s: states this period for %s already\n", func(p *model.Project) (model.RetentionChange, error) {
+			return changeRetention(cmd, args[0], func(p *model.Project) (model.RetentionChange, error) {
 				return p.SetRetention(args[0], periods)
 			})
 		},
@@ -71,12 +71,12 @@ func retentionUnsetCommand() *cobra.Command {
 		Short: "Take out how long signals are kept",
 		Long: "Takes the periods the scope states for the signals out, so that the next one holds: for one cluster that of `clusters`, and otherwise the platform's. " + retentionScope + "\n\n" +
 			"A signal the scope states no period for is named and left.\n\n" +
-			retentionWrites,
+			retentionNext,
 		Example:           "  autark8s observability retention unset ci logs",
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.UnsetRetention,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return changeRetention(cmd, args[0], "%s: states no period for %s\n", func(p *model.Project) (model.RetentionChange, error) {
+			return changeRetention(cmd, args[0], func(p *model.Project) (model.RetentionChange, error) {
 				return p.UnsetRetention(args[0], args[1:]...)
 			})
 		},
@@ -115,14 +115,13 @@ func givenPeriods(args []string) (topology.Retention, error) {
 	return periods, nil
 }
 
-// changeRetention applies the change to the scope's periods, and brings every LGTM's files in line. The format unchanged takes the
-// scope and the signals that change nothing.
-func changeRetention(cmd *cobra.Command, scope, unchanged string, apply func(*model.Project) (model.RetentionChange, error)) error {
-	env, err := flags.ProjectEnv(cmd)
+// changeRetention states the change of the scope's periods, and nothing that follows from it.
+func changeRetention(cmd *cobra.Command, scope string, apply func(*model.Project) (model.RetentionChange, error)) error {
+	root, err := flags.ProjectRoot(cmd)
 	if err != nil {
 		return err
 	}
-	out, p := cmd.OutOrStdout(), model.Open(env.Root())
+	p := model.Open(root)
 	ingest, err := readIngest(p)
 	if err != nil {
 		return err
@@ -131,53 +130,17 @@ func changeRetention(cmd *cobra.Command, scope, unchanged string, apply func(*mo
 	if err != nil {
 		return err
 	}
-	files, err := entail.ForStatedRetention(env.Root(), change.Files, ingest)
+	sync, err := declare.RetentionSync(p, root, ingest)
 	if err != nil {
 		return err
 	}
-	report.Elsewhere(cmd.ErrOrStderr(), p)
-	for _, line := range effects.Retention(files.Retention) {
-		fmt.Fprintln(out, line)
+	subject := "the project"
+	if change.Cluster != nil {
+		subject = scope
 	}
-	if len(change.NoChange) > 0 {
-		fmt.Fprintf(out, unchanged, scope, strings.Join(change.NoChange, ", "))
-	}
-	if len(change.Changed) > 0 {
-		fmt.Fprintf(out, "%s: states %s, and would state %s\n", scope, statedPeriods(change.Was), statedPeriods(change.Is))
-	}
-	for _, c := range files.Changes {
-		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
-	}
-	for _, line := range effects.Tenants(files.Tenants) {
-		fmt.Fprintln(out, line)
-	}
-	if len(files.Changes) == 0 {
-		fmt.Fprintln(out, "nothing changed")
-		return nil
-	}
-	yes, err := interact.New(cmd).Confirm("make these changes?", "nothing changed")
-	if err != nil || !yes {
-		return err
-	}
-	if err := report.Save(cmd.Context(), out, env, files); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "commit and push these files: Flux applies them")
-	return nil
-}
-
-// statedPeriods is the periods for a person, as they are written.
-func statedPeriods(periods topology.Retention) string {
-	var stated []string
-	for _, signal := range topology.SignalNames() {
-		if periods[signal] != "" {
-			stated = append(stated, signal+"="+periods[signal])
-		}
-	}
-	if len(stated) == 0 {
-		return "no period"
-	}
-	return strings.Join(stated, " ")
+	return runDeclared(cmd, p, subject,
+		declare.Retention(root, scope, change, ingest, sync, func(s model.Saved) { report.Saved(cmd.OutOrStdout(), root, s) }),
+		declare.RetentionNext(sync))
 }
 
 func listRetention(cmd *cobra.Command, args []string) error {
@@ -215,7 +178,7 @@ func listRetention(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(out, "%s: %s\n", scope, periodsInForce(stated, tenant))
 	}
 	if len(stacks) == 0 {
-		fmt.Fprintln(out, "no cluster of this project runs LGTM: these periods have no effect yet")
+		fmt.Fprintln(out, declare.NoLGTM)
 	}
 	return nil
 }

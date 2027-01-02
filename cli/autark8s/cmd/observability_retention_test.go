@@ -144,27 +144,8 @@ func TestAPeriodThatIsStatedAlreadyOrNotStatedIsNamedAndLeft(t *testing.T) {
 		t.Error("the cluster's file changed")
 	}
 	p.says(t, []string{"set", "ci", "logs=14d", "metrics=7d", "--apply"},
-		"ci: states this period for logs already\n", "ci: states metrics=14d logs=14d, and would state metrics=7d logs=14d\n")
+		"ci: states this period for logs already\n", "metrics=14d logs=14d -> metrics=7d logs=14d\n")
 	p.says(t, []string{"list", "ci"}, "ci: metrics 7 days (cluster), logs 14 days (cluster), ")
-}
-
-func TestAStatedPeriodThatTheStoresDoNotHaveIsWrittenByTheSameSet(t *testing.T) {
-	p := newRetentionProject(t)
-	behind := p.text(t, storePeriods)
-	p.says(t, []string{"set", "production", "logs=7d", "--apply"}, "retention: logs of production: from 30 days to 7 days\n")
-	inLine := p.text(t, storePeriods)
-	writeFile(t, filepath.Join(p.root, storePeriods), behind)
-	p.says(t, []string{"set", "production", "logs=7d", "--apply"},
-		"retention: logs of production: from 30 days to 7 days\n", "production: states this period for logs already\n", "changed "+storePeriods+"\n")
-	if p.text(t, storePeriods) != inLine || behind == inLine {
-		t.Error("the stores' periods do not follow the setting")
-	}
-}
-
-func TestATracePeriodInMillisecondsIsNamedWhenItBecomesShorter(t *testing.T) {
-	p := newRetentionProject(t)
-	p.says(t, []string{"set", "clusters", "traces=30d1ms", "--apply"})
-	p.says(t, []string{"set", "clusters", "traces=7d"}, "retention: traces of production: from 720h0m0.001s to 7 days\n", dryRunMessage)
 }
 
 func TestAnArgumentThatIsNoPeriodIsRefused(t *testing.T) {

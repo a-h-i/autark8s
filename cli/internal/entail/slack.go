@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -102,21 +103,25 @@ func (s Slack) OwnConfig(tenant string) string {
 	return path.Join(LGTMFolder(s.Ingest), configFile(tenant))
 }
 
-// SlackPlan is what a change of the tenants' places in the Slack file changes in the project.
-type SlackPlan struct {
-	Plan
+// SlackChange is a change of the tenants' places in the Slack file, which Files holds with the file's entry in the kustomization.
+type SlackChange struct {
+	// Slack is the project before the change.
+	Slack
 	// Changed are the names that get a place, or lose it.
 	Changed []string
 	// Unchanged are the names that have a place already, or have none to lose.
 	Unchanged []string
+	// Cut are the names whose derived config reads a webhook that goes, until a sync writes it anew.
+	Cut   []string
+	Files *model.Files
 }
 
 // ownConfigDocs says how a tenant with an Alertmanager config of its own sends to Slack.
 var ownConfigDocs = release.DocsURL("") + "/runbooks/add-an-observability-tenant/#2-in-the-observability-cluster"
 
-// ForSlackAdd plans an empty place in the Slack file for each of the tenants, and refuses them all when one can't get one.
-func ForSlackAdd(ctx context.Context, env tool.Env, ingest project.Ingest, tenants []string) (SlackPlan, error) {
-	return planSlack(ctx, env, ingest, tenants, true, func(s Slack, tenant string) error {
+// AddSlack makes an empty place in the Slack file for each of the tenants in memory, and refuses them all when one can't get one.
+func AddSlack(ctx context.Context, env tool.Env, ingest project.Ingest, tenants []string) (SlackChange, error) {
+	return changeSlack(ctx, env, ingest, tenants, true, func(s Slack, tenant string) error {
 		if own := s.OwnConfig(tenant); own != "" {
 			return fmt.Errorf("%s has an Alertmanager config of its own, %s, which decides where its alerts go: an empty place in %s would do nothing. How such a config sends to Slack: %s", tenant, own, s.File, ownConfigDocs)
 		}
@@ -127,10 +132,10 @@ func ForSlackAdd(ctx context.Context, env tool.Env, ingest project.Ingest, tenan
 	})
 }
 
-// ForSlackRemove plans to take the names out of the Slack file, tenants or not, and the file with the last one. It refuses them all
+// RemoveSlack takes the names out of the Slack file in memory, tenants or not, and the file with the last one. It refuses them all
 // when one has an Alertmanager config of its own.
-func ForSlackRemove(ctx context.Context, env tool.Env, ingest project.Ingest, names []string) (SlackPlan, error) {
-	return planSlack(ctx, env, ingest, names, false, func(s Slack, tenant string) error {
+func RemoveSlack(ctx context.Context, env tool.Env, ingest project.Ingest, names []string) (SlackChange, error) {
+	return changeSlack(ctx, env, ingest, names, false, func(s Slack, tenant string) error {
 		own := s.OwnConfig(tenant)
 		switch {
 		case own != "" && s.HasPlace(tenant):
@@ -142,159 +147,89 @@ func ForSlackRemove(ctx context.Context, env tool.Env, ingest project.Ingest, na
 	})
 }
 
-// planSlack gives each name that refuse lets through a place in the Slack file, or takes it out, and brings their derived configs in
-// line. Everything else that is derived is left to a sync, which names what it does to stored data.
-func planSlack(ctx context.Context, env tool.Env, ingest project.Ingest, names []string, add bool, refuse func(Slack, string) error) (SlackPlan, error) {
+// changeSlack gives each name that refuse lets through a place in the Slack file, or takes it out. The derived configs are left to a sync.
+func changeSlack(ctx context.Context, env tool.Env, ingest project.Ingest, names []string, add bool, refuse func(Slack, string) error) (SlackChange, error) {
 	root := env.Root()
-	p := SlackPlan{Plan: newPlan(root)}
-	p.ingest = ingest
-	// The bytes come first, so that a change of the file after this is seen when the plan is saved.
-	was, err := readNow(root, path.Join(LGTMFolder(ingest.Cluster), SlackFile))
-	if err != nil {
-		return p, err
+	p := newPlan(root)
+	c := SlackChange{Files: p.files}
+	// The bytes come first, so that a change of the file after this is seen when the files are saved.
+	was, err := p.text(path.Join(LGTMFolder(ingest.Cluster), SlackFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return c, err
 	}
-	s, err := ReadSlack(root, ingest)
-	if err != nil {
-		return p, err
+	if c.Slack, err = ReadSlack(root, ingest); err != nil {
+		return c, err
 	}
 	var refused []error
 	for _, name := range sorted(names) {
-		if err := refuse(s, name); err != nil {
+		if err := refuse(c.Slack, name); err != nil {
 			refused = append(refused, err)
-		} else if s.HasPlace(name) == add {
-			p.Unchanged = append(p.Unchanged, name)
+		} else if c.HasPlace(name) == add {
+			c.Unchanged = append(c.Unchanged, name)
 		} else {
-			p.Changed = append(p.Changed, name)
+			c.Changed = append(c.Changed, name)
 		}
 	}
 	if len(refused) > 0 {
-		return p, errors.Join(append(refused, errors.New("nothing changed"))...)
+		return c, errors.Join(append(refused, errors.New("nothing changed"))...)
 	}
-	keys, err := p.changeSlackFile(ctx, env, s, was, p.Changed, add)
-	if err != nil {
-		return p, err
+	if len(c.Changed) == 0 {
+		return c, nil
 	}
-	p.noteSlack(s.Tenants, keys)
-	return p, p.followSlack(names, keys)
-}
-
-// changeSlackFile plans the change of the Slack file, and returns its places after it. Only a file that stays and changes needs a key.
-func (p *Plan) changeSlackFile(ctx context.Context, env tool.Env, s Slack, was []byte, names []string, add bool) (map[string]bool, error) {
-	if len(names) == 0 {
-		return s.Keys, nil
-	}
-	keys := map[string]bool{}
-	maps.Copy(keys, s.Keys)
-	for _, name := range names {
-		if add {
-			keys[name] = false
-		} else {
-			delete(keys, name)
-		}
-	}
-	if len(keys) == 0 {
-		return nil, p.removeSlackFile(s.File, was)
-	}
-	action := Create
-	if was != nil {
-		action = Update
-		if _, err := secrets.Open(ctx, env, s.File); errors.Is(err, secrets.ErrNoKey) {
-			return nil, fmt.Errorf("%s is not opened, and changing it takes an admin's key: an admin runs this. Nothing changed", s.File)
-		} else if err != nil {
-			return nil, unreadable(s.File, err)
-		}
-	}
-	p.slack = slackEdit{file: s.File, was: was, names: names, add: add}
-	p.Changes = append(p.Changes, Change{Path: s.File, Action: action, secret: true})
-	return keys, nil
-}
-
-// removeSlackFile plans that the Slack file goes, and refuses one that is no longer what the plan read.
-func (p *Plan) removeSlackFile(file string, was []byte) error {
-	if err := p.compare(file, nil); err != nil {
-		return err
-	}
-	now, err := readNow(p.root, file)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(now, was) {
-		return fmt.Errorf("%s changed while this ran, and nothing changed: run the command again", file)
-	}
-	return nil
-}
-
-// followSlack brings the derived configs that the names have, and the entry of the Slack file, in line with the places it will have.
-func (p *Plan) followSlack(names []string, keys map[string]bool) error {
-	folder := path.Join(LGTMFolder(p.ingest.Cluster), Folder, path.Dir(configFile("")))
-	entries, err := os.ReadDir(filepath.Join(p.root, folder))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	for _, name := range names {
-		// The names are compared exactly: a file system without case would open another tenant's config.
-		file := path.Base(configFile(name))
-		if !tenantName.MatchString(name) || !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == file }) {
-			continue
-		}
-		rel := path.Join(folder, file)
-		config, err := derivedConfig(name, name == p.ingest.Cluster, keys[name])
+	own := ownKustomization(root, ingest.Cluster)
+	if add {
+		text, err := c.withPlaces(ctx, env, was)
 		if err != nil {
-			return err
+			return c, err
 		}
-		if err := p.compare(rel, config); err != nil {
-			return err
-		}
+		p.files.Put(filepath.Join(root, c.File), text)
+		return c, p.addEntries(own, SlackEntry)
 	}
-	own := ownKustomization(p.root, p.ingest.Cluster)
-	if keys == nil {
-		return p.removeEntry(own, SlackEntry)
+	if c.Cut, err = c.readers(root); err != nil {
+		return c, err
 	}
-	return p.addEntries(own, SlackEntry)
+	if len(c.Changed) == len(c.Keys) {
+		p.files.Remove(filepath.Join(root, c.File))
+		return c, p.removeEntry(own, SlackEntry)
+	}
+	text, err := c.withoutPlaces(ctx, env, was)
+	if err != nil {
+		return c, err
+	}
+	p.files.Put(filepath.Join(root, c.File), text)
+	return c, nil
 }
 
-// slackEdit is a change of the places in the Slack file; the zero value is none.
-type slackEdit struct {
-	file string
-	// was is the file as the plan read it, or nil when there is none.
-	was   []byte
-	names []string
-	add   bool
-}
-
-// stage makes the changed Slack file ready.
-func (e slackEdit) stage(ctx context.Context, env tool.Env) ([]secrets.Staged, error) {
-	if len(e.names) == 0 {
-		return nil, nil
+// withPlaces is the Slack file with an empty place for each name that gets one. was is its text, or nil when there is none.
+func (c SlackChange) withPlaces(ctx context.Context, env tool.Env, was []byte) ([]byte, error) {
+	if was == nil {
+		places := map[string]string{}
+		for _, name := range c.Changed {
+			places[name] = ""
+		}
+		document, fields := newSecret("lgtm", "alertmanager-slack", "Opaque", places)
+		return secrets.Sealed(ctx, env, c.File, document, fields...)
 	}
-	staged, err := e.staged(ctx, env)
+	s, err := parseSecret(c.File, was)
 	if err != nil {
 		return nil, err
 	}
-	return []secrets.Staged{staged}, nil
+	var fields []secrets.Field
+	for _, name := range c.Changed {
+		fields = append(fields, s.field(name, ""))
+	}
+	text, err := secrets.Changed(ctx, env, c.File, was, fields)
+	return text, c.needsAdmin(err)
 }
 
-func (e slackEdit) staged(ctx context.Context, env tool.Env) (secrets.Staged, error) {
-	if e.was == nil {
-		places := map[string]string{}
-		for _, name := range e.names {
-			places[name] = ""
-		}
-		return stageSecret(ctx, env, e.file, "lgtm", "alertmanager-slack", "Opaque", places)
-	}
-	s, err := parseSecret(e.file, e.was)
+// withoutPlaces is the Slack file, whose text was is, without the names that lose their place.
+func (c SlackChange) withoutPlaces(ctx context.Context, env tool.Env, was []byte) ([]byte, error) {
+	s, err := parseSecret(c.File, was)
 	if err != nil {
-		return secrets.Staged{}, err
-	}
-	if e.add {
-		var fields []secrets.Field
-		for _, name := range e.names {
-			fields = append(fields, s.field(name, ""))
-		}
-		return secrets.Stage(ctx, env, e.file, e.was, fields...)
+		return nil, err
 	}
 	var gone [][]string
-	for _, name := range e.names {
+	for _, name := range c.Changed {
 		if _, there := s.StringData[name]; there {
 			gone = append(gone, []string{"stringData", name})
 		}
@@ -302,5 +237,36 @@ func (e slackEdit) staged(ctx context.Context, env tool.Env) (secrets.Staged, er
 			gone = append(gone, []string{"data", name})
 		}
 	}
-	return secrets.StageWithout(ctx, env, e.file, e.was, gone...)
+	text, err := secrets.Changed(ctx, env, c.File, was, nil, gone...)
+	return text, c.needsAdmin(err)
+}
+
+func (c SlackChange) needsAdmin(err error) error {
+	if errors.Is(err, secrets.ErrNoKey) {
+		return fmt.Errorf("%s is not opened, and changing it takes an admin's key: an admin runs this. Nothing changed", c.File)
+	}
+	return unreadable(c.File, err)
+}
+
+// readers are the changed names whose derived config sends to Slack.
+func (c SlackChange) readers(root string) ([]string, error) {
+	folder := path.Join(LGTMFolder(c.Ingest), Folder)
+	derived, err := configsIn(root, path.Join(folder, OwnConfigs))
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, name := range c.Changed {
+		if !slices.Contains(derived, name) {
+			continue
+		}
+		config, err := os.ReadFile(filepath.Join(root, folder, configFile(name)))
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Contains(config, []byte("slack_configs:")) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }

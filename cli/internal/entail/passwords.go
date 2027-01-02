@@ -631,15 +631,19 @@ func (w writer) give(ctx context.Context, env tool.Env, was []byte, password str
 
 // stageSecret makes a new Kubernetes Secret ready, which states its type unless that is empty. Every value but a username is a secret.
 func stageSecret(ctx context.Context, env tool.Env, rel, namespace, name, typ string, values map[string]string) (secrets.Staged, error) {
-	var fields []secrets.Field
+	document, fields := newSecret(namespace, name, typ, values)
+	return secrets.StageNew(ctx, env, rel, document, fields...)
+}
+
+func newSecret(namespace, name, typ string, values map[string]string) (document any, fields []secrets.Field) {
 	for key, value := range values {
 		fields = append(fields, secrets.Field{Key: []string{"stringData", key}, Value: value, Public: key == "username"})
 	}
-	return secrets.StageNew(ctx, env, rel, struct {
+	return struct {
 		APIVersion string            `yaml:"apiVersion"`
 		Kind       string            `yaml:"kind"`
 		Metadata   map[string]string `yaml:"metadata"`
 		Type       string            `yaml:"type,omitempty"`
 		StringData map[string]string `yaml:"stringData"`
-	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, typ, values}, fields...)
+	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, typ, values}, fields
 }

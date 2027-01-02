@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +23,13 @@ func setLogs(scope, period string) func(*Project) (RetentionChange, error) {
 
 func unsetLogs(scope string) func(*Project) (RetentionChange, error) {
 	return func(p *Project) (RetentionChange, error) { return p.UnsetRetention(scope, "logs") }
+}
+
+func saveRetention(c RetentionChange) (Saved, error) {
+	if c.Cluster != nil {
+		return c.Cluster.Save()
+	}
+	return c.Settings.SaveFile()
 }
 
 func TestAChangedPeriodLeavesTheRestOfTheProjectFile(t *testing.T) {
@@ -53,7 +61,7 @@ func TestAChangedPeriodLeavesTheRestOfTheProjectFile(t *testing.T) {
 			if got, _ := os.ReadFile(file); string(got) != c.was {
 				t.Fatal("the change was written before it was saved")
 			}
-			if _, err := change.Files.Save(); err != nil {
+			if _, err := saveRetention(change); err != nil {
 				t.Fatal(err)
 			}
 			if got, _ := os.ReadFile(file); string(got) != c.want {
@@ -75,7 +83,7 @@ func TestTheLastPeriodOfAClusterTakesItsEmptySectionsOut(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := change.Files.Save(); err != nil {
+		if _, err := saveRetention(change); err != nil {
 			t.Fatal(err)
 		}
 		if got := fileData(t, root, ciFile)["telemetry"]; !reflect.DeepEqual(got, want) {
@@ -85,27 +93,32 @@ func TestTheLastPeriodOfAClusterTakesItsEmptySectionsOut(t *testing.T) {
 }
 
 func TestTheWordClustersNeverMeansAClusterOfThatName(t *testing.T) {
-	root := clusterProject(t, "")
-	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), []byte("repo: {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	named := "name: clusters\ntelemetry: { retention: { logs: 7d } }\n"
-	if err := os.WriteFile(topology.ClusterFile(root, topology.AllClusters), []byte(named), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	for name, c := range map[string]struct {
 		change func(*Project) (RetentionChange, error)
-		want   Saved
+		want   []string
 	}{
-		"set":   {setLogs("clusters", "60d"), Saved{Changed: []string{filepath.Join(root, "autark8s.yaml")}}},
-		"unset": {unsetLogs("clusters"), Saved{}},
+		"set":   {setLogs("clusters", "60d"), []string{"autark8s.yaml"}},
+		"unset": {unsetLogs("clusters"), nil},
 	} {
+		root := clusterProject(t, "")
+		if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), []byte("repo: {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		named := "name: clusters\ntelemetry: { retention: { logs: 7d } }\n"
+		if err := os.WriteFile(topology.ClusterFile(root, topology.AllClusters), []byte(named), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		change, err := c.change(Open(root))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := change.Files.Changes(); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s changes %v, want %v", name, got, c.want)
+		saved, err := saveRetention(change)
+		var got []string
+		for _, path := range saved.Changed {
+			got = append(got, filepath.Base(path))
+		}
+		if err != nil || !slices.Equal(got, c.want) || len(saved.Created)+len(saved.Removed) > 0 {
+			t.Errorf("%s saves %+v, want a change of %v: %v", name, saved, c.want, err)
 		}
 	}
 }

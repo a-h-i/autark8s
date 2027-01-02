@@ -34,33 +34,8 @@ func TestSlackKeepsAWebhookFilledInWhileItAsks(t *testing.T) {
 	if err == nil {
 		t.Error("the change is made over the other one")
 	}
-	names(t, out, `changed while this ran`)
+	names(t, out, `changed during operation`)
 	p.keepsHook(t, "mon", "prod")
-}
-
-func TestSlackRemoveFinishesOneThatWasCutShort(t *testing.T) {
-	t.Parallel()
-	p := newSlackProject(t, "prod", "hosts")
-	config := lgtmOfMon + "generated/alertmanager/prod.yaml"
-	sending := p.text(t, config)
-	p.mustSlack(t, "remove", "prod", "--apply")
-	writeFile(t, p.path(config), sending)
-	p.mustSlack(t, "remove", "prod", "--apply")
-	p.onlySends(t, "hosts")
-}
-
-func TestSlackLeavesAShorterPeriodToTheSync(t *testing.T) {
-	t.Parallel()
-	p := newSlackProject(t, "prod", "hosts")
-	periods := lgtmOfMon + "generated/retention-patch.yaml"
-	before := p.text(t, periods)
-	p.retains(t, "clusters", map[string]any{"metrics": "1d"})
-	p.mustSlack(t, "add", "mon", "--apply")
-	p.mustSlack(t, "remove", "prod", "--apply")
-	if p.text(t, periods) != before {
-		t.Error("a period becomes shorter, which the command does not name")
-	}
-	names(t, p.syncs(t, "mon"), `deleted for good`)
 }
 
 func TestTheWayOutForAStrayWebhookWorksAsPrinted(t *testing.T) {

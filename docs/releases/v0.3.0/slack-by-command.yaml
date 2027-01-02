@@ -1,7 +1,7 @@
 component: Added
 kind: cli
 body: |-
-  `autark8s observability slack add <tenant>...` gives a tenant of the project's ingest, a cluster or `hosts`, an empty place for its Slack webhook, and makes and lists `apps/lgtm/alertmanager-slack.sops.yaml` when there is none. Fill it in with the `sops edit` it prints, and sync the ingest's cluster. `slack remove` takes a webhook out, also that of a cluster that has left, and writes the tenant's Alertmanager config in the same run. `slack list` shows whose alerts go to Slack, and why one's do not ([Alert delivery](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md#4-alert-delivery)).
+  `autark8s observability slack add <tenant>...` gives a tenant of the project's ingest, a cluster or `hosts`, an empty place for its Slack webhook, and makes and lists `apps/lgtm/alertmanager-slack.sops.yaml` when there is none. Fill it in with the `sops edit` it prints, and sync the ingest's cluster. `slack remove` takes a webhook out, also that of a cluster that has left. Sync before you push that: until the sync is pushed, the tenant has no Alertmanager. `slack list` shows whose alerts go to Slack, and why one's do not ([Alert delivery](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md#4-alert-delivery)).
 
   A file you wrote by hand keeps working, and the commands change it in place. They leave a tenant with an Alertmanager config of its own to you.
 custom:

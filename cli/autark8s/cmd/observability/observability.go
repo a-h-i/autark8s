@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/effects"
@@ -24,6 +25,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -36,6 +38,25 @@ func Command() *cobra.Command {
 	}
 	cmd.AddCommand(setCommand(), unsetCommand(), slackCommand(), retentionCommand())
 	return cmd
+}
+
+// runDeclared runs the one change of what the project states, and ends with next once it is made.
+func runDeclared(cmd *cobra.Command, p *model.Project, subject string, change syncplan.Part, next syncplan.Message) error {
+	plan, err := syncplan.New(change)
+	if err != nil {
+		return err
+	}
+	report.Elsewhere(cmd.ErrOrStderr(), p)
+	return planrun.Run{
+		Plan: plan, Subject: subject, Nothing: "nothing changed",
+		Question: "make this change to " + subject + "?", Unchanged: "nothing changed",
+		Closing: func(ended syncplan.Results) []syncplan.Message {
+			if ended.Err() != nil {
+				return nil
+			}
+			return []syncplan.Message{next}
+		},
+	}.Do(cmd)
 }
 
 func setCommand() *cobra.Command {

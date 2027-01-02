@@ -109,11 +109,8 @@ type Shorter struct {
 }
 
 // ReadPeriods reads the periods the project states.
-func ReadPeriods(root string) (Periods, error) { return readPeriods(root, os.ReadFile) }
-
-// readPeriods is ReadPeriods with the files' content taken from read.
-func readPeriods(root string, read topology.Reader) (Periods, error) {
-	raw, err := read(filepath.Join(root, project.File))
+func ReadPeriods(root string) (Periods, error) {
+	raw, err := os.ReadFile(filepath.Join(root, project.File))
 	if err != nil {
 		return Periods{}, err
 	}
@@ -131,7 +128,7 @@ func readPeriods(root string, read topology.Reader) (Periods, error) {
 	}
 	var all []topology.Cluster
 	for _, name := range names {
-		c, err := topology.ReadClusterFrom(read, root, name)
+		c, err := topology.ReadCluster(root, name)
 		if err != nil {
 			return Periods{}, err
 		}
@@ -327,35 +324,30 @@ func (p *Plan) checkEveryStack(all, derived []string) error {
 	return nil
 }
 
-// ForStatedRetention plans the changes in files, which state a period or take one out, with the derived folder of every LGTM of the
-// project. It refuses what a sync refuses of a person's patches, and changes nothing yet.
-func ForStatedRetention(root string, files *model.Files, ingest project.Ingest) (Plan, error) {
-	p := ForFiles(root, files)
-	p.ingest = ingest
-	var err error
-	if p.periods, err = readPeriods(root, files.Text); err != nil {
-		return p, err
+// Stating is p once the scope, a cluster, all of them or the hosts, states own and nothing else.
+func (p Periods) Stating(scope string, own topology.Retention) Periods {
+	if scope == topology.AllClusters {
+		p.Clusters = own
+		return p
 	}
-	all, stacks, err := LGTMStacks(root)
+	p.Tenants = maps.Clone(p.Tenants)
+	p.Tenants[scope] = own
+	return p
+}
+
+// CheckPeriods refuses the stated periods where a sync refuses them: beside a person's patch of a store, and in a project whose ingest
+// lists its tenants by hand. It reads the project alone.
+func CheckPeriods(root string, stated Periods, ingest project.Ingest) error {
+	if err := CheckTenants(root, ingest); err != nil {
+		return err
+	}
+	all, derived, err := LGTMStacks(root)
 	if err != nil {
-		return p, err
+		return err
 	}
-	p.Retention = notesOn(p.periods, all, stacks)
-	p.Retention.Unapplied = len(all) == 0
-	if err := p.checkEveryStack(all, stacks); err != nil {
-		return p, err
-	}
-	for _, stack := range stacks {
-		if stack == ingest.Cluster {
-			if err := refuseListedTenants(root, ownKustomization(root, stack)); err != nil {
-				return p, err
-			}
-		}
-		if err := p.noteShorter(stack); err != nil {
-			return p, err
-		}
-	}
-	return p, p.deriveStacks(stacks)
+	p := newPlan(root)
+	p.periods = stated
+	return p.checkEveryStack(all, derived)
 }
 
 // ForRetention brings the periods in the derived folder of every LGTM of the project in line with what is stated, and changes

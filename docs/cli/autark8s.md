@@ -3325,9 +3325,9 @@ States how long LGTM keeps the signals: in `observability.retention` of `autark8
 
 A period is a Prometheus duration of `24h` or more, such as `48h`, `30d`, `4w` or `1y`. The scope's other periods stay. A period the scope states already is named and left. When one can't be set, none is.
 
-It also writes the files that follow for every cluster of the project that runs LGTM, and nothing else `autark8s cluster sync` would bring. Where none runs it, the command says that the periods have no effect yet.
+It changes that file alone, and refuses a period that a patch of your own would block. Where no cluster of the project runs LGTM, it says that the periods have no effect yet.
 
-A period that becomes shorter is named first: once the change has reached the cluster, what is older is deleted for good. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run the `autark8s cluster sync` it names, and commit and push. That one sync writes the periods for every cluster of the project that runs LGTM, and names each that becomes shorter before it asks: once the change has reached the cluster, what is older is deleted for good. Until then the stores keep what they kept, and `autark8s check` names the files that don't follow yet.
 
 ```text
 autark8s observability retention set <scope> <signal>=<period>... [flags]
@@ -3368,9 +3368,9 @@ Takes the periods the scope states for the signals out, so that the next one hol
 
 A signal the scope states no period for is named and left.
 
-It also writes the files that follow for every cluster of the project that runs LGTM, and nothing else `autark8s cluster sync` would bring. Where none runs it, the command says that the periods have no effect yet.
+It changes that file alone, and refuses a period that a patch of your own would block. Where no cluster of the project runs LGTM, it says that the periods have no effect yet.
 
-A period that becomes shorter is named first: once the change has reached the cluster, what is older is deleted for good. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run the `autark8s cluster sync` it names, and commit and push. That one sync writes the periods for every cluster of the project that runs LGTM, and names each that becomes shorter before it asks: once the change has reached the cluster, what is older is deleted for good. Until then the stores keep what they kept, and `autark8s check` names the files that don't follow yet.
 
 ```text
 autark8s observability retention unset <scope> <signal>... [flags]
@@ -3481,7 +3481,7 @@ Give tenants a place for their Slack webhook
 
 Gives each tenant of the project's ingest an empty place in the Slack file, `kubernetes/<ingest>/apps/lgtm/alertmanager-slack.sops.yaml`, and makes and lists the file when there is none. A tenant is a cluster that sends, the ingest's own cluster, or `hosts`.
 
-Fill in each webhook with the `sops edit` the command prints, and sync the ingest's cluster: from then on the tenant's alerts go to its webhook. Until then they are sent nowhere, and `autark8s check` fails on the empty value.
+Fill in each webhook with the `sops edit` the command prints, run `autark8s cluster sync` for the ingest's cluster, and commit and push: from then on the tenant's alerts go to its webhook. Until then they are sent nowhere, and `autark8s check` fails on the empty value.
 
 A tenant that has a place already is named and left. When one can't get a place, none does. The command refuses a name that is no tenant, and a tenant with an Alertmanager config of its own, which decides where its alerts go. It refuses every tenant until the ingest's cluster runs LGTM with its own `apps/lgtm/`.
 
@@ -3555,11 +3555,13 @@ Stop sending tenants' alerts to Slack
 
 **Synopsis**
 
-Takes each tenant's webhook out of the Slack file, `kubernetes/<ingest>/apps/lgtm/alertmanager-slack.sops.yaml`, and writes the tenants' Alertmanager configs that follow, so its alerts are sent nowhere and still show in Grafana. With the last webhook the file goes too. It also takes out the webhook of a cluster that has left the project.
+Takes each tenant's webhook out of the Slack file, `kubernetes/<ingest>/apps/lgtm/alertmanager-slack.sops.yaml`. With the last webhook the file goes too. It also takes out the webhook of a cluster that has left the project.
+
+Run `autark8s cluster sync` for the ingest's cluster before you push. It writes the tenant's Alertmanager config anew, so that its alerts are sent nowhere and still show in Grafana. If you push first, the tenant has no Alertmanager until you push the sync: its config still reads the webhook.
 
 A name without a place in the file is named and left. The command refuses a tenant with an Alertmanager config of its own, which may read the webhook: change that config first, and take the webhook out with `sops edit`. When it refuses one, it changes none.
 
-Taking out the last webhook needs no age key; any other needs an admin's. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+Taking out the last webhook needs no age key; any other needs an admin's. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
 
 ```text
 autark8s observability slack remove <tenant>... [flags]

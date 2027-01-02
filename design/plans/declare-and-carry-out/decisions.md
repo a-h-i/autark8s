@@ -13,7 +13,6 @@
 ### The observability commands declare only, all six
 
 - **Decided (the maintainer, 2027-01-01):** `set` and `unset`, `retention set` and `unset`, and `slack add` and `remove` change only what the project states. This replaces that `retention set` and `unset` write the files in the same run.
-- **To solve with it:** `slack remove` writes the tenant's config in the same run [for a reason](../../observability/observability.md). A push before the next sync would leave a config that reads a webhook that is gone, and the tenant without an Alertmanager.
 
 ### `cluster add` also makes what can be made only once
 

@@ -175,6 +175,16 @@ func TestShorterPeriodsAreNamedOnceByTenantAndSignal(t *testing.T) {
 	}
 }
 
+func TestATracePeriodInMillisecondsIsNamedWhenItBecomesShorter(t *testing.T) {
+	const day = 24 * time.Hour
+	root := withLGTM(t, "{ traces: 30d1ms }", "")
+	sync(t, root)
+	restate(t, root, "{ traces: 7d }", "")
+	if got, want := planOfReceiver(t, root).Retention.Shorter, []Shorter{{"t", "traces", 30*day + time.Millisecond, 7 * day}}; !slices.Equal(got, want) {
+		t.Errorf("shorter are %v, want %v", got, want)
+	}
+}
+
 // A writer of another project may have no Alertmanager config here, and so no name.
 func TestAShorterDefaultIsNamedWhenNoTenantShowsIt(t *testing.T) {
 	const day = 24 * time.Hour

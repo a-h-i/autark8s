@@ -72,24 +72,10 @@ func (p ingestProject) statesPeriods(t *testing.T, scope string, want kept) {
 	}
 }
 
-// changesItsSetting runs do, and fails unless the file that states the scope's periods changes, and beside it only derived files of mon's LGTM.
 func (p ingestProject) changesItsSetting(t *testing.T, scope string, do func()) {
 	t.Helper()
 	file, _ := settingOf(scope)
-	before := projectTree(t, p.root)
-	do()
-	after := projectTree(t, p.root)
-	if before[p.path(file)] == after[p.path(file)] {
-		t.Errorf("%s is as before", file)
-	}
-	for _, tree := range []map[string]string{before, after} {
-		maps.DeleteFunc(tree, func(path, _ string) bool {
-			return path == p.path(file) || strings.HasPrefix(path, p.path(derivedOfMon)+"/")
-		})
-	}
-	if !maps.Equal(before, after) {
-		t.Errorf("a change for %s changes another file than %s and those in %s", scope, file, derivedOfMon)
-	}
+	p.onlyChanges(t, do, file)
 }
 
 // Scenario 1: a period is in force for whom I set it.
@@ -118,6 +104,7 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 				p.mustRetention(t, append(append([]string{"set", c.scope}, c.pairs...), "--apply")...)
 			})
 			p.statesPeriods(t, c.scope, c.periods)
+			p.syncs(t, "mon")
 			p.inForce(t).keep(t, clusters, map[string]kept{c.scope: c.periods})
 			p.passesCheck(t)
 
@@ -141,6 +128,7 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 		p.mustRetention(t, "set", "dev", "logs=60d", "traces=30d", "--apply")
 		p.mustRetention(t, "set", "dev", "logs=90d", "--apply")
 		p.statesPeriods(t, "dev", kept{"logs": "90d", "traces": "30d"})
+		p.syncs(t, "mon")
 		p.inForce(t).keep(t, clusters, map[string]kept{"dev": {"logs": "90d", "traces": "30d"}})
 	})
 	t.Run("the period the cluster has anyway", func(t *testing.T) {
@@ -149,13 +137,16 @@ func TestRetentionCommandAcceptanceAPeriodIsInForce(t *testing.T) {
 		p.mustRetention(t, "set", "prod", "logs=30d", "--apply")
 		p.statesPeriods(t, "prod", kept{"logs": "30d"})
 		p.mustRetention(t, "set", "clusters", "logs=60d", "--apply")
+		p.syncs(t, "mon")
 		p.inForce(t).keep(t, clusters, map[string]kept{"clusters": {"logs": "60d"}, "prod": {"logs": "30d"}})
 	})
 	t.Run("an LGTM that is not the ingest", func(t *testing.T) {
 		t.Parallel()
 		p := project.copied(t)
 		p.must(t, "observability", "set", "--cluster", "prod", "--apply")
-		p.mustRetention(t, "set", "dev", "logs=60d", "--apply")
+		out := p.mustRetention(t, "set", "dev", "logs=60d", "--apply")
+		names(t, out, "autark8s cluster sync prod")
+		p.syncs(t, "prod")
 		p.inForce(t).keep(t, clusters, map[string]kept{"dev": {"logs": "60d"}})
 	})
 }
@@ -172,9 +163,11 @@ func TestRetentionCommandAcceptanceUnsetFallsBack(t *testing.T) {
 
 	p.changesItsSetting(t, "prod", func() { p.mustRetention(t, "unset", "prod", "logs", "--apply") })
 	p.statesPeriods(t, "prod", kept{"traces": "30d"})
+	p.syncs(t, "mon")
 	p.inForce(t).keep(t, clusters, map[string]kept{"clusters": {"logs": "60d"}, "hosts": {"logs": "2y"}, "prod": {"traces": "30d"}})
 
 	p.changesItsSetting(t, "clusters", func() { p.mustRetention(t, "unset", "clusters", "logs", "--apply") })
+	p.syncs(t, "mon")
 	p.inForce(t).keep(t, clusters, map[string]kept{"hosts": {"logs": "2y"}, "prod": {"traces": "30d"}})
 
 	p.mustRetention(t, "unset", "hosts", "logs", "--apply")
@@ -182,6 +175,7 @@ func TestRetentionCommandAcceptanceUnsetFallsBack(t *testing.T) {
 	for _, scope := range []string{"clusters", "hosts", "prod"} {
 		p.statesPeriods(t, scope, kept{})
 	}
+	p.syncs(t, "mon")
 	p.inForce(t).keep(t, clusters, nil)
 	p.passesCheck(t)
 }
@@ -215,13 +209,17 @@ func TestRetentionCommandAcceptanceAShorterPeriod(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Run("without a terminal", func(t *testing.T) {
 				project.unchanged(t, func() {
-					informs(t, project.mustRetention(t, c.args...), "logs", c.from, c.to, c.tenants, c.kept...)
+					namesNot(t, project.mustRetention(t, c.args...), `(?i)delete`)
 				})
 			})
 			t.Run("with --apply", func(t *testing.T) {
 				t.Parallel()
 				p := project.copied(t)
-				informs(t, p.mustRetention(t, append(slices.Clone(c.args), "--apply")...), "logs", c.from, c.to, c.tenants, c.kept...)
+				out := p.mustRetention(t, append(slices.Clone(c.args), "--apply")...)
+				declaration(t, out, false, "logs")
+				namesNot(t, out, `(?i)delete`)
+				inOrder(t, out, syncMon, `(?i)commit`, `(?i)push`)
+				informs(t, p.syncs(t, "mon"), "logs", c.from, c.to, c.tenants, c.kept...)
 				p.inForce(t).keep(t, clusters, c.after)
 			})
 			t.Run("at a terminal", func(t *testing.T) {
@@ -231,7 +229,11 @@ func TestRetentionCommandAcceptanceAShorterPeriod(t *testing.T) {
 				if err != nil {
 					t.Fatal(all)
 				}
-				before, _, _ := strings.Cut(all, "[y/N]")
+				declaration(t, all, true, "logs")
+				namesNot(t, all, `(?i)delete`)
+				inOrder(t, all, `\[y/N\]`, syncMon, `(?i)commit`, `(?i)push`)
+				all, plan := p.agree(t, question, "cluster", "sync", "mon")
+				_, before, _ := strings.Cut(plan, "\nmon: ")
 				informs(t, before, "logs", c.from, c.to, c.tenants, c.kept...)
 				if n := strings.Count(all, "[y/N]"); n != 1 {
 					t.Errorf("the command asks %d questions, want one:\n%s", n, all)
@@ -240,6 +242,24 @@ func TestRetentionCommandAcceptanceAShorterPeriod(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRetentionCommandAcceptanceShorterFallback(t *testing.T) {
+	t.Parallel()
+	p := newRetentionProject(t, "mon", "prod")
+	p.retains(t, "clusters", map[string]any{"logs": "7d"})
+	p.retains(t, "prod", map[string]any{"logs": "30d"})
+	p.syncs(t, "mon")
+	p.changesItsSetting(t, "prod", func() {
+		out := p.mustRetention(t, "unset", "prod", "logs", "--apply")
+		namesNot(t, out, `(?i)delete`)
+	})
+	p.unchanged(t, func() {
+		out := p.must(t, "cluster", "sync", "mon", "--verbose")
+		wouldWrite(t, out, strings.TrimSuffix(derivedOfMon, "/"))
+	})
+	informs(t, p.syncs(t, "mon"), "logs", 30, 7, []string{"prod"}, "hosts")
+	p.inForce(t).keep(t, []string{"mon", "prod"}, map[string]kept{"clusters": {"logs": "7d"}})
 }
 
 // Scenario 4: nothing is written without a yes.
@@ -266,7 +286,9 @@ func TestRetentionCommandAcceptanceNothingWithoutAYes(t *testing.T) {
 						t.Error(out)
 					}
 					file, _ := settingOf(c.scope)
-					wouldWrite(t, out, file, strings.TrimSuffix(derivedOfMon, "/"))
+					declaration(t, out, how == "a no", c.scope)
+					names(t, out, regexp.QuoteMeta(file))
+					namesNot(t, out, regexp.QuoteMeta(derivedOfMon))
 				})
 			})
 		}
@@ -307,6 +329,7 @@ func TestRetentionCommandAcceptanceRefusals(t *testing.T) {
 			values{"selector": `{log_type="audit"}`, "priority": 1, "period": "3y"},
 		}}}})
 		p.syncs(t, "mon")
+		p.refusesBeforeAsking(t, []string{"observability", "retention", "set", "dev", "audit=2y"}, regexp.QuoteMeta(file), `\bdev\b`)
 		p.refusesRetention(t, []string{"set", "dev", "audit=2y"}, regexp.QuoteMeta(file), `\bdev\b`)
 	})
 	t.Run("a cluster named clusters", func(t *testing.T) {

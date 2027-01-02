@@ -44,10 +44,11 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
    ```
 
 5. **How long it is kept,** only where that differs from [the project's periods](../project/settings.md#observabilityretention):
-   - **A cluster of this project, or the hosts:** state it with the cluster's name or `hosts`, which writes the derived files too:
+   - **A cluster of this project, or the hosts:** state it with the cluster's name or `hosts`, and sync. The sync names each period that becomes shorter: what is older is deleted once you push.
 
      ```sh
      autark8s observability retention set <tenant> logs=14d
+     autark8s cluster sync <observability-cluster> --files-only
      ```
 
    - **A writer from another project** has the periods of `clusters`, as every tenant without its own.
@@ -153,6 +154,6 @@ For a cluster that is gone, or a writer from another project that no longer send
 2. **Its config of its own,** when it has one: delete `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. While the file is there, the tenant stays.
 3. **Its derived files:** once the cluster's files are out of the project, its `telemetry.signals` is `[]`, or an outside writer's config is deleted (2), `autark8s cluster sync <observability-cluster> --files-only` takes the tenant out of the derived files, and says that it leaves. The observability cluster itself always stays a tenant.
 4. **Its line in the ingest's password file:** `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml`, and take out the line that starts with `<tenant>:`. Until then its password is accepted.
-5. **Its Slack webhook:** `autark8s observability slack remove <tenant>` takes it out. The sync names a webhook that is no tenant's.
+5. **Its Slack webhook:** `autark8s observability slack remove <tenant>` takes it out. Run the sync it names before you push. The sync names a webhook that is no tenant's.
 
 Check as in [step 4](#4-check-commit-and-push), commit and push. Within a few minutes Grafana no longer lists the tenant.
