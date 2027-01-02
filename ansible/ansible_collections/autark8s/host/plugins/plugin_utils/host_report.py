@@ -34,24 +34,6 @@ ALLOWED_MODULE_ARGS = {
     "community.libvirt.virt_pool": frozenset({"name", "command", "state", "autostart"}),
 }
 
-_MODULE_ALIASES = {
-    "copy": "ansible.builtin.copy",
-    "template": "ansible.builtin.template",
-    "file": "ansible.builtin.file",
-    "lineinfile": "ansible.builtin.lineinfile",
-    "blockinfile": "ansible.builtin.blockinfile",
-    "dnf": "ansible.builtin.dnf",
-    "yum_repository": "ansible.builtin.yum_repository",
-    "systemd": "ansible.builtin.systemd_service",
-    "systemd_service": "ansible.builtin.systemd_service",
-    "ansible.builtin.systemd": "ansible.builtin.systemd_service",
-    "sysctl": "ansible.posix.sysctl",
-    "authorized_key": "ansible.posix.authorized_key",
-    "selinux": "ansible.posix.selinux",
-    "seport": "community.general.seport",
-    "virt_pool": "community.libvirt.virt_pool",
-}
-
 _SERVICE_STATE_ACTIONS = {
     "started": "start",
     "stopped": "stop",
@@ -69,17 +51,13 @@ def _field(name, was=None, is_=None):
     return out
 
 
-def _change(action, kind, name, fields=None, loses=""):
+def _change(action, kind, name, fields=None, loses=False):
     out = {"action": str(action), "kind": str(kind), "name": str(name)}
     if fields:
         out["fields"] = fields
     if loses:
-        out["loses"] = str(loses)
+        out["loses"] = True
     return out
-
-
-def _normalize_module(action_name):
-    return _MODULE_ALIASES.get(action_name, action_name or "")
 
 
 def _is_no_log(task_no_log, result):
@@ -248,7 +226,7 @@ def classify_changed_task(module, task_name, role, task_args, task_no_log, resul
     """Classifies one changed task or loop item into normalized changes, never leaking secrets."""
     if _is_no_log(task_no_log, result):
         return [_change("change", "hidden", role or "hidden")]
-    norm = _normalize_module(module)
+    norm = module or ""
     safe = _safe_args(norm, task_args)
     if safe is not None:
         classified = _classify_module(norm, safe)
@@ -259,7 +237,7 @@ def classify_changed_task(module, task_name, role, task_args, task_no_log, resul
 
 def _change_key(change):
     fields = tuple((f.get("name", ""), f.get("was"), f.get("is")) for f in change.get("fields") or [])
-    return (change.get("action", ""), change.get("kind", ""), change.get("name", ""), fields, change.get("loses", ""))
+    return (change.get("action", ""), change.get("kind", ""), change.get("name", ""), fields, bool(change.get("loses")))
 
 
 def _dedupe_strings(items):
@@ -304,8 +282,8 @@ def _validate_change(raw):
         if not isinstance(f, Mapping) or not isinstance(f.get("name"), str) or not f["name"]:
             return None
         fields.append(_field(f["name"], f.get("was"), f.get("is")))
-    loses = raw.get("loses") or ""
-    if not isinstance(loses, str):
+    loses = raw.get("loses", False)
+    if not isinstance(loses, bool):
         return None
     return _change(action, kind, name, fields, loses)
 
@@ -480,19 +458,30 @@ def safe_report_path(report_dir, host):
     return os.path.join(report_dir, f"{host}.json")
 
 
+def remove_report(report_dir, host):
+    """Removes any existing report file for host so a failed write never leaves a stale report behind."""
+    try:
+        dest = safe_report_path(report_dir, host)
+        os.unlink(dest)
+    except (FileNotFoundError, ValueError, OSError):
+        pass
+
+
 def write_report(report_dir, host, report):
-    """Writes one host report atomically with mode 0600."""
+    """Writes one host report atomically with mode 0600, removing any prior report if writing fails."""
     os.makedirs(report_dir, mode=0o700, exist_ok=True)
     dest = safe_report_path(report_dir, host)
-    payload = json.dumps(report, indent=2, sort_keys=False) + "\n"
-    fd, tmp = tempfile.mkstemp(dir=report_dir, prefix=f".{host}.", suffix=".tmp")
+    tmp = None
     try:
+        payload = json.dumps(report, indent=2, sort_keys=False) + "\n"
+        fd, tmp = tempfile.mkstemp(dir=report_dir, prefix=f".{host}.", suffix=".tmp")
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(payload)
         os.replace(tmp, dest)
     except Exception:
-        if os.path.exists(tmp):
+        if tmp and os.path.exists(tmp):
             os.unlink(tmp)
+        remove_report(report_dir, host)
         raise
     return dest

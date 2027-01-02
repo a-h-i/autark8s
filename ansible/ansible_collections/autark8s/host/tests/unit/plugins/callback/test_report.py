@@ -404,6 +404,29 @@ def test_write_report_is_atomic_mode_0600_and_rejects_bad_hostnames(tmp_path):
             safe_report_path(str(tmp_path), bad)
 
 
+def test_failed_write_removes_older_report_for_host(tmp_path, monkeypatch):
+    stale = write_report(str(tmp_path), "host-1", {"format": FORMAT_VERSION, "host": "host-1", "ok": True})
+    assert Path(stale).is_file()
+
+    def boom(_src, _dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError, match="disk full"):
+        write_report(str(tmp_path), "host-1", {"format": FORMAT_VERSION, "host": "host-1", "ok": False})
+    assert not Path(stale).exists()
+    assert list(tmp_path.iterdir()) == []
+
+    stale2 = tmp_path / "host-2.json"
+    stale2.write_text('{"stale": true}\n', encoding="utf-8")
+    cb = CallbackModule()
+    cb._report_dir = str(tmp_path)
+    cb._builder = HostReportBuilder(required_parts=())
+    stats = types.SimpleNamespace(processed={"host-2": 1}, changed={}, failures={}, dark={})
+    cb.v2_playbook_on_stats(stats)
+    assert not stale2.exists()
+
+
 def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp_path):
     report_dir = tmp_path / "reports"
     play = tmp_path / "play.yml"
@@ -426,7 +449,7 @@ def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp
                 fields:
                   - name: holds
                     was: ext4
-                loses: drive ata-EXAMPLE
+                loses: true
             incomplete: []
             warnings: []
             errors: []
@@ -491,7 +514,7 @@ def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp
             "kind": "drive",
             "name": "ata-EXAMPLE",
             "fields": [{"name": "holds", "was": "ext4"}],
-            "loses": "drive ata-EXAMPLE",
+            "loses": True,
         },
         {"action": "write", "kind": "file", "name": f"{tmp_path}/written.conf"},
         {"action": "create", "kind": "directory", "name": f"{tmp_path}/dir-one"},

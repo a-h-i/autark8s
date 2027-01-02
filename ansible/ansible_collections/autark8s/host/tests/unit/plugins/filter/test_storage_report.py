@@ -4,8 +4,12 @@
 
 """Unit tests for the storage role's normalized host report output."""
 
+import pytest
 from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
+    CREATE_ORDER,
     ERASING,
+    REMOVE_ORDER,
+    RESIZE_ORDER,
     storage_changes,
     storage_erases,
     storage_plan,
@@ -21,6 +25,7 @@ from ansible_collections.autark8s.host.tests.unit.plugins.filter.test_storage_pl
     declared,
     edit,
     hdd_built,
+    hdd_declared,
     host,
     plan,
     system_parts,
@@ -39,15 +44,19 @@ def test_new_host_wipe_reports_drive_id_holds_and_incomplete_wiring():
     assert "how the host unlocks and boots from its drives was not previewed" in rep["incomplete"]
 
     wipes = [c for c in rep["changes"] if c["action"] == "wipe"]
-    assert len(wipes) == 1
-    assert wipes[0] == {
-        "action": "wipe",
-        "kind": "drive",
-        "name": B,
-        "fields": [{"name": "holds", "was": "ext4"}],
-        "loses": f"drive {B}",
-    }
-    assert any(c["action"] == "create" and c["kind"] == "volume_group" and c["name"] == "data" for c in rep["changes"])
+    assert wipes == [
+        {
+            "action": "wipe",
+            "kind": "drive",
+            "name": B,
+            "fields": [{"name": "holds", "was": "ext4"}],
+            "loses": True,
+        }
+    ]
+    assert any(
+        c["action"] == "create" and c["kind"] == "volume_group" and c["name"] == "data" and "loses" not in c
+        for c in rep["changes"]
+    )
 
 
 def test_in_use_removal_emits_one_change_per_thing_lost_with_human_names():
@@ -57,16 +66,13 @@ def test_in_use_removal_emits_one_change_per_thing_lost_with_human_names():
     assert result["errors"] == []
     rep = result["report"]
 
-    losing = [c for c in rep["changes"] if c.get("loses")]
+    losing = [c for c in rep["changes"] if c.get("loses") is True]
     assert len(losing) == len(storage_erases(result["actions"]))
     by_kind = {(c["action"], c["kind"]): c for c in losing}
     assert by_kind[("remove", "storage_pool")]["name"] == "vms"
     assert by_kind[("remove", "volume_group")]["name"] == "vms"
-    assert by_kind[("remove", "volume_group")]["loses"] == "volume group vms"
     assert by_kind[("erase", "luks")]["name"] == f"partition 4 of {A}"
-    assert by_kind[("erase", "luks")]["loses"] == f"LUKS volume on partition 4 of {A}"
     assert by_kind[("remove", "partition")]["name"] == f"partition 4 of {A}"
-    assert by_kind[("remove", "partition")]["loses"] == f"partition 4 of {A}"
 
 
 def test_encrypted_array_removal_names_human_devices_not_kernel_paths():
@@ -76,15 +82,15 @@ def test_encrypted_array_removal_names_human_devices_not_kernel_paths():
     assert result["errors"] == []
     rep = result["report"]
 
-    losing = [c for c in rep["changes"] if c.get("loses")]
+    losing = [c for c in rep["changes"] if c.get("loses") is True]
     assert len(losing) == len(storage_erases(result["actions"]))
     luks = [c for c in losing if c["action"] == "erase" and c["kind"] == "luks"]
     assert len(luks) == 1
     assert "/dev/" not in luks[0]["name"]
-    assert luks[0]["loses"] == f"LUKS volume on {luks[0]['name']}"
     stopped = [c for c in losing if c["action"] == "stop" and c["kind"] == "array"]
     assert len(stopped) == 1
-    assert C in stopped[0]["loses"] and D in stopped[0]["loses"]
+    members = next(f["was"] for f in stopped[0]["fields"] if f["name"] == "members")
+    assert C in members and D in members
 
 
 def test_new_host_observation_failure_populates_report_errors():
@@ -109,12 +115,57 @@ def test_in_use_unreadable_drive_on_removal_populates_report_errors():
     assert result["report"]["incomplete"] == []
 
 
-def test_closed_luks_in_check_mode_marks_incomplete():
+def test_closed_luks_with_another_vg_inside_fails_report_without_breaking_terminal_check():
     sc = built()
+    sc["drives"][B]["content"]["luks"]["content"] = {"pv": {"vg": "other", "lvs": []}}
     sc["drives"][B]["content"]["luks"]["open"] = False
     result = plan(sc, declared(check_mode=True))
     assert result["errors"] == []
-    assert any("closed" in reason for reason in result["report"]["incomplete"])
+    rep = result["report"]
+    assert rep["changes"] == []
+    assert rep["incomplete"] == []
+    assert any("data:" in e and "closed" in e for e in rep["errors"])
+    assert not any(e in rep["warnings"] for e in rep["errors"])
+
+
+def test_closed_luks_with_filesystem_inside_fails_report():
+    sc = built()
+    sc["drives"][B]["content"]["luks"]["content"] = {"fs": "ext4"}
+    sc["drives"][B]["content"]["luks"]["open"] = False
+    result = plan(sc, declared(check_mode=True))
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["changes"] == []
+    assert rep["incomplete"] == []
+    assert any("data:" in e and "closed" in e for e in rep["errors"])
+    assert not any(e in rep["warnings"] for e in rep["errors"])
+
+
+def test_unassembled_array_in_check_mode_fails_report():
+    sc = hdd_built()
+    del sc["arrays"]["hdd"]["dev"]
+    decl = hdd_declared()
+    decl["check_mode"] = True
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["changes"] == []
+    assert rep["incomplete"] == []
+    assert any("hdd:" in e and "not assembled" in e for e in rep["errors"])
+    assert not any(e in rep["warnings"] for e in rep["errors"])
+
+
+def test_degraded_array_is_a_warning_not_an_error_or_incomplete():
+    sc = hdd_built()
+    sc["arrays"]["hdd"]["degraded"] = 1
+    decl = hdd_declared()
+    decl["check_mode"] = True
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["errors"] == []
+    assert any("degraded" in w for w in rep["warnings"])
+    assert not any("degraded" in inc for inc in rep["incomplete"])
 
 
 def test_unencrypted_host_with_no_volume_groups_or_actions_is_complete():
@@ -133,72 +184,82 @@ def test_unencrypted_host_with_no_volume_groups_or_actions_is_complete():
     assert result["report"]["incomplete"] == []
 
 
-def test_every_erasing_action_and_replaces_sets_loses():
-    for action_name in ERASING:
-        sample = {
-            "action": action_name,
-            "target": "t",
-            "drive": B,
-            "number": 1,
-            "at": {"drive": B},
-            "holds": ["ext4"],
-            "members": [{"drive": C}],
-        }
-        [change] = storage_changes([sample])
-        assert change.get("loses"), f"{action_name} must set loses"
+def test_every_planned_action_is_mapped_and_unknown_raises():
+    sample_fields = {
+        "add_to_devices_file": {"target": "/dev/vdb", "at": {"drive": B}},
+        "retire_pool": {"target": "data"},
+        "remove_vg": {"target": "data", "overwrites": "1.00 GiB"},
+        "close_luks": {"target": "luks-1", "at": {"mapper": "luks-1", "on": {"drive": B}}},
+        "erase_luks": {"target": "/dev/vdb", "at": {"drive": B}, "keyfile": "data"},
+        "stop_array": {"target": "/dev/md127", "members": [{"drive": C}, {"drive": D}]},
+        "delete_partition": {"target": f"{A}:4", "drive": A, "number": 4},
+        "wipe_drive": {"target": B, "drive": B, "holds": ["ext4"]},
+        "resume_pvmove": {"target": "data"},
+        "pvmove": {"target": "data", "source": "10-20", "dest": ["0-9"]},
+        "resize_pv": {"target": "data", "direction": "shrink", "size": 1024},
+        "resize_luks": {"target": "data", "direction": "grow", "size": None},
+        "resize_partition": {"target": "data", "at": {"drive": A, "number": 4}, "direction": "shrink", "end": 9999},
+        "create_partition": {
+            "target": "data",
+            "vg": "data",
+            "drive": A,
+            "number": 4,
+            "start": 2048,
+            "end": 9999,
+            "new_table": True,
+        },
+        "create_array": {"target": "hdd", "members": [{"drive": C}, {"drive": D}]},
+        "format_luks": {"target": "data", "at": {"drive": B}, "replaces": []},
+        "open_luks": {"target": "data", "at": {"drive": B}},
+        "create_vg": {"target": "data", "at": {"drive": B}, "replaces": []},
+    }
+    all_actions = REMOVE_ORDER + RESIZE_ORDER + CREATE_ORDER
+    for name in all_actions:
+        assert name in sample_fields, f"missing test sample for {name}"
+        changes = storage_changes([{"action": name, **sample_fields[name]}])
+        assert changes
+        if name in ERASING:
+            assert any(c.get("loses") is True for c in changes), f"{name} must set loses=True"
+        else:
+            assert all("loses" not in c for c in changes), f"{name} should not set loses"
 
-    [replaced] = storage_changes(
-        [{"action": "format_luks", "target": "data", "at": {"drive": B}, "replaces": ["ext4"]}]
-    )
-    assert replaced["loses"] == f"ext4 on {B}"
-
-    [unknown] = storage_changes([{"action": "future_erase", "target": "x", "replaces": ["ext4"]}])
-    assert unknown["loses"] == "future_erase x"
+    with pytest.raises(ValueError, match="unknown storage action"):
+        storage_changes([{"action": "future_action", "target": "x"}])
 
 
-def test_storage_changes_covers_resize_and_create_actions():
+def test_replaces_emits_erase_per_item_before_create():
     changes = storage_changes(
         [
-            {"action": "add_to_devices_file", "target": "/dev/vdb", "at": {"drive": B}},
-            {"action": "close_luks", "target": "luks-1", "at": {"mapper": "luks-1", "on": {"drive": B}}},
-            {"action": "resume_pvmove", "target": "data"},
-            {"action": "pvmove", "target": "data", "source": "10-20", "dest": ["0-9"]},
-            {"action": "resize_pv", "target": "data", "direction": "shrink", "size": 1024},
-            {"action": "resize_luks", "target": "data", "direction": "grow", "size": None},
+            {"action": "format_luks", "target": "data", "at": {"drive": B}, "replaces": ["ext4", "zfs_member"]},
             {
-                "action": "resize_partition",
-                "target": "data",
-                "at": {"drive": A, "number": 4},
-                "direction": "shrink",
-                "end": 9999,
+                "action": "create_vg",
+                "target": "plain",
+                "at": {"drive": A, "number": 4, "partuuid": "p", "start": 2048},
+                "replaces": ["xfs"],
             },
-            {
-                "action": "create_partition",
-                "target": "data",
-                "vg": "data",
-                "drive": A,
-                "number": 4,
-                "start": 2048,
-                "end": 9999,
-                "new_table": True,
-            },
-            {"action": "create_array", "target": "hdd", "members": [{"drive": C}, {"drive": D}]},
-            {"action": "open_luks", "target": "data", "at": {"drive": B}},
-            {"action": "create_vg", "target": "plain", "at": {"drive": B}, "replaces": ["xfs"]},
         ]
     )
-    assert [(c["action"], c["kind"], c["name"]) for c in changes] == [
-        ("update", "physical_volume", B),
-        ("close", "luks", "luks-1"),
-        ("resume", "volume_group", "data"),
-        ("move", "volume_group", "data"),
-        ("resize", "physical_volume", "data"),
-        ("resize", "luks", "data"),
-        ("resize", "partition", f"partition 4 of {A}"),
-        ("create", "partition", f"partition 4 of {A}"),
-        ("create", "array", "hdd"),
-        ("open", "luks", "data"),
-        ("create", "volume_group", "plain"),
+    assert changes == [
+        {"action": "erase", "kind": "drive", "name": B, "fields": [{"name": "holds", "was": "ext4"}], "loses": True},
+        {
+            "action": "erase",
+            "kind": "drive",
+            "name": B,
+            "fields": [{"name": "holds", "was": "zfs_member"}],
+            "loses": True,
+        },
+        {"action": "create", "kind": "luks", "name": "data", "fields": [{"name": "on", "is": B}]},
+        {
+            "action": "erase",
+            "kind": "partition",
+            "name": f"partition 4 of {A}",
+            "fields": [{"name": "holds", "was": "xfs"}],
+            "loses": True,
+        },
+        {
+            "action": "create",
+            "kind": "volume_group",
+            "name": "plain",
+            "fields": [{"name": "on", "is": f"partition 4 of {A}"}],
+        },
     ]
-    assert changes[-1]["loses"] == f"xfs on {B}"
-    assert all(not c.get("loses") for c in changes[:-1])

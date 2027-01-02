@@ -17,7 +17,9 @@ author:
   - The autark8s authors (@a-h-i)
 options:
   report_dir:
-    description: Directory on the controller where one <host>.json report is written per host.
+    description:
+      - Directory on the controller where one <host>.json report is written per host.
+      - The caller must give a fresh, empty directory for each run; if writing fails, any older file for that host is removed.
     type: str
     default: ""
     env:
@@ -35,6 +37,7 @@ options:
 from ansible.plugins.callback import CallbackBase  # noqa: E402
 from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (  # noqa: E402
     HostReportBuilder,
+    remove_report,
     write_report,
 )
 
@@ -180,4 +183,5 @@ class CallbackModule(CallbackBase):
                 )
                 write_report(self._report_dir, host, report)
             except Exception as exc:
+                remove_report(self._report_dir, host)
                 self._display.warning(f"autark8s.host.report: failed to write report for {host}: {type(exc).__name__}")
