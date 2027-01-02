@@ -187,9 +187,9 @@ STUB
   [ "$(yq .data.DNS_DOMAIN "$E2E_PROJECT/kubernetes/small/cluster-vars.yaml")" = example.test ]
 }
 
-@test "cluster accepts its five breaks and refuses the host and service breaks" {
+@test "cluster accepts its six breaks and refuses the host and service breaks" {
   require_cluster_tools
-  for step in nodes flux commit oidc bundle; do
+  for step in deletes nodes flux commit oidc bundle; do
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" cluster --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"cluster stage needs DNS, registry and OIDC users"* ]]

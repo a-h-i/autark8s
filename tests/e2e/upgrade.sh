@@ -160,18 +160,6 @@ e2e_judge_upgrade_preview() {
   e2e_upgrade_patched no || e2e_fail preview "the patch must not be applied"
 }
 
-# e2e_upgrade_traced <step> <trace> <pattern>...: only its owner can read the trace, and the patterns match lines of it in this order.
-e2e_upgrade_traced() {
-  local step=$1 trace=$2 pattern from=1 at
-  shift 2
-  [[ -n $(find "$trace" -perm 600) ]] || e2e_fail "$step" "only its owner may read the trace"
-  for pattern in "$@"; do
-    at=$(tail -n "+$from" "$trace" | grep -nEm 1 -- "$pattern" | cut -d: -f1) || true
-    [[ -n $at ]] || e2e_fail "$step" "the trace has no line, after line $((from - 1)), with: $pattern"
-    from=$((from + at))
-  done
-}
-
 e2e_judge_upgrade_cutoff() {
   local log=$E2E_WORK/cutoff.log trace=$E2E_WORK/cutoff.trace first
   e2e_upgrade_interrupt cutoff "$log" command sync --trace "$trace"
@@ -182,7 +170,7 @@ e2e_judge_upgrade_cutoff() {
     "To go on: run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`. The sync lists only what is left."
   [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail cutoff "the interrupt must come before the kubelets"
   e2e_upgrade_patched no || e2e_fail cutoff "the patch must not be applied"
-  e2e_upgrade_traced cutoff "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
+  e2e_traced cutoff "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
     ' ended: (signal|exit status [1-9])' ' step kubernetes: failed: ' ' step vms: not started' ' sync ended: '
 }
 
@@ -208,7 +196,7 @@ e2e_judge_upgrade_failed() {
   [[ $(<"$file") == "$rendered" ]] || e2e_fail failed "the file must be written"
   [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail failed "the upgrade must fail before the kubelets"
   e2e_upgrade_patched no || e2e_fail failed "the patch must not be applied"
-  e2e_upgrade_traced failed "$trace" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" ' step kubernetes: failed: ' \
+  e2e_traced failed "$trace" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" ' step kubernetes: failed: ' \
     ' step files: running$' ' step files: done$' ' step vms: held$' ' sync ended: '
 }
 
@@ -225,7 +213,7 @@ e2e_judge_upgrade_carried() {
   fi
   e2e_upgrade_run_at carried "$E2E_FROM"
   e2e_upgrade_patched yes || e2e_fail carried "the patch must be on every node"
-  e2e_upgrade_traced carried "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
+  e2e_traced carried "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
     ' worked out after the upgrade, not read again:$' "runs kubelet $E2E_FROM" ' step kubernetes: done$' ': tofu .* apply ' ' step vms: done$' ' sync ended well$'
 }
 

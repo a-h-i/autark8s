@@ -18,6 +18,7 @@ import (
 const (
 	KubernetesStep = "kubernetes"
 	DNSStep        = "dns"
+	DNSDeletes     = "dns-deletes"
 	FilesStep      = "files"
 	VMsStep        = "vms"
 )
@@ -26,7 +27,7 @@ const (
 type Changes struct {
 	// Kubernetes is used only where the facts say that the sync upgrades.
 	Kubernetes Kubernetes
-	DNS        dns.Plan
+	DNS        []dns.Action
 	Files      entail.Plan
 	// Volumes are read only where Files takes TopoLVM away.
 	Volumes Volumes
@@ -52,18 +53,21 @@ func Sync(f Facts, c Changes) syncplan.Part {
 		}
 		upgrade.Steps = []syncplan.Step{c.Kubernetes.beforeChanges(f, f.DNS || f.Files || f.VMs, c.Files.Conflicts, upgraded)}
 	}
+	writes, deletes := dnsChanges(c.DNS, c.Files.Conflicts, c.Out)
 	return syncplan.Part{
 		Name: "sync",
 		Parts: []syncplan.Part{
 			upgrade,
-			dnsChanges(f, c.DNS, c.Files.Conflicts, c.Out),
+			writes,
 			fileChanges(f, c.Files, c.Volumes, c.WriteFiles),
 			vmChanges(facts, c.VMs, c.Machines, c.PlanFile, c.Out, c.ErrOut),
+			deletes,
 		},
 		After: map[string][]syncplan.Edge{
-			DNSStep:   {{Part: KubernetesStep, Once: syncplan.HasEnded}},
-			FilesStep: {{Part: DNSStep, Once: syncplan.HasEnded}},
-			VMsStep:   {{Part: KubernetesStep}, {Part: DNSStep}},
+			DNSStep:    {{Part: KubernetesStep, Once: syncplan.HasEnded}},
+			FilesStep:  {{Part: DNSStep, Once: syncplan.HasEnded}},
+			VMsStep:    {{Part: KubernetesStep}, {Part: DNSStep}},
+			DNSDeletes: {{Part: VMsStep}},
 		},
 	}
 }

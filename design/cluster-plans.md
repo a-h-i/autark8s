@@ -144,16 +144,19 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 
 ## The plan of `cluster sync`
 
-| Step         | It is there when                                                                                         | Its command                                                       |
-| ------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `kubernetes` | [only the upgrade keeps the cluster from its file](kubernetes-upgrades.md#what-sync-does-with-a-version) | the upgrade of `cluster upgrade`, with sync's words on the way on |
-| `dns`        | the DNS has a change                                                                                     | makes it at the providers                                         |
-| `files`      | a file has a change                                                                                      | writes the files                                                  |
-| `vms`        | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
+| Step          | It is there when                                                                                         | Its command                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `kubernetes`  | [only the upgrade keeps the cluster from its file](kubernetes-upgrades.md#what-sync-does-with-a-version) | the upgrade of `cluster upgrade`, with sync's words on the way on |
+| `dns`         | a zone, grant, delegation or record needs writing                                                        | makes those changes at the providers                              |
+| `files`       | a file has a change                                                                                      | writes the files                                                  |
+| `vms`         | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
+| `dns-deletes` | a marked record is no longer wanted                                                                      | deletes the record and its marker, one step per record            |
 
-- **The DNS waits for the upgrade to have ended, and the files for the DNS,** done or not. So an upgrade comes first, and a failure stops neither.
-  - **The files come after the DNS because of [its guard](#the-files-of-a-sync),** which refuses where a file to create is there already. Written first, the sync's own files would hold the DNS and the machines. The order can go once that guard no longer covers the files of another step.
-- **The machines need the upgrade and the DNS.** A node made on the newer version can't join an older API server, and OpenTofu reaches the control planes through the API's name. They don't need the files, which Flux reads once they are pushed.
+- **The DNS writes wait for the upgrade to have ended, and the files for the writes,** done or not. So an upgrade comes first, and a failure stops neither.
+  - **The files come after the DNS writes because of [their guard](#the-files-of-a-sync),** which refuses where a file to create is there already. Written first, the sync's own files would hold the DNS and the machines. The order can go once that guard no longer covers the files of another step.
+- **The machines need the upgrade and the DNS writes.** A node made on the newer version can't join an older API server, and OpenTofu reaches the control planes through the API's name. They don't need the files, which Flux reads once they are pushed.
+- **Each DNS delete needs the machines.** Nodes may still use the old name until the apply finishes. Without a machine step, deletes need the upgrade and the DNS writes directly. That includes any replacement for the old record. Deletes never wait for each other and have no file guard, since this sync may already have created its files.
+- **Each delete ID is one path segment.** `url.PathEscape` keeps a provider's slash or line break out of the path and the trace.
 - **`cluster sync` and `cluster upgrade` share the upgrade** and differ in what is around it.
 - **A lost node or a missing or unverified etcd quorum leaves out the `kubernetes` step.** Sync says why and goes on with changes the version policy allows. The `vms` step makes a lost node again.
 
@@ -176,10 +179,10 @@ What needs a step that fails is held, and the rest goes on.
 ```
 
 - **Rejected:** an ASCII graph. With hosts, DNS, machines and the bootstrap in it, most joins no longer fit the drawing.
-- **It is drawn from data by pure functions:** `syncplan.Plan.List` from the steps, `tofu.Plan.Lines` from OpenTofu's plan as JSON, and the titles and DNS lines in `clustersync` from `dns.Plan.Changes`. None reads what a tool prints for people.
+- **It is drawn from data by pure functions:** `syncplan.Plan.List` from the steps, `tofu.Plan.Lines` from OpenTofu's plan as JSON, and the titles and DNS lines in `clustersync` from `dns.Plan.Actions`. None reads what a tool prints for people.
 - **`after` names only what holds the step,** and of that the nearest. A step that waits for another only to have ended has no `after` for it: the numbers give the order.
 - **Files are counted.** `--verbose` names them. A failure to gather the DNS, Kubernetes CA or OpenTofu plan also names them, with `--files-only` as the way on. A version refusal names no files in the default output.
-- **DNS:** what becomes of a zone is one line. Each record that is written or changed, and each that is deleted, has its own.
+- **DNS:** what becomes of a zone is one line. A record written or changed has a line under the DNS step. Each delete has a numbered line of its own.
 - **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `START` a VM that is not running and would run again, whatever else changes on it, `BOOTSTRAP` a new etcd, `CUT OFF` a host whose VMs lose their way out until they restart, and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
 - **A change without words is named by its address in OpenTofu,** a resource of the project's own included, so none is hidden. What only keeps an order between the VMs, and an output that is saved, is named where there is nothing else.
 - **What can cost data follows the dry run, just above the question:** a period of telemetry that becomes shorter, TopoLVM or the trusted roots going away, each volume that is deleted or replaced, and a control plane whose etcd member is lost.
@@ -216,7 +219,7 @@ How it is made:
 
 - **They are never changed.** What a step does to them is a pure function that gives new ones, such as `upgraded`.
 - **A run keeps them in order, in memory:** those its plan was made from, then those after the upgrade, which its step adds once it is done and hands to the trace.
-- **They hold no secret.** The DNS plan holds the drivers with their credentials, so the facts only say whether it has a change, and the plan stays with its step.
+- **They hold no secret.** The DNS plan holds the drivers with their credentials, so the facts say only whether it has any change. The actions determine which DNS steps there are.
 - **A node that does not answer is a fact, and no failure.** Recovering a cluster runs through sync.
 
 ## The guards
@@ -239,9 +242,9 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 ## The files of a sync
 
 - **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing guards against overwriting an edit. Sync writes what it showed, over an edit.
-- **Two things are refused before the upgrade and before the DNS:** a file to create that is there by then, and two paths to change that are one file.
+- **Two things are refused before the upgrade and before DNS writes:** a file to create that is there by then, and two paths to change that are one file.
 - **That holds for encrypted files too, as long as sync can read them.** Some are read again just before they are written: the ingest's list of users, so that two commands that add a user at once both keep their line, a file whose password is missing, and the TSIG file that a missing key is copied from.
-- **Such a file that can't be read by then fails the step of the files,** after the upgrade and the DNS, and so does a TSIG file that is gone. No file is written then, the machines are changed all the same, and the next sync writes the files once that one is back.
+- **Such a file that can't be read by then fails the step of the files,** after the upgrade and the DNS writes, and so does a TSIG file that is gone. No file is written then, the machines are changed all the same, and the next sync writes the files once that one is back.
 - **Other commands refuse** a file that changed since they read it, `cluster sync --files-only` among them.
 - **Rejected:** a check of every file before each step. Sync does not guard against a full disk of the workstation either.
 

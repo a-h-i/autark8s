@@ -92,7 +92,7 @@ func TestARecordThatBecameAnAliasStaysWhenOnlyItsMarkerIsDeleted(t *testing.T) {
 	if !asked {
 		t.Fatalf("no question:\n%s", out)
 	}
-	contains(t, list, " 1. DNS\n", "      delete the marker of "+old+" A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it\n")
+	contains(t, list, " 1. DNS: delete the marker of "+old+" A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it\n")
 	if !slices.Contains(atTheQuestion, "_autark8s-a-"+old+" TXT heritage=autark8s,cluster=ci") {
 		t.Errorf("the marker went before the yes: %q", atTheQuestion)
 	}
@@ -541,4 +541,74 @@ func TestSyncLeavesDNSTFAndItsStateAloneWhenAnAppZoneIsAtAProviderButTheInfraZon
 	if !slices.Contains(p.calls(t), "tofu:plan") {
 		t.Errorf("did not plan OpenTofu when keeping dns.tf without dns.infra.provider: %v", p.calls(t))
 	}
+}
+
+func obsoleteRecord(t *testing.T, fake dnstest.Fake, name string) {
+	t.Helper()
+	const zone = "ci.infra.example.com"
+	fake.Put(t, zone, &adiv1.RecordSet{Name: name + "." + zone, Type: "A", Ttl: 300, Values: []string{"198.51.100.7"}})
+	fake.Put(t, zone, &adiv1.RecordSet{Name: "_autark8s-a-" + name + "." + zone, Type: "TXT", Ttl: 300, Values: []string{"heritage=autark8s,cluster=ci"}})
+}
+
+func TestTheMachinesHoldADeleteUntilTheNextSync(t *testing.T) {
+	const zone = "ci.infra.example.com"
+	p, fake := newDNSProject(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	fake.AddZone(t, zone)
+	obsoleteRecord(t, fake, "old")
+	old := fake.Sets(t, zone)
+	p.setNode(t, oneDisk)
+	p.answer(t, "plan", "2")
+	p.answer(t, "apply", "1")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "tofu apply") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, " 3. FAILED   Machines\n", " 4. held     DNS: DELETE old.ci.infra.example.com A 198.51.100.7 from ci.infra.example.com at main, by 3\n", "Commit the files, and push them once the machines are made: Flux applies what is pushed.")
+	want := []string{"_autark8s-a-api." + zone + " TXT heritage=autark8s,cluster=ci", "api." + zone + " A 203.0.113.6"}
+	both := append(slices.Clone(want), old...)
+	slices.Sort(both)
+	if got := fake.Sets(t, zone); !slices.Equal(got, both) {
+		t.Fatalf("after failed apply: %q, want %q", got, both)
+	}
+	p.answer(t, "apply", "0")
+	out, err = p.sync(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "ci: 2 changes\n\n 1. Machines", " 2. DNS: DELETE old.ci.infra.example.com A 198.51.100.7 from ci.infra.example.com at main    after 1")
+	if got := fake.Sets(t, zone); !slices.Equal(got, want) {
+		t.Errorf("after retry: %q, want %q", got, want)
+	}
+}
+
+func TestAFailedDeleteDoesNotHoldAnotherAfterCreatingFiles(t *testing.T) {
+	const zone = "ci.infra.example.com"
+	p, fake := newDNSProject(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	fake.AddZone(t, zone)
+	p.setNode(t, oneDisk)
+	p.write(t, "topology/clusters/ci.yaml", p.read(t, "topology/clusters/ci.yaml")+"certificates: { issuers: [letsencrypt-dns01] }\n")
+	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
+	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	obsoleteRecord(t, fake, "first")
+	obsoleteRecord(t, fake, "second")
+	state := fake.Read(t)
+	state.Refuse = []string{"_autark8s-a-first." + zone + " TXT"}
+	fake.Write(t, state)
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "the fake refuses "+state.Refuse[0]) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, p.read(t, "kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml"), "ENC[stub]")
+	contains(t, out, "created "+syncedFolder+"storage-classes.yaml", "ci: 3 of 4 changes done", " 3. FAILED   DNS: DELETE first."+zone+" A 198.51.100.7 from "+zone+" at main\n", " 4. done     DNS: DELETE second."+zone+" A 198.51.100.7 from "+zone+" at main\n")
+	want := []string{"_autark8s-a-api." + zone + " TXT heritage=autark8s,cluster=ci", "_autark8s-a-first." + zone + " TXT heritage=autark8s,cluster=ci", "api." + zone + " A 203.0.113.6"}
+	if got := fake.Sets(t, zone); !slices.Equal(got, want) {
+		t.Errorf("after marker failure: %q, want %q", got, want)
+	}
+	out, err = p.sync(t, noTerminal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "ci: 1 change\n\n 1. DNS: delete the marker of first."+zone+" A, which is gone, from "+zone+" at main\n")
 }

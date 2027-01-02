@@ -27,7 +27,7 @@
 
 ### Steps that do not depend on a failed one go on
 
-- **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
+- **Decided (the maintainer, 2026-12-31).** DNS writes and the files go ahead when an upgrade fails, and the machines and DNS deletes are held.
 - **Rejected:** stopping the whole sync.
 
 ### A run that is not done ends with how each change did
@@ -53,7 +53,6 @@
 
 - **Decided (the maintainer, 2026-12-31).** Making a zone, delegating it, granting it, and adding, changing and deleting a record are different sub-plans.
 - **Why:** they need different things, and different things need them. The API's record needs the hosts' proxies, and an app zone needs only its parent.
-- **Proposed (the line lead, 2026-12-31):** deletes come after the machines. Today all DNS comes before them.
 - **Rejected:** one DNS step, and one for each zone.
 
 ### The Git keys of Flux are part of a sync of a running cluster

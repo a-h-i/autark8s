@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  Each DNS delete has its own number. If OpenTofu fails, the old records and their markers stay. Fix the failure and run sync again. It reads the provider again and lists only what remains.
+
+  If one delete fails, the others still run.
+custom:
+  Title: |-
+    `autark8s cluster sync` deletes old DNS records after the machines are done.

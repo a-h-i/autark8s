@@ -8,7 +8,7 @@ Each statement is a rule, a choice or a sample ([the kinds](README.md#three-kind
 
 - **Choice: the project states, sync makes.** `dns` in `autark8s.yaml` and in a cluster's topology file says which zones a cluster has and which provider holds each. `cluster sync` reads what the providers hold and brings it in line.
 - **Choice: a provider is a driver.** A driver is the program `autark8s-dns-<driver>`, which the CLI runs once for each [ADI](../adi/README.md) call, with the request on stdin. The CLI decrypts `dns.providers.<name>.credentials` into memory and gives them to the driver the same way. Nothing in sync names a cloud.
-- **Rule: the DNS is made before the files** are written and OpenTofu's plan applied. Where it fails, the files are written all the same, and the plan is held. `--check` and `--files-only` make no DNS (`cli/autark8s/cmd/cluster/sync.go`). The order is the reason: `cluster bootstrap` reaches the API by its name, so the zone, its records and its delegation exist first.
+- **Rule: sync writes DNS before it writes the files and applies OpenTofu's plan.** Where a DNS write fails, the files are written all the same, and the plan is held. `--check` and `--files-only` make no DNS (`cli/autark8s/cmd/cluster/sync.go`). The order is the reason: `cluster bootstrap` reaches the API by its name, so the zone, its records and its delegation exist first.
 - **Choice: zones belong to the project, not to a cluster.** Clusters share an app zone or its parent, and a cluster autark8s doesn't run may serve it. Sync never deletes a zone or an app zone's delegation, and never revokes a grant; a cluster that goes leaves its zones and rights behind, as [DNS](../docs/project/dns.md#what-sync-makes-and-leaves-behind) says. Each cluster gets its own writer on a shared zone, and external-dns's owner ID `<cluster>-<provider>` keeps their records apart.
 - **Choice: a driver is a thin layer over a provider's API.** It knows nothing of markers, owners or clusters; the CLI decides what is autark8s's and passes credentials on stdin, never in arguments. A driver that is not in the cluster is run by exec; one in the cluster serves gRPC, so the bridge reuses its cloud login across calls ([the bridge](../adi/README.md#the-bridge)).
 
@@ -23,7 +23,7 @@ A marker says which owner a record is for. Sync changes or deletes only records 
 
 - **Choice: a marker is a TXT set beside its record,** in the same zone, so it travels with the zone and needs no store of its own. Its name is `_autark8s-<type>-<first label>.<rest>`, such as `_autark8s-a-k8s.ci.infra.example.com`. Its value is `heritage=autark8s,cluster=<cluster>`, or `heritage=autark8s,project` for what the project's zones need, such as an app zone's delegation. A zone sync made holds `_autark8s-zone.<zone>`.
 - **Rule: a marked name's first label is at most 48 characters,** so that the marker's own label stays within 63 (`markerName`).
-- **Rule: a marker is created before its record and deleted after it,** each in its own call, so a run that stops halfway leaves nothing the next run can't finish (`Plan.Apply`).
+- **Rule: a marker is created before its record and deleted after it,** each in its own call, so a run that stops halfway leaves nothing the next run can't finish (`setChange.apply`).
 - **Rule: a marker claims its name** even when its record is gone. Another owner's marker stops the run; the way out is deleting the marker (`diff`).
 
 ## 3. How sync decides
@@ -39,8 +39,8 @@ Rule, enforced by `diff` in `cli/internal/dns/plan.go`. For each wanted record, 
 | A marker of another owner                            | Stops the run.                                               |
 | A CNAME on the name                                  | Stops the run.                                               |
 
-- **Apply order, zone by zone:** the zone, its records, its delegation in the parent, its grant; then the deletes (`Plan.Apply`). A name resolves only once it is delegated, so the delegation comes after the records.
-- **A marked record that the cluster no longer wants** is deleted with its marker. Where the provider lists it without values, it is an alias or the like, which no driver can delete: then only the marker goes (`addDeletes`).
+- **Apply order, zone by zone:** the zone, its records, its delegation in the parent, its grant (`Plan.Actions`). A name resolves only once it is delegated, so the delegation comes after the records.
+- **A marked record that the cluster no longer wants** is deleted with its marker [after the machines](cluster-plans.md#the-plan-of-cluster-sync). The next sync reads the provider again. If the first call removed the record and the second failed, only the marker is left to delete. Where the provider lists it without values, it is an alias or the like, which no driver can delete: then only the marker goes (`addDeletes`).
 - **A delegation** is an NS set in the parent that holds the new zone's name servers.
 - **A plan that deletes a DNS resource is refused** on every cluster: any `azurerm_dns_*`, `aws_route53_*` or `google_dns_*` resource, and an Azure role assignment scoped to a DNS zone (`cli/internal/tofu/dns.go`, `refuseDNSDeletion` in `sync.go`).
 

@@ -57,9 +57,11 @@ autark8s-dev namespace rm <name>
 
 ### The `cluster` stage
 
-Run `tests/e2e/run cluster` for changes to cluster commands, OpenTofu modules or the manifests the small cluster takes. Allow about 35 minutes including the host stage. It needs the same machine as `host`, plus `flux` and `kubectl` from mise and `getent` from the system. The stage needs no root on the workstation.
+Run `tests/e2e/run cluster` for changes to cluster commands, OpenTofu modules or the manifests the small cluster takes. Allow about 35 minutes including the host stage. It needs the same machine as `host`, plus `flux` and `kubectl` from mise and `getent`, `dig` and `nsupdate` from the system. The stage needs no root on the workstation.
 
 The stage uses the namespace DNS service for both nodes and its RFC 2136 driver for the API record. It registers the fixture's Flux deploy key, sets the OIDC issuer and pushes this checkout's `kubernetes/` to the namespace registry. It runs `autark8s cluster sync small --files-only`, then `autark8s cluster sync small --apply`, pushes the copy to the namespace's Git service and runs `autark8s cluster bootstrap small --apply`.
+
+In `cluster` alone, the first apply gets an invalid flag. Sync corrects a marked API address, and OpenTofu refuses before changing a VM. The old name and its marker must still answer at the authoritative server. The trace of the retry must show the machines done before the delete starts, and the server must report both names gone.
 
 Only in the copy, the digest returned by the push replaces the release signature check. Flux checks the registry certificate against the project root through `certSecretRef`. Only a published release proves the release identity.
 
@@ -67,6 +69,7 @@ Each judgement has a break. For example, `tests/e2e/run cluster --break commit` 
 
 | `--break` | What passes                                                                       | What the break changes                          |
 | --------- | --------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `deletes` | The old record and marker go only after the machines.                             | Puts the marker back.                           |
 | `nodes`   | Both nodes are Ready.                                                             | Pauses the worker VM.                           |
 | `flux`    | The Git source has the pushed revision and all five Flux layers are Ready.        | Suspends the apps layer.                        |
 | `commit`  | A new commit puts its ConfigMap on the cluster.                                   | Leaves the ConfigMap out of the apps resources. |

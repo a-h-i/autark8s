@@ -19,8 +19,7 @@ import (
 // ttl is the TTL of every set autark8s writes.
 const ttl = 300
 
-// Plan is what brings a cluster's DNS at its providers in line with what it wants. newPlan reads the providers; Apply
-// makes the changes, in the order Print shows them, and Actions gives them one by one.
+// Plan is what brings a cluster's DNS at its providers in line with what it wants. Actions gives its changes one by one.
 type Plan struct {
 	// actions are zone by zone, then the deletes.
 	actions []Action
@@ -382,9 +381,7 @@ func (p *planner) addDeletes(at place) {
 			c.line = fmt.Sprintf("delete %s %s %s from %s at %s", printable.Text(name), printable.Text(kind), held(have), at.zone, at.provider)
 		}
 		c.calls = append(c.calls, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
-		a := c.action(p.drivers[at.provider])
-		a.gone = have == nil
-		p.add(a, replaced...)
+		p.add(c.action(p.drivers[at.provider]), replaced...)
 	}
 }
 
@@ -449,14 +446,4 @@ func (p Plan) PrintChanges(w io.Writer) {
 	for _, a := range p.actions {
 		fmt.Fprintf(w, "dns: would %s\n", a.line)
 	}
-}
-
-// Apply makes the plan's changes one after the other, and ends at the first that fails. It names each as it is done.
-func (p Plan) Apply(ctx context.Context, w io.Writer) error {
-	for _, a := range p.actions {
-		if err := a.Apply(ctx, w); err != nil {
-			return err
-		}
-	}
-	return nil
 }

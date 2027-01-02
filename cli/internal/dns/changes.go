@@ -37,20 +37,3 @@ type Change struct {
 	// App is whether the zone is one of the cluster's app zones, and not the infra zone or the domain's.
 	App bool
 }
-
-// Changes are the plan's changes, in the order of its actions, but in each zone the markers whose record is gone come last.
-// What a provider holds is as it gave it, not made printable.
-func (p Plan) Changes() []Change {
-	var all, gone []Change
-	for i, a := range p.actions {
-		if a.gone {
-			gone = append(gone, a.Change)
-		} else {
-			all = append(all, a.Change)
-		}
-		if next := i + 1; next == len(p.actions) || p.actions[next].Zone != a.Zone || p.actions[next].Provider != a.Provider {
-			all, gone = append(all, gone...), nil
-		}
-	}
-	return all
-}
