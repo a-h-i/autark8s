@@ -267,7 +267,7 @@ func TestClusterAddLeavesTheFilesThatFollowToTheSyncItNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains(t, out, "`autark8s cluster sync ci --files-only`\n")
-	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(err.Error(), "run `autark8s cluster sync ci`\n  would create kubernetes/ci/cluster-vars.yaml") {
+	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(err.Error(), "run `autark8s cluster sync ci --files-only`\n  would create kubernetes/ci/cluster-vars.yaml") {
 		t.Errorf("before the sync: %v", err)
 	}
 	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--files-only"); err != nil {
@@ -275,6 +275,15 @@ func TestClusterAddLeavesTheFilesThatFollowToTheSyncItNames(t *testing.T) {
 	}
 	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err != nil {
 		t.Error(err)
+	}
+	vars := filepath.Join(root, "kubernetes", "ci", "cluster-vars.yaml")
+	written, err := os.ReadFile(vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, vars, string(written)+"# behind\n")
+	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(err.Error(), "run `autark8s cluster sync ci`\n  would change kubernetes/ci/cluster-vars.yaml") {
+		t.Errorf("files behind the topology: %v", err)
 	}
 }
 
