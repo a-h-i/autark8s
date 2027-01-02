@@ -4,25 +4,17 @@
 
 """Action plugin: prepares the install's jump on the workstation and sends it to the server in one ssh call."""
 
-import subprocess
-
 from ansible.errors import AnsibleActionFail
 from ansible.plugins.action import ActionBase
 from ansible.template import trust_as_template
-
-from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import SSH_ENDED
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_prepare import ARGUMENTS, check_arguments, prepare
+from ansible_collections.autark8s.host.plugins.plugin_utils.ssh import run as run_ssh
 
 RUN_TIMEOUT = 1800
 
 
 def _run(argv, stdin):
-    """Runs one ssh command with `stdin` on its standard input and returns (exit code, stdout, stderr)."""
-    try:
-        done = subprocess.run(argv, input=stdin, capture_output=True, timeout=RUN_TIMEOUT, check=False)
-    except subprocess.TimeoutExpired:
-        return SSH_ENDED, "", f"ssh did not finish in {RUN_TIMEOUT} seconds"
-    return done.returncode, done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace")
+    return run_ssh(argv, stdin=stdin, timeout=RUN_TIMEOUT)
 
 
 class ActionModule(ActionBase):

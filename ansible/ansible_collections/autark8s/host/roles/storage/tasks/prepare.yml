@@ -36,7 +36,7 @@
     that: luks_passphrase is defined
     fail_msg: >-
       {{ item.item.device }} holds a LUKS volume with no keyfile at /etc/luks/{{ item.item.label | default(item.item.vg, true) }}.key, and luks_passphrase
-      isn't set: add it to inventory/host_vars/{{ inventory_hostname }}.sops.yaml.
+      isn't set: put the volume's own in ansible/inventory/host_vars/{{ inventory_hostname }}.sops.yaml.
     quiet: true
   loop: "{{ storage_found_keys.results | rejectattr('item.open') | rejectattr('stat.exists') }}"
   loop_control:

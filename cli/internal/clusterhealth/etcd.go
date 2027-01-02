@@ -31,21 +31,72 @@ var errNotServices = errors.New("talosctl's answer is not a list of services")
 // No error of it repeats what talosctl printed.
 func EtcdHealth(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []Etcd {
 	answers := make([]Etcd, len(addresses))
+	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, failed *readError) {
+		if failed != nil {
+			answers[i].Err = failed.error
+			return
+		}
+		answers[i].Healthy, answers[i].Err = etcdHealthy(raw)
+	}, "get", "services", "--output", "yaml")
+	return answers
+}
+
+// Statuses returns local member statuses in address order. A failed read wraps the tool's error.
+func Statuses(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []Status {
+	answers := make([]Status, len(addresses))
+	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, failed *readError) {
+		if failed != nil {
+			answers[i].Err = failed
+			return
+		}
+		status, err := readStatus(string(raw))
+		status.Err = err
+		answers[i] = status
+	}, "etcd", "status")
+	return answers
+}
+
+type membership struct {
+	voters []string
+	err    error
+}
+
+func memberships(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []membership {
+	answers := make([]membership, len(addresses))
+	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, failed *readError) {
+		if failed != nil {
+			answers[i].err = failed.error
+			return
+		}
+		answers[i].voters, answers[i].err = readVoters(string(raw))
+	}, "etcd", "members")
+	return answers
+}
+
+// readError keeps the tool's error out of the message.
+type readError struct {
+	error
+	cause error
+}
+
+func (e readError) Unwrap() error { return e.cause }
+
+// askAll calls record once per address, concurrently, with its index and answer.
+func askAll(ctx context.Context, env tool.Env, talosconfig string, addresses []string, record func(int, []byte, *readError), args ...string) {
 	var wait sync.WaitGroup
 	for i, address := range addresses {
 		wait.Go(func() {
 			limited, cancel := context.WithTimeout(ctx, AnswerLimit)
 			defer cancel()
-			raw, err := env.Output(limited, nil, "talosctl", "--talosconfig", talosconfig, "--nodes", address, "get", "services", "--output", "yaml")
+			raw, err := env.Output(limited, nil, "talosctl", append([]string{"--talosconfig", talosconfig, "--nodes", address}, args...)...)
 			if err != nil {
-				answers[i].Err = Unread(limited, "talosctl failed")
+				record(i, nil, &readError{Unread(limited, "talosctl failed"), err})
 				return
 			}
-			answers[i].Healthy, answers[i].Err = etcdHealthy(raw)
+			record(i, raw, nil)
 		})
 	}
 	wait.Wait()
-	return answers
 }
 
 // Unread reports AnswerLimit if the deadline expired and the given failure otherwise.

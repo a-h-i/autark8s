@@ -71,8 +71,8 @@ autark8s hetzner vswitch sync <vswitch> --apply
 ## 5. Remove its files
 
 ```sh
-git rm topology/hosts/<host>.yaml ansible/inventory/host_vars/<host>.sops.yaml
-git rm --ignore-unmatch ansible/inventory/host_vars/<host>.yaml
+git rm topology/hosts/<host>.yaml
+git rm --ignore-unmatch ansible/inventory/host_vars/<host>.yaml ansible/inventory/host_vars/<host>.sops.yaml
 autark8s check
 autark8s cluster sync <cluster>
 git grep -w <host>

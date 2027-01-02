@@ -155,7 +155,7 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
   - **The files come after the DNS because of [its guard](#the-files-of-a-sync),** which refuses where a file to create is there already. Written first, the sync's own files would hold the DNS and the machines. The order can go once that guard no longer covers the files of another step.
 - **The machines need the upgrade and the DNS.** A node made on the newer version can't join an older API server, and OpenTofu reaches the control planes through the API's name. They don't need the files, which Flux reads once they are pushed.
 - **`cluster sync` and `cluster upgrade` share the upgrade** and differ in what is around it.
-- **A lost node and etcd without its quorum are no refusal.** They leave the `kubernetes` step out, and sync says so and goes on: the `vms` step is what makes a lost node again.
+- **A lost node or a missing or unverified etcd quorum leaves out the `kubernetes` step.** Sync says why and goes on with changes the version policy allows. The `vms` step makes a lost node again.
 
 ## The list
 
@@ -253,12 +253,14 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
+A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials. `host add` is the smallest one: a new file, and the command that carries it out is `host install`.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
 | `declare`, such as `Signals`          | The strategy gives the change, its messages and what it refuses                                          |
+| `stated.part` in `declare`            | The one step: its preview refuses, and its run saves the files that are held in memory                   |
+| `filechange`                          | The changes of the plan and the results after it, both from what a save gives: every file, by its path   |
 | `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
 | `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |

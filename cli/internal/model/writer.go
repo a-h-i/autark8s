@@ -8,11 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -121,12 +123,7 @@ func (c *Cluster) RemoveAppZone(name string) (AppZoneRemoval, error) {
 
 // removeIdentity takes the provider's entry out of dns.writers, and the map with its last one.
 func (c *Cluster) removeIdentity(provider string) error {
-	return c.edit(func(root *yamledit.Node) {
-		root.Get("dns", "writers", provider).Remove()
-		if len(root.Get("dns", "writers").Keys()) == 0 {
-			root.Get("dns", "writers").Remove()
-		}
-	}, "dns")
+	return c.edit(func(root *yamledit.Node) { root.Get("dns").Prune("writers", provider) }, "dns")
 }
 
 // ZonesAt are the zones the cluster writes its names in at the provider: its app zones there, and its own zone name when the provider serves the domain.
@@ -212,6 +209,15 @@ func (c *Cluster) listsWriter(provider string) (bool, error) {
 	values, err := kustomization.ValuesText(file, raw, "resources")
 	name := fmt.Sprintf(project.DNSWriterFile, provider)
 	return slices.ContainsFunc(values, func(v string) bool { return path.Clean(v) == name }), err
+}
+
+// writerFiles are the providers that the cluster has a writer's file for on disk, also one the project doesn't state.
+func (c *Cluster) writerFiles() ([]string, error) {
+	files, err := fs.Glob(os.DirFS(c.project.root), project.DNSWriterPath(c.name, "*"))
+	for i, file := range files {
+		files[i] = strings.TrimSuffix(strings.TrimPrefix(path.Base(file), "dns-"), ".sops.yaml")
+	}
+	return files, err
 }
 
 // ClustersNaming are the other clusters that name the zone in dns.app_zones; one whose file can't be read is left out.

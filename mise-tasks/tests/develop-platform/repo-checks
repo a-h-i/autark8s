@@ -352,7 +352,7 @@ plugin_collection() {
   mkdir -p "$c/tests/sanity"
   cp -R "$host/galaxy.yml" "$host/meta" "$c/"
   cp "$host/tests/config.yml" "$c/tests/"
-  for file in plugins/{action,modules,plugin_utils}/install_jump.py; do
+  for file in plugins/{action,modules,plugin_utils}/install_jump.py plugins/plugin_utils/ssh.py; do
     mkdir -p "$c/${file%/*}"
     cp "$host/$file" "$c/$file"
   done

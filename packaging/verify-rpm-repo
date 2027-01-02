@@ -30,7 +30,8 @@ mapfile -t rpms < <(find "$tree" -name '*.rpm' | sort)
   echo "verify-rpm-repo: $tree: no packages" >&2
   exit 1
 }
-rpmkeys --dbpath "$work/db" --checksig "${rpms[@]}" >"$work/out" 2>&1 || refused "rpm refuses a package's signature"
+# By default rpm passes a package with no signature when its digests are right.
+rpmkeys --dbpath "$work/db" --define "_pkgverify_level all" --checksig "${rpms[@]}" >"$work/out" 2>&1 || refused "rpm refuses a package's signature"
 dnf --quiet --assumeyes --setopt=reposdir=/dev/null --setopt=cachedir="$work/cache" --setopt=logdir="$work/log" \
   --repofrompath="check,file://$tree" --repo=check \
   --setopt=check.gpgcheck=1 --setopt=check.repo_gpgcheck=1 --setopt=check.gpgkey="file://$key" \

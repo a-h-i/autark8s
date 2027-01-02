@@ -4,8 +4,9 @@
   ansible.builtin.assert:
     that: luks_passphrase is defined
     fail_msg: >-
-      The host's storage has encrypted volume groups, and luks_passphrase isn't set: add it to
-      inventory/host_vars/{{ inventory_hostname }}.sops.yaml.
+      The host's storage has encrypted volume groups, and luks_passphrase isn't set: make it with
+      `autark8s secret new ansible/inventory/host_vars/{{ inventory_hostname }}.sops.yaml --generate luks_passphrase`,
+      or add it with `sops edit` where that file is there.
     quiet: true
   when: (storage.volume_groups | default({})).values() | selectattr('encrypted') | list | length > 0
 
