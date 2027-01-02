@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -128,11 +129,11 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			name := c.Topology.Name
 			return planrun.Run{
 				Plan: plan, Subject: name, Question: "add " + name + "?", Unchanged: "nothing changed",
-				Closing: func(ended syncplan.Results) []syncplan.Message {
+				Closing: func(ended syncplan.Results) []output.Part {
 					if ended.Err() != nil {
 						return nil
 					}
-					return declare.NextForCluster(root, c, dns.Infra.Provider, added)
+					return planrun.Messages(declare.NextForCluster(root, c, dns.Infra.Provider, added)...)
 				},
 			}.Do(cmd)
 		},
