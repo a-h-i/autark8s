@@ -7,6 +7,7 @@
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
+#        tests/e2e/run talos-upgrade [--keep]
 #        tests/e2e/run upgrade [--keep] [--break preview|cutoff|failed|carried|sync|skew|dryrun|interrupt|resume|again|settled]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
@@ -47,6 +48,7 @@
 #     bundle   a pod reaches S3 with autark8s-trust-roots and rejects its certificate without the bundle
 #   cluster-3-cp  is cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), and also judges:
 #     etcd     etcd has a voting member on each control plane, and the three answer, naming one leader without an error
+#   talos-upgrade   upgrades Talos on three hosts, checking API outages, node readiness, observed boots and etcd recovery.
 #   upgrade   runs cluster on the same three control planes at Kubernetes v1.36.8, sets v1.37.3 and a patch of every node in the copy
 #             (tests/e2e/upgrade.sh), and judges:
 #     preview    a sync without --apply lists the upgrade and the patch, shows nothing a tool prints, and changes no version and no node
@@ -269,6 +271,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
+       tests/e2e/run talos-upgrade [--keep]
        tests/e2e/run upgrade [--keep] [--break preview|cutoff|failed|carried|sync|skew|dryrun|interrupt|resume|again|settled]
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
@@ -287,13 +290,15 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run worker|worker-shared [--keep]
        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|snapshots|sign-in|tenants|host-sends|retention|host-stops]"
+E2E_PRIVATE_LOGS=''
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
   host) breaks='install|configure|trust|vms' range=documentation ;;
   cluster) breaks='nodes|flux|commit|oidc|bundle' range=documentation ;;
-  cluster-3-cp)
-    breaks='etcd' range=documentation
+  cluster-3-cp | talos-upgrade)
+    breaks=etcd range=documentation
+    if [[ $E2E_STAGE == talos-upgrade ]]; then breaks=; fi
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   upgrade)
@@ -413,23 +418,42 @@ while [[ $# -gt 0 ]]; do
 done
 
 e2e_preflight
-e2e_leftovers
-[[ $E2E_STAGE == services ]] || e2e_host_preflight
+if [[ $E2E_STAGE == talos-upgrade ]]; then
+  # shellcheck source=tests/e2e/talos-upgrade.sh
+  source "$here/talos-upgrade.sh"
+  e2e_talos_preflight
+else
+  e2e_leftovers
+  [[ $E2E_STAGE == services ]] || e2e_host_preflight
+fi
 
 E2E_NS=$(e2e_namespace_name)
 E2E_WORK='' E2E_PROJECT=''
 made=false
 
+cleanup_failed() {
+  gone=false
+  e2e_say "cleanup failed: $1"
+  if [[ $E2E_STAGE == talos-upgrade ]]; then
+    echo "FAIL cleanup: $1" >&"$report"
+  fi
+}
+
 cleanup() {
   local status=$? gone=true
   trap - EXIT
   set +e
+  if [[ $E2E_STAGE == talos-upgrade ]]; then
+    trap '' INT TERM PIPE
+    e2e_talos_stop
+  fi
   e2e_stop_step
   [[ -z ${E2E_POLLER:-} ]] || kill "$E2E_POLLER" 2>/dev/null
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
-    e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"
+    e2e_keep_logs "${E2E_PRIVATE_LOGS:-}" || e2e_say "could not keep logs for $E2E_NS"
   fi
   if [[ $keep == true ]]; then
+    if [[ $E2E_STAGE == talos-upgrade ]]; then exec 2>&"$report"; fi
     if [[ $made == true ]]; then
       e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
       [[ -z $E2E_ON_KEEP ]] || "$E2E_ON_KEEP"
@@ -437,21 +461,27 @@ cleanup() {
       e2e_say "kept: copy $E2E_PROJECT (no namespace was made)"
     fi
   else
-    rm -rf -- "${E2E_RUNS:?}/cp-$E2E_NS"
+    rm -rf -- "${E2E_RUNS:?}/cp-$E2E_NS" || cleanup_failed "$E2E_RUNS/cp-$E2E_NS remains"
     if [[ $made == true ]]; then
-      e2e_dev 180 namespace rm "$E2E_NS" >/dev/null 2>&1 || {
-        gone=false
-        e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
-      }
+      e2e_dev 180 namespace rm "$E2E_NS" >/dev/null 2>&1 || cleanup_failed "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
     fi
-    [[ -z $E2E_WORK ]] || rm -rf -- "$E2E_WORK"
+    [[ -z $E2E_WORK ]] || rm -rf -- "$E2E_WORK" || cleanup_failed "$E2E_WORK remains"
   fi
   # Last, so that the next run finishes a cleanup that was killed or that failed.
   [[ $gone != true ]] || rm -f "$E2E_RUNS/$E2E_NS.pid" "$E2E_RUNS/$E2E_NS.work"
+  if [[ $E2E_STAGE == talos-upgrade ]]; then
+    [[ $gone == true ]] || status=1
+    finish_logs "$status"
+  fi
   exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+if [[ $E2E_STAGE == talos-upgrade ]]; then
+  E2E_PRIVATE_LOGS=$logs
+  echo "Talos setup, private logs: $logs" >&"$report"
+  e2e_leftovers
+fi
 
 tmp=${TMPDIR:-/tmp}
 E2E_WORK=$(mktemp -d "${tmp%/}/e2e.XXXXXX")
@@ -505,7 +535,7 @@ if [[ $E2E_STAGE == init || $E2E_STAGE == full ]]; then
   exit 0
 fi
 e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
-if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == upgrade || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum || $E2E_STAGE == survivor || $E2E_STAGE == deadhost || $E2E_THREE == true ]]; then
+if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == talos-upgrade || $E2E_STAGE == upgrade || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum || $E2E_STAGE == survivor || $E2E_STAGE == deadhost || $E2E_THREE == true ]]; then
   # shellcheck source=tests/e2e/three.sh
   source "$here/three.sh"
   e2e_three_names
@@ -518,6 +548,10 @@ if [[ $E2E_STAGE == deadhost* ]]; then
     export E2E_NODES='["small-cp-1","small-worker-1","small-worker-2"]'
   fi
   e2e_step deadhost-project "$E2E_WORK/deadhost-project.log" e2e_deadhost_project
+fi
+if [[ $E2E_STAGE == talos-upgrade ]]; then
+  export TALOS_FROM=v1.14.7
+  e2e_step talos-from "$E2E_WORK/talos-from.log" e2e_talos_from
 fi
 if [[ $E2E_STAGE == upgrade ]]; then
   # shellcheck source=tests/e2e/upgrade.sh
@@ -557,6 +591,9 @@ if [[ $E2E_STAGE == cluster-3-cp ]]; then
   # shellcheck source=tests/e2e/quorum.sh
   source "$here/quorum.sh"
   e2e_three_stage
+fi
+if [[ $E2E_STAGE == talos-upgrade ]]; then
+  e2e_talos_stage
 fi
 if [[ $E2E_STAGE == upgrade ]]; then
   e2e_upgrade_stage

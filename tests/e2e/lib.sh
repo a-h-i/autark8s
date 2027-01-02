@@ -112,7 +112,7 @@ e2e_namespace_name() {
 
 # The logs of a failed run, with the console of its servers, copied to E2E_RUNS before the work folder goes; says where.
 e2e_keep_logs() {
-  local dir=$E2E_RUNS/logs-$E2E_NS id
+  local dir=${1:-$E2E_RUNS/logs-$E2E_NS} id
   mkdir -p "$dir" || return 1
   cp -- "$E2E_WORK"/*.log "$dir"/ 2>/dev/null || true
   if [[ -n ${E2E_NS:-} ]]; then

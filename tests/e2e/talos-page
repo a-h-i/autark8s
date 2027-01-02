@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# docs/procedures/upgrade-talos.md on the disposable three-host project.
+set -euo pipefail
+# shellcheck source=tests/e2e/lib.sh
+source "$E2E_ROOT/tests/e2e/lib.sh"
+# shellcheck source=tests/e2e/cluster.sh
+source "$E2E_ROOT/tests/e2e/cluster.sh"
+
+judge=$E2E_WORK/talos-upgrade
+plan=$E2E_WORK/upgrade.tfplan
+TF_CLI_ARGS_plan="-out=$plan" e2e_adopter autark8s cluster tofu small -- plan
+e2e_adopter autark8s cluster tofu small -- show -json "$plan" | "$judge" plan
+rm -- "$plan"
+e2e_take_snapshot talos
+e2e_check_snapshot talos
+
+e2e_adopter autark8s cluster kubeconfig small >"$E2E_WORK/access"
+eval "$(<"$E2E_WORK/access")"
+kubectl get pdb -A
+kubectl get validatingwebhookconfigurations
+"$judge" ready before
+"$judge" drain
+
+for host in small-host small-host-2 small-host-3; do
+  echo "Installing the ISO on $host"
+  e2e_adopter autark8s cluster tofu small -- apply -target="module.host[\"$host\"].libvirt_volume.talos_iso" <<<yes
+done
+for node in small-cp-1 small-cp-2 small-cp-3 small-worker-1; do
+  echo "Upgrading $node"
+  e2e_adopter autark8s cluster tofu small -- apply -target="module.cluster.module.talos_cluster.talos_machine.this[\"$node\"]" <<<yes
+  "$judge" ready "$node"
+done

@@ -85,6 +85,14 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 | --------- | --------------------------------------------------------------------------------------------------- | ------------------------------- |
 | `etcd`    | etcd has a voting member on each control plane, and the three answer, naming one leader, no errors. | Pauses the third control plane. |
 
+### The `talos-upgrade` stage
+
+`tests/e2e/run talos-upgrade` needs the three hosts of `cluster-3-cp`, the shared live lock and a systemd user manager. Allow about an hour. It builds the copy on Talos v1.14.7 and follows [the Talos procedure](../procedures/upgrade-talos.md) to the fixture's pin. The encrypted snapshot stays in the disposable project. A blocking disruption budget or a webhook that can intercept evictions stops the run.
+
+[The observer](../../tests/talos-upgrade/main_linux.go) checks the node watch for overlapping outages, recovery within 20 minutes and one observed boot ID change per node. It separately checks one host's HAProxy journal for overlapping API outages and all three control planes for unchanged etcd voters and agreement on the leader. [The page commands](../../tests/e2e/talos-page) wait between machines. The observer never inserts a wait into the upgrade.
+
+On failure, the last line names the private log folder. The runner keeps the three most recent failures. With `--keep`, follow the printed cleanup command as for `cluster`.
+
 ### The `upgrade` stage
 
 `tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.36.8, takes them to v1.37.3 with `cluster sync` and a patch of every node, then to v1.37.4 with [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to either command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour: the cluster stage takes about 30 minutes.
