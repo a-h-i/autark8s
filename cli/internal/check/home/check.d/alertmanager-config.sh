@@ -10,7 +10,7 @@ check_alertmanager_config() {
   local c d dir built cm key tmp out bad=0
   while IFS=$'\t' read -r c d dir; do
     built=$(cluster_build "$dir" 2>/dev/null) || continue # the kustomize check reports it
-    [[ $d == "kubernetes/$c" ]] || built=$(cluster_substitute "$c" <<<"$built") || {
+    built=$(cluster_applied "$c" "$d" <<<"$built") || {
       bad=1
       continue
     }

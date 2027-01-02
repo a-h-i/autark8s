@@ -2487,6 +2487,17 @@ alert_overlay() {
   [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
 }
 
+@test "the checks that read a layer as Flux applies it fail for a value that leaves no valid YAML" {
+  local only
+  alert_overlay '            severity: ${LEVEL}\n' '            summary: s\n            description: d\n'
+  yq -i '.data.LEVEL = "["' "$fx/kubernetes/ci/cluster-vars.yaml"
+  for only in alert-rules alertmanager-config alloy-syntax; do
+    run autark8s_check --root "$fx" --only "$only"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"kubernetes/ci/configs: not valid YAML once its variables are filled in: "* ]]
+  done
+}
+
 @test "alert-rules fails on an alert without a severity" {
   alert_overlay '' '            summary: s\n            description: d\n'
   run autark8s_check --root "$fx" --only alert-rules

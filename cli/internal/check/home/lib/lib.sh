@@ -217,6 +217,20 @@ cluster_substitute() {
   [[ -z $kept ]] || printf -- '---\n%s\n' "$kept"
 }
 
+# cluster_applied <cluster> <folder in the project>: stdin, which is the folder's build, as Flux applies it: a layer with its
+# variables filled in, the cluster's own folder as it is. Returns 1 when that fails, or when a value leaves no valid YAML.
+cluster_applied() {
+  local built out
+  [[ $2 != "kubernetes/$1" ]] || {
+    cat; return
+  }
+  built=$(cluster_substitute "$1") || return 1
+  out=$(yq . <<<"$built" 2>&1 >/dev/null) || {
+    echo "$2: not valid YAML once its variables are filled in: $out" >&2; return 1
+  }
+  printf '%s\n' "$built"
+}
+
 # Downloaded schemas are cached in the checked tree's .cache/kubeconform (or $KUBECONFORM_CACHE), so a later
 # run needs no network: delete the folder to fetch them again.
 

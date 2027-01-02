@@ -16,7 +16,7 @@ check_alloy_syntax() {
       bad=1
       continue
     fi
-    [[ $d == "kubernetes/$c" ]] || built=$(cluster_substitute "$c" <<<"$built") || {
+    built=$(cluster_applied "$c" "$d" <<<"$built") || {
       bad=1
       continue
     }
