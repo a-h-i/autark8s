@@ -455,7 +455,17 @@ func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
 			if err != nil {
 				t.Fatalf("yes: %s", out)
 			}
-			names(t, out, append(c.left, quietStatesNone)...)
+			names(t, out, quietStatesNone, hostsToConfigure)
+			switch c.ingest["cluster"] {
+			case "later":
+				inOrder(t, out, "cluster add later", "cluster sync ci", "cluster sync mon")
+			case "mon":
+				syncList(t, out, "mon", "ci")
+			default:
+				syncList(t, out, "ci", "mon")
+			}
+			synced := p.syncs(t, "mon") + p.syncs(t, "ci")
+			names(t, out+synced, c.left...)
 			p.states(t, c.ingest)
 			p.sendsTo(t, c.url)
 			p.runs(t, "mon", c.mon)
@@ -473,6 +483,8 @@ func TestObservabilityAcceptanceDropTheIngest(t *testing.T) {
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	set := []string{"observability", "set", "--cluster", "mon", "--apply"}
 	p.must(t, set...)
+	p.syncs(t, "mon")
+	p.syncs(t, "ci")
 	p.runs(t, "mon", noAlloy)
 	p.runs(t, "ci", remoteAlloy)
 	stated := projectTree(t, p.path("kubernetes"))
@@ -482,15 +494,21 @@ func TestObservabilityAcceptanceDropTheIngest(t *testing.T) {
 		t.Fatalf("observability unset: %s", out)
 	}
 	p.states(t, nil)
+	p.runs(t, "ci", remoteAlloy)
+	syncList(t, out, "ci", "mon")
+	p.syncs(t, "ci")
+	p.syncs(t, "mon")
 	p.runs(t, "mon", noAlloy)
 	p.runs(t, "ci", noAlloy)
 	p.passesCheck(t)
 	if raw, err := os.ReadFile(p.path(p.credential("ci"))); err != nil || string(raw) != stated[p.path(p.credential("ci"))] {
 		t.Errorf("the credential file of ci is not as it was: %v", err)
 	}
-	names(t, out, "go on sending until then: autark8s host configure host-1")
+	names(t, out, `(?i)host.*(go on|keep|continue).*send`, "autark8s host configure host-1")
 
 	p.must(t, set...)
+	p.syncs(t, "mon")
+	p.syncs(t, "ci")
 	if !maps.Equal(stated, projectTree(t, p.path("kubernetes"))) {
 		t.Error("stating the ingest again does not bring the clusters' files back as they were")
 	}
@@ -501,6 +519,8 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 	t.Parallel()
 	project := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	project.must(t, "observability", "set", "--cluster", "mon", "--apply")
+	project.syncs(t, "mon")
+	project.syncs(t, "ci")
 	unset := []string{"observability", "unset", "--apply"}
 	for name, c := range map[string]struct {
 		given func(*testing.T, ingestProject)
@@ -548,6 +568,9 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
+			if c.args[0] == "observability" {
+				p.refusesBeforeAsking(t, c.args[:len(c.args)-1], c.names...)
+			}
 			p.unchanged(t, func() {
 				out, err := p.says(t, noTerminal(), c.args...)
 				if err == nil {

@@ -40,6 +40,8 @@ func newSendingProject(t *testing.T) ingestProject {
 	t.Helper()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.must(t, "observability", "set", "--cluster", "mon", "--apply")
+	p.syncs(t, "mon")
+	p.syncs(t, "ci")
 	p.runs(t, "mon", noAlloy)
 	p.runs(t, "ci", remoteAlloy)
 	return p

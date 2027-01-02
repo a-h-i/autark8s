@@ -61,8 +61,12 @@ func (p ingestProject) hasIngest(t *testing.T, ingest map[string]any, synced ...
 // hasReceiver adds LGTM to mon, the project's ingest, with a list that has the users and their passwords.
 func (p ingestProject) hasReceiver(t *testing.T, users map[string]string) {
 	t.Helper()
+	hadHosts := p.there(hostsPasswordFile)
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
 	p.bringsUpLGTM(t, "mon")
+	if !hadHosts && p.there(hostsPasswordFile) {
+		p.deletes(t, hostsPasswordFile)
+	}
 	var lines strings.Builder
 	for _, user := range slices.Sorted(maps.Keys(users)) {
 		lines.WriteString(user + ":" + hashed(users[user]) + "\n")
@@ -257,14 +261,17 @@ func TestPasswordsAcceptanceAWriterBeforeTheReceiver(t *testing.T) {
 		setUp    func(t *testing.T, p ingestProject)
 	}{
 		"mon has no LGTM, a sync and a host command": {[]string{"mon", "ci"}, func(t *testing.T, p ingestProject) {
-			p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
+			p.hasIngest(t, map[string]any{"cluster": "mon"})
 			stubPlaybook(t)
 			for _, args := range [][]string{{"cluster", "sync", "ci", "--apply"}, {"host", "configure", "host-1", "--apply"}} {
 				names(t, p.must(t, args...), monsLGTM)
 			}
 		}},
 		"mon does not exist, `observability set`": {[]string{"ci"}, func(t *testing.T, p ingestProject) {
-			names(t, p.must(t, "observability", "set", "--cluster", "mon", "--apply"), monsLGTM)
+			names(t, p.must(t, "observability", "set", "--cluster", "mon", "--apply"), "cluster add mon")
+			stubPlaybook(t)
+			names(t, p.syncs(t, "ci"), "cluster add mon")
+			p.must(t, "host", "configure", "host-1", "--apply")
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -278,10 +285,16 @@ func TestPasswordsAcceptanceAWriterBeforeTheReceiver(t *testing.T) {
 			}
 			p.runs(t, "ci", remoteAlloy)
 
+			var out string
 			if !slices.Contains(c.clusters, "mon") {
-				p.must(t, ingestClusterArgs("mon")...)
+				out = p.must(t, ingestClusterArgs("mon")...)
 			}
-			out := p.bringsUpLGTM(t, "mon")
+			p.hasGateway(t, "mon")
+			out += p.syncs(t, "mon")
+			p.hasFolder(t, "mon", out)
+			p.fillsIn(t, "mon")
+			out += p.syncs(t, "mon")
+			p.hasLines(t, "mon", 1, 1)
 			p.accepts(t, map[string]string{"ci": ci, "hosts": hosts})
 			if p.passwordOf(t, "ci") != ci || p.hostsPassword(t) != hosts {
 				t.Error("a password is another than before LGTM was added")
@@ -325,7 +338,7 @@ func TestPasswordsAcceptanceAShowingRunWritesNoSecret(t *testing.T) {
 		args, files []string
 	}{
 		{[]string{"cluster", "sync", "ci", "--verbose"}, []string{p.credential("ci"), ingestList}},
-		{[]string{"observability", "set", "--cluster", "mon"}, []string{p.credential("ci"), hostsPasswordFile, ingestList}},
+		{[]string{"cluster", "sync", "mon", "--verbose"}, []string{hostsPasswordFile, ingestList}},
 		{[]string{"host", "configure", "host-1"}, []string{hostsPasswordFile, ingestList}},
 	} {
 		for how, in := range map[string]func() io.Reader{"a no": saysNo, "no terminal and no --apply": noTerminal} {
@@ -408,7 +421,8 @@ func TestPasswordsAcceptanceAnIngestOutsideGetsNone(t *testing.T) {
 	p.hasIngest(t, map[string]any{"url": ingestOutside}, "ci")
 	p.keepsSecrets(t, func() {
 		names(t, p.must(t, "cluster", "sync", "ci", "--apply"), regexp.QuoteMeta(p.credential("ci")))
-		names(t, p.must(t, "observability", "set", "--url", ingestOutside, "--apply"), regexp.QuoteMeta(p.credential("ci")), regexp.QuoteMeta(hostsPasswordFile))
+		out := p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
+		namesNot(t, out, regexp.QuoteMeta(p.credential("ci")), regexp.QuoteMeta(hostsPasswordFile))
 	})
 	p.must(t, "host", "add", "host-2", "--address", "198.51.100.12", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply")
 	_, err := p.says(t, noTerminal(), "host", "configure", "host-2")
@@ -451,7 +465,9 @@ func TestPasswordsAcceptanceWithoutAnAdminsKey(t *testing.T) {
 		if p.passwordOf(t, "ci") != password {
 			t.Error("the password of ci is another than before the admin's sync")
 		}
-		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})
+		hosts := p.hostsPassword(t)
+		isMade(t, "hosts", hosts, "")
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password, "hosts": hosts})
 	})
 
 	t.Run("a credential file with empty values", func(t *testing.T) {
