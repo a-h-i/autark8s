@@ -99,7 +99,7 @@ func TestAReferenceToAReservedNameIsRefusedAsReserved(t *testing.T) {
 		t.Errorf("a cluster's hosts: got %v, want %s", err, want)
 	}
 	_, err := Validate("topology/vswitches/blue.yaml", []byte("name: blue\nvlan: 4000\nclusters: { hosts: { addresses: [] } }\n"))
-	const reserved = "topology/vswitches/blue.yaml:\n  - 'hosts' is a reserved name, which no cluster can have, in clusters"
+	const reserved = "topology/vswitches/blue.yaml:\n  - 'hosts' is a reserved name, which no cluster can have"
 	if err == nil || err.Error() != reserved {
 		t.Errorf("a vSwitch's cluster: got %v, want %s", err, reserved)
 	}

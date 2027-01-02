@@ -260,13 +260,12 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 	switch k := e.ErrorKind.(type) {
 	// jsonschema aliases this error's location: santhosh-tekuri/jsonschema#276.
 	case *kind.PropertyNames:
-		msg := "invalid propertyName '" + field(k.Property) + "'"
-		where := " in "
-		if slices.Contains(reservedNames, k.Property) {
+		section := urlpath.Base(strings.TrimSuffix(e.SchemaURL, "/propertyNames"))
+		msg := "invalid propertyName '" + field(k.Property) + "' in " + section
+		if section == "clusters" && slices.Contains(reservedNames, k.Property) {
 			msg = "'" + k.Property + "' is a reserved name, which no cluster can have"
-			where = ", in "
 		}
-		*lines = append(*lines, "  - "+msg+where+urlpath.Base(strings.TrimSuffix(e.SchemaURL, "/propertyNames")))
+		*lines = append(*lines, "  - "+msg)
 	case *kind.AdditionalProperties:
 		for _, name := range k.Properties {
 			add("additional properties '" + field(name) + "' not allowed")
