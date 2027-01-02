@@ -728,6 +728,16 @@ func TestTopologySchemas(t *testing.T) {
 			}}}}, "certificates"),
 			want: []string{notAllowed(acmeAt + "/ca_roots/0")},
 		},
+		{
+			name: "project acme.ca_roots duplicate",
+			doc:  projectDoc,
+			edit: set(map[string]any{"issuers": map[string]any{"a": map[string]any{"acme": map[string]any{
+				"server":    "https://acme.example.com/dir",
+				"challenge": "dns01",
+				"ca_roots":  []string{"trust/root.pem", "trust/root.pem"},
+			}}}}, "certificates"),
+			want: []string{failed(acmeAt+"/ca_roots", "uniqueItems")},
+		},
 	}
 
 	for _, tc := range rows {
