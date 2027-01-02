@@ -2424,6 +2424,19 @@ alloy_overlay() {
   [ "$status" -eq 0 ]
 }
 
+@test "alloy-syntax reads a config as Flux applies it, with the cluster's variables filled in" {
+  alloy_overlay 'logging { write_to = ${RECEIVERS} }'
+  yq -i '.data.RECEIVERS = "[]"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alloy-syntax
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.data.RECEIVERS = "["' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alloy-syntax
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap alloy/alloy: alloy validate failed"* ]]
+}
+
 @test "alloy-syntax fails on a broken Alloy config" {
   alloy_overlay 'logging { level = }'
   run autark8s_check --root "$fx" --only alloy-syntax
@@ -2458,6 +2471,20 @@ alert_overlay() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
+}
+
+@test "alert-rules reads an alert as Flux applies it, with the cluster's variables filled in" {
+  alert_overlay '            severity: ${LEVEL}\n' '            summary: s\n            description: d\n' 'vector(${LIMIT})'
+  yq -i '.data.LIMIT = "5" | .data.LEVEL = "warning"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.data.LIMIT = "5 >" | .data.LEVEL = "loud"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'severity "loud" is not critical, warning or none'* ]]
+  [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
 }
 
 @test "alert-rules fails on an alert without a severity" {
@@ -2555,6 +2582,19 @@ alertmanager_overlay() {
   alertmanager_overlay slack
   run autark8s_check --root "$fx" --only alertmanager-config
   [ "$status" -eq 0 ]
+}
+
+@test "alertmanager-config reads a config as Flux applies it, with the cluster's variables filled in" {
+  alertmanager_overlay '${RECEIVER}'
+  yq -i '.data.RECEIVER = "slack"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alertmanager-config
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.data.RECEIVER = "missing"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alertmanager-config
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'undefined receiver "missing"'* ]]
 }
 
 @test "alertmanager-config fails on a route to a receiver the config doesn't define" {

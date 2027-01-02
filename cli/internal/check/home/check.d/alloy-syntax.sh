@@ -5,16 +5,21 @@
 
 # Every Alloy config a cluster's folders build is valid: each ConfigMap labelled
 # autark8s.org/alloy-config=true is written out as a directory of files and
-# checked with `alloy validate`, the way `alloy run` combines them.
+# checked with `alloy validate`, the way `alloy run` combines them. A layer is read with the
+# cluster's variables filled in, as Flux applies it.
 check_alloy_syntax() {
-  local d dir built cm tmp out bad=0
-  while IFS=$'\t' read -r _ d dir; do
+  local c d dir built cm tmp out bad=0
+  while IFS=$'\t' read -r c d dir; do
     if ! built=$(cluster_build "$dir" 2>&1); then
       echo "$d: kustomize build failed"
       sed 's/^/  /' <<<"$built"
       bad=1
       continue
     fi
+    [[ $d == "kubernetes/$c" ]] || built=$(cluster_substitute "$c" <<<"$built") || {
+      bad=1
+      continue
+    }
     for cm in $(yq -N 'select(.kind == "ConfigMap" and .metadata.labels["autark8s.org/alloy-config"] == "true")
       | (.metadata.namespace // "") + "/" + .metadata.name' <<<"$built"); do
       tmp=$(mktemp -d)
