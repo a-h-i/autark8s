@@ -1,7 +1,7 @@
 component: Changed
 kind: cli
 body: |-
-  `autark8s cluster sync`, also with `--check` and `--files-only`, now checks what it uses of every file it makes a cluster's files from, and stops before it changes anything. `cluster signal add` and `remove`, and `observability set` and `unset` check the same, the last two for every cluster on Flux. `cluster add` checks it for the new cluster, before it verifies a release or makes a secret.
+  `autark8s cluster sync`, also with `--check` and `--files-only`, now checks what it uses of every file it makes a cluster's files from, and stops before it changes anything. `cluster signal add` and `remove` check the same. `cluster add` checks it for the new cluster, before it verifies a release or makes a secret.
 
   They refuse:
 
@@ -12,13 +12,13 @@ body: |-
 
   A fault anywhere else in `autark8s.yaml` or in another cluster's or vSwitch's file gives one warning line. A cluster with `hosts: []` and `node_pools: {}` still syncs, although `autark8s check` refuses it.
 
-  `cluster sync` makes these checks before it runs any tool. With DNS stated, `cluster sync`, and `observability set` and `unset`, also run each DNS provider's driver on your machine to ask what it can do. That uses no credentials and changes nothing at the provider.
+  `cluster sync` makes these checks before it runs any tool. With DNS stated, it also runs each DNS provider's driver on your machine to ask what it can do. That uses no credentials and changes nothing at the provider.
 
   They also stop when `autark8s.yaml` or a file under `topology/` that they read changed before they write.
 
   Before, `cluster sync` passed over most of these. A misspelt `data_disks` read as no data disk, and took the cluster's storage classes out.
 
-  `observability set` and `unset` list the faults in these files first. What stops a cluster for another reason, such as an entry in its `kustomization.yaml`, may show only once these are corrected. In a project with no cluster, a fault in `dns` no longer stops `observability unset`.
+  `observability set` and `unset` check `autark8s.yaml` and what each cluster's file says of `telemetry`, and list every fault they find. `set` also checks `certificates` of the cluster that it makes the ingest. The rest waits for the sync, such as a fault in `dns` where the ingest's address needs none.
 custom:
   Title: |-
     `cluster sync` refuses a fault in any file it uses.

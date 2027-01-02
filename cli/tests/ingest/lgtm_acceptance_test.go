@@ -273,8 +273,7 @@ func namesNot(t *testing.T, out string, patterns ...string) {
 	}
 }
 
-// newWaitingProject is a project whose ingest is its cluster mon, which waits for its stack with everything filled in but the list of
-// the ingest's users, which the next sync makes. Its cluster prod has a password.
+// The next sync of mon can list the filled stack.
 func newWaitingProject(t *testing.T) ingestProject {
 	t.Helper()
 	p := newPasswordProject(t, "mon", "prod")
@@ -315,11 +314,14 @@ func TestLGTMAcceptanceStatingTheIngestBringsIt(t *testing.T) {
 		p.passesCheck(t)
 	}
 
-	out := p.must(t, set...)
+	asks(t, "observability set", p.must(t, set...))
+	p.hasNoFolder(t, "mon")
+	out := p.syncs(t, "mon")
+	p.syncs(t, "prod")
 	p.hasFolder(t, "mon", out)
 	p.hasLines(t, "mon", 0, 0)
 	p.runs(t, "mon", noAlloy)
-	asks(t, "observability set", out, theStoresKey, grafanasKey, theSwitch, theStore, theStoreRoute)
+	asks(t, "the sync", out, theStoresKey, grafanasKey, theSwitch, theStore, theStoreRoute)
 
 	p.fillsIn(t, "mon")
 	t.Run("the folder was filled in before the ingest was stated", func(t *testing.T) {
@@ -327,6 +329,7 @@ func TestLGTMAcceptanceStatingTheIngestBringsIt(t *testing.T) {
 		p.must(t, "observability", "unset", "--apply")
 		p.hasLines(t, "mon", 0, 0)
 		asks(t, "observability set", p.must(t, set...))
+		asks(t, "the sync", p.syncs(t, "mon"))
 		isUp(t, p)
 	})
 	asks(t, "the sync that lists the stack", p.syncs(t, "mon"))
@@ -448,6 +451,9 @@ func TestLGTMAcceptanceAWaitingStack(t *testing.T) {
 
 	t.Run("a key that opens the writers' passwords", func(t *testing.T) {
 		p := project.copied(t)
+		if p.there(ingestList) {
+			p.deletes(t, ingestList)
+		}
 		admin := keyless(t)
 		p.unchanged(t, func() {
 			out := p.syncs(t, "mon")
@@ -463,25 +469,17 @@ func TestLGTMAcceptanceAWaitingStack(t *testing.T) {
 		p.hasLines(t, "mon", 0, 0)
 		admin()
 		p.syncs(t, "mon")
-		p.isUp(t, "mon", []string{"prod"}, []string{"mon", "prod"})
+		p.isUp(t, "mon", []string{"hosts", "prod"}, []string{"mon", "prod"})
 	})
-	t.Run("any writer's password", func(t *testing.T) {
+	t.Run("hosts supply the first password", func(t *testing.T) {
 		p := newPasswordProject(t, "mon")
 		p.hasGateway(t, "mon")
 		p.hasIngest(t, map[string]any{"cluster": "mon"})
 		p.hasFolder(t, "mon", p.syncs(t, "mon"))
 		p.fillsIn(t, "mon")
-		p.unchanged(t, func() {
-			out := p.syncs(t, "mon")
-			asks(t, "the sync", out, theList)
-			names(t, out, `(?i)\bpassword\b`, `autark8s host configure`)
-		})
-		p.hasLines(t, "mon", 0, 0)
-		p.passesCheck(t)
-		stubPlaybook(t)
-		p.must(t, "host", "configure", "host-1", "--apply")
-		p.syncs(t, "mon")
+		asks(t, "the sync", p.syncs(t, "mon"))
 		p.isUp(t, "mon", []string{"hosts"}, []string{"mon"})
+		p.passesCheck(t)
 	})
 }
 
@@ -511,7 +509,7 @@ func TestLGTMAcceptanceWhatIsNotWaitedFor(t *testing.T) {
 			p := project.copied(t)
 			given(t, p)
 			asks(t, "the sync", p.syncs(t, "mon"))
-			p.isUp(t, "mon", []string{"prod"}, []string{"mon", "prod"})
+			p.isUp(t, "mon", []string{"hosts", "prod"}, []string{"mon", "prod"})
 		})
 	}
 	t.Run("the sign-in's values and the switch's host, which are named", func(t *testing.T) {
@@ -552,7 +550,7 @@ func TestLGTMAcceptanceWhichCommandWritesTheFolder(t *testing.T) {
 			if err != nil {
 				t.Fatalf("yes: %s", out)
 			}
-			if args[1] == "signal" {
+			if args[1] == "signal" || args[1] == "set" {
 				p.hasNoFolder(t, "mon")
 				out = p.syncs(t, "mon")
 			}
@@ -644,7 +642,7 @@ func TestLGTMAcceptanceTheFolderIsMine(t *testing.T) {
 			{"cluster", "signal", "add", "mon", "traces", "--apply"},
 		} {
 			out := p.must(t, args...)
-			if args[1] == "signal" {
+			if args[1] == "signal" || args[1] == "set" {
 				out = p.syncs(t, "mon")
 			}
 			names(t, out, `tempo-patch\.yaml`)
@@ -677,7 +675,9 @@ func TestLGTMAcceptanceTheIngestMoves(t *testing.T) {
 		p.inForce(t).keep(t, []string{"mon", "prod"}, map[string]kept{"prod": {"logs": "90d"}})
 	}
 
-	p.hasFolder(t, "prod", p.must(t, "observability", "set", "--cluster", "prod", "--apply"))
+	p.must(t, "observability", "set", "--cluster", "prod", "--apply")
+	p.hasNoFolder(t, "prod")
+	p.hasFolder(t, "prod", p.syncs(t, "prod"))
 	p.hasLines(t, "prod", 0, 0)
 	monStays()
 
@@ -685,6 +685,7 @@ func TestLGTMAcceptanceTheIngestMoves(t *testing.T) {
 	out := p.syncs(t, "prod")
 	p.hasLines(t, "prod", 0, 0)
 	names(t, out, `\blgtm\b.*`+regexp.QuoteMeta(appsOf("mon"))+`|`+regexp.QuoteMeta(appsOf("mon"))+`.*\blgtm\b`)
+	p.syncs(t, "mon")
 	monStays()
 	p.passesCheck(t)
 

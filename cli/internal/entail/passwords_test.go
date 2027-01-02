@@ -57,6 +57,7 @@ func addCluster(t *testing.T, root, name, telemetry string) {
 	}
 	write(t, root, "topology/clusters/"+name+".yaml", topologytest.Cluster(t, fmt.Sprintf("name: %s\nid: %d\n%s", name, 20+len(others), telemetry)))
 	write(t, root, "kubernetes/"+name+"/"+name+".autark8s.yaml", "")
+	write(t, root, "kubernetes/"+name+"/controllers/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 }
 
 func addLGTM(t *testing.T, root string) {
@@ -69,6 +70,9 @@ func addLGTM(t *testing.T, root string) {
 func ingestProject(t *testing.T) (string, tool.Env) {
 	t.Helper()
 	root, env := sopsProject(t, kubeRule, hostsRule)
+	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
+		t.Fatal(err)
+	}
 	state(t, root, opsIngest)
 	for _, name := range []string{"ops", "app", "db"} {
 		addCluster(t, root, name, sendMetrics)
@@ -127,13 +131,36 @@ func hostsPasswordOf(t *testing.T, env tool.Env) string {
 	return string(value)
 }
 
-func forWriters(t *testing.T, env tool.Env) Plan {
+// syncFails is the error of planning a sync of the cluster.
+func syncFails(t *testing.T, env tool.Env, cluster string) error {
 	t.Helper()
-	p, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
+	c, err := model.Open(env.Root()).Cluster(cluster)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p
+	used, err := c.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ForSync(t.Context(), env, used, nil)
+	return err
+}
+
+// synced syncs the clusters one after the other, and returns the passwords that their plans made.
+func synced(t *testing.T, env tool.Env, clusters ...string) (made []string) {
+	t.Helper()
+	for _, cluster := range clusters {
+		p := forSync(t, env, cluster)
+		made = append(made, p.Passwords.Made...)
+		apply(t, env, p)
+	}
+	return made
+}
+
+// secretChanges are the encrypted files that the plan makes or changes.
+func secretChanges(p Plan) []string {
+	p.Changes = slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool { return !c.secret })
+	return changes(p)
 }
 
 func apply(t *testing.T, env tool.Env, p Plan) {
@@ -232,23 +259,17 @@ func TestEveryWriterGetsItsOwnPasswordAndALineInTheIngestsList(t *testing.T) {
 	addCluster(t, root, "own", sendMetrics)
 	write(t, root, "kubernetes/own/controllers/kustomization.yaml", listsAlloy)
 
-	p := forWriters(t, env)
-	if want := []string{"app", "db", "hosts"}; !slices.Equal(p.Passwords.Made, want) || p.Passwords.List != ingestList {
-		t.Fatalf("made %v, list %q", p.Passwords.Made, p.Passwords.List)
+	everyone := []string{"app", "quiet", "own", "ops", "db"}
+	if made, want := synced(t, env, everyone...), []string{"app", "hosts", "db"}; !slices.Equal(made, want) {
+		t.Fatalf("made %v, want %v", made, want)
 	}
-	want := []string{"create app/controllers/" + CredentialFile, "create db/controllers/" + CredentialFile,
-		"create " + project.HostsSecrets, "create " + strings.TrimPrefix(ingestList, "kubernetes/")}
-	if got := changes(p); !slices.Equal(got, want) {
-		t.Fatalf("changes %v", got)
-	}
-	apply(t, env, p)
 
 	app, db := decrypted(t, env, credentialOf("app")), decrypted(t, env, credentialOf("db"))
 	hosts := hostsPasswordOf(t, env)
 	if app["username"] != "app" || db["username"] != "db" || len(app["password"]) < 64 || app["password"] == db["password"] || app["password"] == hosts || db["password"] == hosts {
 		t.Fatal("the credentials don't each have their cluster's name and a password of their own")
 	}
-	if got, want := decrypted(t, env, ingestList)[".htpasswd"], line("app", app["password"])+line("db", db["password"])+line("hosts", hosts); got != want {
+	if got, want := decrypted(t, env, ingestList)[".htpasswd"], line("app", app["password"])+line("hosts", hosts)+line("db", db["password"]); got != want {
 		t.Fatalf("list %q, want %q", got, want)
 	}
 	for _, rel := range []string{credentialOf("app"), credentialOf("db"), project.HostsSecrets, ingestList} {
@@ -259,16 +280,20 @@ func TestEveryWriterGetsItsOwnPasswordAndALineInTheIngestsList(t *testing.T) {
 			}
 		}
 	}
-	if again := forWriters(t, env); len(again.Changes) != 0 || len(again.Passwords.Made) != 0 {
-		t.Fatalf("a second run plans %v", changes(again))
+	for _, cluster := range everyone {
+		if again := forSync(t, env, cluster); len(again.Changes) != 0 || len(again.Passwords.Made) != 0 {
+			t.Errorf("a second sync of %s plans %v", cluster, changes(again))
+		}
 	}
 }
 
 func TestAnIngestOutsideTheProjectHasNoWritersToPlan(t *testing.T) {
-	_, env := ingestProject(t)
-	p, err := ForWriters(context.Background(), env, project.Ingest{URL: "https://x.example.com"}, nil)
-	if err != nil || len(p.Changes) != 0 || p.Passwords.Ingest != "" {
-		t.Fatalf("changes %v, %+v, %v", changes(p), p.Passwords, err)
+	root, env := ingestProject(t)
+	state(t, root, "{ url: https://x.example.com }")
+	for _, cluster := range []string{"ops", "app"} {
+		if p := forSync(t, env, cluster); len(secretChanges(p)) != 0 || p.Passwords.Ingest != "" {
+			t.Errorf("%s: changes %v, %+v", cluster, changes(p), p.Passwords)
+		}
 	}
 }
 
@@ -277,7 +302,7 @@ func TestAnIngestWithoutLGTMGetsNoList(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, "kubernetes/ops/apps")); err != nil {
 		t.Fatal(err)
 	}
-	p := forWriters(t, env)
+	p := forSync(t, env, "ops")
 	if !p.Passwords.NoReceiver || p.Passwords.List != "" || slices.ContainsFunc(p.Changes, func(c Change) bool { return c.Path == ingestList }) {
 		t.Fatalf("%+v, %v", p.Passwords, changes(p))
 	}
@@ -290,8 +315,8 @@ func TestAListKeepsAPersonsLinesAndGainsOnlyTheMissingWriters(t *testing.T) {
 	seal(t, env, project.HostsSecrets, "alloy_ingest_password: three\n")
 	seal(t, env, ingestList, listText("me:x\n"+line("app", "one")))
 
-	p := forWriters(t, env)
-	if got := changes(p); !slices.Equal(got, []string{"change " + strings.TrimPrefix(ingestList, "kubernetes/")}) {
+	p := forSync(t, env, "ops")
+	if got := secretChanges(p); !slices.Equal(got, []string{"change " + strings.TrimPrefix(ingestList, "kubernetes/")}) {
 		t.Fatalf("changes %v", got)
 	}
 	seal(t, env, ingestList, listText("me:x\n"+line("app", "one")+"late:y\n"))
@@ -300,7 +325,7 @@ func TestAListKeepsAPersonsLinesAndGainsOnlyTheMissingWriters(t *testing.T) {
 	if got := decrypted(t, env, ingestList)[".htpasswd"]; got != want {
 		t.Fatalf("list %q, want %q", got, want)
 	}
-	if again := forWriters(t, env); len(again.Changes) != 0 {
+	if again := forSync(t, env, "ops"); len(again.Changes) != 0 {
 		t.Fatalf("a list that is right is planned again: %v", changes(again))
 	}
 }
@@ -310,7 +335,7 @@ func TestAnEmptyPasswordIsFilledInTheBlockThatHasIt(t *testing.T) {
 	seal(t, env, credentialOf("app"), "kind: Secret\ndata:\n  username: \""+base64.StdEncoding.EncodeToString([]byte("app"))+"\"\n  password: \"\"\n")
 	seal(t, env, credentialOf("db"), credentialText("", ""))
 	seal(t, env, project.HostsSecrets, "other: kept\nalloy_ingest_password: \"\"\n")
-	apply(t, env, forWriters(t, env))
+	synced(t, env, "app", "db", "ops")
 
 	s, app, err := openSecret(context.Background(), env, credentialOf("app"))
 	if err != nil {
@@ -339,30 +364,30 @@ func TestAnEmptyPasswordIsFilledInTheBlockThatHasIt(t *testing.T) {
 
 func TestAFileThatMayNotBeFilledRefusesThePlan(t *testing.T) {
 	for name, c := range map[string]struct {
+		cluster string
 		arrange func(t *testing.T, env tool.Env)
 		says    []string
 	}{
-		"another user": {func(t *testing.T, env tool.Env) { seal(t, env, credentialOf("app"), credentialText("someone", "")) },
+		"another user": {"app", func(t *testing.T, env tool.Env) { seal(t, env, credentialOf("app"), credentialText("someone", "")) },
 			[]string{credentialOf("app") + " has the user someone, not app, and no password"}},
-		"a credential no key opens": {func(t *testing.T, env tool.Env) {
+		"a credential no key opens": {"app", func(t *testing.T, env tool.Env) {
 			sealForOthers(t, env, credentialOf("app"), credentialText("app", ""))
 		},
 			[]string{credentialOf("app") + " holds no password", "admin's key"}},
-		"the hosts' file no key opens": {func(t *testing.T, env tool.Env) {
+		"the hosts' file no key opens": {"ops", func(t *testing.T, env tool.Env) {
 			sealForOthers(t, env, project.HostsSecrets, "other: x\nalloy_ingest_password: \"\"\n")
 		}, []string{project.HostsSecrets + " holds no password", "admin's key"}},
-		"a file that is not sops'": {func(t *testing.T, env tool.Env) {
+		"a file that is not sops'": {"app", func(t *testing.T, env tool.Env) {
 			writeFile(t, filepath.Join(env.Root(), credentialOf("app")), credentialText("app", ""))
 		}, []string{credentialOf("app") + " can't be read", "restore it from git"}},
-		"a value that is not base64": {func(t *testing.T, env tool.Env) {
+		"a value that is not base64": {"app", func(t *testing.T, env tool.Env) {
 			seal(t, env, credentialOf("app"), "data:\n  password: \"!!!\"\n")
 		}, []string{credentialOf("app") + ": data.password is not base64"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, env := ingestProject(t)
 			c.arrange(t, env)
-			_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
-			refuses(t, err, c.says...)
+			refuses(t, syncFails(t, env, c.cluster), c.says...)
 		})
 	}
 }
@@ -372,7 +397,7 @@ func TestWhatNoKeyOpensIsNamedAndLeftAsItIs(t *testing.T) {
 		root, env := ingestProject(t)
 		sealForOthers(t, env, ingestList, listText("me:x\n"))
 		before := readFile(t, root, ingestList)
-		p := forWriters(t, env)
+		p := forSync(t, env, "ops")
 		if !slices.Equal(p.Passwords.Unopened, []string{ingestList}) {
 			t.Fatalf("unopened %v", p.Passwords.Unopened)
 		}
@@ -384,13 +409,13 @@ func TestWhatNoKeyOpensIsNamedAndLeftAsItIs(t *testing.T) {
 	t.Run("a credential, before there is a list", func(t *testing.T) {
 		root, env := ingestProject(t)
 		sealForOthers(t, env, credentialOf("app"), credentialText("app", "one"))
-		p := forWriters(t, env)
+		p := forSync(t, env, "ops")
 		if !p.Passwords.NoList || !slices.Equal(p.Passwords.Unopened, []string{credentialOf("app")}) {
 			t.Fatalf("%+v", p.Passwords)
 		}
 		apply(t, env, p)
-		if exists(filepath.Join(root, ingestList)) || !exists(filepath.Join(root, credentialOf("db"))) {
-			t.Error("want db's password made and no list, which would lack app")
+		if exists(filepath.Join(root, ingestList)) || !exists(filepath.Join(root, project.HostsSecrets)) {
+			t.Error("want the hosts' password made and no list, which would lack app")
 		}
 	})
 	t.Run("a credential that may share the user of a line to replace", func(t *testing.T) {
@@ -398,7 +423,7 @@ func TestWhatNoKeyOpensIsNamedAndLeftAsItIs(t *testing.T) {
 		seal(t, env, credentialOf("app"), credentialText("app", "one"))
 		sealForOthers(t, env, credentialOf("db"), credentialText("app", "two"))
 		seal(t, env, ingestList, listText(line("app", "two")))
-		p := forWriters(t, env)
+		p := forSync(t, env, "ops")
 		if !p.Passwords.NoList || !slices.Equal(p.Passwords.Unopened, []string{credentialOf("db")}) {
 			t.Fatalf("%+v", p.Passwords)
 		}
@@ -413,7 +438,7 @@ func TestACredentialMadeByHandWithAnotherUserIsNamedAndNotTouched(t *testing.T) 
 	write(t, root, "kubernetes/ops/apps/lgtm/alertmanager/team.yaml", "")
 	seal(t, env, credentialOf("app"), credentialText("team", "one"))
 	seal(t, env, credentialOf("db"), credentialText("other", "two"))
-	p := forWriters(t, env)
+	p := forSync(t, env, "ops")
 	want := []ByHand{{"app", "team", true}, {"db", "other", false}}
 	if !slices.Equal(p.Passwords.ByHand, want) {
 		t.Fatalf("by hand %+v", p.Passwords.ByHand)
@@ -429,20 +454,19 @@ func TestTwoWritersSendingAsOneUserAreRefused(t *testing.T) {
 	seal(t, env, credentialOf("app"), credentialText("app", "one"))
 	seal(t, env, credentialOf("db"), credentialText("app", "two"))
 	seal(t, env, ingestList, listText(line("app", "two")))
-	_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
-	refuses(t, err, "two writers send as the user app", credentialOf("db")+" and "+credentialOf("app"))
+	refuses(t, syncFails(t, env, "ops"), "two writers send as the user app", credentialOf("db")+" and "+credentialOf("app"))
 }
 
 func TestAPasswordMadeAnewDoesNotTakeTheLineAnotherClusterSendsWith(t *testing.T) {
 	for name, c := range map[string]struct {
-		user, telemetry string
-		listsAlloy      bool
-		says            []string
+		sync, user, telemetry string
+		listsAlloy            bool
+		says                  []string
 	}{
-		"a cluster with signals":          {"app", sendMetrics, false, []string{"two writers send as the user app", credentialOf("old") + " and " + credentialOf("app")}},
-		"a cluster with its own Alloy":    {"app", "", true, []string{"two writers send as the user app"}},
-		"a cluster under the hosts' name": {"hosts", sendMetrics, false, []string{"two writers send as the user hosts", credentialOf("old") + " and " + project.HostsSecrets}},
-		"a cluster that no longer sends":  {"app", "", false, nil},
+		"a cluster with signals":          {"app", "app", sendMetrics, false, []string{"two writers send as the user app", credentialOf("old") + " and " + credentialOf("app")}},
+		"a cluster with its own Alloy":    {"app", "app", "", true, []string{"two writers send as the user app"}},
+		"a cluster under the hosts' name": {"ops", "hosts", sendMetrics, false, []string{"two writers send as the user hosts", credentialOf("old") + " and " + project.HostsSecrets}},
+		"a cluster that no longer sends":  {"app", "app", "", false, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, env := ingestProject(t)
@@ -452,7 +476,7 @@ func TestAPasswordMadeAnewDoesNotTakeTheLineAnotherClusterSendsWith(t *testing.T
 			}
 			seal(t, env, credentialOf("old"), credentialText(c.user, "theirs"))
 			seal(t, env, ingestList, listText(line(c.user, "theirs")))
-			_, err := ForWriters(context.Background(), env, project.Ingest{Cluster: "ops"}, nil)
+			err := syncFails(t, env, c.sync)
 			if c.says != nil {
 				refuses(t, err, c.says...)
 			} else if err != nil {
@@ -508,11 +532,11 @@ func TestTheHostsPasswordIsNotMadeForAnIngestOutsideTheProjectOrForNone(t *testi
 
 func TestAPasswordThatAppearedSinceThePlanIsKeptAndNothingIsWritten(t *testing.T) {
 	root, env := ingestProject(t)
-	p := forWriters(t, env)
+	p := forSync(t, env, "db")
 	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
 	err := p.Write(context.Background(), env)
 	refuses(t, err, credentialOf("db")+" got a password while this ran")
-	if decrypted(t, env, credentialOf("db"))["password"] != "theirs" || exists(filepath.Join(root, ingestList)) || exists(filepath.Join(root, credentialOf("app"))) {
+	if decrypted(t, env, credentialOf("db"))["password"] != "theirs" || exists(filepath.Join(root, ingestList)) {
 		t.Fatal("the run wrote something")
 	}
 }
@@ -520,7 +544,7 @@ func TestAPasswordThatAppearedSinceThePlanIsKeptAndNothingIsWritten(t *testing.T
 func TestOverwriteFillsAPasswordThatWasEditedSinceThePlan(t *testing.T) {
 	_, env := ingestProject(t)
 	seal(t, env, credentialOf("db"), credentialText("", ""))
-	p := forWriters(t, env)
+	p := forSync(t, env, "db")
 	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
 	if _, err := p.Overwrite(t.Context(), env); err != nil {
 		t.Fatal(err)
@@ -536,7 +560,7 @@ func TestOverwriteFillsAPasswordThatWasEditedSinceThePlan(t *testing.T) {
 
 func TestOverwriteRefusesASecretToCreateThatIsThere(t *testing.T) {
 	root, env := ingestProject(t)
-	p := forWriters(t, env)
+	p := forSync(t, env, "db")
 	seal(t, env, credentialOf("db"), credentialText("db", "theirs"))
 	if _, err := p.Overwrite(t.Context(), env); !errors.Is(err, project.ErrExists) || !strings.Contains(err.Error(), credentialOf("db")) {
 		t.Errorf("got %v", err)
@@ -548,17 +572,17 @@ func TestOverwriteRefusesASecretToCreateThatIsThere(t *testing.T) {
 
 func TestOverwriteRefusesTwoSecretsThatAreOneFile(t *testing.T) {
 	root, env := ingestProject(t)
-	seal(t, env, credentialOf("app"), credentialText("", ""))
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, credentialOf("db"))), 0o755); err != nil {
+	seal(t, env, credentialOf("db"), credentialText("", ""))
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, ingestList)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(root, credentialOf("app")), filepath.Join(root, credentialOf("db"))); err != nil {
+	if err := os.Symlink(filepath.Join(root, credentialOf("db")), filepath.Join(root, ingestList)); err != nil {
 		t.Fatal(err)
 	}
-	p := forWriters(t, env)
+	p := forSync(t, env, "db")
 	before := tree(t, root)
 	_, err := p.Overwrite(t.Context(), env)
-	refuses(t, err, credentialOf("app"), credentialOf("db"), "are the same file")
+	refuses(t, err, credentialOf("db"), ingestList, "are the same file")
 	if !maps.Equal(before, tree(t, root)) {
 		t.Error("a refused plan wrote a file")
 	}
@@ -566,7 +590,7 @@ func TestOverwriteRefusesTwoSecretsThatAreOneFile(t *testing.T) {
 
 func TestPasswordsAreNotMadeWhileAnotherCommandMakesThem(t *testing.T) {
 	root, env := ingestProject(t)
-	p := forWriters(t, env)
+	p := forSync(t, env, "db")
 	unlock, err := lock(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)

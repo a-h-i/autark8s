@@ -65,6 +65,8 @@ func TestPasswordsAcceptanceAMoveNamesThePasswords(t *testing.T) {
 			p := project.copied(t)
 			set := func(to []string) []string { return append([]string{"observability", "set"}, to...) }
 			p.must(t, append(set(c.from), "--apply")...)
+			p.syncs(t, "mon")
+			p.syncs(t, "ci")
 			if c.unset {
 				p.must(t, "observability", "unset", "--apply")
 			}
@@ -73,14 +75,18 @@ func TestPasswordsAcceptanceAMoveNamesThePasswords(t *testing.T) {
 				if err != nil {
 					t.Fatal(out)
 				}
-				before, _, asked := strings.Cut(out, question)
+				before, _, asked := strings.Cut(out, "[y/N]")
 				if got := credentialsNamed(before, files); !asked || !slices.Equal(got, c.named) {
 					t.Errorf("names %v before it asks (%v), want %v:\n%s", got, asked, c.named, out)
 				}
 			})
-			p.keepsSecrets(t, func() { p.agree(t, question, set(c.to)...) })
+			p.keepsSecrets(t, func() { p.agree(t, "[y/N]", set(c.to)...) })
 			if got := credentialsNamed(p.must(t, append(set(c.to), "--apply")...), files); len(got) != 0 {
 				t.Errorf("a set that changes nothing names %v", got)
+			}
+			_, before := p.agree(t, "[y/N]", "cluster", "sync", "mon")
+			if got := credentialsNamed(before, files); !slices.Equal(got, c.named) {
+				t.Errorf("sync names %v before asking, want %v:\n%s", got, c.named, before)
 			}
 		})
 	}

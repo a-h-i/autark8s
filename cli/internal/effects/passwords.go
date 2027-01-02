@@ -44,6 +44,14 @@ func Passwords(p entail.Passwords) []string {
 	return lines
 }
 
+// HostsPassword says that the plan makes the password of the hosts and brings it into the ingest's list, or is empty.
+func HostsPassword(p entail.Passwords) string {
+	if !slices.Contains(p.Made, project.HostsUser) || p.NoReceiver || p.NoList || slices.Contains(p.Unopened, p.List) {
+		return ""
+	}
+	return fmt.Sprintf("the hosts get a password, in %s, and the ingest's list, %s, takes it in: they send once this is pushed and `autark8s host configure` has run", project.HostsSecrets, p.List)
+}
+
 // NotCompared says that the ingest's list and the writers' passwords were not compared, for want of a key.
 func NotCompared(p entail.Passwords) string {
 	return fmt.Sprintf("not compared with the ingest's list, as no key here opens it: %s", strings.Join(p.Unopened, ", "))

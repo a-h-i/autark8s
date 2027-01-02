@@ -93,7 +93,7 @@ func syncCommand() *cobra.Command {
 			"and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. " +
 			"While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. " +
 			"A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/" + entail.CredentialFile + "`, from sync when it has no password: the user is the cluster's name and the password is random. " +
-			"Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. " +
+			"Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts, whose password it makes when they have none. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. " +
 			"For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
 			"The cluster that `observability.ingest` names gets LGTM from sync. Sync writes the starter files of its folders, `apps/lgtm/` and `configs/platform-monitoring/lgtm/`, where there is none, and never over a file of yours. It lists them once the cluster has `infra:envoy-gateway`, every file the folder's kustomization names is there with its values, and no other cluster of the project lists an LGTM. Until then it lists nothing and says what is missing. Nothing takes an LGTM out. " +
 			"It also writes how long every LGTM of the project keeps its telemetry, from `observability.retention` in `autark8s.yaml` and `telemetry.retention` in each cluster's topology file, and names each period that becomes shorter: older data is deleted for good once Flux applies it. " +
@@ -205,7 +205,7 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	printLines(cmd, effects.StoppedDNS(cluster, files))
 	nameUnwritten(cmd, cluster, files)
 	if files.SelfSignsIngest {
-		fmt.Fprintln(cmd.OutOrStdout(), effects.SelfSignedIngest(cluster))
+		fmt.Fprintln(cmd.OutOrStdout(), effects.SelfSignedIngest(cluster, false))
 	}
 	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
@@ -256,6 +256,9 @@ func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
 	}
 	if line := effects.Resent(files.Resent); line != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+	if line := effects.HostsPassword(files.Passwords); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}
 	for _, line := range effects.Passwords(files.Passwords) {
 		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)

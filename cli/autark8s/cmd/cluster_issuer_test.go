@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 // issuerProject is listProject with two declared issuers and clusters that differ in what their ACME issuers have.
@@ -110,6 +111,7 @@ func TestAClusterMovesToAnotherIssuerWithOneSync(t *testing.T) {
 	p := newSyncProject(t, noDisk)
 	const file, vars = "topology/clusters/ci.yaml", "kubernetes/ci/cluster-vars.yaml"
 	p.write(t, "autark8s.yaml", strings.Replace(p.read(t, "autark8s.yaml"), "ingest: {", "ingest: { cluster: ci,", 1))
+	p.write(t, project.HostsSecrets, "alloy_ingest_password: ENC[stub]\n")
 	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 	p.write(t, file, p.read(t, file)+"certificates: { issuers: [letsencrypt-dns01] }\n")
 	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {

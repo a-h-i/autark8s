@@ -28,6 +28,7 @@ func TestASignalAddedBeforeTheClusterCanSendIsKept(t *testing.T) {
 			[]string{"ci runs no Alloy", "autark8s observability set"}, nil,
 			func(t *testing.T, p ingestProject) {
 				p.must(t, "observability", "set", "--cluster", "mon", "--apply")
+				p.syncs(t, "ci")
 			},
 		},
 		"no credential": {
@@ -351,4 +352,20 @@ func TestASignalChangeWritesTheTopologyFileAloneAndRunsNoTool(t *testing.T) {
 	if _, err := os.Stat(ran); err != nil {
 		t.Errorf("a sync runs none of the tools either: %v", err)
 	}
+}
+
+// writtenFiles is what the project's files hold, by their path in it, without git's own and the edited autark8s.yaml.
+func (p ingestProject) writtenFiles(t *testing.T) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	for path, content := range projectTree(t, p.root) {
+		rel, err := filepath.Rel(p.root, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rel != "autark8s.yaml" && rel != ".git" && !strings.HasPrefix(rel, ".git/") {
+			files[rel] = content
+		}
+	}
+	return files
 }

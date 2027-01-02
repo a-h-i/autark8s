@@ -52,9 +52,14 @@ func Unstated(cluster string, files entail.Plan, unstated []string) []string {
 	return lines
 }
 
-// SelfSignedIngest says what a self-signed certificate does to the telemetry that the cluster receives.
-func SelfSignedIngest(cluster string) string {
-	return fmt.Sprintf("selfsigned becomes the default issuer of %s, which receives the telemetry: hosts and clusters that don't trust its certificate deliver nothing, unless you patch that certificate to another issuer", cluster)
+// SelfSignedIngest says what a self-signed certificate does to the telemetry that the cluster receives. already says that selfsigned was
+// the default issuer before.
+func SelfSignedIngest(cluster string, already bool) string {
+	verb := "becomes"
+	if already {
+		verb = "is"
+	}
+	return fmt.Sprintf("selfsigned %s the default issuer of %s, which receives the telemetry: hosts and clusters that don't trust its certificate deliver nothing, unless you patch that certificate to another issuer", verb, cluster)
 }
 
 // AlloyRemoved says what goes with the Alloy that the cluster loses, or "".

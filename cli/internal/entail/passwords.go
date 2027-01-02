@@ -156,46 +156,6 @@ func (p *Plan) makePassword(w writer) {
 	p.Changes = append(p.Changes, Change{Path: w.file, Action: action, secret: true})
 }
 
-// ForWriters plans the missing passwords of every writer to the ingest, the hosts included, and the ingest's list. It is empty
-// for an ingest outside the project. The clusters are all those of the project.
-func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest, clusters []topology.Cluster) (Plan, error) {
-	p := newPlan(env.Root())
-	p.ingest, p.clusters = ingest, clusters
-	writers, err := p.writers()
-	if err != nil {
-		return p, err
-	}
-	for _, w := range writers {
-		lacks, err := lacksPassword(p.root, w)
-		if err != nil {
-			return p, err
-		}
-		if lacks {
-			p.makePassword(w)
-		}
-	}
-	err = p.bringInFor(ctx, env, writers)
-	return p, err
-}
-
-// bringInFor is bringIn, which makes the list of an ingest without LGTM when its stack waits for nothing else.
-func (p *Plan) bringInFor(ctx context.Context, env tool.Env, writers []writer) error {
-	runs, err := receives(p.root, p.ingest, false)
-	if err != nil {
-		return err
-	}
-	if runs || p.ingest.Cluster == "" || !onFlux(p.root, p.ingest.Cluster) {
-		return p.bringIn(ctx, env, writers)
-	}
-	stack := newPlan(p.root)
-	stack.ingest = p.ingest
-	if err := stack.examineStack(); err != nil {
-		return err
-	}
-	p.tried, err = p.tryList(ctx, env, writers, stack.Stack.waitsForNothing())
-	return err
-}
-
 // ForHosts plans the missing password of hosts that send to address, and their line in the ingest's list. It is empty when they have
 // one, or the address is. For an ingest outside the project, byHand says how to make the password.
 func ForHosts(ctx context.Context, env tool.Env, ingest project.Ingest, address string) (p Plan, byHand string, err error) {

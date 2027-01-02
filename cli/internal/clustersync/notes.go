@@ -34,7 +34,7 @@ func ingestIssuer(cluster string, files entail.Plan) []syncplan.Message {
 	if !files.SelfSignsIngest {
 		return nil
 	}
-	return warnings("", []string{effects.SelfSignedIngest(cluster)})
+	return warnings("", []string{effects.SelfSignedIngest(cluster, false)})
 }
 
 func stackNotes(files entail.Plan) []syncplan.Message {
@@ -53,6 +53,9 @@ func alloyNotes(cluster string, files entail.Plan) []syncplan.Message {
 	said = append(said, warnings("alloy: ", effects.Alloy(cluster, files.Alloy))...)
 	if line := effects.Resent(files.Resent); line != "" {
 		said = append(said, warnings("", []string{line})...)
+	}
+	if line := effects.HostsPassword(files.Passwords); line != "" {
+		said = append(said, information("alloy: ", []string{line})...)
 	}
 	return append(said, warnings("alloy: ", effects.Passwords(files.Passwords))...)
 }

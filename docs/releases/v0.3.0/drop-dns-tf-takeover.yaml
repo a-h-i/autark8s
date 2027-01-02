@@ -1,7 +1,7 @@
 component: Breaking
 kind: cli
 body: |-
-  `autark8s cluster sync` no longer takes a cluster off `tofu/clusters/<cluster>/dns.tf` or prints notes about `v0.1` `external-dns` ownership TXT records. When `autark8s.yaml` sets `dns.infra.provider` and `tofu/clusters/<cluster>/dns.tf` exists, `cluster sync` (dry run, `--apply`, `--files-only`, `--check`), `autark8s check`, and `observability set` and `unset` refuse before decrypting credentials, calling DNS drivers, writing files, or running OpenTofu. Projects without `dns.infra.provider` keep their `dns.tf` and its OpenTofu state untouched, including when `dns.app_zones` use a provider.
+  `autark8s cluster sync` no longer takes a cluster off `tofu/clusters/<cluster>/dns.tf` or prints notes about `v0.1` `external-dns` ownership TXT records. When `autark8s.yaml` sets `dns.infra.provider` and `tofu/clusters/<cluster>/dns.tf` exists, `cluster sync` (dry run, `--apply`, `--files-only`, `--check`) and `autark8s check` refuse before decrypting credentials, calling DNS drivers, writing files, or running OpenTofu. Projects without `dns.infra.provider` keep their `dns.tf` and its OpenTofu state untouched, including when `dns.app_zones` use a provider.
 custom:
   Title: |-
     `autark8s cluster sync` no longer takes clusters off `dns.tf`.

@@ -57,7 +57,7 @@ func missing(cluster string, m entail.Missing) string {
 	case entail.StartersHost:
 		return fmt.Sprintf("%s lets the stores reach the starter's example, %s: put in your object store's endpoint", m.File, m.Host)
 	case entail.NoPassword:
-		return fmt.Sprintf("%s, the users the ingest accepts, has nobody to list: no writer has a password yet. `autark8s host configure` makes the hosts', and `autark8s cluster sync` that of another cluster that sends", m.File)
+		return fmt.Sprintf("%s, the users the ingest accepts, has nobody to list: no writer has a password yet. `autark8s cluster sync %s` makes the hosts', and the sync of each other cluster that sends makes its own", m.File, cluster)
 	}
 	return fmt.Sprintf("%s, the users the ingest accepts, takes a key that opens the writers' passwords: an admin makes it with `autark8s cluster sync %s`", m.File, cluster)
 }

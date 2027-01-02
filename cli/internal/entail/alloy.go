@@ -298,6 +298,27 @@ func CheckAdditions(root string, c topology.Cluster, ingest project.Ingest, allo
 	return refuseTracesFilter(root, controllers, c.Name)
 }
 
+// CheckIngest refuses an ingest, or none, that would take from one of the clusters what its own files need. It reads the project alone.
+func CheckIngest(root string, clusters []topology.Cluster, ingest project.Ingest) error {
+	if !ingest.Stated() {
+		return refuseNoIngest(root)
+	}
+	if err := CheckTenants(root, ingest); err != nil {
+		return err
+	}
+	var refused []error
+	for _, c := range clusters {
+		alloy, err := AlloyOf(root, c, ingest)
+		if err == nil {
+			err = CheckAdditions(root, c, ingest, alloy)
+		}
+		if err != nil {
+			refused = append(refused, err)
+		}
+	}
+	return errors.Join(refused...)
+}
+
 // refuseAdditions refuses a cluster that adds to its derived Alloy in a kustomization of its own, where it would run none.
 func refuseAdditions(root, controllers, cluster string, alloy Alloy) error {
 	if derived, err := runsDerived(root, controllers); err != nil || !derived {

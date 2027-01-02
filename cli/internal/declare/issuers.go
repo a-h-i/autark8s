@@ -78,5 +78,5 @@ func selfSignedIngest(change model.IssuerChange, used *model.Resolved) []syncpla
 	if !entail.SelfSignsIngest(used.Cluster.Name, used.Settings.Ingest, change.DefaultWas, change.DefaultIs) {
 		return nil
 	}
-	return []syncplan.Message{{Text: effects.SelfSignedIngest(used.Cluster.Name), Warning: true}}
+	return []syncplan.Message{{Text: effects.SelfSignedIngest(used.Cluster.Name, false), Warning: true}}
 }

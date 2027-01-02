@@ -99,8 +99,6 @@ type Plan struct {
 	tsig      []tsig
 	periods   Periods
 	passwords passwords
-	// tried is what ForWriters found of the ingest's list.
-	tried listState
 	// passphrases are those of hosts that the plan makes.
 	passphrases []project.Passphrase
 	// clusters are all clusters of the project, as they will be; without them, each one's file is read when it is asked for.
@@ -177,10 +175,20 @@ func For(used *model.Resolved, dns []DNSProvider) (Plan, error) {
 	return p, err
 }
 
-// ForSync is For with what brings the cluster's user into the list of the project's own ingest, or every user when the cluster is the
-// ingest. It refuses a password that has to go into a file no key here opens.
+// ForSync is For with what brings the cluster's user into the list of the project's own ingest. When the cluster is the ingest, it brings
+// in every user, and makes the password of the hosts when they have none. It refuses a password that has to go into a file no key here
+// opens.
 func ForSync(ctx context.Context, env tool.Env, used *model.Resolved, dns []DNSProvider) (Plan, error) {
 	p := planOf(used)
+	if p.cluster == p.ingest.Cluster {
+		lacks, err := lacksPassword(p.root, hostsWriter)
+		if err != nil {
+			return p, err
+		}
+		if lacks {
+			p.makePassword(hostsWriter)
+		}
+	}
 	tried := false
 	err := p.planCluster(used, dns, func(p *Plan, ready bool) (listState, error) {
 		tried = true
@@ -200,13 +208,6 @@ func ForSync(ctx context.Context, env tool.Env, used *model.Resolved, dns []DNSP
 		}
 	}
 	err = p.bringIn(ctx, env, bring)
-	return p, err
-}
-
-// ForSet is For beside the plan of ForWriters, which has the ingest's list.
-func ForSet(used *model.Resolved, dns []DNSProvider, writers Plan) (Plan, error) {
-	p := planOf(used)
-	err := p.planCluster(used, dns, func(*Plan, bool) (listState, error) { return writers.tried, nil })
 	return p, err
 }
 
@@ -372,13 +373,6 @@ func (p *Plan) addEntries(rel string, entries ...kustomization.Entry) error {
 
 func (p *Plan) removeEntry(rel string, e kustomization.Entry) error {
 	return p.edit(rel, func(path string, raw []byte) ([]byte, error) { return kustomization.RemoveText(path, raw, e) })
-}
-
-// ForSettings compares the shared settings that hold the ingest's address, for a project with no cluster. It reads through files.
-func ForSettings(root string, files *model.Files, ingest project.Ingest, address string) (Plan, error) {
-	p := newPlan(root)
-	p.files, p.ingest = files, ingest
-	return p, p.compareIngest(address)
 }
 
 // stated is the cluster as its topology file has it, or is to have it, and whether there is such a file.
