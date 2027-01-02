@@ -916,12 +916,38 @@ class Planner:
             self.guard(self.actions)
         self._copies()
         if self.errors:
-            return {"errors": self.errors, "actions": [], "notes": self.notes}
+            return {
+                "errors": self.errors,
+                "actions": [],
+                "notes": self.notes,
+                "report": self._report([]),
+            }
+        ordered = self._ordered()
         return {
             "errors": [],
-            "actions": self._ordered(),
+            "actions": ordered,
             "notes": self.notes,
             "root_vg_uuid": self.root_vg_uuid,
+            "report": self._report(ordered),
+        }
+
+    def _report(self, actions):
+        """Returns the storage role's report part: changes, incomplete, warnings and errors."""
+        if self.errors:
+            return {"changes": [], "incomplete": [], "warnings": list(self.notes), "errors": list(self.errors)}
+        incomplete = []
+        if self.o.check_mode:
+            skipped = {st["vg"] for st in getattr(self, "stacks", []) if st.get("skip")}
+            for note in self.notes:
+                if note.split(":", 1)[0] in skipped:
+                    incomplete.append(note)
+            if actions or skipped or getattr(self, "stacks", []) or getattr(self, "root_luks", None) or self.mirrored:
+                incomplete.append("how the host unlocks and boots from its drives was not previewed")
+        return {
+            "changes": storage_changes(actions),
+            "incomplete": incomplete,
+            "warnings": list(self.notes),
+            "errors": [],
         }
 
     def _copies(self):
@@ -3068,8 +3094,121 @@ def storage_resolve(reading, ref):
     return out
 
 
+def _report_field(name, was=None, is_=None):
+    """Returns one field entry for a report change."""
+    field = {"name": name}
+    if was is not None:
+        field["was"] = str(was)
+    if is_ is not None:
+        field["is"] = str(is_)
+    return field
+
+
+def _report_change(action, kind, name, fields=None, loses=""):
+    """Returns one normalized change entry for the host report."""
+    out = {"action": action, "kind": kind, "name": name}
+    if fields:
+        out["fields"] = fields
+    if loses:
+        out["loses"] = loses
+    return out
+
+
+def _storage_change(action):
+    """Maps one storage_plan action dict into a normalized report change."""
+    kind_action = action["action"]
+    target = action["target"]
+    if kind_action == "add_to_devices_file":
+        name = ref_name(action["at"]) if action.get("at") else target
+        return _report_change("update", "physical_volume", name, [_report_field("devices_file", "unlisted", "listed")])
+    if kind_action == "retire_pool":
+        return _report_change("remove", "storage_pool", target, loses=f"storage pool {target}")
+    if kind_action == "remove_vg":
+        fields = [_report_field("overwrites", is_=action["overwrites"])] if action.get("overwrites") else None
+        return _report_change("remove", "volume_group", target, fields, loses=f"volume group {target}")
+    if kind_action == "close_luks":
+        on = action.get("at", {}).get("on") if isinstance(action.get("at"), dict) else None
+        fields = [_report_field("on", was=ref_name(on))] if on else None
+        return _report_change("close", "luks", target, fields)
+    if kind_action == "erase_luks":
+        where = ref_name(action["at"]) if action.get("at") else target
+        fields = [_report_field("keyfile", was=f"/etc/luks/{action['keyfile']}.key")] if action.get("keyfile") else None
+        return _report_change("erase", "luks", where, fields, loses=f"LUKS volume on {where}")
+    if kind_action == "stop_array":
+        members = ", ".join(ref_name(m) for m in action.get("members") or [])
+        fields = [_report_field("members", was=members)] if members else None
+        loses = f"array {target} ({members})" if members else f"array {target}"
+        return _report_change("stop", "array", target, fields, loses=loses)
+    if kind_action == "delete_partition":
+        where = f"partition {action['number']} of {action['drive']}"
+        return _report_change("remove", "partition", where, loses=where)
+    if kind_action == "wipe_drive":
+        drive = action.get("drive") or target
+        held = ", ".join(action.get("holds") or []) or "nothing"
+        return _report_change("wipe", "drive", drive, [_report_field("holds", was=held)], loses=f"drive {drive}")
+    if kind_action == "resume_pvmove":
+        return _report_change("resume", "volume_group", target, [_report_field("operation", is_="pvmove")])
+    if kind_action == "pvmove":
+        dest = ", ".join(action.get("dest") or [])
+        return _report_change("move", "volume_group", target, [_report_field("extents", action.get("source"), dest)])
+    if kind_action == "resize_pv":
+        size = f"{action['size']} bytes" if action.get("size") else "fill"
+        fields = [_report_field("direction", is_=action["direction"]), _report_field("size", is_=size)]
+        return _report_change("resize", "physical_volume", target, fields)
+    if kind_action == "resize_luks":
+        size = f"{action['size']} sectors" if action.get("size") else "fill"
+        fields = [_report_field("direction", is_=action["direction"]), _report_field("size", is_=size)]
+        return _report_change("resize", "luks", target, fields)
+    if kind_action == "resize_partition":
+        at = action.get("at") or {}
+        where = f"partition {at['number']} of {at['drive']}" if "number" in at else target
+        fields = [
+            _report_field("direction", is_=action["direction"]),
+            _report_field("end_sector", is_=action["end"]),
+        ]
+        return _report_change("resize", "partition", where, fields)
+    if kind_action == "create_partition":
+        where = f"partition {action['number']} of {action['drive']}"
+        fields = [
+            _report_field("volume_group", is_=action["vg"]),
+            _report_field("sectors", is_=f"{action['start']}-{action['end']}"),
+        ]
+        if action.get("new_table"):
+            fields.append(_report_field("table", is_="gpt"))
+        return _report_change("create", "partition", where, fields)
+    if kind_action == "create_array":
+        members = ", ".join(ref_name(m) for m in action.get("members") or [])
+        fields = [_report_field("members", is_=members)] if members else None
+        return _report_change("create", "array", target, fields)
+    if kind_action == "format_luks":
+        where = ref_name(action["at"])
+        replaces = action.get("replaces") or []
+        fields = [_report_field("on", is_=where)]
+        if replaces:
+            fields.append(_report_field("replaces", was=", ".join(replaces)))
+        loses = f"{', '.join(replaces)} on {where}" if replaces else ""
+        return _report_change("create", "luks", target, fields, loses=loses)
+    if kind_action == "open_luks":
+        return _report_change("open", "luks", target, [_report_field("on", is_=ref_name(action["at"]))])
+    if kind_action == "create_vg":
+        where = ref_name(action["at"])
+        replaces = action.get("replaces") or []
+        fields = [_report_field("on", is_=where)]
+        if replaces:
+            fields.append(_report_field("replaces", was=", ".join(replaces)))
+        loses = f"{', '.join(replaces)} on {where}" if replaces else ""
+        return _report_change("create", "volume_group", target, fields, loses=loses)
+    loses = f"{kind_action} {target}" if kind_action in ERASING or action.get("replaces") else ""
+    return _report_change(kind_action, "storage", target, loses=loses)
+
+
+def storage_changes(actions):
+    """Returns normalized report changes for a storage_plan action list."""
+    return [_storage_change(a) for a in actions or []]
+
+
 def storage_plan(observed, declared):
-    """Returns {errors, actions, notes} for a host."""
+    """Returns {errors, actions, notes, report} for a host."""
     return Planner(Observation(observed, declared), declared).plan()
 
 
