@@ -383,7 +383,7 @@ Change `talos_version` or `extensions` and run `autark8s cluster sync <cluster>`
 
 **Before the question**, the guards in `clustersync` check [each Talos upgrade path](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/compatibility/talos_version.go#L120-L148) and [each intermediate and final Kubernetes pairing](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/compatibility/kubernetes_version.go#L79-L102). Refuse unsupported paths and incompatible pairings. For a target unknown to the pinned compatibility package, refuse and name a newer CLI. [Talos 1.15](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/compatibility/talos115/talos115.go#L15-L28) accepts upgrades from 1.13 and Kubernetes ≥1.33.0 and <1.38.99. Show and allow patch downgrades.
 
-**Lower minor.** Count a silent node with a target as running that target. Refuse and tell the operator to set the file to the higher running version. If only workers moved or the control planes would keep the same etcd minor, also offer manual `talosctl rollback` on the nodes that moved, provided the old image is still in the previous boot slot. Roll back one control plane at a time, then repeat sync. Sync never runs rollback. A completed node needs no further work after rollback. An unfinished install still needs [one reinstall](#resuming-a-talos-upgrade).
+**Lower minor.** Count a silent node with a target as running that target unless Machines will install it anew (`Machines().Made`). A node that keeps its disk still counts. Refuse and tell the operator to set the file to the higher running version. If only workers moved or the control planes would keep the same etcd minor, also offer manual `talosctl rollback` on the nodes that moved, provided the old image is still in the previous boot slot. Roll back one control plane at a time, then repeat sync. Sync never runs rollback. A completed node needs no further work after rollback. An unfinished install still needs [one reinstall](#resuming-a-talos-upgrade).
 
 Read the running image, upgrade intent and health from the nodes. Take order and role from the topology. Talos needs only the planned schematic from OpenTofu.
 
@@ -395,7 +395,7 @@ Talos and later [`host reboot`](https://github.com/a-h-i/autark8s/issues/461) gr
 
 `clustersync.Sync` orders the parts. The Talos strategy visits control planes first, then workers, one at a time in file order within each role. Each node supplies only its own steps. `syncplan` runs the declared branches.
 
-1. Name existing workload faults before the question and exempt them for this run. Check availability and name any voter blocking the restart.
+1. Only when no node with a target remains to verify, name existing workload faults before the question and exempt them for this run. Check availability and name any voter blocking the restart.
 2. Drain only with `--drain`. If schedulable, atomically cordon and mark ownership first. A blocked drain stops the rollout.
 3. Ensure the image exists, recheck availability and mark the target under `autark8s.org/` immediately before [`talosctl upgrade --no-reboot`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/talos/upgrade.go#L637). This skips drain and prevents a surviving installer client from rebooting later.
 4. Check availability again immediately before [`talosctl reboot`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/talos/reboot.go#L94-L157), which defaults to no drain. On refusal, stop, keep the target and warn that any reboot will start the new Talos.
@@ -407,9 +407,9 @@ If sync stops before sending the reboot, it releases only its own cordon. After 
 
 ### Resuming a Talos upgrade
 
-- When [`Lost`](../../../cli/internal/tofu/machines.go) names a node the cluster had that Machines will make or start again, omit Settle, the upgrade snapshot and upgrades. Let Machines repair it. Say that targets and sync's cordons stay for the next sync. Adding a node alone leaves the upgrade in place.
-- One package reads the Kubernetes annotations for targets and cordon ownership. An unreadable target is unknown. Explain why no Talos step is planned and never claim the cluster matches.
-- Before a snapshot, Settle handles pending waits and cleanup only for nodes with a target or sync's cordon. Other silent nodes belong to the availability check. Wait for a rebooting node. If the target booted, finish verification and cleanup even if already Ready.
+- When [`Lost`](../../../cli/internal/tofu/machines.go) names a node the cluster had that Machines will make or start again, omit Settle, the upgrade snapshot and upgrades. Let Machines repair it. Say that targets and sync's cordons stay for the next sync. The sole exception is a node being installed anew. Clear its target after the yes, just before Machines. Adding a node alone leaves the upgrade in place.
+- One package reads the Kubernetes annotations for targets and cordon ownership. An unreadable target is unknown. Explain why no Talos step is planned and never claim the cluster matches. Machines goes on as today.
+- Before a snapshot, Settle handles pending waits and cleanup only for nodes with a target or sync's cordon. Other silent control planes belong to the availability check. Name an unmarked silent worker before the question, upgrade the others and stop at that worker with Machines held. Never report a match. Wait for a rebooting node. If the target booted, finish verification and cleanup even if already Ready.
 - If still on the old image, wait for the [installer service](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/lifecycle/container.go#L183-L231) to finish. It may still be starting when first absent. [Concurrent calls fail](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/lifecycle/lifecycle.go#L186-L191), so read again. As in the January 2 run, a killed client can leave the old image running. Take a fresh snapshot if required, then retry installation in the rollout.
 - If the file conflicts with a recorded target, reinstall the allowed image from the file even if already running. Preserve the conflict until verified so a second interruption cannot hide it.
 
@@ -417,7 +417,7 @@ If sync stops before sending the reboot, it releases only its own cordon. After 
 
 Sync already [counts voters and checks the leader](decisions.md#sync-judges-etcd-by-its-voters-and-the-leader-each-member-sees). For Talos, extend [`clusterhealth.CheckQuorum`](../../../cli/internal/clusterhealth/quorum.go) to return each voter's state and node. Move address matching into `clusterhealth`. Display topology names and require unique API identities for writes.
 
-1. [Next](https://github.com/a-h-i/autark8s/pull/2554), take an etcd snapshot before a Kubernetes upgrade. Share `etcdtake.Take`, health findings and retry advice across upgrades. Keep Kubernetes progress parsing private.
+1. Talos needs [stopped nodes in `Lost`](https://github.com/a-h-i/autark8s/pull/2550) and [a snapshot before a Kubernetes upgrade](https://github.com/a-h-i/autark8s/pull/2554) first. Share `etcdtake.Take`, health findings and retry advice across upgrades. Keep Kubernetes progress parsing private.
 2. Ship the strategy and OpenTofu handover together. Set `ignore_changes = [image]` on `talos_machine`, turn off [`drain_on_upgrade`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L316-L329) and remove its drain kubeconfig. Machines updates each running node's configuration and the install and config ISOs after the rollout without another restart.
 3. Add optional drain with named choices and `skipped`.
 

@@ -1,6 +1,6 @@
 # 4 · Talos upgrade: scenarios
 
-Status: awaiting renewed approval from the line lead for [#2249](https://github.com/a-h-i/autark8s/issues/2249)
+Status: approved 2027-01-02, by the line lead under the mandate in [#2249](https://github.com/a-h-i/autark8s/issues/2249)
 
 `autark8s cluster sync` upgrades a cluster's Talos version and extensions one node at a time, inside the same plan as everything else sync changes. OpenTofu ignores `image` on `talos_machine` (`ignore_changes = [image]`), so sync alone upgrades running nodes while OpenTofu updates machine configurations and ISOs afterwards.
 
@@ -95,7 +95,7 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 ```
 
 - **Command test after install:** lose a voter before reboot. Sync refuses the reboot, releases its cordon, keeps the target and warns that any reboot starts the new image.
-- **Command test in rollout and Settle:** after node verification, let the separate workload wait expire. Sync names the budgets, clears the target and stops. The next plan names the fault and a yes lets it proceed.
+- **Command test in rollout and Settle:** after node verification, let the separate workload wait expire. In Settle the fault was already visible before the question. Sync names the budgets, clears the target and stops. The next plan names the fault and a yes lets it proceed.
 - A failed snapshot holds Talos, Kubernetes and `Machines`, while `Files` and independent `DNS` still go on.
 
 **Held by:** a command test, and live (below).
@@ -111,7 +111,7 @@ Given `ci` with a workload on `worker-1` whose disruption budget allows no disru
 Given `ci` running Talos `v1.15.0` and Kubernetes `v1.37.4`:
 
 - **Lower minor:** when `talos_version` is `v1.14.9` (whole cluster, or halfway through `v1.14.9 -> v1.15.0` after a node moved to `v1.15.0`), sync refuses before asking, changes nothing and exits 1. It tells the operator to set `talos_version` to `v1.15.0`. Where rolling back would not take etcd down a minor (running control planes use the same etcd minor as `v1.14.9`, or only workers moved), it also names `talosctl rollback` on the nodes that moved (one control plane at a time, if their previous boot slot still holds `v1.14.9`), then `autark8s cluster sync ci` again; sync never runs the rollback itself. After rolling back a node that had finished `v1.15.0`, the next sync finds nothing to do on it (a node rolled back with its install marker still open gets one reinstall of `v1.14.9` to clear it).
-- **Silent first node:** set the file back to `v1.14.9` while `cp-1` reboots with a `v1.15.0` target. Refuse the lower minor even if every answering node runs `v1.14.9`.
+- **Silent first node:** set the file back to `v1.14.9` while `cp-1` reboots with a `v1.15.0` target. Refuse the lower minor even if every answering node runs `v1.14.9`. If the VM and system disk are gone, allow the rebuild and clear the target just before Machines after a yes. Starting the VM or keeping its disk still means refusal.
 - **Unknown version or incompatible pairing:** when `talos_version` is unknown to this CLI (such as `v1.16.0`), the upgrade path is unsupported, or an intermediate or final `(Talos, Kubernetes)` pairing is incompatible, sync refuses before asking, changes nothing and exits 1, naming a newer CLI for an unknown version.
 
 **Held by:** a command test for every refusal and both rollback-then-sync cases; live for rollback-then-sync below.
@@ -133,8 +133,8 @@ Estimate **165 minutes** across two independent runs. Each builds three control 
 
 1. **Set back (3, 12 min).** Upgrade to `v1.14.9`. Kill during `cp-2`'s install, set the file back and kill its reinstall once. Finish and reboot it to prove GRUB starts `v1.14.7`. Check unchanged boot IDs on `cp-3` and the worker.
 2. **Interruptions (2, 16 min).** Retry the upgrade. Kill during `cp-1`'s install. Observe installer completion, snapshot, reinstall and reboot in order. Kill during `cp-2`'s reboot and resume. Check no further reboot of `cp-1` and unchanged member IDs.
-3. **Rollback (7, 6 min).** Stop after `cp-1` reaches `v1.15.0`. Set the file back to `v1.14.9`, check the refusal, run the suggested rollback and verify a clean sync.
-4. **Majority and upgrade (5 and 1, 16 min).** Pause unmarked `cp-3`. Check sync names it, leaves `cp-1` alone and holds Machines. Resume and upgrade to `v1.15.0`. Check snapshot, versions, boots, member IDs, period record, no restart by Machines and a clean sync.
+3. **Majority and rollback (5 and 7, 6 min).** Set the file to `v1.15.0` and start sync. After planning, pause `cp-3` once `cp-1` is Ready on the new version while its pods recover. Trigger on the cluster or trace, never a timer. If the harness misses the roughly 30-second window, fail the row immediately and say so. Check sync clears the target on `cp-1`, names `cp-3`, refuses to touch `cp-2` and holds Machines. Resume `cp-3`, set the file back to `v1.14.9`, check the refusal, run the suggested rollback and verify a clean sync.
+4. **Upgrade (1, 16 min).** Upgrade to `v1.15.0`. Check snapshot, versions, boots, member IDs, period record, no restart by Machines and a clean sync.
 
 **Run B starts on `v1.15.0` (85 minutes including setup).**
 
