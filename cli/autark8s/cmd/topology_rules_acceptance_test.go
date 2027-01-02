@@ -6,12 +6,14 @@ package cmd
 
 import (
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 const pinnedNode = "cp-1: { host: h6, storage_pool: vms, ip_last_octet: 10, cpu_pool: exclusive }"
@@ -129,6 +131,38 @@ func TestAFaultOnAnotherHostDoesNotStopAPlay(t *testing.T) {
 	out, err = runIn(t, noTerminal(), "--project", root, "host", "configure", "b")
 	if want := "inventory: topology/hosts/b.yaml: cpus.exclusive and cpus.shared both list 0"; err == nil || err.Error() != want {
 		t.Errorf("on the host itself: %v, want %s, printed:\n%s", err, want, out)
+	}
+}
+
+// A fault of another cluster does not stop cluster sync, which warns of it once.
+func TestSyncWarnsOfAnotherClustersFaultAndGoesOn(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.setNode(t, pinnedNode)
+	p.write(t, "topology/clusters/blue.yaml", strings.NewReplacer("name: ci\n", "name: blue\n", "id: 7\n", "id: 8\n", "api.ci.", "api.blue.").Replace(p.read(t, "topology/clusters/ci.yaml")))
+	p.setNode(t, noDisk)
+	wantFaults(t, p.root, "topology/clusters/blue.yaml: 2 exclusive vCPUs on the host h6, which has 0 exclusive cores")
+
+	out, err := p.sync(t, noTerminal(), "--files-only")
+
+	const warning = "warning: this command does not use what is wrong in topology/clusters/blue.yaml: run `autark8s check`"
+	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, warning) {
+		t.Errorf("%v, printed:\n%s", err, out)
+	}
+}
+
+func TestClusterAddRefusesAFaultOfItsOwnVMsAndWritesNothing(t *testing.T) {
+	root := clusterProject(t)
+	writeFile(t, filepath.Join(root, "topology", "hosts", "host-1.yaml"), topologytest.Host(t, "name: host-1\naddress: 198.51.100.10\ncpus: { exclusive: [1], shared: [0, 1] }\nstorage:\n  volume_groups:\n    vms: { on: a }\n"))
+	before := projectTree(t, root)
+
+	_, err := addCI(t, root, noTerminal(), "ci")
+
+	const want = "topology/hosts/host-1.yaml: cpus.exclusive and cpus.shared both list 1"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if !maps.Equal(before, projectTree(t, root)) {
+		t.Error("the refused cluster changed the project")
 	}
 }
 

@@ -47,6 +47,9 @@ func TestCheckVMsGivesEachFaultWithWhomItStops(t *testing.T) {
 	disks := vm("w", "a")
 	disks.StoragePool, disks.DataDisks = "images", []DataDisk{{Key: "logs", Pool: "fast"}, {Key: "data", Pool: "vms"}}
 
+	lost := vm("cp", "a")
+	lost.StoragePool = "vsm"
+
 	for name, c := range map[string]struct {
 		hosts    []Host
 		clusters []Cluster
@@ -68,6 +71,10 @@ func TestCheckVMsGivesEachFaultWithWhomItStops(t *testing.T) {
 		"a data disk in a pool the host lacks": {
 			[]Host{a}, []Cluster{cluster("blue", disks)}, nil, false,
 			[]string{"topology/clusters/blue.yaml: the VM w has its data disk logs in the storage pool fast, which the host a does not have | hosts [a] | clusters [blue]"},
+		},
+		"a system disk in a pool the host lacks": {
+			[]Host{a}, []Cluster{cluster("blue", lost)}, nil, false,
+			[]string{"topology/clusters/blue.yaml: the VM cp has its system disk in the storage pool vsm, which the host a does not have | hosts [a] | clusters [blue]"},
 		},
 		"VMs on two hosts and no vSwitch": {
 			[]Host{a, b}, []Cluster{cluster("green", vm("cp", "b"), vm("w", "a"))}, joined, false,
