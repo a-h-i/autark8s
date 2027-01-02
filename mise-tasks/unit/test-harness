@@ -1,0 +1,21 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Offline tests of the live harness and its checks, with line coverage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/go-coverage",
+#MISE   "scripts/check-coverage",
+#MISE   "mise.lock",
+#MISE   "go.work",
+#MISE   "tests/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/coverage/test-harness.lcov"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "scripts/check-coverage --key test-harness"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+scripts/go-coverage test-harness tests
