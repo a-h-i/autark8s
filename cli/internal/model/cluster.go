@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -75,61 +76,188 @@ func (c *Cluster) Topology() []byte { return c.files.held[c.path].now }
 // Files are the files of the cluster that were read, with the changes that Save writes; what follows from them is planned there too.
 func (c *Cluster) Files() *Files { return c.files }
 
-// SignalChange is what adding signals to a cluster's list, or removing them, did.
-type SignalChange struct {
-	Was, Is  []string // the signals the cluster sends, before and after
+// ListChange is what adding names to a list of the cluster, or removing them, did.
+type ListChange struct {
+	Was, Is  []string // the names the cluster lists, before and after
 	Changed  []string // the names added or removed
 	NoChange []string // the names that were listed already, or not listed
 }
 
 // AddSignals puts each signal the cluster does not list after those it lists.
-func (c *Cluster) AddSignals(names ...string) (SignalChange, error) {
-	return c.changeSignals(names, false, func(root *yamledit.Node, name string) {
-		root.Append(name, "telemetry", "signals")
-	})
+func (c *Cluster) AddSignals(names ...string) (ListChange, error) {
+	return c.changeSignals(names, true)
 }
 
 // RemoveSignals takes each listed signal out; without its last one the list stays, empty.
-func (c *Cluster) RemoveSignals(names ...string) (SignalChange, error) {
-	return c.changeSignals(names, true, func(root *yamledit.Node, name string) {
-		for _, item := range root.Get("telemetry", "signals").Items() {
-			if listed, _ := item.Text(); listed == name {
-				item.Remove()
-			}
+func (c *Cluster) RemoveSignals(names ...string) (ListChange, error) {
+	return c.changeSignals(names, false)
+}
+
+func (c *Cluster) changeSignals(names []string, add bool) (ListChange, error) {
+	if err := topology.CheckSignals(names); err != nil {
+		return ListChange{}, err
+	}
+	return c.changeList(names, add, c.signals, "telemetry", "signals")
+}
+
+// IssuerChange is what a change of a cluster's certificate issuers did to the list and to the default of its apps.
+type IssuerChange struct {
+	ListChange
+	StatedWas, StatedIs   string // certificates.default_issuer, before and after
+	DefaultWas, DefaultIs string // the default that follows from the file, before and after
+}
+
+// AddIssuers puts each certificate issuer the cluster does not list after those it lists. A sole issuer that was the default unstated
+// is then stated as it. It refuses an issuer that the project does not have.
+func (c *Cluster) AddIssuers(names ...string) (IssuerChange, error) {
+	if err := c.checkIssuers(names, nil); err != nil {
+		return IssuerChange{}, err
+	}
+	return c.changeIssuers(func(done *IssuerChange) error {
+		var err error
+		if done.ListChange, err = c.changeList(names, true, c.issuers, "certificates", "issuers"); err != nil {
+			return err
 		}
+		if len(done.Changed) == 0 || done.StatedWas != "" || done.DefaultWas == "" {
+			return nil
+		}
+		return c.stateIssuer(done.DefaultWas)
 	})
 }
 
-// changeSignals runs edit for each of the names whose being listed is as said.
-func (c *Cluster) changeSignals(names []string, listed bool, edit func(root *yamledit.Node, name string)) (SignalChange, error) {
-	var done SignalChange
-	if err := topology.CheckSignals(names); err != nil {
+// RemoveIssuers takes each listed certificate issuer out; without its last one the list stays, empty. A stated default that goes takes
+// its setting along, and is refused while several issuers are left. It refuses an issuer that neither the cluster lists nor the
+// project has.
+func (c *Cluster) RemoveIssuers(names ...string) (IssuerChange, error) {
+	listed, err := c.issuers()
+	if err != nil {
+		return IssuerChange{}, err
+	}
+	if err := c.checkIssuers(names, listed); err != nil {
+		return IssuerChange{}, err
+	}
+	return c.changeIssuers(func(done *IssuerChange) error {
+		var err error
+		if done.ListChange, err = c.changeList(names, false, c.issuers, "certificates", "issuers"); err != nil {
+			return err
+		}
+		if !slices.Contains(done.Changed, done.StatedWas) {
+			return nil
+		}
+		if len(done.Is) > 1 {
+			return fmt.Errorf("%s is the default issuer of %s, which would still list %s: choose another default first, with `autark8s cluster issuer default %s <issuer>`",
+				done.StatedWas, c.name, strings.Join(done.Is, ", "), c.name)
+		}
+		return c.edit(func(root *yamledit.Node) { root.Get("certificates", "default_issuer").Remove() }, "certificates")
+	})
+}
+
+// SetDefaultIssuer states the issuer of the cluster's apps, which the cluster need not list.
+func (c *Cluster) SetDefaultIssuer(name string) (IssuerChange, error) {
+	if err := topology.CheckIssuerName(name); err != nil {
+		return IssuerChange{}, err
+	}
+	return c.changeIssuers(func(done *IssuerChange) error {
+		if done.StatedWas == name {
+			return nil
+		}
+		return c.stateIssuer(name)
+	})
+}
+
+// stateIssuer states the default, beside a list, which the file needs.
+func (c *Cluster) stateIssuer(name string) error {
+	return c.edit(func(root *yamledit.Node) {
+		if !root.Get("certificates", "issuers").Exists() {
+			root.Set([]string{}, "certificates", "issuers")
+		}
+		root.Set(name, "certificates", "default_issuer")
+	}, "certificates")
+}
+
+// checkIssuers refuses a name that the project does not have and that is not among the allowed.
+func (c *Cluster) checkIssuers(names, allowed []string) error {
+	settings, err := c.project.Settings()
+	if err != nil {
+		return err
+	}
+	declared, err := settings.Certificates()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if slices.Contains(allowed, name) {
+			continue
+		}
+		if err := declared.CheckIssuer(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changeIssuers runs change, which finds what was stated, and adds what the file states after it.
+func (c *Cluster) changeIssuers(change func(done *IssuerChange) error) (IssuerChange, error) {
+	var done IssuerChange
+	var err error
+	if done.Was, done.StatedWas, done.DefaultWas, err = c.statedIssuers(); err != nil {
 		return done, err
 	}
+	if err := change(&done); err != nil {
+		return done, err
+	}
+	done.Is, done.StatedIs, done.DefaultIs, err = c.statedIssuers()
+	return done, err
+}
+
+// statedIssuers are the issuers the file lists, the default it states, and the one that follows from both.
+func (c *Cluster) statedIssuers() (listed []string, stated, resolved string, err error) {
+	file, err := c.Read("certificates")
+	if err != nil {
+		return nil, "", "", err
+	}
+	if listed, err = file.CertificateIssuers(); err != nil {
+		return nil, "", "", err
+	}
+	resolved, err = file.ClusterIssuer()
+	return listed, file.StatedIssuer(), resolved, err
+}
+
+// changeList adds the names to the list at path in the topology file, or removes them; read gives what it lists.
+func (c *Cluster) changeList(names []string, add bool, read func() ([]string, error), path ...string) (ListChange, error) {
+	var done ListChange
 	var err error
-	if done.Was, err = c.signals(); err != nil {
+	if done.Was, err = read(); err != nil {
 		return done, err
 	}
 	for _, name := range names {
 		switch {
 		case slices.Contains(done.Changed, name) || slices.Contains(done.NoChange, name):
-		case slices.Contains(done.Was, name) == listed:
-			done.Changed = append(done.Changed, name)
-		default:
+		case slices.Contains(done.Was, name) == add:
 			done.NoChange = append(done.NoChange, name)
+		default:
+			done.Changed = append(done.Changed, name)
 		}
 	}
 	if len(done.Changed) > 0 {
 		err := c.edit(func(root *yamledit.Node) {
-			for _, name := range done.Changed {
-				edit(root, name)
+			if add {
+				for _, name := range done.Changed {
+					root.Append(name, path...)
+				}
+				return
 			}
-		}, "telemetry")
+			for _, item := range root.Get(path...).Items() {
+				if listed, _ := item.Text(); slices.Contains(done.Changed, listed) {
+					item.Remove()
+				}
+			}
+		}, path[0])
 		if err != nil {
 			return done, err
 		}
 	}
-	done.Is, err = c.signals()
+	done.Is, err = read()
 	return done, err
 }
 
@@ -157,6 +285,11 @@ func (c *Cluster) signals() ([]string, error) {
 		return nil, err
 	}
 	return stated.Signals()
+}
+
+func (c *Cluster) issuers() ([]string, error) {
+	listed, _, _, err := c.statedIssuers()
+	return listed, err
 }
 
 // AddRetention states how long each of the signals is kept, and refuses one that has a period already.
