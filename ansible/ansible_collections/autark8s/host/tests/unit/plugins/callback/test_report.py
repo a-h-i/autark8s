@@ -308,6 +308,40 @@ def test_early_host_end_keeps_storage_required_and_allows_missing_network():
     assert broken_report["ok"] is False
     assert "missing required part: storage" in broken_report["broken"]
 
+    quoted_false = HostReportBuilder()
+    quoted_false.on_ok(
+        host="host-1",
+        task_id="storage",
+        module="ansible.builtin.set_fact",
+        task_name="storage : Plan the changes",
+        role="storage",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "storage", "fact": "storage_plan_result"}},
+        task_no_log=False,
+        changed=False,
+        result={
+            "ansible_facts": {
+                "storage_plan_result": {"report": {"changes": [], "incomplete": [], "warnings": [], "errors": []}}
+            }
+        },
+    )
+    quoted_false.on_ok(
+        host="host-1",
+        task_id="bad-ends-host",
+        module="ansible.builtin.debug",
+        task_name="autark8s_repo : bad marker",
+        role="autark8s_repo",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "autark8s_repo", "ends_host": "false"}},
+        task_no_log=False,
+        changed=False,
+        result={"changed": False},
+    )
+    bad_report = quoted_false.build("host-1")
+    assert bad_report["ok"] is False
+    assert f"{MARKER_VAR}.ends_host must be a boolean" in bad_report["broken"]
+    assert "missing required part: network" in bad_report["broken"]
+
 
 def test_role_report_errors_fail_report():
     builder = HostReportBuilder()

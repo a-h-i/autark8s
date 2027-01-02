@@ -381,8 +381,12 @@ class HostReportBuilder:
             state.errors.extend(report["errors"])
         if "incomplete" in marker and marker["incomplete"]:
             state.incomplete.append(str(marker["incomplete"]))
-        if marker.get("ends_host"):
-            state.ended_early = True
+        if "ends_host" in marker:
+            if not isinstance(marker["ends_host"], bool):
+                state.broken.append(f"{MARKER_VAR}.ends_host must be a boolean")
+                return
+            if marker["ends_host"] is True:
+                state.ended_early = True
         if part:
             state.parts_seen.add(part)
 
