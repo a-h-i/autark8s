@@ -16,18 +16,50 @@ node_pools:
   controlplane:
     role: controlplane
     nodes:
-      ci-cp-1: {host: xeon-e3-1275v6, vcpu: 2, cpu_pool: exclusive, cpu_shares: 1024, memory_mib: 6144, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 10}
+      ci-cp-1:
+        {
+          host: xeon-e3-1275v6,
+          vcpu: 2,
+          cpu_pool: exclusive,
+          cpu_shares: 1024,
+          memory_mib: 6144,
+          storage_pool: vms,
+          system_disk_gib: 20,
+          ip_last_octet: 10,
+        }
   services:
     role: worker
     nodes:
-      ci-services: {host: xeon-e3-1275v6, vcpu: 8, cpu_pool: shared, cpu_shares: 1024, memory_mib: 16384, storage_pool: vms, system_disk_gib: 20, data_disks: {ssd: {gib: 200, storage_pool: vms}}, ip_last_octet: 21}
+      ci-services:
+        {
+          host: xeon-e3-1275v6,
+          vcpu: 8,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 16384,
+          storage_pool: vms,
+          system_disk_gib: 20,
+          data_disks: { ssd: { gib: 200, storage_pool: vms } },
+          ip_last_octet: 21,
+        }
   runners:
     role: worker
-    taints: [{key: autark8s.org/pool, value: runners, effect: NoSchedule}]
+    taints: [{ key: autark8s.org/pool, value: runners, effect: NoSchedule }]
     # The runners' pods run in a user namespace.
     user_namespaces: true
     nodes:
-      ci-runners: {host: xeon-w2145, vcpu: 16, cpu_pool: shared, cpu_shares: 1024, memory_mib: 49152, storage_pool: vms, system_disk_gib: 40, data_disks: {nvme: {gib: 300, storage_pool: data}}, ip_last_octet: 31}
+      ci-runners:
+        {
+          host: xeon-w2145,
+          vcpu: 16,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 49152,
+          storage_pool: vms,
+          system_disk_gib: 40,
+          data_disks: { nvme: { gib: 300, storage_pool: data } },
+          ip_last_octet: 31,
+        }
 # What the cluster sends to the project's ingest, observability.ingest in autark8s.yaml. In a project with none it runs no Alloy.
 telemetry:
   signals: [metrics, logs, audit]
