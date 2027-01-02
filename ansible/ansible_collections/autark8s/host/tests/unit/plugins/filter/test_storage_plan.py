@@ -2742,6 +2742,26 @@ def test_the_plan_says_which_volumes_of_an_unencrypted_group_it_overwrites_and_h
     )
 
 
+def test_a_removed_group_on_two_drives_is_made_unreadable_on_both():
+    sc = plain_built()
+    sc["drives"][B]["content"]["pv"]["lvs"] = [{"name": "one", "extents": 128000}]
+    sc["drives"][C] = {
+        "dev": DEV_C,
+        "size": 2048 * GIB,
+        "content": {"pv": {"vg": "data", "lvs": [{"name": "two", "extents": 384000}]}},
+    }
+    decl = declared(("vms", {"on": A, "size_gib": 100}))
+    decl["hardware_drives"].append(C)
+    result = plan(sc, decl)
+    removal = next(a for a in result["actions"] if a["action"] == "remove_vg")
+    assert [pv["drive"] for pv in removal["pvs"]] == [B, C]
+    assert (removal["luks"], removal["overwrite"]) == ([], removal["pvs"])
+    assert storage_erases(result["actions"])[1] == (
+        "remove_vg data (first overwrites its volumes one, two with zeros: 2000.00 GiB, "
+        "about 4 hours on a hard disk that writes 150 MB/s)"
+    )
+
+
 def test_a_group_with_only_a_hidden_volume_left_names_it():
     sc = plain_built()
     sc["drives"][B]["content"]["pv"]["lvs"] = [{"name": "[lvol0_pmspare]", "extents": 1}]
