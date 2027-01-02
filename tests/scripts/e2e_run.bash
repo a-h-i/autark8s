@@ -84,7 +84,11 @@ made_namespace() {
 }
 
 require_cluster_tools() {
-  [[ $host_tools == true ]] && command -v flux kubectl >/dev/null || skip "the cluster stage needs Linux and its tools"
+  [[ $host_tools == true ]] || skip "the cluster stage needs Linux and its tools"
+  local tool
+  for tool in flux kubectl dig nsupdate; do
+    command -v "$tool" >/dev/null || skip "$tool is not installed"
+  done
 }
 
 # A host for step 1 of the recovery pages: ssh runs the command in a shell of its own, and virsh prints what the host's folder holds.

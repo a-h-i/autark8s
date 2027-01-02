@@ -141,6 +141,9 @@ func TestDNSThatCannotBeChangedHoldsOnlyTheMachines(t *testing.T) {
 	contains(t, out, "make these changes to ci? [y/N] ", "dns: made the zone ci.infra.example.com at main\n",
 		"ci: 1 of 3 changes done\n", " 1. FAILED   DNS\n", " 2. done     Files: 1 written\n 3. held     Machines, by 1\n",
 		"Commit the files, and push them once the machines are made: Flux applies what is pushed.\nTo go on: fix what failed, then run `autark8s cluster sync ci` again.")
+	if got := fake.Sets(t, "infra.example.com"); len(got) != 0 {
+		t.Errorf("delegated the zone after the API record failed: %q", got)
+	}
 	if calls := p.calls(t); slices.Contains(calls, "tofu:apply") || strings.Contains(p.read(t, "kubernetes/ci/cluster-vars.yaml"), "stale") {
 		t.Errorf("ran %v:\n%s", calls, out)
 	}

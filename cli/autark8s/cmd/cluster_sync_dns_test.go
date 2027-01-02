@@ -588,6 +588,9 @@ func TestAFailedDeleteDoesNotHoldAnotherAfterCreatingFiles(t *testing.T) {
 	dnstest.Capabilities(t, "fake", "zones")
 	fake.AddZone(t, zone)
 	p.setNode(t, oneDisk)
+	p.write(t, "topology/clusters/ci.yaml", p.read(t, "topology/clusters/ci.yaml")+"certificates: { issuers: [letsencrypt-dns01] }\n")
+	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
+	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 	obsoleteRecord(t, fake, "first")
 	obsoleteRecord(t, fake, "second")
 	state := fake.Read(t)
@@ -597,6 +600,7 @@ func TestAFailedDeleteDoesNotHoldAnotherAfterCreatingFiles(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the fake refuses "+state.Refuse[0]) {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	contains(t, p.read(t, "kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml"), "ENC[stub]")
 	contains(t, out, "created "+syncedFolder+"storage-classes.yaml", "ci: 3 of 4 changes done", " 3. FAILED   DNS: DELETE first."+zone+" A 198.51.100.7 from "+zone+" at main\n", " 4. done     DNS: DELETE second."+zone+" A 198.51.100.7 from "+zone+" at main\n")
 	want := []string{"_autark8s-a-api." + zone + " TXT heritage=autark8s,cluster=ci", "_autark8s-a-first." + zone + " TXT heritage=autark8s,cluster=ci", "api." + zone + " A 203.0.113.6"}
 	if got := fake.Sets(t, zone); !slices.Equal(got, want) {
