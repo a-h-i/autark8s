@@ -70,8 +70,8 @@ autark8s cluster dns writer add ci main
 ```
 
 - **It asks** for the identity that sync grants the zones to, such as an IAM user's ARN, and for its credentials. Leave the identity blank for a writer that has its rights already.
-- **It changes** `kubernetes/ci/controllers/dns-main.sops.yaml`, encrypted, `dns.writers.main` in `topology/clusters/ci.yaml`, and the generated files that follow.
-- **Then** run `autark8s cluster sync ci`, which grants the identity its zones.
+- **It changes** `kubernetes/ci/controllers/dns-main.sops.yaml`, encrypted, and `dns.writers.main` in `topology/clusters/ci.yaml`.
+- **Then** run `autark8s cluster sync ci`, which grants the identity its zones and writes the files that follow. Commit and push.
 
 Without a terminal:
 
@@ -82,9 +82,11 @@ Without a terminal:
 
 | You want to                               | Do                                                                                                    |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Rotate the credentials                    | Run the command again. The identity stays.                                                            |
+| Rotate the credentials                    | Run the command again, then commit and push. The identity stays, and no sync is needed.               |
 | State or change the identity alone        | `--writer <identity>`                                                                                 |
 | Try it with the project's own credentials | `--same-credentials`, as an admin. The cluster then has all the project's rights: not for production. |
+
+New credentials for another identity: run the sync before you push, so that the identity has its grant when the cluster gets them.
 
 If the command fails while it writes, run it again with both `--writer` and the credentials: one of the two can be new and the other old.
 
@@ -95,7 +97,8 @@ autark8s cluster dns add ci apps.example.com
 ```
 
 - **It asks,** for a zone the project lacks, which provider serves it and which zone above it sync is to delegate it from; none if it exists already. For a cluster with no writer at that provider, it asks what [`writer add`](#the-clusters-writer) asks.
-- **It changes** `dns.app_zones` of the cluster, `dns.zones` in `autark8s.yaml` if the zone is new, and the files that follow.
+- **It changes** `dns.zones` in `autark8s.yaml` if the zone is new, then `dns.app_zones` of the cluster, with the writer's file if the cluster had none. If it stops between the two files, run it again.
+- **Then** run `autark8s cluster sync ci`, which makes the zone, grants it and writes the files that follow. Commit and push.
 
 Without a terminal, a cluster that has its writer needs no credentials:
 
@@ -132,9 +135,9 @@ These read only the project's files.
 | Take a zone out of the project     | `autark8s dns zone remove apps.example.com`       |
 
 - **No command deletes anything at a provider.** Each names what stays there: remove and revoke it yourself.
-- **After a cluster's change,** commit and push.
+- **After a cluster's change,** run `autark8s cluster sync ci`, then commit and push. The sync names the zones whose external-dns and certificates stop, and asks. Their records stay as they are.
 - **A cluster's last zone at a provider,** once removed, leaves only the writer's credentials file: give `--writer` again to use the provider again.
-- **Removing a writer a cluster still uses** stops its external-dns and certificates for those zones. The command names them before it asks.
+- **Removing a writer a cluster still uses** stops its external-dns and certificates for those zones. Don't push between the command and the sync: Flux can't build the cluster's controllers then, and applies no change to them until you push what the sync writes.
 - **To take a provider out,** once no zone or cluster uses it, delete by hand `dns.providers.<name>`, `dns.infra.provider` if it names it, and `dns/<name>.sops.yaml`.
 - **Then its driver's pin,** if no other provider has that driver: delete `autark8s-dns-<driver>` from `[tools]` and `[tool_alias]` in `mise.toml`, and run `mise lock`, which drops it from `mise.lock`.
 

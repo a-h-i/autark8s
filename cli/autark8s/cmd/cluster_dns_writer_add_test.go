@@ -117,7 +117,7 @@ func TestAWriterThatIsNotConfirmedChangesNothing(t *testing.T) {
 			p := newWriterProject(t)
 			before := projectTree(t, p.root)
 			out := p.must(t, tc.in, append([]string{"main"}, tc.args...)...)
-			contains(t, out, "would create "+writerFile, tc.says)
+			contains(t, out, writerFile+": new, encrypted", tc.says)
 			if after := projectTree(t, p.root); len(after) != len(before) || after[filepath.Join(p.root, writerCluster)] != before[filepath.Join(p.root, writerCluster)] {
 				t.Error("the project changed")
 			}

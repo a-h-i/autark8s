@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -411,8 +412,7 @@ func (s *Settings) UnsetIngest() (IngestChange, error) {
 
 func (s *Settings) stateIngest(from, to project.Ingest) error {
 	if from != to {
-		to.StateIn(s.root)
-		s.changed = append(s.changed, "observability")
+		s.edit("observability", func() { to.StateIn(s.root) })
 	}
 	_, err := s.text("observability")
 	return err
@@ -420,8 +420,20 @@ func (s *Settings) stateIngest(from, to project.Ingest) error {
 
 // set puts value at the path of keys in the section.
 func (s *Settings) set(section string, value any, keys ...string) {
-	s.root.Set(value, append([]string{section}, keys...)...)
-	s.changed = append(s.changed, section)
+	s.edit(section, func() { s.root.Set(value, append([]string{section}, keys...)...) })
+}
+
+// edit makes the change of the section, and notes the section as changed unless it states what it did before. One that YAML can't hold
+// counts as a change, so that text gives its error.
+func (s *Settings) edit(section string, change func()) {
+	var was, is any
+	before := s.root.Get(section).Decode(&was)
+	change()
+	after := s.root.Get(section).Decode(&is)
+	_, faulty := s.yaml.Bytes()
+	if before != nil || after != nil || faulty != nil || !reflect.DeepEqual(was, is) {
+		s.changed = append(s.changed, section)
+	}
 }
 
 // text is the file as the changes leave it, when the sections in it pass their rules.

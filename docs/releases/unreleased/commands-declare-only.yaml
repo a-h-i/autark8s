@@ -1,4 +1,4 @@
-component: Breaking
+component: Changed
 kind: cli
 body: |-
   These commands change only what the project states, and no longer write the files that follow from it. Each shows its change, asks, and names the sync that writes them:

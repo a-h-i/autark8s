@@ -30,5 +30,5 @@ Every command a newcomer runs works its final way in v0.3.0: those of the quicks
 ## The order
 
 1. **The host commands' switches.** They wait for nothing.
-2. **`cluster dns`, `cluster component`, `host add`, `cluster add`, `observability`** (`set`, `unset`, `retention set`, `retention unset`, `slack add`, `slack remove`) and the certificate issuers. In a project of several clusters, `observability set` ends with the syncs to run. They are built as [a command that declares](../../cluster-plans.md#a-command-that-declares).
+2. **`cluster component`, `host add`, `cluster add`, `observability`** (`set`, `unset`, `retention set`, `retention unset`, `slack add`, `slack remove`) and the certificate issuers. In a project of several clusters, `observability set` ends with the syncs to run. They are built as [a command that declares](../../cluster-plans.md#a-command-that-declares).
 3. **`repo set`, last:** the sync first has to write `repo-vars.yaml`, and to bring new Git host keys to a cluster.

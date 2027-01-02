@@ -148,8 +148,7 @@ func (p *Project) periodsOf(scope string) (periodsIn, error) {
 
 // editObservability plans a change of the section observability, and gives the project file with it.
 func (s *Settings) editObservability(change func(root *yamledit.Node)) (*Files, error) {
-	change(s.root)
-	s.changed = append(s.changed, "observability")
+	s.edit("observability", func() { change(s.root) })
 	text, err := s.text("observability")
 	if err != nil {
 		return nil, err

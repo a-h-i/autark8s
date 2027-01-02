@@ -52,12 +52,14 @@ func (p writerProject) writesAtOther(t *testing.T, zones ...string) {
 		}
 		p.mustZoneAdd(t, strings.NewReader(`{"key_id":"`+secondID+`","token":"`+secondToken+`"}`), args...)
 	}
+	p.synced(t)
 }
 
 // hasWriterAtMain gives ci its writer and identity at main.
 func (p writerProject) hasWriterAtMain(t *testing.T) {
 	t.Helper()
 	p.must(t, strings.NewReader(`{"key_id":"`+firstID+`","token":"`+firstToken+`"}`), "main", "--writer", writerIdentity, "--credentials", "-", "--apply")
+	p.synced(t)
 }
 
 // remove runs the command, and fails the test when it is refused.
@@ -121,17 +123,17 @@ func (p writerProject) gone(t *testing.T, files ...string) {
 func TestScenarioTheLastZoneAClusterHasAtAProvider(t *testing.T) {
 	p := newRemoveProject(t)
 	p.writesAtOther(t, "apps.example.org")
-	file := p.read(t, otherWriterFile)
+	file, before := p.read(t, otherWriterFile), projectTree(t, p.root)
 	p.removeAtTerminal(t, []string{
-		"would remove apps.example.org from dns.app_zones in " + writerCluster,
-		"would remove dns.writers.other",
-		"would remove " + otherInstance,
+		"dns.app_zones in " + writerCluster + ": apps.example.org removed",
+		"dns.writers.other in " + writerCluster + ": " + otherIdentity + " removed",
 		otherWriterFile,
 		"apps.example.org in autark8s.yaml",
 		"stays at other",
 		"autark8s cluster dns writer remove ci other",
-		"warning: no certificate for a name in apps.example.org can be issued or renewed any more",
 	}, "cluster", "dns", "remove", "ci", "apps.example.org")
+	p.changedSince(t, before, writerCluster)
+	contains(t, p.synced(t), "this stops external-dns and certificates on ci for apps.example.org: their records stay as they are")
 	appZones, writers := p.clusterDNS(t, "ci")
 	if !slices.Equal(appZones, []string{"dev.example.com"}) || len(writers) != 0 {
 		t.Errorf("ci has the app zones %v and the writers %v", appZones, writers)
@@ -144,7 +146,6 @@ func TestScenarioTheLastZoneAClusterHasAtAProvider(t *testing.T) {
 	if _, zones := statedDNS(t, p.root); zones["apps.example.org"].Provider != "other" {
 		t.Error("the project's zone is gone")
 	}
-	p.nothingToSync(t)
 }
 
 func TestScenarioOneOfTwoZonesAtAProviderFromAScript(t *testing.T) {
@@ -159,22 +160,23 @@ func TestScenarioOneOfTwoZonesAtAProviderFromAScript(t *testing.T) {
 	if !slices.Equal(appZones, []string{"dev.example.com", "www.example.org"}) || writers["other"] != otherIdentity {
 		t.Errorf("ci has the app zones %v and the writers %v", appZones, writers)
 	}
+	contains(t, p.synced(t), "this stops external-dns and certificates on ci for apps.example.org: ")
 	p.read(t, otherWriterFile)
 	p.read(t, otherInstance)
-	p.nothingToSync(t)
 }
 
 func TestScenarioAWriterTheClusterStillWritesAZoneWith(t *testing.T) {
 	p := newRemoveProject(t)
 	p.hasWriterAtMain(t)
+	before := projectTree(t, p.root)
 	p.removeAtTerminal(t, []string{
-		"external-dns and certificates",
-		"dev.example.com",
-		"ci.infra.example.com",
 		"stays at main: the credentials and the grants to " + writerIdentity,
-		"would remove " + writerFile,
-		"`autark8s cluster dns writer add ci main` gives it a writer again",
+		writerFile + ": removed",
 	}, "cluster", "dns", "writer", "remove", "ci", "main")
+	p.changedSince(t, before, writerCluster, writerFile)
+	contains(t, p.synced(t),
+		"this stops external-dns and certificates on ci for ci.infra.example.com, dev.example.com: their records stay as they are",
+		"run `autark8s cluster dns writer add ci main`")
 	appZones, writers := p.clusterDNS(t, "ci")
 	if !slices.Equal(appZones, []string{"dev.example.com"}) || len(writers) != 0 {
 		t.Errorf("ci has the app zones %v and the writers %v", appZones, writers)
@@ -183,23 +185,22 @@ func TestScenarioAWriterTheClusterStillWritesAZoneWith(t *testing.T) {
 	if strings.Contains(p.read(t, controllersList), "dns-main.sops.yaml") {
 		t.Error("the writer file is still listed")
 	}
-	p.nothingToSync(t)
 }
 
 func TestScenarioTheWriterARemovedZoneLeftBehind(t *testing.T) {
 	p := newRemoveProject(t)
 	p.writesAtOther(t, "apps.example.org")
 	p.remove(t, "cluster", "dns", "remove", "ci", "apps.example.org", "--apply")
+	p.synced(t)
 	out := p.remove(t, "cluster", "dns", "writer", "remove", "ci", "other", "--apply")
 	asksNothing(t, out)
-	if strings.Contains(out, "stop for") {
+	if out := p.synced(t); strings.Contains(out, "this stops") {
 		t.Errorf("it names zones that stop, and the cluster writes none there:\n%s", out)
 	}
 	p.gone(t, otherWriterFile)
 	if strings.Contains(p.read(t, controllersList), "dns-other.sops.yaml") {
 		t.Error("the writer file is still listed")
 	}
-	p.nothingToSync(t)
 }
 
 func TestScenarioAZoneNothingUses(t *testing.T) {

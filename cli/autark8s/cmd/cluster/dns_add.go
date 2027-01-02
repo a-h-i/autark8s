@@ -35,11 +35,11 @@ func dnsAddCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add <cluster> <zone>",
 		Short: "Give a cluster's apps names in a zone",
-		Long: "Adds `<zone>` to `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A zone that `dns.zones` in `" + project.File + "` lacks is added there too, as `autark8s dns zone add` does, with its `--parent` when you give one; comments and layout of the changed files may change.\n\n" +
+		Long: "Adds `<zone>` to `dns.app_zones` in the cluster's topology file, and writes no file that follows from it. A zone that `dns.zones` in `" + project.File + "` lacks is added there too, as `autark8s dns zone add` does, with its `--parent` when you give one; comments and layout of the changed files may change.\n\n" +
 			"When the cluster has no writer at the zone's provider, the command makes it, as `autark8s cluster dns writer add` does: `--writer`, `--credentials` and `--same-credentials` are that command's. A writer file that is there is not asked about, and is replaced only when `--credentials` or `--same-credentials` is given.\n\n" +
 			"`--provider` is needed for a new zone when the project has several. A zone that the project states needs neither `--provider` nor `--parent`.\n\n" +
-			"It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, `--writer` when it can't grant one its zones, and what `cluster sync` would refuse of the cluster's DNS.\n\n" +
-			"It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.",
+			"It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, and `--writer` when it can't grant one its zones. `cluster sync` judges the rest of the cluster's DNS.\n\n" +
+			"It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider. Then run `autark8s cluster sync <cluster>`, which makes the zone, grants it and writes the files that follow, and commit and push.",
 		Example: "  autark8s cluster dns add ci apps.example.com\n" +
 			"  autark8s cluster dns add ci apps.example.com --parent example.com --credentials writer.yaml\n" +
 			"  secret-tool lookup dns ci | autark8s cluster dns add ci apps.example.com --provider main --credentials - --apply\n" +
