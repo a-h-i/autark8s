@@ -27,7 +27,7 @@ fd = "10.5.2"
 # jsonschema lints the JSON Schemas (the lint:schemas task).
 jsonschema = "17.3.4"
 # hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
-hadolint = "2.18.0"
+hadolint = "2.19.0"
 trivy = "0.77.0"
 # actionlint and zizmor lint the GitHub workflows (the lint:workflows task).
 actionlint = "1.7.12"
