@@ -77,7 +77,7 @@ What is left of etcd decides the recovery, however many control planes the clust
 
 - **It builds nothing.** `cluster sync` does that afterwards, and shows its plan as always.
 - **Where each VM goes is the operator's choice:** to another host, or dropped when no host has room.
-- **It can't tell a dead host from one that is only cut off.** It refuses a host that answers, and otherwise asks.
+- **It can't tell a dead host from one that is only cut off.** It refuses a host with VMs that answers; without VMs it warns and asks.
 - **Turned down:** one new host for all VMs, which may not have room for them, and an option of `cluster sync`, which would put a rare and dangerous step in the command run every day.
 
 ## Cases without steps

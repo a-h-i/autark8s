@@ -10,13 +10,13 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 **If you don't see what a step says, stop there.** Keep the snapshot and the node as they are. Stay logged in: a logout can delete a snapshot in the runtime folder. Unless the step names a page, there are no steps yet for going on from there: don't wipe the node, and start no other recovery.
 
-`<cluster>` is the cluster, `<ip>` the address of the control plane that waits, or of the first by name if several do, and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
+`<cluster>` is the cluster, `<cp>` the name of the control plane that waits (or of the first by name if several do), `<ip>` its address, and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
 Run every command from the project's root, in the shell the caller's page set up, with `TALOSCONFIG` from `cluster talosconfig`.
 
 1. **Restore, on one control plane only.** Others join it by themselves; a second restore could start a second cluster. **On Talos 1.14** the command refuses: [recover by hand](#recover-by-hand-on-talos-114) instead, then go on with step 2.
 
-   The command shows what it will do, and asks. **Answer `y` only when it names your cluster, the control plane at `<ip>` and the snapshot you mean, and prints no warning.** Otherwise answer `n` and stop.
+   The command shows what it will do, and asks. **Answer `y` only when it names your cluster, the control plane `<cp>` and the snapshot you mean, and prints no warning.** Otherwise answer `n` and stop.
 
    ```sh
    autark8s cluster snapshot restore <cluster> "$snapshot"
@@ -135,11 +135,18 @@ After step 3, before step 4. `talosctl` sends the snapshot with its old revision
 
    - Expected: no error. Run it for each worker. Pods on the worker stop and start again.
 
-2. **Restart Cilium,** then wait for the rollout:
+2. **Restart Cilium:**
 
    ```sh
-   kubectl -n kube-system rollout restart daemonset/cilium &&
-     kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+   kubectl -n kube-system rollout restart daemonset/cilium
+   ```
+
+   - Expected: `daemonset.apps/cilium restarted`.
+
+3. **Wait for the rollout:**
+
+   ```sh
+   kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
    ```
 
    - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
