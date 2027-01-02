@@ -81,6 +81,14 @@ func del(keys ...string) docEdit {
 	}
 }
 
+func both(first, second docEdit) docEdit {
+	return func(t *testing.T, root *yamledit.Node) {
+		t.Helper()
+		first(t, root)
+		second(t, root)
+	}
+}
+
 func editDoc(t *testing.T, base string, edit docEdit) []byte {
 	t.Helper()
 	if edit == nil {
@@ -124,6 +132,10 @@ func TestTopologySchemas(t *testing.T) {
 	clusterDoc := baseDoc{
 		path: "topology/clusters/ci.yaml",
 		text: topologytest.Cluster(t, "name: ci\nnode_pools: { cp: { role: controlplane, nodes: { cp-1: { host: h } } } }\n"),
+	}
+	workerClusterDoc := baseDoc{
+		path: clusterDoc.path,
+		text: topologytest.Cluster(t, "name: ci\nnode_pools: { workers: { role: worker, nodes: { w-1: { host: h } } } }\n"),
 	}
 	vswitchDoc := baseDoc{
 		path: "topology/vswitches/ingress.yaml",
@@ -241,16 +253,13 @@ func TestTopologySchemas(t *testing.T) {
 			want: []string{atMost("/id", 128, 127)},
 		},
 		{
-			name: "cluster unknown field",
+			name: "cluster typo host for hosts",
 			doc:  clusterDoc,
-			edit: set([]string{"h"}, "host"),
-			want: []string{unknown("", "host")},
-		},
-		{
-			name: "cluster missing hosts",
-			doc:  clusterDoc,
-			edit: del("hosts"),
-			want: []string{missing("", "hosts")},
+			edit: both(set([]string{"h"}, "host"), del("hosts")),
+			want: []string{
+				unknown("", "host"),
+				missing("", "hosts"),
+			},
 		},
 		{
 			name: "cluster with dns.resolvers",
@@ -280,6 +289,12 @@ func TestTopologySchemas(t *testing.T) {
 			doc:  clusterDoc,
 			edit: set("10.32.2.9", "node_pools", "cp", "nodes", "cp-1", "ip"),
 			want: []string{unknown(vmAt, "ip")},
+		},
+		{
+			name: "worker VM unknown field data_disk",
+			doc:  workerClusterDoc,
+			edit: set(map[string]any{"ssd": map[string]any{"gib": 10}}, "node_pools", "workers", "nodes", "w-1", "data_disk"),
+			want: []string{unknown("/node_pools/workers/nodes/w-1", "data_disk")},
 		},
 		{
 			name: "VM ip_last_octet at minimum",
@@ -322,7 +337,7 @@ func TestTopologySchemas(t *testing.T) {
 		{
 			name: "cluster certificates unknown field",
 			doc:  clusterDoc,
-			edit: set(map[string]any{"issuers": []string{"selfsigned"}, "extra": true}, "certificates"),
+			edit: set(map[string]any{"issuers": []any{}, "extra": true}, "certificates"),
 			want: []string{unknown("/certificates", "extra")},
 		},
 		{
@@ -350,16 +365,13 @@ func TestTopologySchemas(t *testing.T) {
 			doc:  vswitchDoc,
 		},
 		{
-			name: "vSwitch unknown field",
+			name: "vSwitch typo cluster for clusters",
 			doc:  vswitchDoc,
-			edit: set(map[string]any{}, "cluster"),
-			want: []string{unknown("", "cluster")},
-		},
-		{
-			name: "vSwitch missing clusters",
-			doc:  vswitchDoc,
-			edit: del("clusters"),
-			want: []string{missing("", "clusters")},
+			edit: both(set(map[string]any{}, "cluster"), del("clusters")),
+			want: []string{
+				unknown("", "cluster"),
+				missing("", "clusters"),
+			},
 		},
 		{
 			name: "vSwitch invalid cluster key",
@@ -444,6 +456,18 @@ func TestTopologySchemas(t *testing.T) {
 			want: []string{unknown("/dns", "acme_email")},
 		},
 		{
+			name: "project removed dns.acme_email empty",
+			doc:  projectDoc,
+			edit: set("", "dns", "acme_email"),
+			want: []string{unknown("/dns", "acme_email")},
+		},
+		{
+			name: "project removed dns.acme_email null",
+			doc:  projectDoc,
+			edit: set(nil, "dns", "acme_email"),
+			want: []string{unknown("/dns", "acme_email")},
+		},
+		{
 			name: "project dns.default.host missing secondary",
 			doc:  projectDoc,
 			edit: set(map[string]any{"primary": "9.9.9.9"}, "dns", "default", "host"),
@@ -474,8 +498,12 @@ func TestTopologySchemas(t *testing.T) {
 		{
 			name: "project flat state block",
 			doc:  projectDoc,
-			edit: set(map[string]any{"bucket": "example-state"}, "state"),
-			want: []string{unknown("/state", "bucket")},
+			edit: set(s3Backend, "state"),
+			want: []string{
+				unknown("/state", "bucket"),
+				unknown("/state", "endpoint"),
+				unknown("/state", "region"),
+			},
 		},
 		{
 			name: "project state.default two backends",
@@ -689,6 +717,16 @@ func TestTopologySchemas(t *testing.T) {
 				"ca_roots":  []any{},
 			}}}}, "certificates"),
 			want: []string{failed(acmeAt+"/ca_roots", "minItems")},
+		},
+		{
+			name: "project acme.ca_roots absolute path",
+			doc:  projectDoc,
+			edit: set(map[string]any{"issuers": map[string]any{"a": map[string]any{"acme": map[string]any{
+				"server":    "https://acme.example.com/dir",
+				"challenge": "dns01",
+				"ca_roots":  []string{"/etc/pki/root.pem"},
+			}}}}, "certificates"),
+			want: []string{notAllowed(acmeAt + "/ca_roots/0")},
 		},
 	}
 
