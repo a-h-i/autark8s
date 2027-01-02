@@ -654,3 +654,393 @@ def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp
         "skipped in check mode: Command skipped by check mode",
         "hidden step was not previewed",
     ]
+
+
+@pytest.mark.parametrize(
+    "module, args, expected",
+    [
+        (
+            "ansible.builtin.blockinfile",
+            {"path": "/etc/mdadm.conf", "state": "absent"},
+            [{"action": "remove", "kind": "file", "name": "/etc/mdadm.conf"}],
+        ),
+        (
+            "ansible.builtin.systemd_service",
+            {"name": "mdmonitor", "state": "stopped", "enabled": False},
+            [
+                {
+                    "action": "stop",
+                    "kind": "service",
+                    "name": "mdmonitor",
+                    "fields": [{"name": "state", "is": "stopped"}, {"name": "enabled", "is": "false"}],
+                }
+            ],
+        ),
+        (
+            "ansible.builtin.systemd_service",
+            {"name": "alloy", "state": "reloaded"},
+            [{"action": "reload", "kind": "service", "name": "alloy", "fields": [{"name": "state", "is": "reloaded"}]}],
+        ),
+        (
+            "ansible.builtin.systemd_service",
+            {"name": "autark8s-boot-loaders.service", "enabled": True},
+            [
+                {
+                    "action": "enable",
+                    "kind": "service",
+                    "name": "autark8s-boot-loaders.service",
+                    "fields": [{"name": "enabled", "is": "true"}],
+                }
+            ],
+        ),
+        (
+            "ansible.builtin.systemd_service",
+            {"name": "old.service", "enabled": False},
+            [
+                {
+                    "action": "disable",
+                    "kind": "service",
+                    "name": "old.service",
+                    "fields": [{"name": "enabled", "is": "false"}],
+                }
+            ],
+        ),
+        (
+            "ansible.builtin.systemd_service",
+            {"name": "mystery.service"},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+        (
+            "community.general.seport",
+            {"ports": "6443", "proto": "tcp", "setype": "http_port_t"},
+            [
+                {
+                    "action": "allow",
+                    "kind": "seport",
+                    "name": "tcp/6443",
+                    "fields": [{"name": "setype", "is": "http_port_t"}],
+                }
+            ],
+        ),
+        (
+            "community.general.seport",
+            {"proto": "tcp"},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+        (
+            "community.libvirt.virt_pool",
+            {"name": "images", "state": "active"},
+            [
+                {
+                    "action": "start",
+                    "kind": "storage_pool",
+                    "name": "images",
+                    "fields": [{"name": "state", "is": "active"}],
+                }
+            ],
+        ),
+        (
+            "community.libvirt.virt_pool",
+            {"name": "images", "autostart": True},
+            [
+                {
+                    "action": "enable",
+                    "kind": "storage_pool",
+                    "name": "images",
+                    "fields": [{"name": "autostart", "is": "true"}],
+                }
+            ],
+        ),
+        (
+            "community.libvirt.virt_pool",
+            {"name": "images"},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+        (
+            "ansible.builtin.file",
+            {"state": "directory"},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+        (
+            "ansible.builtin.lineinfile",
+            {"state": "present"},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+        (
+            "ansible.builtin.dnf",
+            {"name": []},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+        (
+            "ansible.posix.sysctl",
+            {"value": "1"},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+        (
+            "community.libvirt.virt_pool",
+            {"state": "active"},
+            [{"action": "change", "kind": "task", "name": "fallback task"}],
+        ),
+    ],
+)
+def test_classify_changed_task_table(module, args, expected):
+    assert classify_changed_task(module, "fallback task", "role", args, False, {"changed": True}) == expected
+
+
+@pytest.mark.parametrize(
+    "marker, result, expected_broken",
+    [
+        ("not-a-dict", {}, "marker must be a mapping"),
+        ({"part": 123}, {}, "part must be a string"),
+        ({"part": "other", "fact": ""}, {}, "fact must be a string"),
+        (
+            {"part": "other", "fact": "f"},
+            {"ansible_facts": {"f": {"report": {"changes": ["bad"], "incomplete": [], "warnings": [], "errors": []}}}},
+            "invalid change entry in f",
+        ),
+        (
+            {"part": "other", "fact": "f"},
+            {
+                "ansible_facts": {
+                    "f": {
+                        "report": {
+                            "changes": [{"action": "write", "kind": "file", "name": ""}],
+                            "incomplete": [],
+                            "warnings": [],
+                            "errors": [],
+                        }
+                    }
+                }
+            },
+            "invalid change entry in f",
+        ),
+        (
+            {"part": "other", "fact": "f"},
+            {
+                "ansible_facts": {
+                    "f": {
+                        "report": {
+                            "changes": [{"action": "write", "kind": "file", "name": "/a", "fields": [{"name": ""}]}],
+                            "incomplete": [],
+                            "warnings": [],
+                            "errors": [],
+                        }
+                    }
+                }
+            },
+            "invalid change entry in f",
+        ),
+        (
+            {"part": "other", "fact": "f"},
+            {
+                "ansible_facts": {
+                    "f": {
+                        "report": {
+                            "changes": [{"action": "wipe", "kind": "drive", "name": "d", "loses": "yes"}],
+                            "incomplete": [],
+                            "warnings": [],
+                            "errors": [],
+                        }
+                    }
+                }
+            },
+            "invalid change entry in f",
+        ),
+        (
+            {"part": "other", "fact": "f"},
+            {"ansible_facts": {"f": {"report": {"changes": [], "incomplete": [], "warnings": [42], "errors": []}}}},
+            "invalid warnings entry in f",
+        ),
+    ],
+)
+def test_malformed_marker_and_role_report_entries_mark_broken(marker, result, expected_broken):
+    builder = HostReportBuilder()
+    _mark_storage_and_network(builder)
+    builder.on_ok(
+        host="host-1",
+        task_id="bad",
+        module="ansible.builtin.set_fact",
+        task_name="role : bad",
+        role="role",
+        task_args={},
+        task_vars={MARKER_VAR: marker},
+        task_no_log=False,
+        changed=False,
+        result=result,
+    )
+    report = builder.build("host-1")
+    assert report["ok"] is False
+    assert any(expected_broken in b for b in report["broken"])
+
+
+def test_loop_items_failures_unreachable_and_stats_fallbacks():
+    builder = HostReportBuilder()
+    _mark_storage_and_network(builder)
+
+    # Loop task with one unchanged item and one changed item, plus container on_ok.
+    builder.on_item_ok(
+        "host-1",
+        "loop-1",
+        "ansible.builtin.file",
+        "mkdir",
+        "base",
+        {"path": "/a", "state": "directory"},
+        False,
+        False,
+        {},
+    )
+    builder.on_item_ok(
+        "host-1",
+        "loop-1",
+        "ansible.builtin.file",
+        "mkdir",
+        "base",
+        {"path": "/b", "state": "directory"},
+        False,
+        True,
+        {"changed": True},
+    )
+    builder.on_ok(
+        "host-1",
+        "loop-1",
+        "ansible.builtin.file",
+        "mkdir",
+        "base",
+        {"path": "/b", "state": "directory"},
+        {},
+        False,
+        True,
+        {"changed": True, "results": []},
+    )
+
+    # Loop task where only the container on_ok arrives falls back to classifying once.
+    builder.on_ok(
+        "host-1",
+        "loop-2",
+        "ansible.builtin.copy",
+        "copy",
+        "base",
+        {"dest": "/c"},
+        {},
+        False,
+        True,
+        {"changed": True, "results": []},
+    )
+
+    # Container on_skipped is ignored while item skip is recorded.
+    builder.on_skipped(
+        "host-1", "loop-skip", False, {"results": [], "msg": "Command would have run if not in check mode"}
+    )
+
+    # Ignored failure does not fail the report; unignored failure does.
+    builder.on_failed("host-1", "probe", "base", False, {}, ignore_errors=True)
+    builder.on_failed("host-1", "real fail", "base", False, {}, ignore_errors=False)
+
+    report = builder.build("host-1", stats_changed=2, stats_failures=1)
+    assert report["ok"] is False
+    assert report["changes"] == [
+        {"action": "create", "kind": "directory", "name": "/b"},
+        {"action": "write", "kind": "file", "name": "/c"},
+    ]
+    assert report["incomplete"] == []
+    assert report["errors"] == ["task failed: real fail"]
+
+    # Unreachable and stats-only failure/dark fallbacks fail closed.
+    dark = HostReportBuilder(required_parts=())
+    dark.on_unreachable("host-2")
+    assert dark.build("host-2", stats_dark=1)["errors"] == ["host was unreachable"]
+
+    stats_only = HostReportBuilder(required_parts=())
+    rep_stats = stats_only.build("host-3", stats_failures=1, stats_dark=1)
+    assert rep_stats["ok"] is False
+    assert "host was unreachable" in rep_stats["errors"]
+    stats_fail_only = HostReportBuilder(required_parts=())
+    assert stats_fail_only.build("host-4", stats_failures=1)["errors"] == ["host had failed tasks"]
+
+
+def test_callback_adapter_routes_all_hooks_and_stays_silent_when_disabled(tmp_path, monkeypatch):
+    # Disabled callback (empty report_dir) is a no-op.
+    disabled = CallbackModule()
+    monkeypatch.setattr(disabled, "get_option", lambda _k: "")
+    disabled.set_options()
+    disabled.v2_playbook_on_stats(types.SimpleNamespace(processed={"host-1": 1}, changed={}, failures={}, dark={}))
+    assert list(tmp_path.iterdir()) == []
+
+    # Active callback routes item ok, skips, failures, unreachable, role name and broken host lookup.
+    cb = CallbackModule()
+    monkeypatch.setattr(cb, "get_option", lambda _k: str(tmp_path))
+    cb.set_options()
+    cb._builder = HostReportBuilder(required_parts=())
+
+    def make_result(host_name, action, name, args=None, role_name="", changed=False, res=None, task_vars=None):
+        role_obj = types.SimpleNamespace(get_name=lambda: role_name) if role_name else None
+        task = types.SimpleNamespace(
+            _uuid=f"uuid-{name}",
+            action=action,
+            get_name=lambda: name,
+            _role=role_obj,
+            args=args or {},
+            vars=task_vars or {},
+            no_log=False,
+        )
+        return types.SimpleNamespace(
+            host=types.SimpleNamespace(get_name=lambda: host_name),
+            task=task,
+            is_changed=lambda: changed,
+            result=res or {},
+        )
+
+    cb.v2_runner_item_on_ok(
+        make_result("host-1", "ansible.builtin.copy", "write", {"dest": "/etc/x"}, "base", True, {"changed": True})
+    )
+    cb.v2_runner_on_ok(
+        make_result(
+            "host-1",
+            "ansible.builtin.copy",
+            "write",
+            {"dest": "/etc/x"},
+            "base",
+            True,
+            {"changed": True, "results": []},
+        )
+    )
+    cb.v2_runner_item_on_skipped(
+        make_result(
+            "host-1", "ansible.builtin.command", "cmd item", res={"msg": "Command would have run if not in check mode"}
+        )
+    )
+    cb.v2_runner_on_skipped(
+        make_result(
+            "host-1", "ansible.builtin.command", "cmd plain", res={"msg": "Command would have run if not in check mode"}
+        )
+    )
+    cb.v2_runner_on_failed(
+        make_result("host-1", "ansible.builtin.command", "boom", role_name="base"), ignore_errors=False
+    )
+    cb.v2_runner_on_unreachable(make_result("host-2", "ansible.builtin.ping", "ping"))
+
+    class BrokenHost:
+        @property
+        def host(self):
+            raise RuntimeError("no host")
+
+    cb.v2_runner_on_ok(BrokenHost())
+
+    stats = types.SimpleNamespace(
+        processed={"host-1": 1, "host-2": 1},
+        changed={"host-1": 1},
+        failures={"host-1": 1},
+        dark={"host-2": 1},
+    )
+    cb.v2_playbook_on_stats(stats)
+
+    h1 = json.loads((tmp_path / "host-1.json").read_text(encoding="utf-8"))
+    assert h1["ok"] is False
+    assert h1["changes"] == [{"action": "write", "kind": "file", "name": "/etc/x"}]
+    assert h1["incomplete"] == ["skipped in check mode: cmd item", "skipped in check mode: cmd plain"]
+    assert h1["errors"] == ["task failed: boom"]
+    assert any("callback error in v2_runner_on_ok: AttributeError" in b for b in h1["broken"])
+
+    h2 = json.loads((tmp_path / "host-2.json").read_text(encoding="utf-8"))
+    assert h2["ok"] is False
+    assert h2["errors"] == ["host was unreachable"]

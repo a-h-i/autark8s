@@ -25,10 +25,14 @@ setup() {
   # What a tool looks for in the working folder is not looked for in the repository.
   cd "$BATS_TEST_TMPDIR" || return
   fx=$repo/tests/scripts/fixtures/storage-plan
+  py=$BATS_TEST_TMPDIR/py/ansible_collections/autark8s/host/plugins
+  mkdir -p "$py/filter" "$py/plugin_utils"
+  ln -s "$repo/ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py" "$py/filter/storage_plan.py"
+  ln -s "$repo/ansible/ansible_collections/autark8s/host/plugins/plugin_utils/host_report.py" "$py/plugin_utils/host_report.py"
 }
 
 planner() {
-  PYTHONPATH=$repo/ansible python3 -P -m ansible_collections.autark8s.host.plugins.filter.storage_plan "$@"
+  PYTHONPATH=$BATS_TEST_TMPDIR/py python3 -P -m ansible_collections.autark8s.host.plugins.filter.storage_plan "$@"
 }
 
 # errors, actions: the plan's refusals, or its actions as "<action> <target>", one per line.

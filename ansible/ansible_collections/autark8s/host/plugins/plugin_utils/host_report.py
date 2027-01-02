@@ -22,16 +22,16 @@ REPORT_LIST_KEYS = ("changes", "incomplete", "warnings", "errors")
 ALLOWED_MODULE_ARGS = {
     "ansible.builtin.copy": frozenset({"dest"}),
     "ansible.builtin.template": frozenset({"dest"}),
-    "ansible.builtin.file": frozenset({"path", "dest", "name", "state"}),
-    "ansible.builtin.lineinfile": frozenset({"path", "dest", "destfile", "name", "state"}),
-    "ansible.builtin.blockinfile": frozenset({"path", "dest", "destfile", "name", "state"}),
+    "ansible.builtin.file": frozenset({"path", "state"}),
+    "ansible.builtin.lineinfile": frozenset({"path", "state"}),
+    "ansible.builtin.blockinfile": frozenset({"path", "state"}),
     "ansible.builtin.dnf": frozenset({"name", "state"}),
-    "ansible.builtin.yum_repository": frozenset({"name", "state"}),
+    "ansible.builtin.yum_repository": frozenset({"name"}),
     "ansible.builtin.systemd_service": frozenset({"name", "state", "enabled", "daemon_reload"}),
-    "ansible.posix.sysctl": frozenset({"name", "value", "state"}),
-    "ansible.posix.authorized_key": frozenset({"user", "state"}),
+    "ansible.posix.sysctl": frozenset({"name", "value"}),
+    "ansible.posix.authorized_key": frozenset({"user"}),
     "ansible.posix.selinux": frozenset({"state", "policy"}),
-    "community.general.seport": frozenset({"ports", "proto", "setype", "state"}),
+    "community.general.seport": frozenset({"ports", "proto", "setype"}),
     "community.libvirt.virt_pool": frozenset({"name", "command", "state", "autostart"}),
 }
 
@@ -95,21 +95,18 @@ def _safe_args(module, raw_args):
     return {k: raw_args[k] for k in allowed if k in raw_args and raw_args[k] is not None}
 
 
-def _first_str(args, *keys):
-    for key in keys:
-        val = args.get(key)
-        if isinstance(val, str) and val:
-            return val
-    return ""
+def _str_arg(args, key):
+    val = args.get(key)
+    return val if isinstance(val, str) and val else ""
 
 
 def _classify_module(module, args):
     if module in ("ansible.builtin.copy", "ansible.builtin.template"):
-        dest = _first_str(args, "dest")
+        dest = _str_arg(args, "dest")
         return [report_change("write", "file", dest)] if dest else None
 
     if module == "ansible.builtin.file":
-        path = _first_str(args, "path", "dest", "name")
+        path = _str_arg(args, "path")
         if not path:
             return None
         state = str(args.get("state", "file"))
@@ -120,7 +117,7 @@ def _classify_module(module, args):
         return [report_change("update", "file", path)]
 
     if module in ("ansible.builtin.lineinfile", "ansible.builtin.blockinfile"):
-        path = _first_str(args, "path", "dest", "destfile", "name")
+        path = _str_arg(args, "path")
         if not path:
             return None
         action = "remove" if str(args.get("state", "present")) == "absent" else "update"
@@ -137,20 +134,15 @@ def _classify_module(module, args):
         return [report_change(action, "package", pkg) for pkg in names]
 
     if module == "ansible.builtin.yum_repository":
-        name = _first_str(args, "name")
-        if not name:
-            return None
-        action = "remove" if str(args.get("state", "present")) == "absent" else "write"
-        return [report_change(action, "repository", name)]
+        name = _str_arg(args, "name")
+        return [report_change("write", "repository", name)] if name else None
 
     if module == "ansible.builtin.systemd_service":
-        name = _first_str(args, "name")
+        name = _str_arg(args, "name")
         state = args.get("state")
         enabled = args.get("enabled")
         if not name:
-            if args.get("daemon_reload"):
-                return [report_change("reload", "service", "systemd")]
-            return None
+            return [report_change("reload", "service", "systemd")] if args.get("daemon_reload") else None
         fields = []
         if state is not None:
             fields.append(report_field("state", is_=state))
@@ -158,36 +150,22 @@ def _classify_module(module, args):
             fields.append(report_field("enabled", is_=str(enabled).lower() if isinstance(enabled, bool) else enabled))
         action = _SERVICE_STATE_ACTIONS.get(str(state)) if state is not None else None
         if not action:
-            if enabled is True:
-                action = "enable"
-            elif enabled is False:
-                action = "disable"
-            else:
-                action = "update"
-        return [report_change(action, "service", name, fields)]
+            action = "enable" if enabled is True else ("disable" if enabled is False else None)
+        return [report_change(action, "service", name, fields)] if action else None
 
     if module == "ansible.posix.sysctl":
-        name = _first_str(args, "name")
+        name = _str_arg(args, "name")
         if not name:
             return None
-        state = str(args.get("state", "present"))
-        action = "remove" if state == "absent" else "set"
         fields = [report_field("value", is_=args["value"])] if "value" in args else None
-        return [report_change(action, "sysctl", name, fields)]
+        return [report_change("set", "sysctl", name, fields)]
 
     if module == "ansible.posix.authorized_key":
-        user = _first_str(args, "user")
-        if not user:
-            return None
-        action = "remove" if str(args.get("state", "present")) == "absent" else "update"
-        return [report_change(action, "authorized_key", user)]
+        user = _str_arg(args, "user")
+        return [report_change("update", "authorized_key", user)] if user else None
 
     if module == "ansible.posix.selinux":
-        fields = []
-        if "state" in args:
-            fields.append(report_field("state", is_=args["state"]))
-        if "policy" in args:
-            fields.append(report_field("policy", is_=args["policy"]))
+        fields = [report_field(k, is_=args[k]) for k in ("state", "policy") if k in args]
         return [report_change("set", "selinux", "selinux", fields)] if fields else None
 
     if module == "community.general.seport":
@@ -196,23 +174,18 @@ def _classify_module(module, args):
             ports_str = ports
         elif isinstance(ports, Sequence):
             ports_str = ",".join(str(p) for p in ports if p is not None)
-        elif ports is not None:
-            ports_str = str(ports)
         else:
             return None
-        proto = _first_str(args, "proto")
+        proto = _str_arg(args, "proto")
         name = f"{proto}/{ports_str}" if proto else ports_str
-        action = "remove" if str(args.get("state", "present")) == "absent" else "allow"
         fields = [report_field("setype", is_=args["setype"])] if "setype" in args else None
-        return [report_change(action, "seport", name, fields)]
+        return [report_change("allow", "seport", name, fields)]
 
     if module == "community.libvirt.virt_pool":
-        name = _first_str(args, "name")
+        name = _str_arg(args, "name")
         if not name:
             return None
-        command = args.get("command")
-        state = args.get("state")
-        autostart = args.get("autostart")
+        command, state, autostart = args.get("command"), args.get("state"), args.get("autostart")
         fields = []
         if state is not None:
             fields.append(report_field("state", is_=state))
@@ -220,19 +193,10 @@ def _classify_module(module, args):
             fields.append(
                 report_field("autostart", is_=str(autostart).lower() if isinstance(autostart, bool) else autostart)
             )
-        if command:
-            action = str(command)
-        elif state == "active":
-            action = "start"
-        elif state == "inactive":
-            action = "stop"
-        elif state == "absent":
-            action = "remove"
-        elif autostart is True:
-            action = "enable"
-        else:
-            action = "update"
-        return [report_change(action, "storage_pool", name, fields)]
+        action = (
+            str(command) if command else ("start" if state == "active" else ("enable" if autostart is True else None))
+        )
+        return [report_change(action, "storage_pool", name, fields)] if action else None
 
     return None
 
