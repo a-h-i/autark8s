@@ -37,7 +37,10 @@ func newZone(settings *model.Settings, cluster string, zone model.ZoneChange, sa
 		return projectFile(settings, stated{}, saved)
 	}
 	name, is := printable.Text(zone.Name), zone.Zone
-	s := stated{title: "DNS zone " + zone.Name, changes: filechange.Of(".", model.Saved{Changed: []string{project.File}})}
+	s := stated{
+		title:   "DNS zone " + zone.Name,
+		changes: []output.Change{{Action: output.Update, Kind: output.File, Name: project.File}},
+	}
 	if zone.ParentAdded {
 		s.changes = append(s.changes, zoneAdd(is.Parent, is.Provider, ""))
 		s.messages = append(s.messages, syncplan.Message{Text: fmt.Sprintf("make sure %s exists at %s: the sync does not make it", is.Parent, is.Provider)})
@@ -115,8 +118,12 @@ func appZone(member output.Field) output.Change {
 func dnsFiles(c *model.Cluster, root, provider string) []output.Change {
 	credentials := project.DNSWriterPath(c.Name(), provider)
 	files := filechange.Of(root, c.Files().Changes()).Replacing(credentials)
-	if len(files) == 2 && files[1].Name == credentials {
-		files[0], files[1] = files[1], files[0]
+	for i, file := range files {
+		if file.Name == credentials {
+			copy(files[1:], files[:i])
+			files[0] = file
+			break
+		}
 	}
 	return files
 }
