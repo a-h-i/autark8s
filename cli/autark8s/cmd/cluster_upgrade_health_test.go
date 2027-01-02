@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
@@ -326,7 +327,7 @@ func TestAReadThatFailsIsSaidAndChangesNothingElse(t *testing.T) {
 	}{
 		"etcd fails": {func(t *testing.T, p upgradeProject) { p.etcd(t, "10.32.1.13", fail) }, etcdUnread + "talosctl failed"},
 		"etcd hangs": {func(t *testing.T, p upgradeProject) {
-			upgrade.AnswerLimit = time.Second
+			clusterhealth.AnswerLimit = time.Second
 			p.etcd(t, "10.32.1.13", "exec sleep 60\n")
 		}, etcdUnread + "no answer within 1s"},
 		"etcd's answer is not understood": {func(t *testing.T, p upgradeProject) {
@@ -341,7 +342,7 @@ func TestAReadThatFailsIsSaidAndChangesNothingElse(t *testing.T) {
 			p.script(t, "nodes", emptyList+fail)
 		}, nodesUnread + "kubectl failed"},
 		"kubectl hangs": {func(t *testing.T, p upgradeProject) {
-			upgrade.AnswerLimit = time.Second
+			clusterhealth.AnswerLimit = time.Second
 			p.script(t, "nodes", "exec sleep 60\n")
 		}, nodesUnread + "no answer within 1s"},
 		"kubectl prints no list":              {func(t *testing.T, p upgradeProject) { p.nodes(t, theirs) }, nodesUnread + "kubectl's answer is not a list of nodes"},
@@ -397,7 +398,7 @@ func TestAReadThatFailsNeverHidesTheFailureOfTalosctl(t *testing.T) {
 // Each read waits for all the others to have started, so reads made one after another would each run out of time.
 func TestTheReadsRunAtOnce(t *testing.T) {
 	p := newUpgradeProject(t)
-	upgrade.AnswerLimit = 5 * time.Second
+	clusterhealth.AnswerLimit = 5 * time.Second
 	meet := func(name string) string {
 		return ": >" + p.answers + "/at-" + name + "\nwhile [ $(ls " + p.answers + "/at-* | wc -l) -lt 4 ]; do sleep 0.05; done\n"
 	}

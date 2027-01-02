@@ -1,0 +1,81 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package clusterhealth reads the health of a running cluster.
+package clusterhealth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
+)
+
+// AnswerLimit is how long each node has to answer; a test shortens it.
+var AnswerLimit = 20 * time.Second
+
+// Etcd is whether a control plane's etcd is healthy, or why that could not be read.
+type Etcd struct {
+	Healthy bool
+	Err     error
+}
+
+var errNotServices = errors.New("talosctl's answer is not a list of services")
+
+// EtcdHealth asks every address at once, one time each, for its services, and returns the answers in the addresses' order.
+// No error of it repeats what talosctl printed.
+func EtcdHealth(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []Etcd {
+	answers := make([]Etcd, len(addresses))
+	var wait sync.WaitGroup
+	for i, address := range addresses {
+		wait.Go(func() {
+			limited, cancel := context.WithTimeout(ctx, AnswerLimit)
+			defer cancel()
+			raw, err := env.Output(limited, nil, "talosctl", "--talosconfig", talosconfig, "--nodes", address, "get", "services", "--output", "yaml")
+			if err != nil {
+				answers[i].Err = Unread(limited, "talosctl failed")
+				return
+			}
+			answers[i].Healthy, answers[i].Err = etcdHealthy(raw)
+		})
+	}
+	wait.Wait()
+	return answers
+}
+
+// Unread says why a read under ctx gave nothing: the limit, or else what failed.
+func Unread(ctx context.Context, failed string) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("no answer within %s", AnswerLimit)
+	}
+	return errors.New(failed)
+}
+
+// etcdHealthy reads the Service resources `talosctl get services` printed. A service that does not run has none.
+func etcdHealthy(raw []byte) (bool, error) {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return false, errNotServices
+	}
+	healthy := false
+	for _, document := range file.Docs() {
+		var service struct {
+			Metadata struct{ ID string }
+			Spec     struct{ Running, Healthy, Unknown *bool }
+		}
+		err := document.Decode(&service)
+		spec := service.Spec
+		if err != nil || service.Metadata.ID == "" || spec.Running == nil || spec.Healthy == nil || spec.Unknown == nil {
+			return false, errNotServices
+		}
+		if service.Metadata.ID == "etcd" {
+			healthy = *spec.Running && *spec.Healthy && !*spec.Unknown
+		}
+	}
+	return healthy, nil
+}

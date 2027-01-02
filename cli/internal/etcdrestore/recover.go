@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
@@ -32,7 +33,7 @@ func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
 		return fmt.Errorf("%s did not take the snapshot, and nothing changed: %w", target.Name, sent)
 	}
 	for end := time.Now().Add(StartLimit); ctx.Err() == nil && time.Now().Before(end); {
-		if upgrade.EtcdHealth(ctx, t.env, t.config, []string{target.Address})[0].Healthy {
+		if clusterhealth.EtcdHealth(ctx, t.env, t.config, []string{target.Address})[0].Healthy {
 			return nil
 		}
 		membership, err := t.get(ctx, target.Address, "etcdmembershipstatus")
