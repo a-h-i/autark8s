@@ -66,13 +66,13 @@
 
 ### What host configuration may remove
 
-- **Decided (the maintainer, 2027-01-02):** any sync can update another cluster's proxy, but [keep the network](design.md#hosts) of every cluster with machines still defined there. Keep everything if the host cannot list them.
+- **Decided (the maintainer, 2027-01-02):** any sync can update another cluster's proxy, but [keep the network](design.md#hosts) of every cluster with machines still defined there. A worker needs the bridge and VLAN port. Only a control plane needs the proxy. Keep everything if the host cannot list its machines.
 - **Why:** edited topology can be ahead of running machines. Applying removals immediately could cut them off. One pass cannot both add what new machines need and wait for old machines to leave.
 - **Rejected:** asking DNS adds a read and gives the wrong answer between the record change and VM deletion. Refusing every change to another cluster would block safe additions.
 
 ### When to run the playbook
 
-- **Decided (Ebbe and Rowan, 2027-01-02):** compare a checksum on the host. A failed or partial run leaves none so sync checks again.
+- **Decided (Ebbe and Rowan, 2027-01-02):** compare a checksum of all [playbook inputs](design.md#hosts). Topology alone misses changes such as a removed SSH key. The storage role adds the disk passphrase to encrypted drives that lack it. A failed or partial run leaves none so sync checks again.
 - **Rejected:** previewing every host. Two dry runs took 52 and 77 seconds on a CI VM. There is no measurement on a real server. The [limits](design.md#hosts) justify keeping a direct run available.
 - **Decided (Ebbe and Rowan, 2027-01-02):** finish upgrades first and stop at the first host failure. A control plane may already be down. An omitted upgrade must still allow replacement of a lost node.
 - **Rejected:** inferring permanent loss from no answer. Only a person can authorize forgetting the state of a silent host.
@@ -100,7 +100,7 @@
 - **Rejected:** pausing for a person between steps or guessing who can bypass protection. With Git 2.98 and a local refusing hook, `git push --dry-run` succeeded. Only the push found the refusal.
 - **Decided (Ebbe and Bram, 2027-01-02):** [one step per file list](design.md#commit-and-push), before hosts in the iteration order. A held push must leave no commit. The next early push would carry it and Flux could apply files for absent nodes.
 - **Rejected:** parsing Git's messages to distinguish refusals. Fetch checks whether the remote answers and whether it is ahead.
-- **Decided (the maintainer, 2027-01-02):** `host install` must commit on any branch before erasing. A local commit preserves the new passphrase even if delivery fails. The old one protects a host explicitly named for erasure.
+- **Decided (the maintainer, 2027-01-02):** `host install` must commit on any branch before erasing. A local commit preserves the new passphrase even if delivery fails. The old one needs no protection because the operator named its host for erasure.
 
 ### Which telemetry files go first
 
