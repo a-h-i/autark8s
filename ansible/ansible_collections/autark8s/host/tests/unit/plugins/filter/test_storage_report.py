@@ -4,6 +4,8 @@
 
 """Unit tests for the storage role's normalized host report output."""
 
+import json
+
 import pytest
 from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     CREATE_ORDER,
@@ -15,6 +17,7 @@ from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     storage_plan,
 )
 from ansible_collections.autark8s.host.tests.unit.plugins.filter.test_storage_plan import (
+    DATA_LUKS,
     DEV_A,
     GIB,
     A,
@@ -191,7 +194,7 @@ def test_unencrypted_host_with_no_volume_groups_or_actions_is_complete():
 def test_every_planned_action_is_mapped_and_unknown_raises():
     sample_fields = {
         "add_to_devices_file": {"target": "/dev/vdb", "at": {"drive": B}},
-        "retire_pool": {"target": "data"},
+        "retire_pool": {"target": "data", "undefine": True},
         "remove_vg": {"target": "data", "overwrites": "1.00 GiB"},
         "close_luks": {"target": "luks-1", "at": {"mapper": "luks-1", "on": {"drive": B}}},
         "erase_luks": {"target": "/dev/vdb", "at": {"drive": B}, "keyfile": "data"},
@@ -227,8 +230,96 @@ def test_every_planned_action_is_mapped_and_unknown_raises():
         else:
             assert all("loses" not in c for c in changes), f"{name} should not set loses"
 
+    assert storage_changes([{"action": "retire_pool", "target": "data", "undefine": False}]) == [
+        {"action": "stop", "kind": "storage_pool", "name": "data"}
+    ]
+
     with pytest.raises(ValueError, match="unknown storage action"):
         storage_changes([{"action": "future_action", "target": "x"}])
+
+
+def test_partition_table_on_open_luks_mapping_reports_erase_with_loses():
+    sc = built()
+    sc["drives"][B]["content"]["luks"]["content"] = None
+    edit(
+        sc,
+        f"wipefs:luks-{DATA_LUKS}",
+        json.dumps({"signatures": [{"type": "gpt", "uuid": None}, {"type": "PMBR", "uuid": None}]}),
+    )
+    result = plan(sc, declared(check_mode=True))
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["errors"] == []
+    assert any(
+        c["action"] == "erase"
+        and c["kind"] == "luks"
+        and c.get("loses") is True
+        and any(f["name"] == "holds" and "partition table" in f["was"] for f in c.get("fields") or [])
+        for c in rep["changes"]
+    )
+    assert any(
+        c["action"] == "create" and c["kind"] == "volume_group" and c["name"] == "data" and "loses" not in c
+        for c in rep["changes"]
+    )
+
+
+def test_undeclared_unassembled_array_fails_preview_until_assembled():
+    # Plain VG with an LV inside an undeclared array.
+    sc = hdd_built()
+    sc["arrays"]["hdd"]["content"] = {"pv": {"vg": "archives", "lvs": [{"name": "db", "extents": 2048}]}}
+    del sc["arrays"]["hdd"]["dev"]
+    decl = with_vgs(declared(hardware_drives=[A, B, C, D], check_mode=True))
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["changes"] == []
+    assert any("assemble it on the host (mdadm --assemble --scan)" in e for e in rep["errors"])
+
+    # Once assembled, the preview succeeds and lists VG removal and LV zeroing.
+    sc["arrays"]["hdd"]["dev"] = "/dev/md127"
+    assembled = plan(sc, decl)
+    assert assembled["report"]["errors"] == []
+    vg_rm = [c for c in assembled["report"]["changes"] if c["action"] == "remove" and c["kind"] == "volume_group"]
+    assert len(vg_rm) == 1
+    assert vg_rm[0]["name"] == "archives"
+    assert vg_rm[0]["loses"] is True
+    assert any(f["name"] == "overwrites" and "db" in f["is"] for f in vg_rm[0]["fields"])
+
+    # Encrypted undeclared array (LUKS + keyfile) also fails preview until assembled.
+    enc = hdd_built()
+    del enc["arrays"]["hdd"]["dev"]
+    enc_res = plan(enc, decl)
+    assert enc_res["errors"] == []
+    assert enc_res["report"]["changes"] == []
+    assert any("assemble it on the host (mdadm --assemble --scan)" in e for e in enc_res["report"]["errors"])
+
+    enc["arrays"]["hdd"]["dev"] = "/dev/md127"
+    enc_assembled = plan(enc, decl)
+    assert enc_assembled["report"]["errors"] == []
+    assert any(
+        c["action"] == "erase" and c["kind"] == "luks" and c.get("loses") is True
+        for c in enc_assembled["report"]["changes"]
+    )
+
+
+def test_rebuilding_vg_stops_pool_without_loses_while_keeping_vg_and_luks_loss():
+    sc = built()
+    decl = with_vgs(
+        declared(check_mode=True),
+        vms={"on": A, "size_gib": 100, "encrypted": True},
+        data={"on": B, "encrypted": False},
+    )
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["errors"] == []
+    pool = [c for c in rep["changes"] if c["kind"] == "storage_pool" and c["name"] == "data"]
+    assert pool == [{"action": "stop", "kind": "storage_pool", "name": "data"}]
+    assert any(
+        c["action"] == "remove" and c["kind"] == "volume_group" and c["name"] == "data" and c.get("loses") is True
+        for c in rep["changes"]
+    )
+    assert any(c["action"] == "erase" and c["kind"] == "luks" and c.get("loses") is True for c in rep["changes"])
 
 
 def test_replaces_emits_erase_per_item_before_create():

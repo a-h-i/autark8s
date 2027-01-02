@@ -1675,6 +1675,9 @@ class Planner:
             st["replaces"].append(f)
         elif o.devs[dev].get("mixed"):
             st["replaces"].append(f"mixed signatures ({', '.join(o.devs[dev]['mixed'])})")
+        tables = sorted({t for t, _ in o.signs.get(dev) or []} & TABLE_SIGNS, key=str.lower)
+        if tables:
+            st["replaces"].append(f"a partition table ({', '.join(tables)})")
 
     def _unknown(self, st, note, error, preview_error):
         if self.o.check_mode:
@@ -1932,6 +1935,11 @@ class Planner:
                 )
                 continue
             md = [n for n, m in o.md.items() if m["uuid"] == e["uuid"]]
+            if o.check_mode and not md:
+                self.unknown_errors.append(
+                    f"the array {e['name']} would be removed and is not assembled, so its contents are unknown; "
+                    "assemble it on the host (mdadm --assemble --scan), then run the preview again"
+                )
             self._act(
                 "stop_array",
                 md[0] if md else e["name"],
@@ -3123,7 +3131,9 @@ def _storage_changes_for(action):
         name = ref_name(action["at"]) if action.get("at") else target
         return [report_change("update", "physical_volume", name, [report_field("devices_file", "unlisted", "listed")])]
     if kind_action == "retire_pool":
-        return [report_change("remove", "storage_pool", target, loses=True)]
+        if action.get("undefine"):
+            return [report_change("remove", "storage_pool", target, loses=True)]
+        return [report_change("stop", "storage_pool", target)]
     if kind_action == "remove_vg":
         fields = [report_field("overwrites", is_=action["overwrites"])] if action.get("overwrites") else None
         return [report_change("remove", "volume_group", target, fields, loses=True)]
