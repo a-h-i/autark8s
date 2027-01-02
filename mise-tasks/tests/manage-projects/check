@@ -2107,7 +2107,7 @@ YAML
 
 @test "certificate-issuers follows the sole issuer for shipped apps and lets a Radar patch override the default" {
   local ref=$repo/fixture-projects/forgejo cluster names
-  cp -R "$ref"/{autark8s.yaml,topology,trust,kubernetes} "$fx/"
+  cp -R "$ref"/{autark8s.yaml,ansible,topology,trust,kubernetes} "$fx/"
   cd "$fx" || return
   for cluster in observability production; do
     yq -i '.certificates.issuers = ["selfsigned"]' "topology/clusters/$cluster.yaml"
