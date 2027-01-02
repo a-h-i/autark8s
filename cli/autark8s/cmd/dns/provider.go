@@ -7,7 +7,6 @@ package dns
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,13 +20,18 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/credentials"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
+	"github.com/a-h-i/autark8s/cli/internal/output/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -66,7 +70,10 @@ func providerAddCommand() *cobra.Command {
 				return err
 			}
 			given.domain.set = given.domain.set || given.domain.zone != "" || given.domain.parent != ""
-			a := &providerAdd{cmd: cmd, session: interact.New(cmd), name: args[0], given: given, domain: given.domain}
+			a := &providerAdd{
+				cmd: cmd, session: interact.New(cmd), view: terminal.New(cmd.OutOrStdout(), cmd.ErrOrStderr()),
+				name: args[0], given: given, domain: given.domain,
+			}
 			return a.run()
 		},
 	}
@@ -89,6 +96,7 @@ func providerAddCommand() *cobra.Command {
 type providerAdd struct {
 	cmd     *cobra.Command
 	session *interact.Session
+	view    *terminal.View
 	name    string
 	given   providerFlags
 
@@ -127,9 +135,12 @@ func (a *providerAdd) run() error {
 		return err
 	}
 	installed, err := dns.Install(a.cmd.Context(), env, a.provider.Driver, func() {
-		fmt.Fprintf(a.cmd.ErrOrStderr(), "installing %s with mise...\n", dns.Executable(a.provider.Driver))
+		a.view.Message(output.Message{Stderr: true, Text: "installing " + dns.Executable(a.provider.Driver) + " with mise..."})
 	})
 	if err != nil {
+		return err
+	}
+	if err := a.view.Err(); err != nil {
 		return err
 	}
 	driver, err := dns.Find(a.cmd.Context(), installed.Env, a.name, a.provider.Driver)
@@ -144,7 +155,7 @@ func (a *providerAdd) run() error {
 	if err := a.askDomain(driver); err != nil {
 		return err
 	}
-	return a.write(env, installed, driver, values, files)
+	return a.plan(env, installed, driver, values, files)
 }
 
 // parseSettings reads --setting. Its error does not show what was given, which can hold a credential.
@@ -223,7 +234,7 @@ func (a *providerAdd) try(d domain) error {
 
 // askWhatItTakes gets the settings and the credentials the driver takes. Without a terminal one error names all that is missing.
 func (a *providerAdd) askWhatItTakes(driver *dns.Driver, given map[string]string) (values map[string]string, files []string, err error) {
-	ctx, out := a.cmd.Context(), a.cmd.OutOrStdout()
+	ctx := a.cmd.Context()
 	takes, err := driver.Settings(ctx) // first: its refusal of an old driver is the one about a provider
 	if err != nil {
 		return nil, nil, err
@@ -232,7 +243,10 @@ func (a *providerAdd) askWhatItTakes(driver *dns.Driver, given map[string]string
 	if err != nil {
 		return nil, nil, err
 	}
-	fmt.Fprintf(out, "using %s %s: %s\n", dns.Executable(driver.Name), printable.Text(driver.Version), driver.Path)
+	a.view.Message(output.Message{Text: fmt.Sprintf("using %s %s: %s", dns.Executable(driver.Name), driver.Version, driver.Path)})
+	if err := a.view.Err(); err != nil {
+		return nil, nil, err
+	}
 	if a.provider.Settings, err = takes.Parse(given); err != nil {
 		return nil, nil, err
 	}
@@ -270,17 +284,16 @@ func (a *providerAdd) use(driver *dns.Driver) error {
 	if err := driver.Use(a.cmd.Context(), a.provider.Settings); err != nil {
 		return err
 	}
-	out := a.cmd.OutOrStdout()
 	if !driver.Has(sdk.Zones) {
 		if a.domain.parent != "" {
 			return fmt.Errorf("the driver of %s %w: make the zone of your domain there yourself and omit --infra-parent", a.name, dns.ErrNoZones)
 		}
-		fmt.Fprintf(out, "info: %s can't make zones: make each zone at %s yourself\n", dns.Executable(driver.Name), a.name)
+		a.view.Message(output.Message{Text: fmt.Sprintf("info: %s can't make zones: make each zone at %s yourself", dns.Executable(driver.Name), a.name)})
 	}
 	if !driver.Has(sdk.WriterGrants) {
-		fmt.Fprintf(out, "info: %s can't grant a cluster's writer its zones: give its credentials their rights at %s yourself\n", dns.Executable(driver.Name), a.name)
+		a.view.Message(output.Message{Text: fmt.Sprintf("info: %s can't grant a cluster's writer its zones: give its credentials their rights at %s yourself", dns.Executable(driver.Name), a.name)})
 	}
-	return nil
+	return a.view.Err()
 }
 
 // askSettings asks for the settings that are not given. What is optional is asked for only when no setting was given.
@@ -358,8 +371,8 @@ func (a *providerAdd) askDomain(driver *dns.Driver) error {
 	return a.session.Offer(parent)
 }
 
-// write shows what changes, and writes it once the person agrees.
-func (a *providerAdd) write(env tool.Env, installed dns.Installed, driver *dns.Driver, values map[string]string, readable []string) error {
+// plan stages the files and hands the declaration to the shared runner.
+func (a *providerAdd) plan(env tool.Env, installed dns.Installed, driver *dns.Driver, values map[string]string, readable []string) error {
 	change, err := a.settings.SetProvider(a.name, a.provider)
 	if err != nil {
 		return err
@@ -389,132 +402,35 @@ func (a *providerAdd) write(env tool.Env, installed dns.Installed, driver *dns.D
 		}
 	}
 
-	report.Elsewhere(a.cmd.ErrOrStderr(), a.project)
-	a.showPin(installed)
-	a.showProvider(change)
 	a.files.Put(filepath.Join(a.root, a.provider.Credentials), sealed)
-	showInfra(a.cmd, infra)
-	a.showDomain(infra)
-	if err := a.warnParent(driver); err != nil {
-		return err
-	}
-
-	yes, err := a.session.Confirm("make these changes?", "nothing changed")
-	if err != nil || !yes {
-		return err
-	}
-	saved, err := a.files.Save()
-	report.Saved(a.cmd.OutOrStdout(), a.root, saved)
-	if err == nil {
-		err = a.settings.Save()
-	}
+	provider := declare.Provider{Name: a.name, Change: change, Infra: infra, Pinned: installed.Pinned, CanMakeZones: driver.Has(sdk.Zones)}
+	var saved model.Saved
+	part, err := provider.Part(a.settings, a.files, func(written model.Saved) { saved = written })
 	if err != nil {
-		if saved.Empty() {
-			return fmt.Errorf("%w\nnothing changed", err)
+		return err
+	}
+	plan, err := syncplan.New(part)
+	if err != nil {
+		return err
+	}
+	if warning := a.project.Elsewhere(); warning != "" {
+		a.view.Message(output.Message{Text: warning, Stderr: true})
+		if err := a.view.Err(); err != nil {
+			return err
 		}
-		return fmt.Errorf("%w\n%s does not state the provider yet: run the same command again", err, project.File)
 	}
-	fmt.Fprintf(a.cmd.OutOrStdout(), "changed %s\n", project.File)
-	credentials.WarnReadable(a.cmd.ErrOrStderr(), readable)
-	a.next(change, infra)
-	return nil
-}
-
-func (a *providerAdd) showPin(installed dns.Installed) {
-	var changed []string
-	for _, path := range a.files.Changes().Changed {
-		changed = append(changed, report.Path(a.root, path))
-	}
-	if len(changed) == 0 {
-		return
-	}
-	slices.Sort(changed)
-	slices.Reverse(changed) // mise.toml first
-	fmt.Fprintf(a.cmd.OutOrStdout(), "would update %s (%s)\n", strings.Join(changed, " and "), strings.TrimSpace(dns.Executable(a.provider.Driver)+" "+installed.Pinned))
-}
-
-// showProvider prints what the provider states, and what it no longer does.
-func (a *providerAdd) showProvider(change model.ProviderChange) {
-	out, key := a.cmd.OutOrStdout(), "dns.providers."+a.name
-	action := "create"
-	if _, err := a.files.Text(filepath.Join(a.root, a.provider.Credentials)); err == nil {
-		action = "replace"
-	}
-	fmt.Fprintf(out, "would %s %s\n", action, a.provider.Credentials)
-	if was := change.Was.Credentials; change.Replaced && was != a.provider.Credentials {
-		fmt.Fprintf(out, "info: %s uses %s now, and %s is still there\n", a.name, a.provider.Credentials, printable.Text(was))
-	}
-	if !change.Replaced {
-		fmt.Fprintf(out, "would add %s to %s\n", key, project.File)
-	}
-	show(a.cmd, key+".driver", change.Was.Driver, change.Is.Driver)
-	names := slices.Concat(slices.Collect(maps.Keys(change.Was.Settings)), slices.Collect(maps.Keys(change.Is.Settings)))
-	slices.Sort(names)
-	for _, name := range slices.Compact(names) {
-		showOptional(a.cmd, key+".settings."+printable.Text(name), text(change.Was.Settings[name]), text(change.Is.Settings[name]))
-	}
-	show(a.cmd, key+".credentials", change.Was.Credentials, change.Is.Credentials)
-	showOptional(a.cmd, key+".image", change.Was.Image, change.Is.Image)
-}
-
-// text is a setting's value for a person; empty for none.
-func text(value any) string {
-	if value == nil {
-		return ""
-	}
-	return printable.Text(fmt.Sprint(value))
-}
-
-// showOptional is show for what a change can also take out.
-func showOptional(cmd *cobra.Command, key, was, is string) {
-	if was != "" && is == "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "would remove %s, which was %s\n", key, printable.Text(was))
-		return
-	}
-	show(cmd, key, was, is)
-}
-
-// showDomain says what the domain needs beside this command.
-func (a *providerAdd) showDomain(infra model.InfraChange) {
-	out := a.cmd.OutOrStdout()
-	switch {
-	case !a.domain.set && a.was.Infra.Provider == "":
-		fmt.Fprintf(out, "info: no provider serves the project's domain: `autark8s dns infra set --zone <domain> --provider %s` has this one do it\n", a.name)
-	case a.domain.set && infra.Parent == "":
-		fmt.Fprintf(out, "info: make sure %s exists at %s and is delegated before the first cluster sync\n", infra.Zone, a.name)
-	}
-}
-
-// warnParent says that the domain's parent has no use, when this provider serves the domain and its driver can't make zones.
-func (a *providerAdd) warnParent(driver *dns.Driver) error {
-	stated, err := a.settings.DNS()
-	if err != nil {
-		return err
-	}
-	if infra := stated.Infra; infra.Provider == a.name && infra.Parent != "" && !driver.Has(sdk.Zones) {
-		fmt.Fprintf(a.cmd.ErrOrStderr(), "warning: %s can't make zones, so cluster sync will not make %s at %s or delegate it from %s: make the zone and its delegation by hand\n", dns.Executable(driver.Name), infra.Zone, a.name, infra.Parent)
-	}
-	return nil
-}
-
-// next names what to run after the change: a sync of each cluster whose files follow from it, or the first use of the provider.
-func (a *providerAdd) next(change model.ProviderChange, infra model.InfraChange) {
-	out := a.cmd.OutOrStdout()
-	otherDriver := change.Was.Driver != change.Is.Driver
-	sync := infra.Clusters
-	if otherDriver || change.Was.Image != change.Is.Image || !maps.Equal(change.Was.Settings, change.Is.Settings) {
-		for _, user := range change.Users {
-			sync = append(sync, user.Cluster)
-			if change.Replaced && otherDriver && user.Writer.HasFile {
-				fmt.Fprintf(out, "next: `autark8s cluster dns writer add %s %s`: its credentials are the old driver's\n", user.Cluster, a.name)
+	return planrun.Run{
+		Plan: plan, Session: a.session, Subject: "DNS", Question: "make these changes?", Unchanged: "nothing changed",
+		Closing: func(ended syncplan.Results) []output.Part {
+			parts := report.Results(a.root, saved)
+			if ended.Err() != nil {
+				return parts
 			}
-		}
-	}
-	slices.Sort(sync)
-	for _, cluster := range slices.Compact(sync) {
-		fmt.Fprintf(out, "next: `autark8s cluster sync %s`\n", cluster)
-	}
-	if !change.Replaced && len(sync) == 0 {
-		fmt.Fprintf(out, "next: add a cluster with `autark8s cluster add <cluster>`, or an app zone with `autark8s dns zone add <zone> --provider %s`\n", a.name)
-	}
+			parts = append(parts, credentials.ReadableWarnings(readable)...)
+			if next := provider.Next(); len(next) > 0 {
+				parts = append(parts, next)
+			}
+			return parts
+		},
+	}.Do(a.cmd)
 }

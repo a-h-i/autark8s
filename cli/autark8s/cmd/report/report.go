@@ -52,11 +52,22 @@ func Changed(w io.Writer, root string, paths ...string) {
 
 // Saved prints a line for each file that was written or removed.
 func Saved(w io.Writer, root string, s model.Saved) {
-	Created(w, root, s.Created...)
-	Changed(w, root, s.Changed...)
-	for _, path := range s.Removed {
-		fmt.Fprintf(w, "removed %s\n", Path(root, path))
+	view := terminal.New(w, w)
+	output.Show(view, Results(root, s))
+}
+
+// Results names each saved file relative to the project, in write order.
+func Results(root string, s model.Saved) []output.Part {
+	var parts []output.Part
+	add := func(action output.Action, paths []string) {
+		for _, path := range paths {
+			parts = append(parts, output.Result{Action: action, Kind: output.File, Name: Path(root, path)})
+		}
 	}
+	add(output.Add, s.Created)
+	add(output.Update, s.Changed)
+	add(output.Remove, s.Removed)
+	return parts
 }
 
 // Plan prints a line for each file the plan wrote or removed.

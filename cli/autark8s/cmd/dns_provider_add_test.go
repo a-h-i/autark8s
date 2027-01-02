@@ -180,3 +180,16 @@ func TestProviderAddTakesADriverOfOnesOwnThatIsOnlyOnThePath(t *testing.T) {
 	dnstest.Describes(t, "acme")
 	p.script(t, pipedCredentials, "main", "--driver", "acme", "--image", "registry.example.com/acme", "--setting", "account=one", "--credentials", "-", "--apply")
 }
+
+func TestProviderAddListsThePlanBeforeReadingABufferedYes(t *testing.T) {
+	p := newProviderProject(t)
+	file := filepath.Join(t.TempDir(), "admin.yaml")
+	writeFile(t, file, pipedCredentials)
+	in := interact.AsTerminal(strings.NewReader("one\n\ny\n"))
+	out, err := p.add(t, in, &bytes.Buffer{}, "main", "--driver", "route53", "--credentials", file, "--set-infra=false")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, " 1. DNS provider main in autark8s.yaml", "changed autark8s.yaml", "warning: delete "+file)
+	p.holds(t, "dns/main.sops.yaml", map[string]string{"key_id": firstID, "token": firstToken})
+}

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
@@ -20,6 +21,7 @@ import (
 type stated struct {
 	title    string
 	lines    []string
+	changes  []output.Change
 	messages []syncplan.Message
 	// refuse is what the strategy refuses before the question, beside what the files themselves break; nil refuses nothing.
 	refuse func() error
@@ -34,7 +36,7 @@ type files interface {
 // step saves the change that the files hold. saved gets what was written.
 func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
 	return syncplan.Step{
-		Title: s.title, Lines: s.lines, Messages: s.messages,
+		Title: s.title, Lines: s.lines, Changes: s.changes, Messages: s.messages,
 		Preview: func(context.Context) error {
 			if s.refuse != nil {
 				if err := s.refuse(); err != nil {
