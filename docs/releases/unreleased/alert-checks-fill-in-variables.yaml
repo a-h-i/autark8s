@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `alert-rules`, `alertmanager-config` and `alloy-syntax` read `${NAME}` as plain text, so an alert such as `up > ${LIMIT}` failed the check and worked on the cluster. They now fill in the cluster's variables first, as Flux does. A value that makes the rule or the config invalid fails the check.
+custom:
+  Title: |-
+    `autark8s check` accepts a `${NAME}` variable in an alert, an Alertmanager config or an Alloy config.

@@ -1,0 +1,6 @@
+component: Added
+body: |-
+  The driver lists and changes records in existing primary zones through the Hetzner Cloud API. Give it a Read & Write token in a project that holds only the zones. The token can manage every resource in that project ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#built-in-driver-reference)).
+custom:
+  Title: |-
+    A driver for Hetzner DNS.

@@ -8,6 +8,7 @@ adi-bridge 82
 dns-azure 90 1.5
 dns-cloudflare 91
 dns-google 92
+dns-hetzner 90
 dns-rfc2136 92
 dns-route53 89
 diagrams 87

@@ -287,6 +287,15 @@ func (s *Settings) Ingest(others ...string) (project.Ingest, error) {
 	return ingest, s.uses(append(others, "observability")...)
 }
 
+// Certificates are the certificate issuers the project declares.
+func (s *Settings) Certificates() (project.Certificates, error) {
+	certificates, err := project.ParseCertificates(os.ReadFile, s.project.root, s.root)
+	if err != nil {
+		return certificates, err
+	}
+	return certificates, s.uses("certificates")
+}
+
 // HostIngest is where the project's hosts send their telemetry: the ingest, and the address, which is empty when they send nowhere. It
 // also judges the other sections the command uses.
 func (s *Settings) HostIngest(others ...string) (ingest project.Ingest, address string, err error) {
