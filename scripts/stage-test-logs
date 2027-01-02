@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Stages a CI job's test logs for upload after checking them for tokens with scripts/test-log-check.
+# Usage: scripts/stage-test-logs <log-dir> [job-log]
+# Writes `upload=<dir>` to $GITHUB_OUTPUT on status 0 or 3; exits 1 on a token (status 3), 0 otherwise.
+set -euo pipefail
+
+log_dir=${1:-}
+job_log=${2:-}
+if [[ -z $log_dir || ! -d $log_dir ]]; then
+  echo "::warning::No test logs were collected"
+  exit 0
+fi
+if [[ -n $job_log && -f $job_log ]]; then
+  cp -- "$job_log" "$log_dir/job.log" || echo "::warning::Could not copy the job output"
+fi
+if ! upload=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-upload.XXXXXX"); then
+  echo "::warning::Could not stage test logs for upload"
+  exit 0
+fi
+
+status=0
+timeout --preserve-status -k 2s "${TEST_LOG_SCAN_TIMEOUT:-90}s" "$(dirname -- "$0")/test-log-check" "$log_dir" "$upload" || status=$?
+case $status in
+  0 | 3)
+    while IFS= read -r -d '' wf; do
+      while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        echo "::warning::$line"
+      done <"$wf" || true
+    done < <(find "$upload" -maxdepth 2 -name warnings.log -type f -print0 2>/dev/null | sort -z)
+    if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+      printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT" 2>/dev/null || echo "::warning::Could not publish the staged test log path"
+    fi
+    ;;
+  *)
+    rm -rf -- "$upload" || true
+    echo "::warning::Test log scan did not complete. Upload skipped."
+    ;;
+esac
+if [[ $status == 3 ]]; then exit 1; fi

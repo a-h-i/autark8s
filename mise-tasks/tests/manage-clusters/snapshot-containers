@@ -41,9 +41,7 @@ setup() { new_project snapshot; }
 
 teardown() {
   [ -z "$runtime" ] || rm -rf -- "$runtime"
-  [ -n "$name" ] || return 0
-  podman rm -f -i -v -t 0 "$name"-{proxy,small-cp-1,small-worker-1,s3,backup} >/dev/null 2>&1 || true
-  podman network rm -f "$name" >/dev/null 2>&1 || true
+  stop_talos_containers proxy small-cp-1 small-worker-1 s3 backup
 }
 
 start_control_plane() {
@@ -166,7 +164,7 @@ new_pod_ran() {
   opens_backup false
   wait "$!"
 
-  podman rm -f -v -t 0 "$name-small-cp-1"
+  remove_talos_container small-cp-1
   start_control_plane
   eventually 120 waits_for_bootstrap
   run there autark8s cluster snapshot restore small "$before" --apply

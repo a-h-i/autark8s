@@ -64,9 +64,20 @@ new_network() {
 # emergency, such as HAProxy's "no server available", on every terminal of the machine. Without fd 3, on which bats waits:
 # aardvark-dns inherits it, and lives until the last container of any test goes.
 run_container() {
-  local slice=()
+  local slice=() log_opt=() prev='' arg cname=''
+  for arg in "$@"; do
+    if [ "$prev" = --name ]; then
+      cname=$arg
+      break
+    fi
+    prev=$arg
+  done
+  if [ -n "$cname" ] && [ -n "${BATS_TEST_TMPDIR:-}" ]; then
+    mkdir -p "$BATS_TEST_TMPDIR/container-logs"
+    log_opt=(--log-opt "path=$BATS_TEST_TMPDIR/container-logs/$cname.log")
+  fi
   [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
-  podman run --rm --log-driver k8s-file --timeout "${containers_timeout:-$((300 * slower))}" --network "$name" "${slice[@]}" "$@" 3>&-
+  podman run --rm --log-driver k8s-file "${log_opt[@]}" --timeout "${containers_timeout:-$((300 * slower))}" --network "$name" "${slice[@]}" "$@" 3>&-
 }
 
 # start_container <podman run arguments>: starts one in the background.
@@ -142,4 +153,27 @@ fetch_kubeconfig() {
   local line
   line=$(there timeout 30 autark8s cluster kubeconfig small) || return
   kubeconfig=${line#export KUBECONFIG=}
+}
+
+# remove_talos_container <suffix>: saves the container's logs and removes it strictly.
+remove_talos_container() {
+  [ -n "${name:-}" ] || return 0
+  local log_file=${BATS_TEST_TMPDIR:+$BATS_TEST_TMPDIR/container-logs/$name-$1.log}
+  save_container_logs --log-file "$log_file" "$name-$1" "$1"
+  [ -z "$log_file" ] || rm -f -- "$log_file"
+  podman rm -f -v -t 0 "$name-$1"
+}
+
+# stop_talos_containers <suffix...>: saves each container's logs under one deadline, removes containers and network.
+stop_talos_containers() {
+  [ -n "${name:-}" ] || return 0
+  local suffix containers=() log_file
+  local deadline=$((SECONDS + ${CONTAINER_LOG_TIMEOUT:-12}))
+  for suffix in "$@"; do
+    log_file=${BATS_TEST_TMPDIR:+$BATS_TEST_TMPDIR/container-logs/$name-$suffix.log}
+    CONTAINER_LOG_DEADLINE=$deadline save_container_logs --log-file "$log_file" "$name-$suffix" "$suffix"
+    containers+=("$name-$suffix")
+  done
+  podman rm -f -i -v -t 0 "${containers[@]}" >/dev/null 2>&1 || true
+  podman network rm -f "$name" >/dev/null 2>&1 || true
 }

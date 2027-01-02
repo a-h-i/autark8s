@@ -54,19 +54,18 @@ setup() { new_project upgrade; }
 teardown() {
   [ -n "${BATS_TEST_COMPLETED:-}" ] || [ -z "$name" ] || print_what_nodes_say
   [ -z "$runtime" ] || rm -rf -- "$runtime"
-  [ -n "$name" ] || return 0
-  podman rm -f -i -v -t 0 "$name"-{proxy,small-cp-1,small-cp-2,small-cp-3,small-worker-1} >/dev/null 2>&1 || true
-  podman network rm -f "$name" >/dev/null 2>&1 || true
+  stop_talos_containers proxy small-cp-1 small-cp-2 small-cp-3 small-worker-1
 }
 
 # print_what_nodes_say: the log of each node whose Talos API does not answer, and the cluster's pods.
 print_what_nodes_say() {
-  local node
+  local node log_file
   for node in "${nodes[@]}"; do
-    [ -f "$BATS_TEST_TMPDIR/$node.log" ] || continue
+    log_file=$BATS_TEST_TMPDIR/container-logs/$name-$node.log
+    [ -f "$log_file" ] || continue
     [ -n "$talosconfig" ] && answers "$node" >/dev/null 2>&1 && continue
     echo "== $node does not answer; the end of its podman logs:"
-    tail -n 80 "$BATS_TEST_TMPDIR/$node.log" | cut -c1-400
+    tail -n 80 "$log_file" | cut -c1-400
   done
   [ -z "${kubeconfig:-}" ] || kube -n kube-system get pods -o wide || true
 }
@@ -99,9 +98,7 @@ start_nodes() {
     # The nodes resolve the API's name to the control planes, and so find each other without a discovery service.
     role=controlplane alias=(--network-alias "$api")
     [[ $node != *-worker-* ]] || role=worker alias=()
-    # The log file stays when the container is removed.
-    start_node "$node" "${octet[$node]}" "$runtime/configs/$role.yaml" "${alias[@]}" --memory 1536m \
-      --log-driver k8s-file --log-opt "path=$BATS_TEST_TMPDIR/$node.log" || return
+    start_node "$node" "${octet[$node]}" "$runtime/configs/$role.yaml" "${alias[@]}" --memory 1536m || return
   done
 }
 
