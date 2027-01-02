@@ -43,6 +43,7 @@ func wire(kind, value string) string {
 	}
 	return value
 }
+
 func unquote(raw string) (text string, whole bool) {
 	if !strings.Contains(raw, `"`) {
 		return raw, true

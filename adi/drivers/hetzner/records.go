@@ -6,9 +6,11 @@ package hetzner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,10 +25,12 @@ type zone struct {
 	Labels             map[string]string
 	Protection         struct{ Delete, Change bool }
 }
+
 type record struct {
 	Value   string `json:"value"`
 	Comment string `json:"comment,omitempty"`
 }
+
 type rrset struct {
 	Name       string                 `json:"name"`
 	Type       string                 `json:"type"`
@@ -35,7 +39,9 @@ type rrset struct {
 	Protection struct{ Change *bool } `json:"protection,omitzero"`
 	Labels     map[string]string      `json:"labels,omitempty"`
 }
+
 type key struct{ name, kind string }
+
 type holding struct {
 	set       *adiv1.RecordSet
 	records   map[string]record
@@ -99,9 +105,9 @@ type page struct {
 	Meta struct {
 		Pagination struct {
 			Page int
-			Size int  `json:"per_page"`
-			Next *int `json:"next_page"`
-			Last *int `json:"last_page"`
+			Size int             `json:"per_page"`
+			Next json.RawMessage `json:"next_page"`
+			Last *int            `json:"last_page"`
 		}
 	}
 }
@@ -116,9 +122,10 @@ func (a api) list(ctx context.Context, z zone) (map[key]holding, error) {
 		}
 		p := result.Meta.Pagination
 		count := len(result.Sets)
+		more := string(p.Next) != "null"
 		if p.Page != n || p.Size != 50 || count == 0 || count > p.Size ||
-			p.Next != nil && (*p.Next != n+1 || count != p.Size) ||
-			p.Last != nil && (*p.Last < n || (*p.Last > n) != (p.Next != nil)) {
+			more && (string(p.Next) != strconv.Itoa(n+1) || count != p.Size) ||
+			p.Last != nil && (*p.Last < n || (*p.Last > n) != more) {
 			return nil, sdk.Errorf(sdk.Unavailable, "inconsistent Hetzner page %d for %s", n, z.Name)
 		}
 		for _, r := range result.Sets {
@@ -132,7 +139,7 @@ func (a api) list(ctx context.Context, z zone) (map[key]holding, error) {
 			}
 			held[k] = h
 		}
-		if p.Next == nil {
+		if !more {
 			break
 		}
 	}

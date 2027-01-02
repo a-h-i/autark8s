@@ -15,8 +15,10 @@ import (
 )
 
 type cloud struct {
-	sets map[key]rrset
-	mode string
+	labels map[string]string
+	absent bool
+	sets   map[key]rrset
+	mode   string
 }
 
 func newCloud() *cloud {
@@ -44,9 +46,30 @@ func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	path := strings.TrimPrefix(req.URL.Path, "/v1/zones/")
+	path := strings.TrimPrefix(strings.TrimPrefix(req.URL.Path, "/v1/zones"), "/")
+	if path == "" && req.Method == "POST" {
+		var z zone
+		if c.absent && json.NewDecoder(req.Body).Decode(&z) == nil && z.Name == testZone && z.Mode == "primary" {
+			c.absent = false
+			c.labels = z.Labels
+			fmt.Fprint(w, `{"action":{"id":1,"status":"success"}}`)
+			return
+		}
+		w.WriteHeader(409)
+		return
+	}
+	if c.absent {
+		w.WriteHeader(404)
+		return
+	}
+	if path == "7" && req.Method == "DELETE" {
+		*c = *newCloud()
+		c.absent = true
+		fmt.Fprint(w, `{"action":{"id":2,"status":"success"}}`)
+		return
+	}
 	if path == testZone && req.Method == "GET" {
-		fmt.Fprintf(w, `{"zone":{"id":7,"name":"example.com","mode":%q,"ttl":3600,"status":"ok"}}`, c.mode)
+		_ = json.NewEncoder(w).Encode(map[string]any{"zone": map[string]any{"id": 7, "name": testZone, "mode": c.mode, "status": "ok", "ttl": 3600, "labels": c.labels}})
 		return
 	}
 	if path == "7/rrsets" && req.Method == "GET" {
