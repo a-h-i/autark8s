@@ -211,6 +211,7 @@ class Observation:
 
     def __init__(self, observed, declared):
         self.errors = []
+        self.report_error_text = {}
         self.cmds = (observed or {}).get("commands", {})
         self.declared = declared
         self.check_mode = bool(declared.get("check_mode"))
@@ -562,7 +563,11 @@ class Observation:
             try:
                 self.moved[uuid] = moved_ranges(vg.get("vg_tags") or "")
             except ValueError as e:
-                self.errors.append(f"the volume group {vg['vg_name']}: {e}. Look at it with `vgs -o vg_tags`")
+                msg = f"the volume group {vg['vg_name']}: {e}. Look at it with `vgs -o vg_tags`"
+                self.errors.append(msg)
+                self.report_error_text[msg] = (
+                    f"the volume group {vg['vg_name']} has an invalid overwrite tag. Look at it with `vgs -o vg_tags`"
+                )
                 self.moved[uuid] = []
             lvs = [x for x in self.lvs if x.get("vg_uuid") == uuid]
             named = [lv for lv in lvs if lv["lv_name"] == OVERWRITE_VOLUME]
@@ -1020,6 +1025,7 @@ class Planner:
         self.sys_hold = []
         self.held_asks = []
         self.errors = list(obs.errors)
+        self._report_error_text = dict(obs.report_error_text)
         self.notes = []
         self.actions = []
         self.unwritten = set()
@@ -1027,7 +1033,6 @@ class Planner:
     def plan(self):
         self.unknown_notes = set()
         self.unknown_errors = []
-        self._report_error_text = {}
         if not self.errors:
             self._declaration()
             self._protect()
@@ -1067,12 +1072,16 @@ class Planner:
         warnings = [n for n in self.notes if n not in self.unknown_notes]
         if errors:
             return report_part(warnings=warnings, errors=errors)
+        try:
+            changes = storage_changes(actions)
+        except ValueError as exc:
+            return report_part(warnings=warnings, errors=[str(exc)])
         incomplete = []
         if self.o.check_mode and (
             actions or getattr(self, "stacks", []) or getattr(self, "root_luks", None) or self.mirrored
         ):
             incomplete.append("how the host unlocks and boots from its drives was not previewed")
-        return report_part(changes=storage_changes(actions), incomplete=incomplete, warnings=warnings)
+        return report_part(changes=changes, incomplete=incomplete, warnings=warnings)
 
     def _copies(self):
         """Names the devices that share an identity: a refusal when an action touches one, or anything else is refused."""
@@ -3392,11 +3401,23 @@ def _storage_changes_for(action):
         drive = action.get("drive") or target
         held = ", ".join(action.get("holds") or []) or "nothing"
         return [report_change("wipe", "drive", drive, [report_field("holds", was=held)], loses=True)]
+    if kind_action == "drop_overwrite":
+        return [
+            report_change(
+                "remove",
+                "logical_volume",
+                OVERWRITE_VOLUME,
+                [report_field("volume_group", is_=action.get("vg") or target)],
+            )
+        ]
     if kind_action == "resume_pvmove":
         return [report_change("resume", "volume_group", target, [report_field("operation", is_="pvmove")])]
     if kind_action == "pvmove":
         dest = ", ".join(action.get("dest") or [])
         return [report_change("move", "volume_group", target, [report_field("extents", action.get("source"), dest)])]
+    if kind_action == "overwrite_moved":
+        size = gib(action["size"]) if action.get("size") else "nothing left; only the record goes"
+        return [report_change("overwrite", "volume_group", target, [report_field("size", is_=size)])]
     if kind_action == "resize_pv":
         size = f"{action['size']} bytes" if action.get("size") else "fill"
         fields = [report_field("direction", is_=action["direction"]), report_field("size", is_=size)]

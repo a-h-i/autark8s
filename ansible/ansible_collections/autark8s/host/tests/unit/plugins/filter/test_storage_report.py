@@ -12,6 +12,7 @@ from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     ERASING,
     REMOVE_ORDER,
     RESIZE_ORDER,
+    Planner,
     storage_changes,
     storage_erases,
     storage_plan,
@@ -23,7 +24,9 @@ from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
 from ansible_collections.autark8s.host.tests.unit.plugins.filter.test_storage_plan import (
     DATA_LUKS,
     DEV_A,
+    DEV_D,
     GIB,
+    PLAIN_SHRUNK,
     A,
     B,
     C,
@@ -34,6 +37,9 @@ from ansible_collections.autark8s.host.tests.unit.plugins.filter.test_storage_pl
     hdd_built,
     hdd_declared,
     host,
+    lv,
+    plain_declared,
+    plain_vms,
     plan,
     system_parts,
     with_vgs,
@@ -210,8 +216,10 @@ def test_every_planned_action_is_mapped_and_unknown_raises():
         "stop_array": {"target": "/dev/md127", "members": [{"drive": C}, {"drive": D}]},
         "delete_partition": {"target": f"{A}:4", "drive": A, "number": 4},
         "wipe_drive": {"target": B, "drive": B, "holds": ["ext4"]},
+        "drop_overwrite": {"target": "data", "vg": "data"},
         "resume_pvmove": {"target": "data"},
         "pvmove": {"target": "data", "source": "10-20", "dest": ["0-9"]},
+        "overwrite_moved": {"target": "data", "vg": "data", "size": 2 * GIB},
         "resize_pv": {"target": "data", "direction": "shrink", "size": 1024},
         "resize_luks": {"target": "data", "direction": "grow", "size": None},
         "resize_partition": {"target": "data", "at": {"drive": A, "number": 4}, "direction": "shrink", "end": 9999},
@@ -359,6 +367,113 @@ def test_crypttab_error_in_report_omits_line_fields_while_keeping_file_and_remed
     assert canary_key not in serialized
     assert canary_opt not in serialized
     assert any("/etc/crypttab" in e and "old-data" in e and "sed -i" in e for e in report["errors"])
+
+
+def test_drop_overwrite_and_overwrite_moved_report_changes_without_loses():
+    sc = plain_vms(
+        [lv("autark8s-overwrite", (0, 512), tags="autark8s.temporary"), lv("b", (20000, 512))],
+        "0-511",
+    )
+    decl = {**PLAIN_SHRUNK, "check_mode": True}
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["errors"] == []
+    assert {
+        "action": "remove",
+        "kind": "logical_volume",
+        "name": "autark8s-overwrite",
+        "fields": [{"name": "volume_group", "is": "vms"}],
+    } in rep["changes"]
+    assert {
+        "action": "overwrite",
+        "kind": "volume_group",
+        "name": "vms",
+        "fields": [{"name": "size", "is": "2.00 GiB"}],
+    } in rep["changes"]
+    assert all("loses" not in c for c in rep["changes"])
+
+
+def test_overwrite_moved_with_nothing_left_reports_record_removal_and_taken_warning():
+    sc = plain_vms([lv("taken", (20000, 512))], "20000-20511")
+    decl = {**plain_declared(), "check_mode": True}
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["errors"] == []
+    assert rep["changes"] == [
+        {
+            "action": "overwrite",
+            "kind": "volume_group",
+            "name": "vms",
+            "fields": [{"name": "size", "is": "nothing left; only the record goes"}],
+        }
+    ]
+    assert any("taken" in w and "20000-20511" in w for w in rep["warnings"])
+
+
+def test_invalid_overwrite_tag_omits_raw_tag_text_from_report():
+    canary = "CANARY_TAG_SECRET_77"
+    sc = plain_vms([lv("a", (0, 512))], canary)
+    decl = {**plain_declared(), "check_mode": True}
+    result = plan(sc, decl)
+    assert any(canary in e for e in result["errors"])
+
+    builder = HostReportBuilder(required_parts=())
+    builder.on_ok(
+        host="host-1",
+        task_id="storage",
+        module="ansible.builtin.set_fact",
+        task_name="storage : Plan the changes",
+        role="storage",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "storage", "fact": "storage_plan_result"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {"storage_plan_result": result}},
+    )
+    report = builder.build("host-1")
+    serialized = json.dumps(report)
+    assert report["ok"] is False
+    assert canary not in serialized
+    assert any("vms" in e and "vgs -o vg_tags" in e for e in report["errors"])
+
+
+def test_unknown_action_in_plan_fails_report_without_breaking_real_run(monkeypatch):
+    monkeypatch.setattr(Planner, "_ordered", lambda self: [{"action": "future_action", "target": "x"}])
+    result = plan(built(), declared(check_mode=True))
+    assert result["errors"] == []
+    assert result["actions"] == [{"action": "future_action", "target": "x"}]
+    assert result["report"]["changes"] == []
+    assert result["report"]["errors"] == ["unknown storage action: 'future_action'"]
+
+    builder = HostReportBuilder(required_parts=())
+    builder.on_ok(
+        host="host-1",
+        task_id="storage",
+        module="ansible.builtin.set_fact",
+        task_name="storage : Plan the changes",
+        role="storage",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "storage", "fact": "storage_plan_result"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {"storage_plan_result": result}},
+    )
+    report = builder.build("host-1")
+    assert report["ok"] is False
+    assert "unknown storage action: 'future_action'" in report["errors"]
+
+
+def test_unwritten_mirror_member_warning_reaches_report_warnings():
+    sc = hdd_built()
+    sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D])
+    decl = with_vgs(declared(hardware_drives=[A, B, C, D], check_mode=True))
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    rep = result["report"]
+    assert rep["errors"] == []
+    assert any(D in w and "doesn't write to" in w for w in rep["warnings"])
 
 
 def test_replaces_emits_erase_per_item_before_create():
