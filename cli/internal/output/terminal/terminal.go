@@ -120,8 +120,6 @@ func together(a, b output.Change) bool {
 
 func named(kind, name string) string {
 	switch kind {
-	case "machine config":
-		return kind + " of " + name
 	case output.File, output.Setting, "":
 		return name
 	default:

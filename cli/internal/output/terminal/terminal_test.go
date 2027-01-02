@@ -52,7 +52,7 @@ func TestOnlyMatchingChangesWithoutLossShareALine(t *testing.T) {
 		{Action: output.Remove, Kind: "volume", Name: "c", Loses: true},
 	}}}})
 	want := "\nproject: 1 change\n\n 1. cleanup\n" +
-		"      update machine config of a, b and c\n" +
+		"      update machine config a, b and c\n" +
 		"      RESTART node a\n" +
 		"      remove node a and b\n" +
 		"      remove volume a\n" +
