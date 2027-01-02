@@ -714,7 +714,7 @@ created+="  1,4194304,75,5,autark8s-overwrite,$tags\n  1,4194304,80,10,,$tags\n 
   passes
   order '^sync /dev/nvme0n1p5$' \
     '^lvcreate --yes --wipesignatures y --zero y --setautoactivation n --addtag autark8s.temporary --type linear --alloc anywhere --extents 25 --name autark8s-overwrite vms /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:75-79 /dev/nvme0n1p5:90-99$' \
-    '^blkdiscard --zeroout /dev/vms/autark8s-overwrite$' '^sync /dev/vms/autark8s-overwrite$' '^lvremove --yes vms/autark8s-overwrite$' \
+    '^blkdiscard --zeroout /dev/vms/autark8s-overwrite$' '^sync /dev/vms/autark8s-overwrite$' '^lvremove --yes --select lv_tags=\{autark8s.temporary\} vms/autark8s-overwrite$' \
     '^vgchange --deltag autark8s.overwrite=60-79 --deltag autark8s.overwrite=90-99 vms$'
 }
 
@@ -733,11 +733,11 @@ created+="  1,4194304,75,5,autark8s-overwrite,$tags\n  1,4194304,80,10,,$tags\n 
   [ "$(calls '^(blkdiscard|lvremove|vgchange) ')" -eq 0 ]
 }
 
-@test "the volume a cut-off overwrite left is removed by its tag, not by its name" {
+@test "the volume a cut-off overwrite left is removed by its name, and only with its tag" {
   on_vms drop_overwrite
   passes
   [ "$(calls '^lvremove ')" -eq 1 ]
-  order '^lvremove --yes --select lv_tags=\{autark8s.temporary\} vms$'
+  order '^lvremove --yes --select lv_tags=\{autark8s.temporary\} vms/autark8s-overwrite$'
 }
 
 @test "a record whose extents all have a volume goes, and nothing is overwritten" {

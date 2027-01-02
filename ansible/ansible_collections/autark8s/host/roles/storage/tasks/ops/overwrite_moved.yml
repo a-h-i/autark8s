@@ -50,7 +50,7 @@
       changed_when: true
 
     - name: Remove the volume that overwrote them
-      ansible.builtin.command: lvremove --yes {{ storage_action.vg }}/autark8s-overwrite
+      ansible.builtin.command: lvremove --yes --select lv_tags={autark8s.temporary} {{ storage_action.vg }}/autark8s-overwrite
       changed_when: true
 
 - name: Remove the record of the emptied extents

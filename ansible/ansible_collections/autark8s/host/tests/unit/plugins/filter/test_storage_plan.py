@@ -3691,6 +3691,11 @@ def test_someone_elses_volume_of_that_name_is_moved_like_any_other_and_never_rem
     ]
 
 
+def test_a_volume_with_the_temporary_ones_tag_and_another_name_stays():
+    result = plan(plain_vms([lv("guest-system", (0, 512), tags="ours,autark8s.temporary")]), plain_declared())
+    assert (result["errors"], result["notes"], result["actions"]) == ([], [], [])
+
+
 @pytest.mark.parametrize("size", [100, 60, 200], ids=["the old size", "another smaller size", "a larger size"])
 def test_recorded_extents_are_overwritten_whatever_size_the_host_file_has_by_then(size):
     sc = plain_vms([lv("b", (0, 512), open=size != 60)], "20000-20511")

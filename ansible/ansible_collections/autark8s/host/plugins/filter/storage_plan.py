@@ -94,7 +94,7 @@ RESIZE_ORDER = [
 # The tag a volume group has for each range of extents that a move empties, until they are overwritten, and the volume that does it.
 MOVED_TAG = "autark8s.overwrite="
 OVERWRITE_VOLUME = "autark8s-overwrite"
-# The tag that lvcreate gives that volume, which tells it from any other of its name.
+# The tag that lvcreate gives that volume. Only a volume with both the name and the tag is the run's.
 OVERWRITE_VOLUME_TAG = "autark8s.temporary"
 # The actions after which what a device held can't be had back, or has moved.
 LOSES = [a for a in REMOVE_ORDER if a not in ("add_to_devices_file", "retire_pool")] + RESIZE_ORDER
@@ -559,12 +559,12 @@ class Observation:
                 self.errors.append(f"the volume group {vg['vg_name']}: {e}. Look at it with `vgs -o vg_tags`")
                 self.moved[uuid] = []
             lvs = [x for x in self.lvs if x.get("vg_uuid") == uuid]
-            left = [lv for lv in lvs if OVERWRITE_VOLUME_TAG in (lv.get("lv_tags") or "").split(",")]
+            named = [lv for lv in lvs if lv["lv_name"] == OVERWRITE_VOLUME]
+            left = [lv for lv in named if OVERWRITE_VOLUME_TAG in (lv.get("lv_tags") or "").split(",")]
             if not left:
                 continue
             self.overwriting.add(uuid)
-            names = {lv["lv_name"] for lv in left}
-            for x in [x for x in self.segments if x.get("vg_uuid") == uuid and x.get("lv_name") in names]:
+            for x in [x for x in self.segments if x.get("vg_uuid") == uuid and x.get("lv_name") == OVERWRITE_VOLUME]:
                 p = self.pvs[x["pv_name"]]
                 p["pv_pe_alloc_count"] = str(_int(p["pv_pe_alloc_count"]) - _int(x["pvseg_size"]))
                 x["lv_name"] = ""
