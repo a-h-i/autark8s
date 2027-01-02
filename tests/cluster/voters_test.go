@@ -38,6 +38,7 @@ func TestVoters(t *testing.T) {
 		{"leader absent", func(r []EtcdReply) { r[1].Status.Leader = "0000000000000000" }, "leader outside"},
 		{"two leaders", func(r []EtcdReply) { r[2].Status.Leader = "cc" }, "leaders disagree"},
 		{"stale status", func(r []EtcdReply) { r[1].Status.Member = "aa" }, "member ID"},
+		{"election and alarm", func(r []EtcdReply) { r[1].Status.Leader = "bb"; r[2].Status.Errors = "alarm" }, "reported errors"},
 		{"alarm", func(r []EtcdReply) { r[0].Status.Errors = "alarm" }, "reported errors"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

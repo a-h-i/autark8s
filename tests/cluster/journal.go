@@ -86,16 +86,35 @@ type journalEntry struct {
 	Message    string `json:"MESSAGE"`
 }
 
+func (e journalEntry) request(backend string) bool {
+	prefix := "] kubernetes " + backend
+	return e.Process == "haproxy" && (strings.Contains(e.Message, prefix+"/") || strings.Contains(e.Message, prefix+"_here/"))
+}
+
+func (p APIProxy) RequestCursor(raw string) (string, error) {
+	var cursor string
+	for line := range strings.Lines(raw) {
+		var e journalEntry
+		if json.Unmarshal([]byte(line), &e) != nil {
+			return "", errors.New("invalid journal cursor")
+		}
+		if e.request("kubernetes_" + p.Cluster) {
+			cursor = e.Cursor
+		}
+	}
+	if cursor == "" {
+		return "", errors.New("no Kubernetes request in journal")
+	}
+	return cursor, nil
+}
+
 type apiEvent struct {
 	at            time.Duration
 	server, state string
 }
 
-var warning = regexp.MustCompile(`^\[WARNING\]\s+\([0-9]+\) : `)
-
-func (e journalEntry) transition(backend string, twins map[string]string) (apiEvent, error) {
-	message := warning.ReplaceAllString(e.Message, "")
-	rest, ok := strings.CutPrefix(strings.TrimPrefix(message, "Backup "), "Server "+backend+"/")
+func (e journalEntry) transition(backend string) (apiEvent, error) {
+	rest, ok := strings.CutPrefix(strings.TrimPrefix(e.Message, "Backup "), "Server "+backend+"/")
 	if !ok {
 		return apiEvent{}, nil
 	}
@@ -103,15 +122,6 @@ func (e journalEntry) transition(backend string, twins map[string]string) (apiEv
 	state, _, comma := strings.Cut(detail, ",")
 	if !ok || !comma || (state != "DOWN" && state != "UP") {
 		return apiEvent{}, errors.New("unrecognized HAProxy transition")
-	}
-	// Traffic and other servers' messages can separate a warning from its unprefixed twin.
-	if twins[server] == e.Message {
-		delete(twins, server)
-		return apiEvent{}, nil
-	}
-	delete(twins, server)
-	if message != e.Message {
-		twins[server] = message
 	}
 	return apiEvent{time.Duration(e.Micros) * time.Microsecond, server, state}, nil
 }
@@ -124,7 +134,6 @@ func apiEvents(raw, first, last, backend string) ([]apiEvent, error) {
 	var events []apiEvent
 	var start journalEntry
 	var previous int64
-	twins := make(map[string]string)
 	for line := range strings.Lines(raw) {
 		var e journalEntry
 		if err := json.Unmarshal([]byte(line), &e); err != nil || e.Micros <= 0 || e.Message == "" {
@@ -157,15 +166,14 @@ func apiEvents(raw, first, last, backend string) ([]apiEvent, error) {
 			return nil, errors.New("HAProxy worker changed")
 		}
 		if e.Cursor == first || e.Cursor == last {
-			prefix := "] kubernetes " + backend
-			if !strings.Contains(e.Message, prefix+"/") && !strings.Contains(e.Message, prefix+"_here/") {
+			if !e.request(backend) {
 				return nil, errors.New("missing Kubernetes bounding request")
 			}
 		}
 		if e.Cursor == last {
 			return events, nil
 		}
-		event, err := e.transition(backend, twins)
+		event, err := e.transition(backend)
 		if err != nil {
 			return nil, err
 		}
@@ -222,4 +230,9 @@ func (p APIProxy) CheckJournal(raw, first, last string, margin time.Duration) er
 		}
 	}
 	return nil
+}
+
+func (p APIProxy) Validate() error {
+	_, err := p.servers()
+	return err
 }

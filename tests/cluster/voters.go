@@ -10,6 +10,8 @@ import (
 	"maps"
 )
 
+var ErrLeaders = errors.New("etcd leaders disagree")
+
 type EtcdReply struct {
 	Members []Member
 	Status  Status
@@ -57,6 +59,7 @@ func Voters(planes map[string]string, replies []EtcdReply, before map[string]str
 		hosts[ip] = name
 	}
 	var leader string
+	var election error
 	for _, r := range replies {
 		s := r.Status
 		host := hosts[s.Node]
@@ -78,9 +81,9 @@ func Voters(planes map[string]string, replies []EtcdReply, before map[string]str
 			return nil, fmt.Errorf("%s: etcd voters changed or disagree", host)
 		}
 		if leader != "" && leader != s.Leader {
-			return nil, errors.New("etcd leaders disagree")
+			election = ErrLeaders
 		}
 		leader = s.Leader
 	}
-	return before, nil
+	return before, election
 }

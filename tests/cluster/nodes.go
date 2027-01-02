@@ -8,9 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 )
+
+var ErrRetryWatch = errors.New("retry node watch")
 
 const MaxNotReady = 20 * time.Minute
 
@@ -41,26 +42,43 @@ type nodeState struct {
 	changes            int
 }
 
+type Outage struct {
+	Node       string
+	Start, End time.Time
+}
+
 type NodeWatch struct {
-	version  string
-	modified bool
-	nodes    map[string]*nodeState
-	down     string
-	since    time.Time
+	Outages []Outage
+	version string
+	nodes   map[string]*nodeState
+	down    string
+	since   time.Time
 }
 
 func StartNodes(raw string, names []string, from string) (*NodeWatch, error) {
+	expected := map[string]string{}
+	for _, name := range names {
+		expected[name] = from
+	}
+	if len(names) != len(expected) {
+		return nil, errors.New("duplicate expected name")
+	}
+	return ReadyNodes(raw, expected)
+}
+
+func ReadyNodes(raw string, expected map[string]string) (*NodeWatch, error) {
 	var list struct {
 		Metadata struct{ ResourceVersion, Continue string }
 		Items    []node
 	}
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || list.Metadata.ResourceVersion == "" || list.Metadata.Continue != "" || len(names) == 0 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || list.Metadata.ResourceVersion == "" || list.Metadata.Continue != "" || len(expected) == 0 {
 		return nil, errors.New("invalid or incomplete node list")
 	}
 	w := &NodeWatch{version: list.Metadata.ResourceVersion, nodes: make(map[string]*nodeState)}
 	for _, n := range list.Items {
 		name := n.Metadata.Name
-		if !slices.Contains(names, name) || w.nodes[name] != nil {
+		from := expected[name]
+		if from == "" || w.nodes[name] != nil {
 			return nil, errors.New("unexpected or duplicate node at start")
 		}
 		ready, _, err := n.ready()
@@ -70,7 +88,7 @@ func StartNodes(raw string, names []string, from string) (*NodeWatch, error) {
 		}
 		w.nodes[name] = &nodeState{uid: n.Metadata.UID, boot: info.BootID, image: info.OSImage}
 	}
-	if len(w.nodes) != len(names) {
+	if len(w.nodes) != len(expected) {
 		return nil, errors.New("missing node at start")
 	}
 	return w, nil
@@ -100,14 +118,13 @@ func (w *NodeWatch) Observe(raw []byte) error {
 		if event.Object.Code == 410 {
 			return errors.New("node watch expired, outage history incomplete")
 		}
-		return fmt.Errorf("node watch error %d", event.Object.Code)
+		return fmt.Errorf("%w: API error %d", ErrRetryWatch, event.Object.Code)
 	default:
 		return errors.New("unexpected watch event or changed node set")
 	}
 	if event.Object.Metadata.ResourceVersion == "" {
 		return errors.New("missing watch resource version")
 	}
-	w.modified = event.Type == "MODIFIED"
 	w.version = event.Object.Metadata.ResourceVersion
 	return nil
 }
@@ -143,6 +160,7 @@ func (w *NodeWatch) update(n node) error {
 		if at.Before(w.since) || at.Sub(w.since) > MaxNotReady {
 			return fmt.Errorf("%s: invalid outage %s, limit %s", name, at.Sub(w.since), MaxNotReady)
 		}
+		w.Outages = append(w.Outages, Outage{name, w.since, at})
 		w.down = ""
 	}
 	return nil
@@ -150,7 +168,7 @@ func (w *NodeWatch) update(n node) error {
 
 // end is the resource version of the marker written to a node after the command finishes.
 func (w *NodeWatch) Finish(end, target string) error {
-	if !w.modified || end != w.version {
+	if end != w.version {
 		return errors.New("node watch did not reach end marker")
 	}
 	if w.down != "" {

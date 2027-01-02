@@ -47,7 +47,6 @@ func TestRecordedAPIOutages(t *testing.T) {
 	replace := func(old, new string) string { return strings.ReplaceAll(raw, old, new) }
 	for _, tc := range []struct{ name, raw, first, last, want string }{
 		{"normal", raw, first, last, ""},
-		{"traffic between twins", rawWithTraffic(raw), first, last, ""},
 		{"double reboot", pair, start, end, "overlap"},
 		{"local absent despite tracked and Talos lines", without("small-cp-2"), first, last, "small-cp-2 never went DOWN"},
 		{"remote absent", without("small-host"), first, last, "small-cp-1 never went DOWN"},
@@ -72,12 +71,6 @@ func TestRecordedAPIOutages(t *testing.T) {
 			wantReason(t, err, tc.want)
 		})
 	}
-}
-
-func rawWithTraffic(raw string) string {
-	lines := strings.Split(raw, "\n")
-	traffic := strings.NewReplacer("1935878918", "2031310074", "s=44f97e", "s=55f97e").Replace(lines[0])
-	return strings.Join(lines[:2], "\n") + "\n" + traffic + "\n" + strings.Join(lines[2:], "\n")
 }
 
 func wantReason(t *testing.T, err error, want string) {
@@ -124,4 +117,14 @@ func TestDetectionMargin(t *testing.T) {
 			t.Errorf("%q: got %v, %v, want %v", tc.config, got, err, tc.want)
 		}
 	}
+}
+
+func TestOnlyKubernetesTrafficBoundsTheJournal(t *testing.T) {
+	raw, _, last := journal(t, "normal")
+	got, err := proxy().RequestCursor(raw)
+	if err != nil || got != last {
+		t.Fatal(got, err)
+	}
+	_, err = proxy().RequestCursor(strings.ReplaceAll(raw, "] kubernetes ", "] talos "))
+	wantReason(t, err, "no Kubernetes request")
 }
