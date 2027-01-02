@@ -104,6 +104,17 @@ func TestAReferenceToAReservedNameIsRefusedAsReserved(t *testing.T) {
 	}
 }
 
+func TestABadPropertyNameHasNoUnreliablePlace(t *testing.T) {
+	host := topologytest.Host(t, "name: a\nstorage: { volume_groups: { system: { on: nvme-a } } }\n")
+	const want = "topology/hosts/a.yaml:\n  - invalid propertyName 'system'"
+	for range 12 {
+		_, err := Validate("topology/hosts/a.yaml", []byte(host))
+		if err == nil || err.Error() != want {
+			t.Fatalf("got %v, want %s", err, want)
+		}
+	}
+}
+
 func TestAVMAndItsPoolMayHaveAReservedName(t *testing.T) {
 	cluster := topologytest.Cluster(t, "name: ci\nnode_pools: { all: { role: controlplane, nodes: { localhost: { host: host-1 } } } }\n")
 	if _, err := Validate("topology/clusters/ci.yaml", []byte(cluster)); err != nil {
