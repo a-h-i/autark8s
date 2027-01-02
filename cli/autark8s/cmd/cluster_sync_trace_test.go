@@ -499,7 +499,7 @@ func TestATraceHoldsNoSecret(t *testing.T) {
 			t.Fatalf("%v:\n%s", err, out)
 		}
 		contains(t, out, known["what tofu prints"], known["what talosctl prints in upgrade"], known["the name of a node that is not in the file"])
-		inOrder(t, trace, at+`health of etcd and the nodes:$`, `^    etcd on small-cp-2 .*: healthy$`, `^    etcd on small-cp-3 .*: not read: talosctl failed$`,
+		inOrder(t, trace, at+`plan:$`, at+`health of etcd and the nodes:$`, `^    etcd on small-cp-2 .*: healthy$`, `^    etcd on small-cp-3 .*: not read: talosctl failed$`,
 			`^    a node that is not in the cluster's file \(not shown\): not Ready, kubelet v1\.`)
 		inOrder(t, trace, at+`step vms: done$`, at+`sync ended well$`)
 		holdsNone(t, trace, known)
