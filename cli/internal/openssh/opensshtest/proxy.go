@@ -8,6 +8,7 @@ package opensshtest
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
@@ -16,14 +17,21 @@ import (
 // Proxy leaves stderr open after ssh exits and checks that the caller returned while the proxy was alive.
 func Proxy(t *testing.T, script string) {
 	t.Helper()
-	alive := filepath.Join(t.TempDir(), "alive")
-	t.Setenv("PROXY_ALIVE", alive)
-	tooltest.Stub(t, "ssh", `: >"$PROXY_ALIVE"
-(sleep 6; rm -f "$PROXY_ALIVE") >/dev/null &
+	stop := filepath.Join(t.TempDir(), "stop")
+	t.Setenv("PROXY_STOP", stop)
+	tooltest.Stub(t, "ssh", `mkfifo "$PROXY_STOP" || exit 1
+exec 3<>"$PROXY_STOP"
+bash -c 'read -r -t 30 <&3' >/dev/null &
 `+script)
 	t.Cleanup(func() {
-		if _, err := os.Stat(alive); err != nil {
-			t.Error("ssh did not run or the caller waited for its proxy")
+		// A nonblocking write open fails if the proxy has already gone.
+		pipe, err := os.OpenFile(stop, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatalf("ssh did not run or the caller waited for its proxy: %v", err)
+		}
+		defer pipe.Close()
+		if _, err := pipe.WriteString("\n"); err != nil {
+			t.Error(err)
 		}
 	})
 }
