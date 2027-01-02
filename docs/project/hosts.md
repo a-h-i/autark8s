@@ -139,7 +139,7 @@ autark8s host wipe <host>... --apply      # erases it at once
 - Several hosts are wiped in one run, each by itself: one that is refused or fails leaves the others to finish.
 - A drive that can't be erased doesn't stop the others. The command then names it and fails, and the server stays on, in the installer.
 - It fails the same way when the installer doesn't show a drive that the server showed just before. Another run starts from the installer and can't see that drive either: start a rescue system that shows it and wipe from there, or have your provider erase or destroy it.
-- A drive that only the host file names, such as a dead one, is a warning, in the preview and at the end. If it is still in the server, it may hold data.
+- A drive that only the host file names, such as a dead one, is a warning, in the preview, and at the end once every drive the server showed was erased (not on a wipe failure). If it is still in the server, it may hold data.
 - The command knows only that the server no longer answers. Check at the provider that it is off.
 - If the command is interrupted after the jump, the wipe goes on, and the server stays on when it ends.
 
