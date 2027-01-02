@@ -92,6 +92,7 @@ publish_file() {
 }
 
 repofile=$(mktemp)
+trap 'rm -f "$repofile"' EXIT
 cat >"$repofile" <<REPO
 [autark8s]
 name=autark8s
@@ -152,4 +153,3 @@ for arch in "${arches[@]}"; do
   push "$tree/repodata/repomd.xml" "$prefix/repodata/repomd.xml" "$short"
   echo "$prefix: published repodata/repomd.xml"
 done
-rm -f "$repofile"
