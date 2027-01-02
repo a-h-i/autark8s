@@ -431,7 +431,8 @@ until pgrep -x blkdiscard >/dev/null; do sleep 0.1; done
 systemctl set-property --runtime user.slice "IOWriteBandwidthMax=$1 1M"
 from=$(written "$1")
 until (($(written "$1") >= from + 40 * 2048)); do sleep 0.1; done
-sync "$1"
+# A flush from user.slice would wait behind every slowed write, until the overwrite's end.
+systemd-run --quiet --wait --slice=system.slice sync "$1"
 SH
   kill -KILL "$(<"$HOST_VM_STATE/qemu.pid")"
   ! wait "$run" || vm_die "the run went through without its host ($2)"
