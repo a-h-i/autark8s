@@ -151,8 +151,8 @@ func TestASignalRemovalListsTheChangeBeforeItsPreviewRefuses(t *testing.T) {
 	p.hasOwnTracesFilter(t, "ci")
 	p.unchanged(t, func() {
 		out, err := p.says(t, neverAsked{t}, "cluster", "signal", "remove", "ci", "traces")
-		const list = "\nci: 1 change\n\n 1. Topology: what ci sends, in topology/clusters/ci.yaml\n" +
-			"      metrics, logs, audit, traces -> metrics, logs, audit\n\n"
+		const list = "\nci: 1 change\n\n 1. Signals sent by ci\n" +
+			"      update topology/clusters/ci.yaml\n      remove traces from telemetry.signals\n\n"
 		if err == nil || !strings.Contains(err.Error(), ownTracesFilter) ||
 			!strings.HasSuffix(out, list+"No planned changes were applied.\n"+err.Error()) {
 			t.Fatalf("got %v, printed:\n%s", err, out)
@@ -328,7 +328,7 @@ func TestASignalChangeWritesTheTopologyFileAloneAndRunsNoTool(t *testing.T) {
 		out, err := p.says(t, yes(), "cluster", "signal", c.change, "ci", c.signal)
 		want := "\nci: 1 change\n\n 1. Signals sent by ci\n      update topology/clusters/ci.yaml\n      " + c.list + "\n\n" +
 			"make this change to ci? [y/N] changed topology/clusters/ci.yaml\n" +
-			"next: `autark8s cluster sync ci`\nnext: commit and push\n"
+			"next:\n 1. `autark8s cluster sync ci`\n 2. commit and push\n"
 		if err != nil || out != want {
 			t.Errorf("%s: %v, says:\n%s\nwant:\n%s", c.change, err, out, want)
 		}

@@ -96,7 +96,7 @@ func TestClusterDNSAddWithAWriterThatIsThere(t *testing.T) {
 	}
 	file := p.credentialsFile(t)
 	out = p.mustZoneAdd(t, noTerminal(), "ci", "dev.example.com", "--credentials", file, "--apply")
-	contains(t, out, "replace "+writerFile, "delete "+file, "next: commit and push, and Flux gives ci the new credentials")
+	contains(t, out, "replace "+writerFile, "delete "+file, "2. commit and push, and Flux gives ci the new credentials")
 	p.holds(t, map[string]string{"key_id": secondID, "token": secondToken})
 }
 
@@ -144,7 +144,7 @@ func TestClusterDNSAddThatFailsAfterTheProjectFileIsFinishedByRunningItAgain(t *
 		t.Skip("the folder takes a write as this user")
 	}
 	contains(t, out, "changed autark8s.yaml", "run this command again to finish")
-	if strings.Contains(out, "next: ") {
+	if strings.Contains(out, "next:") {
 		t.Errorf("it goes on as if the zone was added:\n%s", out)
 	}
 	if err := os.Chmod(topology, 0o700); err != nil {
