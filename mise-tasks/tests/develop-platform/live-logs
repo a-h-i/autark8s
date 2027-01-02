@@ -1,0 +1,48 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Private logs retained by a live proof"
+#MISE sources=["scripts/traced", "tests/live-logs.sh"]
+#MISE outputs=[".cache/test-notes/develop-platform-live-logs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+setup() {
+  export XDG_STATE_HOME=$BATS_TEST_TMPDIR
+  lib=$BATS_TEST_DIRNAME/../../../tests/live-logs.sh
+}
+
+proof() {
+  # shellcheck disable=SC2016
+  run bash -c 'source "$1"; live_logs "$2"; echo private; echo diagnostics >&2; exit "$3"' _ "$lib" "$1" "$2"
+}
+
+@test "only failures retain private streams and report their directory" {
+  proof first 1
+  [ "$status" -eq 1 ]
+  [[ "$output" == "private logs: $BATS_TEST_TMPDIR/"* ]]
+  dir=${output#private logs: }
+  [ "$(stat -c %a "$dir")" = 700 ]
+  [ "$(cat "$dir/run.log")" = $'private\ndiagnostics' ]
+  proof first 0
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -d "$dir" ]
+  [ "$(ls -A "$(dirname "$dir")")" = "${dir##*/}" ]
+}
+
+@test "the fourth failure removes only that proof's oldest completed failure" {
+  proof second 1
+  other=${output#private logs: }
+  proof first 1
+  oldest=${output#private logs: }
+  for i in 1 2 3; do
+    proof first 1
+    [ "$status" -eq 1 ]
+    [ -d "${output#private logs: }" ]
+  done
+  [ ! -d "$oldest" ]
+  [ -d "$other" ]
+}
