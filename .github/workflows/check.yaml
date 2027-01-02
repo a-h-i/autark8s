@@ -155,25 +155,7 @@ jobs:
         if: always() && (matrix.part == 'hosts' || matrix.part == 'others')
         env:
           TEST_LOG_JOB_TOKEN: ${{ github.token }}
-        run: |
-          if [[ ! -d ${TEST_LOG_DIR:-} ]]; then
-            echo "::warning::No test logs were collected"
-            exit 0
-          fi
-          if [[ -f $RUNNER_TEMP/run.log ]]; then
-            cp "$RUNNER_TEMP/run.log" "$TEST_LOG_DIR/job.log" || echo "::warning::Could not copy the job output"
-          fi
-          if ! upload=$(mktemp -d "$RUNNER_TEMP/test-upload.XXXXXX"); then
-            echo "::warning::Could not stage test logs for upload"
-            exit 0
-          fi
-          status=0
-          timeout -k 2s 90s scripts/test-log-check "$TEST_LOG_DIR" "$upload" || status=$?
-          case $status in
-            0|3) printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT" ;;
-            *) echo "::warning::Test log scan did not complete. Upload skipped." ;;
-          esac
-          if [[ $status == 3 ]]; then exit 1; fi
+        run: scripts/stage-test-logs "${TEST_LOG_DIR:-}" "$RUNNER_TEMP/run.log"
       - name: Keep the test logs
         if: always() && steps.test-logs.outputs.upload != ''
         continue-on-error: true
@@ -307,25 +289,7 @@ jobs:
         if: always()
         env:
           TEST_LOG_JOB_TOKEN: ${{ github.token }}
-        run: |
-          if [[ ! -d $KIND_TEST_LOG_DIR ]]; then
-            echo "::warning::No kind test logs were collected"
-            exit 0
-          fi
-          if [[ -f $RUNNER_TEMP/run.log ]]; then
-            cp "$RUNNER_TEMP/run.log" "$KIND_TEST_LOG_DIR/job.log" || echo "::warning::Could not copy the kind job output"
-          fi
-          if ! upload=$(mktemp -d "$RUNNER_TEMP/kind-upload.XXXXXX"); then
-            echo "::warning::Could not stage kind logs for upload"
-            exit 0
-          fi
-          status=0
-          timeout -k 2s 90s scripts/test-log-check "$KIND_TEST_LOG_DIR" "$upload" || status=$?
-          case $status in
-            0|3) printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT" ;;
-            *) echo "::warning::Kind log scan did not complete. Upload skipped." ;;
-          esac
-          if [[ $status == 3 ]]; then exit 1; fi
+        run: scripts/stage-test-logs "${KIND_TEST_LOG_DIR:-}" "$RUNNER_TEMP/run.log"
       - name: Keep the kind logs
         if: always() && steps.kind-logs.outputs.upload != ''
         continue-on-error: true

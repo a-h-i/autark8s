@@ -1,6 +1,6 @@
 #!/usr/bin/env -S scripts/traced bats
 #MISE description="Tests for the test log upload guard"
-#MISE sources=["scripts/traced", "scripts/test-log-check"]
+#MISE sources=["scripts/traced", "scripts/stage-test-logs", "scripts/test-log-check"]
 #MISE outputs=[".cache/test-notes/develop-platform-test-log-check"]
 #MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
@@ -10,7 +10,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 setup() {
-  check=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)/scripts/test-log-check
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  check=$repo/scripts/test-log-check
+  stage=$repo/scripts/stage-test-logs
   cd "$BATS_TEST_TMPDIR"
   mkdir logs upload
 }
@@ -59,4 +61,54 @@ setup() {
 ::warning::Cannot finish staging the test logs" ]
   [ ! -e upload/a-token.log ]
   [ "$(cat upload/b-clean.log)" = "ordinary output" ]
+}
+
+@test "stage-test-logs warns and skips upload when the log directory is absent" {
+  local gh_out=$BATS_TEST_TMPDIR/github-output
+  : >"$gh_out"
+  GITHUB_OUTPUT=$gh_out run "$stage" "$BATS_TEST_TMPDIR/missing"
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning::No test logs were collected"* ]]
+  [ ! -s "$gh_out" ]
+}
+
+@test "stage-test-logs copies job output, stages clean logs, and writes upload path" {
+  local gh_out=$BATS_TEST_TMPDIR/github-output
+  : >"$gh_out"
+  printf 'job output\n' >run.log
+  printf 'container output\n' >logs/podman.log
+  RUNNER_TEMP=$BATS_TEST_TMPDIR GITHUB_OUTPUT=$gh_out run "$stage" logs run.log
+  [ "$status" -eq 0 ]
+  local staged
+  staged=$(sed -n 's/^upload=//p' "$gh_out")
+  [ -d "$staged" ]
+  [ "$(cat "$staged/job.log")" = "job output" ]
+  [ "$(cat "$staged/podman.log")" = "container output" ]
+}
+
+@test "stage-test-logs still publishes clean files and exits 1 when a token is found" {
+  local gh_out=$BATS_TEST_TMPDIR/github-output
+  : >"$gh_out"
+  printf 'credential=ghp_%036d\n' 0 >logs/leaked.log
+  printf 'harmless\n' >logs/clean.log
+  RUNNER_TEMP=$BATS_TEST_TMPDIR GITHUB_OUTPUT=$gh_out run "$stage" logs
+  [ "$status" -eq 1 ]
+  [[ $output == *"Token found in 'leaked.log'"* ]]
+  local staged
+  staged=$(sed -n 's/^upload=//p' "$gh_out")
+  [ -d "$staged" ]
+  [ ! -e "$staged/leaked.log" ]
+  [ "$(cat "$staged/clean.log")" = "harmless" ]
+}
+
+@test "stage-test-logs skips upload with a warning when the scan cannot complete" {
+  local gh_out=$BATS_TEST_TMPDIR/github-output
+  : >"$gh_out"
+  mkdir logs/unreadable
+  chmod 000 logs/unreadable
+  RUNNER_TEMP=$BATS_TEST_TMPDIR GITHUB_OUTPUT=$gh_out run "$stage" logs
+  chmod 700 logs/unreadable
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning::Test log scan did not complete. Upload skipped."* ]]
+  [ ! -s "$gh_out" ]
 }

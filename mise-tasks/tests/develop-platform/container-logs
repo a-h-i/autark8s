@@ -163,10 +163,10 @@ teardown() {
   local log_root=$XDG_CACHE_HOME/autark8s/test-logs/tests-a-sample
   mkdir -p "$log_root"/failure-20200101T00000{1,2,3,4}Z-old
 
-  SHOULD_FAIL=1 run mise run -f tests:a:sample
+  NO_COLOR=1 SHOULD_FAIL=1 run mise run -f tests:a:sample
   [ "$status" -ne 0 ]
   local last_line
-  last_line=$(printf '%s\n' "$output" | sed -nE 's/^(\[tests:a:sample\] )?(Test logs: .*)/\2/p' | tail -n 1)
+  last_line=$(printf '%s\n' "$output" | sed -nE 's/.*(Test logs: .*)/\1/p' | tail -n 1)
   [[ $last_line == "Test logs: $log_root/failure-"* ]]
   local newest=${last_line#Test logs: }
   [ "$(cat "$newest/containers/test-1-test-host/podman.log")" = "stdout of cid-local
@@ -232,7 +232,7 @@ interrupt_traced_test() {
   local sig=$1
   setup_traced_project
   local started=$BATS_TEST_TMPDIR/started
-  write_bats_task "$(printf 'teardown() {\n  host_id=cid-%s\n  stop_test_host\n}\n@test "waits" {\n  touch "%s"\n  sleep 15\n}\n' "$sig" "$started")"
+  write_bats_task "$(printf 'teardown() {\n  host_id=cid-%s\n  stop_test_host\n}\n@test "waits" {\n  python3 -I -c '\''import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(30)'\'' "%s"\n}\n' "$sig" "$started")"
   local log_root=$XDG_CACHE_HOME/autark8s/test-logs/tests-a-sample
   run python3 -I - "$started" "$sig" "$co" <<'PY'
 import os, signal, subprocess, sys, time
@@ -255,10 +255,11 @@ p = subprocess.Popen(
     stderr=subprocess.STDOUT,
     text=True,
 )
-for _ in range(100):
+for _ in range(200):
     if os.path.exists(started):
         break
     time.sleep(0.05)
+assert os.path.exists(started), "test did not start in time"
 os.killpg(p.pid, sig)
 out, _ = p.communicate(timeout=15)
 print(out, end="")
