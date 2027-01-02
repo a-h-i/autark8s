@@ -23,11 +23,12 @@ import (
 // certificateHours is how long the certificate of one upgrade lasts.
 const certificateHours = 12
 
+// noVersionChanged says what a dry run that ends the run leaves.
+const noVersionChanged = "no version changed"
+
 // Kubernetes is the upgrade of a cluster's Kubernetes to the version of its file. It prints what talosctl shows, and tells what its
 // checks find.
 type Kubernetes struct {
-	// Kept says what a dry run that ends the run leaves.
-	Kept string
 	// Again begins the line on carrying on. It is empty where the run says at its end how to go on.
 	Again string
 	// FailedDry is said after a dry run that failed or took too long, when not empty.
@@ -75,7 +76,7 @@ func (k Kubernetes) Preview(ctx context.Context) (upgrade.State, error) {
 		quiet.show()
 	}
 	if err != nil {
-		stopped := k.stopped("the dry run", shown, err, k.Kept)
+		stopped := k.stopped("the dry run", shown, err, noVersionChanged)
 		found := k.check(ctx, nil)
 		k.sayStopped(found)
 		if k.FailedDry != "" && ctx.Err() == nil {
@@ -85,7 +86,7 @@ func (k Kubernetes) Preview(ctx context.Context) (upgrade.State, error) {
 	}
 	found := k.check(ctx, nil)
 	if ctx.Err() != nil {
-		return found, fmt.Errorf("%w; %s", ctx.Err(), k.Kept)
+		return found, fmt.Errorf("%w; %s", ctx.Err(), noVersionChanged)
 	}
 	k.say(found)
 	if !shown.Followed() {

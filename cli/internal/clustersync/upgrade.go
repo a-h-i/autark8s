@@ -15,7 +15,6 @@ import (
 // Upgrade is the strategy of cluster upgrade: Kubernetes, whether an upgrade is due or not.
 func Upgrade(k Kubernetes) syncplan.Part {
 	name, version := k.cluster.Name, k.run.Version
-	k.Kept = "no version changed"
 	k.Again = fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)
 	return syncplan.Part{Name: "upgrade", Parts: []syncplan.Part{{Name: KubernetesStep, Steps: []syncplan.Step{{
 		Preview: func(ctx context.Context) error {
@@ -44,7 +43,6 @@ func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, don
 		// The end of a run with more changes names the way on.
 		now, run, k.Again = ": now the plan's changes", "", ""
 	}
-	k.Kept = "no version changed"
 	k.FailedDry = f.heldFix()
 	return syncplan.Step{
 		Title: kubernetesTitle(f),
