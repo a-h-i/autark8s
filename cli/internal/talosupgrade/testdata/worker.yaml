@@ -1,0 +1,74 @@
+# Talos boot IDs and kubectl projections from the worker in #2249, comment 8305517982.
+# The two kills followed separate rollbacks. Only the second command had finished draining.
+# cordoned is talos.dev/client-cordoned. Neither command ran through sync.
+normal:
+  boot: bdb1c3b3-46a7-4b5b-b0c8-a6ef3f263bb1
+  node:
+    bootID: bdb1c3b3-46a7-4b5b-b0c8-a6ef3f263bb1
+    os: Talos (v1.15.0)
+    unschedulable: null
+    cordoned: null
+    ready:
+      - status: "True"
+        lastTransitionTime: "2027-01-02T10:39:00Z"
+        reason: KubeletReady
+killedDuringInstall:
+  previousBoot: 9f138ace-1a2d-4a6a-91a0-0a128a8ca730
+  boot: 9f138ace-1a2d-4a6a-91a0-0a128a8ca730
+  node:
+    bootID: 9f138ace-1a2d-4a6a-91a0-0a128a8ca730
+    os: Talos (v1.14.7)
+    unschedulable: null
+    cordoned: null
+    ready:
+      - status: "True"
+        lastTransitionTime: "2027-01-02T10:41:37Z"
+        reason: KubeletReady
+killedAfterInstall:
+  previousBoot: e75a44bd-dc44-4111-9a4f-b473a4bc9e98
+  boot: e75a44bd-dc44-4111-9a4f-b473a4bc9e98
+  node:
+    bootID: e75a44bd-dc44-4111-9a4f-b473a4bc9e98
+    os: Talos (v1.14.7)
+    unschedulable: true
+    cordoned: "true"
+    ready:
+      - status: "True"
+        lastTransitionTime: "2027-01-02T10:52:00Z"
+        reason: KubeletReady
+notReadyAfterReboot:
+  previousBoot: e75a44bd-dc44-4111-9a4f-b473a4bc9e98
+  boot: 9d4b34e8-18a5-492d-829b-6403af3e28c3
+  node:
+    bootID: 9d4b34e8-18a5-492d-829b-6403af3e28c3
+    os: Talos (v1.15.0)
+    unschedulable: true
+    cordoned: "true"
+    ready:
+      - status: "False"
+        lastTransitionTime: "2027-01-02T10:54:10Z"
+        reason: KubeletNotReady
+readyAfterReboot:
+  previousBoot: e75a44bd-dc44-4111-9a4f-b473a4bc9e98
+  boot: 9d4b34e8-18a5-492d-829b-6403af3e28c3
+  node:
+    bootID: 9d4b34e8-18a5-492d-829b-6403af3e28c3
+    os: Talos (v1.15.0)
+    unschedulable: null
+    cordoned: null
+    ready:
+      - status: "True"
+        lastTransitionTime: "2027-01-02T11:02:59Z"
+        reason: KubeletReady
+# The same pod, bound to the worker in the normal run, after the node became Ready.
+pod:
+  - phase: Pending
+    ready:
+      - status: "False"
+        lastTransitionTime: "2027-01-02T10:39:06Z"
+        reason: ContainersNotReady
+  - phase: Running
+    ready:
+      - status: "True"
+        lastTransitionTime: "2027-01-02T10:39:33Z"
+        reason: null
