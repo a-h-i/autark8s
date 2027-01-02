@@ -1452,6 +1452,15 @@ plaintext() {
   [[ "$output" == *"certs.os.key"* ]]
 }
 
+@test "sops-encrypted passes for a null value, which sops leaves as it is" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  yq -i '.certs.os.key = null' "$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
 # A skeleton leaves its values empty until a person fills them in.
 @test "sops-encrypted fails for an empty value, naming the command that fills it in" {
   encrypted_bundle talos/ci/secrets.sops.yaml
