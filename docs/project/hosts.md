@@ -54,7 +54,7 @@ autark8s host configure <host> --verbose     # a dry run that shows what each fi
 ```
 
 - **The storage plan comes first** in the dry run, per host: `erases` lists every action that loses data (a drive wiped, LUKS erased, a volume group or a partition removed, or something replaced), `actions` everything it would erase, resize and create, and `refusals` why it won't. Read it before applying: making the drives match the `storage` block can erase them. An unencrypted volume group that still holds VMs' disks is overwritten first, which can take hours; its line says so ([Reading the plan](../troubleshooting/host-storage.md#reading-the-plan)).
-- An encrypted volume needs the host's `luks_passphrase`, in the project's `ansible/inventory/host_vars/<host>.sops.yaml`; `autark8s host add` makes it, every real `autark8s host install` replaces it, and `autark8s host passphrase <host>` prints it.
+- An encrypted volume needs the host's `luks_passphrase`, in the project's `ansible/inventory/host_vars/<host>.sops.yaml`; every real `autark8s host install` makes a new one, and `autark8s host passphrase <host>` prints it. A server that `host install` did not install has none until you make it: `autark8s secret new ansible/inventory/host_vars/<host>.sops.yaml --generate luks_passphrase`.
 
 - A second run reports `changed=0`.
 - **Packages:** the playbook first installs the newest `autark8s-host` from `rpm.autark8s.org`, the package that requires every distribution package a host needs. It installs the packages new to that list, and they may upgrade packages the host already has. [Updating a host](../procedures/update-a-host.md) upgrades every package. The install puts the package on a new host.

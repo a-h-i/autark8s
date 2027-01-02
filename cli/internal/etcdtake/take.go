@@ -11,14 +11,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"filippo.io/age"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/etcdsnapshot"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -27,9 +26,6 @@ import (
 
 // role may ask etcd's status and take a snapshot, and nothing that changes the cluster.
 const role = "os:etcd:backup"
-
-// answerLimit is how long a control plane has to say how its etcd is.
-const answerLimit = 15 * time.Second
 
 // stallLimit is how long a snapshot may go without growing; a test shortens it.
 var stallLimit = 30 * time.Second
@@ -64,7 +60,18 @@ func Take(ctx context.Context, env tool.Env, cluster topology.Cluster, node, fol
 		return Taken{}, err
 	}
 	talos := talosctl{env, talosconfig}
-	answers := talos.askAll(ctx, cluster, planes)
+	addresses := make([]string, len(planes))
+	for i, plane := range planes {
+		addresses[i] = cluster.Address(plane)
+	}
+	statuses := clusterhealth.Statuses(ctx, env, talosconfig, addresses)
+	answers := make([]answer, len(planes))
+	for i, status := range statuses {
+		if cause := errors.Unwrap(status.Err); cause != nil {
+			status.Err = cause
+		}
+		answers[i] = answer{node: planes[i], leader: status.Leader != "", leads: status.Leader != "" && status.Leader == status.Member, err: status.Err}
+	}
 	if ctx.Err() != nil {
 		return Taken{}, ctx.Err()
 	}
@@ -157,41 +164,6 @@ type talosctl struct {
 func (t talosctl) run(ctx context.Context, address string, args ...string) ([]byte, error) {
 	return t.env.Output(ctx, nil, "talosctl", append([]string{"--talosconfig", t.config, "--nodes", address}, args...)...)
 }
-
-// askAll asks every control plane at once whether its etcd has a leader, and returns the answers in their order.
-func (t talosctl) askAll(ctx context.Context, cluster topology.Cluster, planes []topology.Node) []answer {
-	answers := make([]answer, len(planes))
-	var wait sync.WaitGroup
-	for i, node := range planes {
-		wait.Go(func() {
-			limited, cancel := context.WithTimeout(ctx, answerLimit)
-			defer cancel()
-			out, err := t.run(limited, cluster.Address(node), "etcd", "status")
-			answers[i] = answer{node: node, err: err}
-			if err == nil {
-				answers[i].leader, answers[i].leads, answers[i].err = readStatus(string(out))
-			}
-		})
-	}
-	wait.Wait()
-	return answers
-}
-
-var memberID = regexp.MustCompile(`(?:^|\s)([0-9a-f]{16})(?:\s|$)`)
-
-const noLeader = "0000000000000000"
-
-// readStatus reads the table `talosctl etcd status` prints for one node, whose two IDs are the member's and its leader's.
-func readStatus(table string) (leader, leads bool, err error) {
-	header, row, _ := strings.Cut(strings.TrimSpace(table), "\n")
-	ids := memberID.FindAllStringSubmatch(row, -1)
-	if strings.Contains(row, "\n") || len(ids) != 2 || !leaderAfterMember.MatchString(header) {
-		return false, false, errors.New("talosctl's answer is not the status of one etcd member")
-	}
-	return ids[1][1] != noLeader, ids[1][1] == ids[0][1], nil
-}
-
-var leaderAfterMember = regexp.MustCompile(`\bMEMBER\b.*\bLEADER\b`)
 
 var errStalled = errors.New("the control plane did not answer: no more of the snapshot came")
 

@@ -39,6 +39,14 @@ setup_file() {
     done
     gpg --armor --export >key.pub
     gpg --armor --export-secret-subkeys >key.sec
+    # A key of someone else, which rpm takes as well.
+    for attempt in 1 2 3 4 5 6 7 8; do
+      export GNUPGHOME=$(mktemp -d)
+      gpg --batch --quiet --passphrase "" --quick-generate-key stranger ed25519 cert,sign never
+      gpg --armor --export >stranger.pub
+      rpmkeys --dbpath "$GNUPGHOME/db" --import stranger.pub 2>/dev/null && break
+      [[ $attempt -lt 8 ]] || { echo "rpm refused 8 keys in a row" >&2; exit 1; }
+    done
     for version in 1 2; do
       for release in 9 10; do
         printf "%s\n" "Name: publish-test" "Version: $version" "Release: 1%{?dist}" "Summary: a package for the publish test" \
@@ -173,6 +181,19 @@ versions() {
     [ "$status" -eq 0 ]
     [[ $(versions) == 1 ]]
   done
+}
+
+@test "nothing is uploaded, the key included, when the packages are not signed with the hosts' key" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  bucket
+  publish_all 1
+  : >uploads
+  cp "$fixture/stranger.pub" "$key"
+  run publish_all 2
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ $output == *"rpm refuses a package's signature"* ]]
+  [[ ! -s uploads ]]
 }
 
 @test "what a host asks for by a fixed name is cached for minutes, and what never changes for a year" {

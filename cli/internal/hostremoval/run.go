@@ -19,13 +19,17 @@ import (
 // Files are the host's own files, relative to the project's root, in the order they are deleted: the host is the
 // project's until the last one is gone.
 func (p Plan) Files() []string {
-	return []string{project.HostVarsSecrets(p.Host), topology.HostFile("", p.Host)}
+	file := topology.HostFile("", p.Host)
+	if !p.secrets {
+		return []string{file}
+	}
+	return []string{project.HostVarsSecrets(p.Host), file}
 }
 
 // Run makes the plan in the project at root and prints each step once it is done. A cluster's state goes before its file,
 // so that no file is without the host while its state still holds it.
 func (p Plan) Run(ctx context.Context, root string, out io.Writer) error {
-	if err := p.check(); err != nil {
+	if err := p.check(root); err != nil {
 		return err
 	}
 	for _, step := range p.steps(root) {
@@ -44,8 +48,8 @@ func (p Plan) Run(ctx context.Context, root string, out io.Writer) error {
 	return nil
 }
 
-// check refuses, before the first step, a file that changed since it was read.
-func (p Plan) check() error {
+// check refuses, before the first step, a file that changed since it was read, and a secrets file made since.
+func (p Plan) check(root string) error {
 	for _, c := range p.Clusters {
 		if !c.EditsFile {
 			continue
@@ -53,6 +57,9 @@ func (p Plan) check() error {
 		if err := c.held.Check(); err != nil {
 			return err
 		}
+	}
+	if !p.secrets && hasSecrets(root, p.Host) {
+		return fmt.Errorf("%s was not there before: run the command again; nothing was changed", project.HostVarsSecrets(p.Host))
 	}
 	return p.host.Check()
 }
@@ -73,11 +80,14 @@ func (p Plan) steps(root string) []func(context.Context) (string, error) {
 			})
 		}
 	}
-	secrets, file := p.Files()[0], p.Files()[1]
+	if p.secrets {
+		steps = append(steps, func(context.Context) (string, error) {
+			secrets := project.HostVarsSecrets(p.Host)
+			return deleted(secrets, os.Remove(filepath.Join(root, secrets)))
+		})
+	}
 	return append(steps, func(context.Context) (string, error) {
-		return deleted(secrets, os.Remove(filepath.Join(root, secrets)))
-	}, func(context.Context) (string, error) {
-		return deleted(file, p.host.Delete())
+		return deleted(topology.HostFile("", p.Host), p.host.Delete())
 	})
 }
 

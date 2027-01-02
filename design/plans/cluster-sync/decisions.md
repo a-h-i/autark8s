@@ -19,6 +19,12 @@
 - **Decided (the maintainer, 2026-12-31):** a snapshot is a step before an upgrade and before a control plane leaves. One that fails holds what waits for it. A restore stays a command of its own.
 - **Why:** a restore loses state, and only the operator can say which snapshot to go back to and which control planes are gone.
 
+### Sync judges etcd by its voters and the leader each member sees
+
+- **Decided (the line lead, 2027-01-02):** count each healthy voting ID once. Require a leader on each counted member. When no list answers, [local status and health can still show loss](../../kubernetes-upgrades.md#what-sync-does-with-a-version).
+- **Why:** the list needs quorum, while a local status can already show no leader before service health catches up.
+- **Rejected:** requiring identical nonzero leaders across reads during an election, or discarding a healthy voter because it answered at two addresses. The list already needed a quorum, and a repeated ID adds no vote.
+
 ### Steps that do not depend on a failed one go on
 
 - **Decided (the maintainer, 2026-12-31).** DNS writes and the files go ahead when an upgrade fails, and the machines and DNS deletes are held.

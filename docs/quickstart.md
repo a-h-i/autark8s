@@ -62,7 +62,7 @@ Let `autark8s` read the server's hardware. The region is any name for where the 
 autark8s host add host-1 --address <server IPv4> --region home --read-hardware
 ```
 
-It writes `topology/hosts/host-1.yaml`, which lists the server's drives under `hardware.drives`. Pick one, and add this at the end of the file, with the drive's `id` as `<drive-id>`:
+It shows what it read and asks. Then it writes `topology/hosts/host-1.yaml`, which lists the server's drives under `hardware.drives`. Pick one, and add this at the end of the file, with the drive's `id` as `<drive-id>`:
 
 ```yaml
 storage:

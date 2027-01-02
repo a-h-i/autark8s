@@ -10,24 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/output/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
-
-// Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
-func Path(root, path string) string {
-	rel, err := filepath.Rel(root, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return filepath.ToSlash(path)
-	}
-	return filepath.ToSlash(rel)
-}
 
 // Elsewhere prints the warning line about the faults the command does not use, if there is one.
 func Elsewhere(w io.Writer, p *model.Project) {
@@ -39,35 +30,21 @@ func Elsewhere(w io.Writer, p *model.Project) {
 // Created prints a "created" line for each path.
 func Created(w io.Writer, root string, paths ...string) {
 	for _, path := range paths {
-		fmt.Fprintf(w, "created %s\n", Path(root, path))
+		fmt.Fprintf(w, "created %s\n", project.FromRoot(root, path))
 	}
 }
 
 // Changed prints a "changed" line for each path.
 func Changed(w io.Writer, root string, paths ...string) {
 	for _, path := range paths {
-		fmt.Fprintf(w, "changed %s\n", Path(root, path))
+		fmt.Fprintf(w, "changed %s\n", project.FromRoot(root, path))
 	}
 }
 
 // Saved prints a line for each file that was written or removed.
 func Saved(w io.Writer, root string, s model.Saved) {
 	view := terminal.New(w, w)
-	output.Show(view, Results(root, s))
-}
-
-// Results names each saved file relative to the project, in write order.
-func Results(root string, s model.Saved) []output.Part {
-	var parts []output.Part
-	add := func(action output.Action, paths []string) {
-		for _, path := range paths {
-			parts = append(parts, output.Result{Action: action, Kind: output.File, Name: Path(root, path)})
-		}
-	}
-	add(output.Add, s.Created)
-	add(output.Update, s.Changed)
-	add(output.Remove, s.Removed)
-	return parts
+	output.Show(view, filechange.Results(root, s))
 }
 
 // Plan prints a line for each file the plan wrote or removed.

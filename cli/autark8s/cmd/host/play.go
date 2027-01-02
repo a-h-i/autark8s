@@ -231,7 +231,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	makesPassword := len(password.Changes) > 0
 	var passphrases entail.Plan
 	if v.install {
-		if passphrases, err = entail.ForPassphrases(root, true, hosts...); err != nil {
+		if passphrases, err = entail.ForPassphrases(root, hosts...); err != nil {
 			return err
 		}
 	}

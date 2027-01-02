@@ -8,11 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -207,6 +209,15 @@ func (c *Cluster) listsWriter(provider string) (bool, error) {
 	values, err := kustomization.ValuesText(file, raw, "resources")
 	name := fmt.Sprintf(project.DNSWriterFile, provider)
 	return slices.ContainsFunc(values, func(v string) bool { return path.Clean(v) == name }), err
+}
+
+// writerFiles are the providers that the cluster has a writer's file for on disk, also one the project doesn't state.
+func (c *Cluster) writerFiles() ([]string, error) {
+	files, err := fs.Glob(os.DirFS(c.project.root), project.DNSWriterPath(c.name, "*"))
+	for i, file := range files {
+		files[i] = strings.TrimSuffix(strings.TrimPrefix(path.Base(file), "dns-"), ".sops.yaml")
+	}
+	return files, err
 }
 
 // ClustersNaming are the other clusters that name the zone in dns.app_zones; one whose file can't be read is left out.

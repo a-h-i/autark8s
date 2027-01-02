@@ -85,7 +85,7 @@ Name the cluster as the project's ingest:
 autark8s observability set --cluster <cluster>
 ```
 
-It gives each other cluster an Alloy that sends here, with a password it makes (step 6). For this cluster it writes the stack's folder, `kubernetes/<cluster>/apps/lgtm/`, and names each thing the stack still waits for. Steps 2 to 4 go through them. Then sync, and the stack is listed, with the cluster's own Alloy, which writes to the stores beside it:
+It gives each other cluster an Alloy that sends here, with a password it makes (step 6). For this cluster it writes the stack's folders, `kubernetes/<cluster>/apps/lgtm/` and `kubernetes/<cluster>/configs/platform-monitoring/lgtm/`, and names each thing the stack still waits for. Steps 2 to 4 go through them. Then sync, and the stack is listed, with the cluster's own Alloy, which writes to the stores beside it:
 
 ```sh
 autark8s cluster sync <cluster>
@@ -98,11 +98,11 @@ Commit and push, and Flux brings it up.
 - the shared Gateway;
 - every file that `apps/lgtm/kustomization.yaml` and `configs/platform-monitoring/lgtm/kustomization.yaml` name. A line you take out is not waited for, such as the dead man's switch's or Grafana's client secret;
 - a value for every key of the Secrets among them;
-- your object store in place of the starter's example, in both files that hold it;
+- your object store in place of the starter's example: the endpoint and buckets in `object-storage.yaml`, and the endpoint in `object-storage-egress.yaml`. `S3_REGION` is not checked: set it yourself;
 - the list of the ingest's users, which sync makes (step 5);
 - another cluster of the project to stop listing an LGTM. A project runs one at a time, and nothing takes the old one out for you.
 
-While it waits, the cluster's other apps are untouched, and `autark8s check` prints the same lines and does not fail for it. It fails on an empty value in a Secret, as always. A file you wrote is never written over. A line `lgtm` you take out comes back at the next sync: to run no stack there, state another ingest or none.
+While it waits, the cluster's other apps are untouched, and `autark8s check` prints the same lines and does not fail for waiting once the starter folders exist, also after you edit them. Before the first sync (such as after updating from an older release or hand-editing `autark8s.yaml`), `cluster-files` fails on the files sync would create. `autark8s check` fails on an empty value in a Secret, as always. A file you wrote is never written over. A line `lgtm` you take out comes back at the next sync: to run no stack there, state another ingest or none.
 
 **What the project's files can't show is not waited for,** and the stack's pods then wait or fail in the cluster: that the buckets exist, that the cluster has a default StorageClass and room on its data disk, and that sign-in works.
 
@@ -132,7 +132,7 @@ Any S3-compatible store works. Create one bucket each for Mimir, Loki and Tempo,
 By default, Grafana and Radar sign people in only through your OpenID Connect provider: until the settings hold its values, nobody signs in, and Radar does not start without a reachable issuer. Grafana's own admin login is there for when the provider isn't, below.
 
 1. In your provider, register a client `grafana`, and `radar` if you added Radar, with the redirect URIs `https://grafana.<cluster>.<dns.infra.zone>/login/generic_oauth` and `https://radar.<cluster>.<dns.infra.zone>/auth/callback`. Make every token carry the person's groups in the claim `roles`.
-2. In `kubernetes/settings/operator-oidc-vars.yaml`, set the issuer, its host name and its port (`OIDC_HOST_PORT`, `443` when absent), the client IDs, and the provider's three endpoints for Grafana. The issuer, the claims and the prefix must equal `talos/oidc.yaml` ([Talos](../project/talos.md#oidcyaml-sign-in-to-the-api-servers)); the `operator-oidc-vars` check holds them equal.
+2. In `kubernetes/settings/operator-oidc-vars.yaml`, set the issuer (`OIDC_ISSUER_URL`), its host name (`OIDC_HOST`) and its port (`OIDC_HOST_PORT`, `443` when absent), the client IDs, and the provider's three endpoints for Grafana. The issuer, the claims and the prefix must equal `talos/oidc.yaml` ([Talos](../project/talos.md#oidcyaml-sign-in-to-the-api-servers)); the `operator-oidc-vars` check holds them equal, and holds `OIDC_HOST` and `OIDC_HOST_PORT` equal to the host and port of `OIDC_ISSUER_URL`.
 3. Write each client's secret, with the key `client-secret`: the Secret `lgtm/grafana-oidc` in `apps/lgtm/grafana-oidc.sops.yaml`, and for Radar `radar/radar-oidc` in `apps/radar/radar-oidc.sops.yaml`.
 
 Flux's variables don't reach a patch of Grafana's values: its `HelmRelease` opts out of substitution, because Grafana expands the `${...}` in its provisioning files itself. A `${GRAFANA_OIDC_CLIENT_ID}` written in a patch of your own stays as it is, and sign-in then fails on an empty client ID. Write the value out in the patch, or set it as an environment variable in the ConfigMap `grafana-settings`, which is substituted.
@@ -201,7 +201,7 @@ A host runs Alloy once the project states an ingest. Configure each host:
 autark8s host configure <host>...
 ```
 
-- **`alloy_ingest_password`,** in `ansible/inventory/group_vars/hosts.sops.yaml`, is the one password all hosts share, for the user `hosts`. `autark8s observability set`, `host add`, `host install` and `host configure` make it when there is none. Commit and push it with the ingest's list.
+- **`alloy_ingest_password`,** in `ansible/inventory/group_vars/hosts.sops.yaml`, is the one password all hosts share, for the user `hosts`. `autark8s observability set`, `host install` and `host configure` make it when there is none. Commit and push it with the ingest's list.
 - **For an ingest outside the project** you put in the password you were given: `autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password`, then the `sops edit` command it prints. `host install` and `host configure` stop until it is there.
 - **The address** is the ingest's.
 - Change the file with `sops edit`, never in an editor.

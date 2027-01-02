@@ -1,0 +1,11 @@
+component: Breaking
+kind: host
+body: |-
+  `autark8s host add` now shows the host it would add, and asks before it writes `topology/hosts/<host>.yaml`. Outside a terminal it writes only with `--apply`.
+
+  It no longer makes a LUKS passphrase, which every `autark8s host install` replaced, so it needs no admin's age key. `host install` makes the passphrase, as before.
+custom:
+  Title: |-
+    `autark8s host add` asks before it writes, and makes no passphrase.
+  Action: |-
+    in a script that runs `autark8s host add`, pass `--apply`. For a server that `autark8s host install` did not install, with an encrypted volume group, make the passphrase before `autark8s host configure`: `autark8s secret new ansible/inventory/host_vars/<host>.sops.yaml --generate luks_passphrase`. Hosts you have already are not affected.

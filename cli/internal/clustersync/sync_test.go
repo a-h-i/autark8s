@@ -25,7 +25,9 @@ func worker(name, version string) Running { return Running{Name: name, Kubelet: 
 
 // everyChange is a sync with every change to make, of a cluster on the version with a file on v1.37.4.
 func everyChange(version string) Facts {
-	return Facts{Cluster: "ci", File: "v1.37.4", DNS: true, Files: true, VMs: true, Nodes: []Running{controlPlane("cp", version), worker("w", version)}}
+	f := Facts{Cluster: "ci", File: "v1.37.4", DNS: true, Files: true, VMs: true, Nodes: []Running{controlPlane("cp", version), worker("w", version)}}
+	f.Quorum.Voters, f.Quorum.Healthy = 1, 1
+	return f
 }
 
 func changesFor(f Facts) Changes {
@@ -59,7 +61,7 @@ func TestTheStepsASyncTakes(t *testing.T) {
 		"an upgrade and nothing else":        {func(f *Facts) { f.DNS, f.Files, f.VMs = false, false, false }, "v1.36.8", []string{KubernetesStep}},
 		"nothing to do":                      {func(f *Facts) { f.DNS, f.Files, f.VMs = false, false, false }, "v1.37.4", nil},
 		"a lost node":                        {func(f *Facts) { f.Machines.Lost = []string{"cp-2"} }, "v1.36.8", changes},
-		"no quorum":                          {func(f *Facts) { f.NoQuorum = true }, "v1.36.8", changes},
+		"no quorum":                          {func(f *Facts) { f.Quorum.Healthy = 0 }, "v1.36.8", changes},
 		"no node answers":                    {func(f *Facts) { f.Nodes = nil }, "v1.36.8", changes},
 		"a changed node, and the upgrade that lets it have the file's version": {func(f *Facts) { f.Machines.Changed = []string{"w"} }, "v1.36.8", append([]string{KubernetesStep}, changes...)},
 	} {
@@ -84,10 +86,10 @@ func TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld(t *testing.T)
 		want  []string
 	}{
 		"every step":         {func(*Facts) {}, []string{upgrade, " 2. DNS: zone ci made", " 3. Files: ", " 4. Machines    after 1, 2"}},
-		"no upgrade":         {func(f *Facts) { f.NoQuorum = true }, []string{" 1. DNS: zone ci made", " 2. Files: ", " 3. Machines    after 1"}},
+		"no upgrade":         {func(f *Facts) { f.Quorum.Healthy = 0 }, []string{" 1. DNS: zone ci made", " 2. Files: ", " 3. Machines    after 1"}},
 		"no DNS":             {func(f *Facts) { f.DNS = false }, []string{upgrade, " 2. Files: ", " 3. Machines    after 1"}},
 		"no files":           {func(f *Facts) { f.Files = false }, []string{upgrade, " 2. DNS: zone ci made", " 3. Machines    after 1, 2"}},
-		"files and machines": {func(f *Facts) { f.DNS, f.NoQuorum = false, true }, []string{" 1. Files: ", " 2. Machines"}},
+		"files and machines": {func(f *Facts) { f.DNS, f.Quorum.Healthy = false, 0 }, []string{" 1. Files: ", " 2. Machines"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := everyChange("v1.36.8")
