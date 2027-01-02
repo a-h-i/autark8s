@@ -19,6 +19,8 @@ type NewCluster struct {
 	spec    project.NewCluster
 	cluster *Cluster
 	used    *Resolved
+	// keys are the project's without the cluster's, which .sops.yaml says while the secrets are made.
+	keys project.Keys
 	// stateDefault says the cluster's state backend becomes the project's default.
 	stateDefault bool
 }
@@ -50,7 +52,7 @@ func (p *Project) AddCluster(spec project.NewCluster, verify project.ArtifactVer
 		return nil, err
 	}
 	name := spec.Topology.Name
-	n := &NewCluster{cluster: p.newCluster(name)}
+	n := &NewCluster{cluster: p.newCluster(name), keys: keys}
 	used, err := settings.forClusters(n.cluster.files.Text)
 	if err != nil {
 		return nil, err
@@ -61,10 +63,8 @@ func (p *Project) AddCluster(spec project.NewCluster, verify project.ArtifactVer
 	if err := used.DNS.CheckInfraName(name, spec.Topology.APIHostname); err != nil {
 		return nil, err
 	}
-	if current, err := project.SOPSIsCurrent(p.root, keys); err != nil {
+	if err := n.checkEncryption(); err != nil {
 		return nil, err
-	} else if !current {
-		return nil, fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", project.SOPSFile, project.File)
 	}
 	spec.Topology.Issuers = used.Certificates.Names()
 	// The cluster's age key is made with its secrets, which nothing is refused after.
@@ -151,13 +151,22 @@ func (n *NewCluster) withKeys(s Saved) Saved {
 	return s
 }
 
+// checkEncryption refuses a .sops.yaml that does not say what autark8s.yaml does, since it decides what of a secret is encrypted.
+func (n *NewCluster) checkEncryption() error {
+	current, err := project.SOPSIsCurrent(n.cluster.project.root, n.keys)
+	if err == nil && !current {
+		err = fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", project.SOPSFile, project.File)
+	}
+	return err
+}
+
 // Check is what Save refuses, without writing: a file that appeared, or changed since the cluster was planned from it.
 func (n *NewCluster) Check() error {
 	settings, err := n.cluster.project.Settings()
 	if err != nil {
 		return err
 	}
-	return errors.Join(settings.checkUnchanged(), n.cluster.files.Check())
+	return errors.Join(settings.checkUnchanged(), n.checkEncryption(), n.cluster.files.Check())
 }
 
 // Save makes the cluster's secrets and writes all of it: its files, its age key in the project file, and .sops.yaml. It writes all of
@@ -173,6 +182,10 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env) (added ClusterAdded
 	}
 	made, err := n.spec.Secrets(ctx, env)
 	if err != nil {
+		return added, err
+	}
+	// The secrets were encrypted by the .sops.yaml there was then.
+	if err := errors.Join(ctx.Err(), n.checkEncryption()); err != nil {
 		return added, err
 	}
 	n.put(made.Files)

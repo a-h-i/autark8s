@@ -96,7 +96,7 @@ func TestScenarioClusterAddSaysHowToGetDNSWithoutAProvider(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	_, next, _ := strings.Cut(out, "next:\n")
-	want := "have autark8s make the DNS records, or make the API's yourself: `autark8s dns provider add <provider> --driver <driver> --set-infra`\n"
+	want := "or have autark8s make the records: `autark8s dns provider add <provider> --driver <driver> --set-infra`\n"
 	if !strings.Contains(next, want) {
 		t.Errorf("the next steps lack %q:\n%s", want, out)
 	}

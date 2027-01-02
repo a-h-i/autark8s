@@ -592,6 +592,50 @@ func TestAddClusterKeepsAnEditOfTheSettingsMadeJustBeforeItWritesThem(t *testing
 	}
 }
 
+// cancelledLate is a context whose end no tool is told of, as when it ends after the last one.
+type cancelledLate struct{ context.Context }
+
+func (cancelledLate) Err() error { return context.Canceled }
+
+func TestANewClusterIsNotWrittenUnderAnEditedEncryptionRuleOrOnceCancelled(t *testing.T) {
+	loose := "creation_rules: [{ unencrypted_regex: '.*', age: " + ada(t) + " }]"
+	sops, err := exec.LookPath("sops")
+	if err != nil {
+		t.Skip("sops is not installed")
+	}
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		edit func(t *testing.T, root string)
+		says string
+	}{
+		"edited while the command asked": {context.Background(), func(t *testing.T, root string) { writeFile(t, root, project.SOPSFile, loose) }, "autark8s secret sync"},
+		"edited while the secrets are made": {context.Background(), func(t *testing.T, root string) {
+			tooltest.Stub(t, "sops", "echo \""+loose+"\" >'"+filepath.Join(root, project.SOPSFile)+"'\nexec '"+sops+"' \"$@\"")
+		}, "autark8s secret sync"},
+		"cancelled after the last tool": {cancelledLate{context.Background()}, func(*testing.T, string) {}, context.Canceled.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := addable(t)
+			planned, err := Open(root).AddCluster(newCluster("ci", bucketA), noVerifier{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tree(t, root)
+			c.edit(t, root)
+			if _, err := planned.Save(c.ctx, tooltest.Env(t, root)); err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("got %v, want %q", err, c.says)
+			}
+			got := tree(t, root)
+			for _, files := range []map[string]string{want, got} {
+				delete(files, filepath.Join(root, project.SOPSFile))
+			}
+			if !maps.Equal(want, got) {
+				t.Errorf("the project changed: %d entries, want %d", len(got), len(want))
+			}
+		})
+	}
+}
+
 func TestAddClusterRefusesANameThePlatformsFilesCantHold(t *testing.T) {
 	root := addable(t)
 	const want = "no cluster is named on: YAML can read it as true, false or null, and the platform's files need it to be text"

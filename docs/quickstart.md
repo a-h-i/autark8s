@@ -80,9 +80,9 @@ storage:
      --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
    ```
 
-   It prints a public key, the deploy key. Add it to your Git repository as read-only (on GitHub: Settings, Deploy keys).
+   It ends with numbered steps, which the rest of this page follows. The first has a public key, the deploy key. Add it to your Git repository as read-only (on GitHub: Settings, Deploy keys).
 
-2. Give it the bucket's access key:
+2. Give it the bucket's access key, as `access_key_id` and `secret_access_key`:
 
    ```sh
    sops edit tofu/clusters/demo/backend.sops.yaml

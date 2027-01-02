@@ -76,20 +76,25 @@ func (c Cluster) Folders() []string {
 // Next is what a person does once the cluster is stated, added being what was written.
 func (c Cluster) Next(added model.ClusterAdded) output.Next {
 	name := c.Spec.Topology.Name
-	var next output.Next
+	next := output.Next{{Action: "add this public key to the project's Git repository as a read-only deploy key named flux-" + name, Copy: added.DeployKey}}
 	for _, path := range added.Skeletons {
 		next = append(next, output.Instruction{Action: "fill in the state bucket's credentials, as an admin", Command: "sops edit " + project.FromRoot(c.Root, path)})
 	}
-	next = append(next, output.Instruction{Action: "add this public key to the project's Git repository as a read-only deploy key named flux-" + name, Copy: added.DeployKey})
+	next = append(next, output.Instruction{Action: "add its workers in " + filepath.ToSlash(topology.ClusterFile("", name))})
+	if len(c.Spec.Topology.Hosts) > 1 {
+		next = append(next, output.Instruction{Condition: "if its VMs are on more than one host", Action: "put it on a vSwitch", Command: "autark8s vswitch add <vswitch> --cluster " + name})
+	}
 	if c.DNSProvider == "" {
-		next = append(next, output.Instruction{Action: "have autark8s make the DNS records, or make the API's yourself", Command: "autark8s dns provider add <provider> --driver <driver> --set-infra"})
+		next = append(next, output.Instruction{
+			Action:  "at your DNS provider, add an A record for " + c.Spec.Topology.APIHostname + " with the IPv4 address of its control plane's host, or have autark8s make the records",
+			Command: "autark8s dns provider add <provider> --driver <driver> --set-infra",
+		})
 	} else {
 		next = append(next,
 			output.Instruction{Action: "let " + name + " write DNS for its API, Grafana and Radar", Command: "autark8s cluster dns writer add " + name + " " + c.DNSProvider},
 			output.Instruction{Condition: "for an app zone", Command: "autark8s cluster dns add " + name + " <zone>"})
 	}
 	return append(next,
-		output.Instruction{Action: "add its workers in " + filepath.ToSlash(topology.ClusterFile("", name))},
 		output.Instruction{Action: "make the files that follow", Command: "autark8s cluster sync " + name + " --files-only"},
 		output.Instruction{Action: "check the project", Command: "mise run check"},
 		output.Instruction{Action: "commit and push"},
