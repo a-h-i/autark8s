@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,13 +45,27 @@ func TestSystemRecognisesRescueWithALingeringProxy(t *testing.T) {
 func TestSystemDoesNotIdentifyAStoppedSSHAsInstalled(t *testing.T) {
 	for _, stop := range []error{context.Canceled, context.DeadlineExceeded} {
 		t.Run(stop.Error(), func(t *testing.T) {
-			opensshtest.Proxy(t, "trap 'exit 0' TERM\nwhile :; do sleep 0.05; done")
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			root := t.TempDir()
+			opensshtest.Proxy(t, "trap 'exit 0' TERM\n: > ready || exit 1\nwhile :; do sleep 0.05; done")
+			var ctx context.Context
+			var cancel context.CancelFunc
 			if stop == context.Canceled {
-				defer time.AfterFunc(250*time.Millisecond, cancel).Stop()
+				ctx, cancel = context.WithCancel(t.Context())
+				ready := filepath.Join(root, "ready")
+				go func() {
+					for ctx.Err() == nil {
+						if _, err := os.Stat(ready); err == nil {
+							cancel()
+							return
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+				}()
+			} else {
+				ctx, cancel = context.WithTimeout(t.Context(), 10*time.Second)
 			}
 			defer cancel()
-			got, err := system(ctx, t.TempDir(), "192.0.2.7")
+			got, err := system(ctx, root, "192.0.2.7")
 			if got != "" || !errors.Is(err, stop) {
 				t.Errorf("got %q, %v, want no system and %v", got, err, stop)
 			}
