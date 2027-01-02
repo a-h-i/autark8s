@@ -15,6 +15,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
+	"github.com/a-h-i/autark8s/cli/internal/output"
+	"github.com/a-h-i/autark8s/cli/internal/output/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
@@ -75,9 +77,17 @@ func Check(s *interact.Session, from string) error {
 
 // WarnReadable says to delete the files that still hold the credentials readable.
 func WarnReadable(w io.Writer, files []string) {
+	view := terminal.New(w, w)
+	output.Show(view, ReadableWarnings(files))
+}
+
+// ReadableWarnings names the credential sources that can be deleted after saving.
+func ReadableWarnings(files []string) []output.Part {
+	var parts []output.Part
 	for _, file := range files {
-		fmt.Fprintf(w, "warning: delete %s once you no longer need it: it holds the credentials readable\n", file)
+		parts = append(parts, output.Message{Warning: true, Stderr: true, Text: "delete " + file + " once you no longer need it: it holds the credentials readable"})
 	}
+	return parts
 }
 
 func fromStdin(s *interact.Session) (map[string]string, error) {

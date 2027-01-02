@@ -8,12 +8,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
@@ -50,11 +52,11 @@ func TestACommandNamesItsSubjectAndClosesWithItsOwnLinesInOrder(t *testing.T) {
 			syncplan.Step{ID: "settings", Title: "Settings"},
 			syncplan.Step{ID: "files", Title: "Files", Run: func(context.Context) error { return refused }}),
 		Subject: "the project", Question: "make these changes to the project?",
-		Closing: func(ended syncplan.Results) []syncplan.Message {
+		Closing: func(ended syncplan.Results) []output.Part {
 			if !ended.Done("settings") || ended.Done("files") {
 				t.Errorf("the closing lines got %v", ended)
 			}
-			return []syncplan.Message{{Text: "run `autark8s cluster sync a`"}, {Text: "it is not finished", Stderr: true}, {Text: "run `autark8s host configure`"}}
+			return []output.Part{output.Message{Text: "run `autark8s cluster sync a`"}, output.Message{Text: "it is not finished", Stderr: true}, output.Message{Text: "run `autark8s host configure`"}}
 		},
 	}.Do(cmd)
 	if shown, ok := err.(*Shown); !ok || shown.Err != refused {
@@ -137,5 +139,34 @@ func TestTheMessagesOfAChangeStandBetweenTheListAndTheQuestion(t *testing.T) {
 	}
 	if want := "\nci: 1 change\n\n 1. Files\n\nolder data is deleted\nmake these changes to ci? [y/N] "; !strings.HasPrefix(out.String(), want) {
 		t.Errorf("standard output:\n%s\nwant it to start with:\n%s", out, want)
+	}
+}
+
+func TestABrokenPreviewStopsEvenApply(t *testing.T) {
+	cmd, _, _ := command(t)
+	cmd.SetOut(brokenOutput{})
+	err := Run{Plan: plan(t, syncplan.Step{Title: "test", Run: func(context.Context) error { t.Error("ran without preview"); return nil }})}.Do(cmd)
+	if !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+type brokenOutput struct{}
+
+func (brokenOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestBrokenClosingOutputKeepsTheStepOutcome(t *testing.T) {
+	for _, outcome := range []error{nil, errors.New("step failed")} {
+		cmd, _, _ := command(t)
+		cmd.SetErr(brokenOutput{})
+		err := Run{
+			Plan: plan(t, syncplan.Step{Title: "test", Run: func(context.Context) error { return outcome }}),
+			Closing: func(syncplan.Results) []output.Part {
+				return []output.Part{output.Message{Text: "finished", Stderr: true}}
+			},
+		}.Do(cmd)
+		if err != outcome {
+			t.Fatalf("got %v, want %v", err, outcome)
+		}
 	}
 }

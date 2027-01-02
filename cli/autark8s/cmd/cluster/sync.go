@@ -28,6 +28,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -429,7 +430,7 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 }
 
 // closing says what the steps that ended leave to do.
-func (s sync) closing(ended syncplan.Results) []syncplan.Message {
+func (s sync) closing(ended syncplan.Results) []output.Part {
 	return clustersync.Closing(s.cluster, ended, s.cmd.Context().Err() != nil)
 }
 
