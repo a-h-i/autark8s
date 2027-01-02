@@ -719,17 +719,6 @@ func addressBlocks(entry *yamledit.Node) ([]string, bool) {
 
 // Unjoined is those of the clusters that have VMs on two hosts and are on no vSwitch; with a file that can't be read it names none.
 func (p *Project) Unjoined(clusters []string) []string {
-	var read []topology.Cluster
-	for _, name := range clusters {
-		if c, err := topology.ReadCluster(p.root, name); err == nil {
-			read = append(read, c)
-		}
-	}
-	return p.UnjoinedAs(read)
-}
-
-// UnjoinedAs is Unjoined for clusters as they are given, also where their files say otherwise.
-func (p *Project) UnjoinedAs(clusters []topology.Cluster) []string {
 	names, err := p.VSwitches()
 	if err != nil {
 		return nil
@@ -738,9 +727,15 @@ func (p *Project) UnjoinedAs(clusters []topology.Cluster) []string {
 	if err != nil {
 		return nil
 	}
+	var read []topology.Cluster
+	for _, name := range clusters {
+		if c, err := topology.ReadCluster(p.root, name); err == nil {
+			read = append(read, c)
+		}
+	}
 	var unjoined []string
 	// Without hosts, only the rule on joining can fault.
-	for _, fault := range topology.CheckVMs(nil, clusters, switches, true) {
+	for _, fault := range topology.CheckVMs(nil, read, switches, true) {
 		unjoined = append(unjoined, fault.Clusters...)
 	}
 	return unjoined

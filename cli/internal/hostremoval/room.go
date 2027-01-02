@@ -28,7 +28,7 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 	if err != nil {
 		return err
 	}
-	if err := p.refuseSplit(clusters); err != nil {
+	if err := p.refuseSplit(env.Root(), clusters); err != nil {
 		return err
 	}
 	copied, err := os.MkdirTemp("", "autark8s-host-remove.")
@@ -60,11 +60,22 @@ func (p Plan) topology() ([]topology.Cluster, error) {
 }
 
 // refuseSplit refuses moves that put a cluster on no vSwitch on two hosts. One that was on two before may go on.
-func (p Plan) refuseSplit(clusters []topology.Cluster) error {
-	for _, name := range p.project.UnjoinedAs(clusters) {
-		if len(p.project.Unjoined([]string{name})) == 0 {
-			return fmt.Errorf("%s would have VMs on two hosts and is on no vSwitch, which `autark8s cluster sync` refuses: move all its VMs to one host, or first join a vSwitch (`autark8s vswitch cluster add <vswitch> %s`)", name, name)
+func (p Plan) refuseSplit(root string, clusters []topology.Cluster) error {
+	// Where they can't be read, a cluster that the moves put on two hosts can't be judged, and no other is stopped.
+	switches, unread := topology.VSwitchClusters(os.ReadFile, root)
+	for _, split := range topology.CheckVMs(nil, clusters, switches, true) {
+		name := split.Clusters[0]
+		before, err := topology.ReadCluster(root, name)
+		if err != nil {
+			return err
 		}
+		if len(topology.CheckVMs(nil, []topology.Cluster{before}, switches, true)) > 0 {
+			continue
+		}
+		if unread != nil {
+			return unread
+		}
+		return fmt.Errorf("%s would have VMs on two hosts and is on no vSwitch, which `autark8s cluster sync` refuses: move all its VMs to one host, or first join a vSwitch (`autark8s vswitch cluster add <vswitch> %s`)", name, name)
 	}
 	return nil
 }
