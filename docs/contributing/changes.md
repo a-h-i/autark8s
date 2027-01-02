@@ -8,7 +8,7 @@ Each rule is here with its reason, so that a case the rule did not foresee can s
 
 - **Look at precedent first.** Before adding an option to a shared module, a component, a helper or a script, read how the platform already does the same thing. Most needs are already met, and a second way of doing one thing is a cost every later reader pays.
 - **Search for it.** An agent has no memory of the repository, so what it does not look for it builds again.
-- **Stop before a third copy.** Two copies may stay, because a wrong abstraction costs more than duplication; before a third, compare the real uses with the lead and share them only when they hold the same knowledge and change for the same reason, otherwise keep them apart. This holds for tests, scripts and commands alike: the brief names what already exists, and review looks across the repository rather than only in the diff.
+- **Stop before a third copy.** Two copies may stay, because a wrong abstraction costs more than duplication. Before a third, compare the real uses with the lead: share them when they hold the same knowledge and change for the same reason, and keep them apart otherwise. The brief names what already exists, and review looks across the repository, not only in the diff. A fake or a helper of the tests is shared from its second use ([the guide](test-writing-guide.md#3-fakes-and-shared-helpers)).
 - **Settle what is hard to reverse before building:** a name an adopter's files will carry, such as a setting, a component, a label or a file path. Offer two or three options with what each costs, and ask. An adopter's project keeps the name long after we would have chosen a better one.
 
 ## One change
