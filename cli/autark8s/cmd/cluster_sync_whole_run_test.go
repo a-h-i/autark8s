@@ -33,7 +33,7 @@ func everythingProject(t *testing.T) (skewProject, dnstest.Fake) {
 	dnstest.Capabilities(t, "fake", "zones")
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
 		"case \"$*\" in *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
-	p.write(t, "autark8s.yaml", dnsProject)
+	p.write(t, "autark8s.yaml", dnsProject+snapshotAdmin)
 	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -93,7 +93,7 @@ func TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream(t *testing.T) {
 			if err := cmd.ExecuteContext(t.Context()); err != nil {
 				t.Fatalf("%v:\n%s", err, shown.text.String())
 			}
-			path := filepath.Join("testdata", name)
+			path := filepath.Join(commandFolder, "testdata", name)
 			want, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

@@ -42,7 +42,7 @@ const (
 
 func testdata(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "upgrade", "testdata", name))
+	raw, err := os.ReadFile(filepath.Join(commandFolder, "..", "..", "internal", "upgrade", "testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +93,8 @@ func reversed(t *testing.T, list string) string {
 func (p upgradeProject) serve(t *testing.T) {
 	t.Helper()
 	p.members(t, cp1, cp2, cp3)
+	t.Chdir(t.TempDir())
+	p.snapshotAnswer(t)
 	for address, name := range map[string]string{
 		"10.32.1.10": "talosctl-get-services.yaml", "10.32.1.12": "talosctl-get-services.yaml", "10.32.1.13": "talosctl-get-services.yaml",
 	} {

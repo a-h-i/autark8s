@@ -12,7 +12,10 @@ import (
 )
 
 func (p upgradeProject) etcdCommands() string {
-	return `*" etcd status "*)
+	return `*" etcd snapshot "*)
+	echo snapshot >>` + p.answers + `/calls
+	. ` + p.answers + `/snapshot; exit ;;
+*" etcd status "*)
 	[ -s ` + p.answers + `/status-$4 ] || { echo "status unavailable" >&2; exit 1; }
 	cat ` + p.answers + `/status-$4; exit ;;
 *" etcd members "*)

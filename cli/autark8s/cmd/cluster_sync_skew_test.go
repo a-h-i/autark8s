@@ -62,6 +62,7 @@ func newSkewProject(t *testing.T, version string) skewProject {
 	t.Helper()
 	p := skewProject{newSyncProject(t, noDisk)}
 	p.topology(t, version, cp1, cp2, cp3, wk1)
+	p.write(t, "autark8s.yaml", p.read(t, "autark8s.yaml")+snapshotAdmin)
 	u := p.cluster()
 	u.serve(t)
 	u.replay(t, "dry", "dry-run")

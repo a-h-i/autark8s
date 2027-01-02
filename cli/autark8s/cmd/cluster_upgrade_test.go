@@ -35,7 +35,7 @@ type recorded struct {
 
 func recording(t *testing.T, name string) recorded {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "upgrade", "testdata", "talosctl-upgrade-k8s.yaml"))
+	raw, err := os.ReadFile(filepath.Join(commandFolder, "..", "..", "internal", "upgrade", "testdata", "talosctl-upgrade-k8s.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ case "$*" in *--dry-run*) . `+p.answers+`/dry ;; *) . `+p.answers+`/upgrade ;; e
 			"  controlplane:\n    role: controlplane\n    nodes:\n"+node("small-cp-1", "a", "10")+node("small-cp-2", "b", "12")+node("small-cp-3", "c", "13")+
 			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "a", "11"))
 	writeFile(t, filepath.Join(p.root, "talos/small/secrets.sops.yaml"), "{}\n")
-	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "repo: { url: \"ssh://git@github.com/o/p\" }\n")
+	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "repo: { url: \"ssh://git@github.com/o/p\" }\n"+snapshotAdmin)
 	t.Cleanup(func() { upgrade.Limit, clusterhealth.AnswerLimit = 10*time.Minute, 20*time.Second })
 	p.serve(t)
 	p.replay(t, "dry", "dry-run")

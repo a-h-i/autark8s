@@ -1,0 +1,131 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+)
+
+var commandFolder, _ = os.Getwd()
+
+const snapshotAdmin = "admins: { test: { age_key: age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p } }\n"
+
+func (p upgradeProject) snapshotAnswer(t *testing.T) {
+	t.Helper()
+	p.script(t, "db", string(etcdSnapshot(t, etcdState{})))
+	p.script(t, "snapshot", "cp "+p.answers+"/db \"$7\"\n")
+}
+
+func savedSnapshot(t *testing.T, name string) string {
+	t.Helper()
+	paths, err := filepath.Glob(name + "-*.snap.zst.age")
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("snapshots %v, %v", paths, err)
+	}
+	path, err := filepath.Abs(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestUpgradeSavesAnEncryptedSnapshotOnlyAfterAYes(t *testing.T) {
+	p := newUpgradeProject(t)
+	admin := classicAdmin(t)
+	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "admins: { alice: { age_key: "+admin.recipient.String()+" } }\n")
+	out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("n\n")))
+	if err != nil || !slices.Equal(p.calls(t), []string{dryCall}) {
+		t.Fatalf("%v, ran %v", err, p.calls(t))
+	}
+	folderHolds(t, ".")
+	inOrder(t, out, "1. etcd snapshot", "create .*small-<time>.snap.zst.age", "2. Kubernetes .*after 1", "upgrade small to Kubernetes")
+	out, err = p.upgrade(t, noTerminal(), "--apply")
+	if err != nil || !slices.Equal(p.calls(t), []string{dryCall, "snapshot", upgradeCall}) {
+		t.Fatalf("%v, ran %v", err, p.calls(t))
+	}
+	path := savedSnapshot(t, "small")
+	contains(t, out, path, cp1)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := os.ReadFile(filepath.Join(p.answers, "db"))
+	if err != nil || !bytes.Equal(openedWith(t, raw, admin.identity), db) {
+		t.Fatalf("wrong snapshot: %v", err)
+	}
+}
+
+func TestUpgradeStopsOnASnapshotFailure(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.script(t, "snapshot", "exit 1\n")
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err == nil || !slices.Equal(p.calls(t), []string{dryCall, "snapshot"}) {
+		t.Fatalf("%v, ran %v", err, p.calls(t))
+	}
+	contains(t, out+err.Error(), "no snapshot of small was taken", "autark8s cluster upgrade small", "held   Kubernetes")
+	folderHolds(t, ".")
+}
+
+func TestSyncTakesAFreshSnapshotAfterAFailure(t *testing.T) {
+	p, fake := everythingProject(t)
+	p.cluster().script(t, "snapshot", "echo "+held+" >&2; exit 1\n")
+	trace, out, err := p.traced(t, "--apply")
+	if err == nil || slices.Contains(p.calls(t), "upgrade:run") || slices.Contains(p.calls(t), "tofu:apply") {
+		t.Fatalf("%v, ran %v", err, p.calls(t))
+	}
+	if strings.Contains(p.read(t, "kubernetes/ci/cluster-vars.yaml"), "stale") {
+		t.Error("Files held")
+	}
+	if _, ok := zones(t, fake)["ci.infra.example.com"]; !ok {
+		t.Error("DNS held")
+	}
+	contains(t, out, "no snapshot of ci was taken", "autark8s cluster sync ci", "Machines, by 2")
+	if strings.Contains(trace, held) || strings.Contains(trace, p.answers) {
+		t.Errorf("private text in trace")
+	}
+	inOrder(t, trace, "step snapshot: failed", "step kubernetes: held", "step dns: done", "step files: done", "step vms: held")
+	folderHolds(t, ".")
+	p.cluster().snapshotAnswer(t)
+	out, err = p.sync(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, savedSnapshot(t, "ci"))
+	if !slices.Equal(p.calls(t), []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "snapshot", "upgrade:run", "tofu:apply"}) {
+		t.Fatal(p.calls(t))
+	}
+}
+
+func TestSnapshotChecksBeforeTheUpgradeQuestion(t *testing.T) {
+	t.Run("no recipient", func(t *testing.T) {
+		p := behindAMinor(t)
+		p.write(t, "autark8s.yaml", strings.TrimSuffix(p.read(t, "autark8s.yaml"), snapshotAdmin))
+		out, err := p.asTerminal(t, "y")
+		if err == nil || !strings.Contains(err.Error(), "no admin") || strings.Contains(out, "[y/N]") || slices.Contains(p.calls(t), "snapshot") {
+			t.Fatalf("%v, ran %v", err, p.calls(t))
+		}
+	})
+	t.Run("cannot write", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can write a read-only folder")
+		}
+		p := newUpgradeProject(t)
+		if err := os.Chmod(".", 0500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(".", 0700)
+		out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")))
+		if err == nil || !strings.Contains(err.Error(), "snapshot") || strings.Contains(out, "[y/N]") || slices.Contains(p.calls(t), "snapshot") {
+			t.Fatalf("%v, ran %v", err, p.calls(t))
+		}
+	})
+}
