@@ -1,0 +1,26 @@
+# talosctl v1.15.0 on the same member before and during two other voters' reboots.
+# See #2249, comment 8305517982. Addresses and names are examples. Line ends are trimmed.
+healthy:
+  status:
+    exit: 0
+    stdout: |
+      NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS
+      192.0.2.13   e7c20e55a6f24325   41 MB     30 MB (72.85%)   5d0d12a43b2d2c28   15659        5           15659                false     3.7.5      3.7.0
+  members:
+    exit: 0
+    stdout: |
+      NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER
+      192.0.2.13   2c3544771ba436be   trial-cp-2   https://192.0.2.12:2380   https://192.0.2.12:2379   false
+      192.0.2.13   5d0d12a43b2d2c28   trial-cp-1   https://192.0.2.10:2380   https://192.0.2.10:2379   false
+      192.0.2.13   e7c20e55a6f24325   trial-cp-3   https://192.0.2.13:2380   https://192.0.2.13:2379   false
+lost:
+  # The etcd row in get services still had RUNNING true, HEALTHY true and HEALTH UNKNOWN false.
+  status:
+    exit: 0
+    stdout: |
+      NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS
+      192.0.2.13   e7c20e55a6f24325   41 MB     29 MB (71.15%)   0000000000000000   28954        7           28954                false     3.7.5      3.7.0     etcdserver: no leader
+  members:
+    exit: 1
+    stdout: |
+      NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER
