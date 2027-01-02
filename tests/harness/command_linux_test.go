@@ -77,9 +77,21 @@ func TestDeadlineStopsGrandchildHoldingOutputOpen(t *testing.T) {
 	if !errors.Is(got.Err, context.DeadlineExceeded) || time.Since(start) > 3*time.Second || got.Stdout == "" {
 		t.Fatalf("want deadline with inherited output closed promptly, got %+v after %v", got, time.Since(start))
 	}
-	status, err := os.ReadFile("/proc/" + strings.TrimSpace(got.Stdout) + "/stat")
-	if !errors.Is(err, os.ErrNotExist) && (err != nil || !strings.Contains(string(status), ") Z ")) {
-		t.Fatalf("grandchild still alive after timeout: %s (%v)", status, err)
+	// Linux can close the inherited pipe before the grandchild reaches zombie state.
+	reaped, stop := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer stop()
+	err := Wait(reaped, 10*time.Millisecond, func(context.Context) Answer {
+		status, err := os.ReadFile("/proc/" + strings.TrimSpace(got.Stdout) + "/stat")
+		if errors.Is(err, os.ErrNotExist) || strings.Contains(string(status), ") Z ") {
+			return Yes()
+		}
+		if err != nil {
+			return CouldNotAsk("cannot read grandchild state: " + err.Error())
+		}
+		return No("grandchild still alive")
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
