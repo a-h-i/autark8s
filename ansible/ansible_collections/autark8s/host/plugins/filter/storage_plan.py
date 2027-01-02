@@ -906,6 +906,7 @@ class Planner:
     def plan(self):
         self.unknown_notes = set()
         self.unknown_errors = []
+        self._report_error_text = {}
         if not self.errors:
             self._declaration()
             self._protect()
@@ -941,7 +942,7 @@ class Planner:
 
     def _report(self, actions):
         """Returns the storage role's report part: changes, incomplete, warnings and errors."""
-        errors = list(self.errors) + list(self.unknown_errors)
+        errors = [self._report_error_text.get(e, e) for e in self.errors] + list(self.unknown_errors)
         warnings = [n for n in self.notes if n not in self.unknown_notes]
         if errors:
             return report_part(warnings=warnings, errors=errors)
@@ -2069,8 +2070,14 @@ class Planner:
                 drop = shlex.quote("/^" + re.sub(r"([\\.\[\]*^$/])", r"\\\1", fields[0]) + "[[:space:]]/d")
                 for a in erased:
                     if dev == a["target"] or src.lower() == (a["uuid"] or "").lower():
-                        self.errors.append(
+                        msg = (
                             f'/etc/crypttab line "{line.strip()}" outside the storage role\'s block opens '
+                            f"{a['target']}, which the run would erase. If nothing needs that volume, delete the line "
+                            f"on the host and run again: sed -i {drop} /etc/crypttab"
+                        )
+                        self.errors.append(msg)
+                        self._report_error_text[msg] = (
+                            f"/etc/crypttab entry {fields[0]} outside the storage role's block opens "
                             f"{a['target']}, which the run would erase. If nothing needs that volume, delete the line "
                             f"on the host and run again: sed -i {drop} /etc/crypttab"
                         )

@@ -15,12 +15,12 @@ from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
 )
 
 
-def _with_report(result, changes=()):
+def _with_report(result, changes=(), warnings=None, errors=None):
     """Attaches a normalized report part to a finished network filter result."""
     result["report"] = report_part(
         changes=changes,
-        warnings=result.get("warnings") or result.get("notes") or (),
-        errors=result.get("problems") or (),
+        warnings=result.get("warnings") or result.get("notes") or () if warnings is None else warnings,
+        errors=result.get("problems") or () if errors is None else errors,
     )
     return result
 
@@ -554,11 +554,13 @@ def _unlock_line(read, mac, address):
         "notes": [],
         "problems": [],
     }
+    report_notes = []
+    report_problems = []
     entries = re.findall(r'^args="(.*)"$', read["entries"], re.MULTILINE)
     entry_args = [arg for line in entries for arg in line.split()]
     unlocks = any(_OPENS_A_VOLUME.fullmatch(arg) for arg in entry_args)
     if not unlocks or not any(arg.startswith("ip=") for arg in entry_args):
-        return result
+        return result, report_notes, report_problems
     cmdline = read["cmdline"]
     places = entries + _default_args(read["default_grub"]) + ([cmdline] if cmdline is not None else [])
     network = [[arg for arg in line.split() if _is_network(arg)] for line in places]
@@ -569,7 +571,11 @@ def _unlock_line(read, mac, address):
             f"The kernels' command lines hold {' '.join(old)}, which this role doesn't change. "
             "If that names a network card, a change of hardware can end the remote unlock."
         )
-        return result
+        report_notes.append(
+            "The kernels' command lines hold non-static ip= arguments, which this role doesn't change. "
+            "If that names a network card, a change of hardware can end the remote unlock."
+        )
+        return result, report_notes, report_problems
 
     bootif = f"BOOTIF=01-{mac.lower().replace(':', '-')}"
     # The host's own address, and no card.
@@ -581,13 +587,21 @@ def _unlock_line(read, mac, address):
             f"the kernels' command lines hold different networks: run the right one of {commands} on the host, "
             "then run this again"
         )
+        report_problems.append(
+            "the kernels' command lines hold different networks: update them with grubby --update-kernel=ALL "
+            "on the host, then run this again"
+        )
     elif others:
         result["problems"].append(
             f"the kernels' command lines give the initramfs {', '.join(others)}, and the host has {address}: "
             f"if the gateway and the netmask are right, run {commands} on the host, then run this again"
         )
+        report_problems.append(
+            f"the kernels' command lines give the initramfs {', '.join(others)}, and the host has {address}: "
+            "update them with grubby --update-kernel=ALL on the host, then run this again"
+        )
     if result["problems"]:
-        return result
+        return result, report_notes, report_problems
 
     wanted = [new[0], bootif]
     result["args"] = " ".join(wanted)
@@ -601,23 +615,27 @@ def _unlock_line(read, mac, address):
                 "/etc/kernel/cmdline names no root=, so a kernel installed later may not boot. It has options of its own "
                 f"({' '.join(own)}), so this role leaves it: add the root= and the args that grubby --info=DEFAULT prints."
             )
+            report_notes.append(
+                "/etc/kernel/cmdline names no root= and has options of its own, so this role leaves it: "
+                "add the root= and the args that grubby --info=DEFAULT prints."
+            )
     result["change"] = result["rebuild_cmdline"] or any(sorted(args) != sorted(wanted) for args in network)
     result["lines"] = sorted(
         {" ".join([arg for arg in line.split() if not _is_network(arg)] + wanted) for line in entries}
     )
-    return result
+    return result, report_notes, report_problems
 
 
 def network_unlock_line(read, mac, address):
     """The arguments by which the initramfs finds the uplink by its MAC, and whether a place that holds arguments lacks them."""
-    result = _unlock_line(read, mac, address)
+    result, report_notes, report_problems = _unlock_line(read, mac, address)
     changes = []
     if result["change"]:
         fields = [report_field("args", is_=result["args"])]
         if result["remove"]:
             fields.append(report_field("remove", was=" ".join(result["remove"])))
         changes.append(report_change("update", "kernel_args", "unlock", fields))
-    return _with_report(result, changes)
+    return _with_report(result, changes, warnings=report_notes, errors=report_problems)
 
 
 def network_unlock_problems(printed, mac, address):

@@ -167,4 +167,11 @@ def test_network_unlock_line_reports_kernel_args_change_and_warnings():
     }
     res_dhcp = network_unlock_line(dhcp, UPLINK_MAC, HOST)
     assert res_dhcp["report"]["changes"] == []
-    assert res_dhcp["report"]["warnings"] == res_dhcp["notes"]
+    assert res_dhcp["notes"] == [
+        "The kernels' command lines hold ip=dhcp, which this role doesn't change. "
+        "If that names a network card, a change of hardware can end the remote unlock."
+    ]
+    assert res_dhcp["report"]["warnings"] == [
+        "The kernels' command lines hold non-static ip= arguments, which this role doesn't change. "
+        "If that names a network card, a change of hardware can end the remote unlock."
+    ]

@@ -990,3 +990,40 @@ def test_a_line_the_generator_reads_otherwise_is_a_problem(printed):
     got = network_unlock_problems(printed, UPLINK_MAC, HOST)
     assert len(got) == 1
     assert got[0].startswith("the host's nm-initrd-generator")
+
+
+def test_unlock_report_omits_cmdline_contents_while_keeping_file_and_remedy():
+    from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import MARKER_VAR, HostReportBuilder
+
+    canary = "CANARY_SECRET_CMDLINE_42"
+    got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=f"{NEW} agent.token={canary}"))
+    assert canary in got["notes"][0]
+
+    builder = HostReportBuilder(required_parts=())
+    builder.on_ok(
+        host="host-1",
+        task_id="unlock",
+        module="ansible.builtin.set_fact",
+        task_name="network : unlock",
+        role="network",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "network_unlock", "fact": "network_unlock"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {"network_unlock": got}},
+    )
+    report = builder.build("host-1")
+    serialized = json.dumps(report)
+    assert report["ok"] is True
+    assert canary not in serialized
+    assert any("/etc/kernel/cmdline" in w and "grubby --info=DEFAULT" in w for w in report["warnings"])
+
+    non_static = unlock(everywhere(f"ip=dhcp:{canary}"))
+    assert canary in non_static["notes"][0]
+    assert canary not in json.dumps(non_static["report"])
+    assert any("non-static ip=" in w for w in non_static["report"]["warnings"])
+
+    wrong_ip = unlock(everywhere(f"{OLD}:{canary}".replace(HOST, "198.51.100.99")))
+    assert canary in wrong_ip["problems"][0]
+    assert canary not in json.dumps(wrong_ip["report"])
+    assert any("198.51.100.99" in e and "grubby --update-kernel=ALL" in e for e in wrong_ip["report"]["errors"])

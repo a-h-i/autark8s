@@ -16,6 +16,10 @@ from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     storage_erases,
     storage_plan,
 )
+from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
+    MARKER_VAR,
+    HostReportBuilder,
+)
 from ansible_collections.autark8s.host.tests.unit.plugins.filter.test_storage_plan import (
     DATA_LUKS,
     DEV_A,
@@ -320,6 +324,36 @@ def test_rebuilding_vg_stops_pool_without_loses_while_keeping_vg_and_luks_loss()
         for c in rep["changes"]
     )
     assert any(c["action"] == "erase" and c["kind"] == "luks" and c.get("loses") is True for c in rep["changes"])
+
+
+def test_crypttab_error_in_report_omits_line_fields_while_keeping_file_and_remedy():
+    canary_key = "/etc/secret/CANARY_KEYFILE_99"
+    canary_opt = "CANARY_OPT_99"
+    sc = built()
+    sc["crypttab"] = f"old-data UUID={DATA_LUKS} {canary_key} luks,{canary_opt}\n"
+    decl = with_vgs(declared(check_mode=True), vms={"on": A, "size_gib": 100, "encrypted": True})
+    result = plan(sc, decl)
+    assert any(canary_key in e and canary_opt in e for e in result["errors"])
+
+    builder = HostReportBuilder(required_parts=())
+    builder.on_ok(
+        host="host-1",
+        task_id="storage",
+        module="ansible.builtin.set_fact",
+        task_name="storage : Plan the changes",
+        role="storage",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "storage", "fact": "storage_plan_result"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {"storage_plan_result": result}},
+    )
+    report = builder.build("host-1")
+    serialized = json.dumps(report)
+    assert report["ok"] is False
+    assert canary_key not in serialized
+    assert canary_opt not in serialized
+    assert any("/etc/crypttab" in e and "old-data" in e and "sed -i" in e for e in report["errors"])
 
 
 def test_replaces_emits_erase_per_item_before_create():
