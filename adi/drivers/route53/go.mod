@@ -9,7 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/iam v1.72.4
 	github.com/aws/aws-sdk-go-v2/service/route53 v1.76.3
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.4
-	github.com/aws/smithy-go v1.33.0
+	github.com/aws/smithy-go v1.33.1
 	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
