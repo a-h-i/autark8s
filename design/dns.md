@@ -13,7 +13,8 @@ Each statement is a rule, a choice or a sample ([the kinds](README.md#three-kind
 - **Choice: a driver is a thin layer over a provider's API.** It knows nothing of markers, owners or clusters; the CLI decides what is autark8s's and passes credentials on stdin, never in arguments. A driver that is not in the cluster is run by exec; one in the cluster serves gRPC, so the bridge reuses its cloud login across calls ([the bridge](../adi/README.md#the-bridge)).
 
 - **Choice: `dns.infra.parent` is what makes sync make the domain's zone,** beside the domain and its provider; `dns.zones` stays for app zones and their parents. _Rejected:_ a `parent` on the domain's own entry in `dns.zones`, which states the domain's provider in a second place. The domain's zone is the project's, not the cluster's: the cluster's writer is granted it, and its bridge serves it, only when the cluster names it as an app zone.
-- **Rule: a domain has one parent.** `dns.infra.parent` and a `parent` of the domain in `dns.zones` must agree, provider included (`checkInfraParent` in `cli/internal/project/dns.go`). Two providers making a zone of one name under one parent would each write the same NS set, and undo the other's at every sync.
+- **Rule: a domain has one provider.** When `dns.zones` includes `dns.infra.zone` and `dns.infra.provider` is set, `dns.zones.<domain>.provider` must equal `dns.infra.provider` (`DNS.check()` in `cli/internal/project/dns.go`).
+- **Rule: a domain has one parent.** `dns.infra.parent` and a `parent` of the domain in `dns.zones` must agree (`checkInfraParent` in `cli/internal/project/dns.go`). Two providers making a zone of one name under one parent would each write the same NS set, and undo the other's at every sync.
 - **Rule: the domain's zone is made before the zones below it,** and after an app zone above it (`Wanted.inOrder` in `cli/internal/dns/want.go`), so each delegation has a zone to go in.
 
 ## 2. Markers
