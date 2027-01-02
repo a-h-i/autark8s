@@ -47,16 +47,13 @@ Given `ci` upgrading from `v1.14.9` to `v1.15.0`:
 Given a `v1.14.7 -> v1.14.9` upgrade stopped after `cp-1` moved to `v1.14.9` and `cp-2` is stable on `v1.14.7` with an install of `v1.14.9` begun, while `cp-3` and `worker-1` are untouched on `v1.14.7`. When I set `talos_version` back to `v1.14.7` and run `autark8s cluster sync ci`, every node is stable and Ready so no settle step is listed:
 
 ```text
-ci: 3 changes
+ci: 2 changes
 
  1. etcd snapshot
  2. Talos -> v1.14.7, one node at a time                                         after 1
       cp-1: v1.14.9 -> v1.14.7
       cp-2: install v1.14.7 again, an install of v1.14.9 was begun
       RESTARTS cp-1, cp-2
- 3. Machines                                                                     after 2
-      replace the Talos ISO on host-1, host-2, host-3
-      replace the config ISO of cp-1, cp-2, cp-3 and worker-1
 
 What needs a step that fails is held, and the rest goes on.
 ```
