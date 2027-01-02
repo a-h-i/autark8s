@@ -182,7 +182,7 @@ e2e_judge_upgrade_cutoff() {
   [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail cutoff "the interrupt must come before the kubelets"
   e2e_upgrade_patched no || e2e_fail cutoff "the patch must not be applied"
   e2e_upgrade_traced cutoff "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
-    ' ended: (signal|exit status [1-9])' ' step kubernetes: failed: ' ' step vms: held' ' sync ended: '
+    ' ended: (signal|exit status [1-9])' ' step kubernetes: failed: ' ' step vms: not started' ' sync ended: '
 }
 
 e2e_judge_upgrade_carried() {

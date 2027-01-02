@@ -22,6 +22,7 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -305,6 +306,54 @@ esac`
 	run.ctrlC(t)
 	run.ends(t, "waiting for OpenTofu's plan of c\nwaiting for talosctl's dry run, which pulls the images of Kubernetes v1.33.0 to every node of c\n"+
 		"autark8s: interrupted: c is upgraded to Kubernetes v1.33.0\n")
+}
+
+// syncOfTwo is a sync of c with files to write and a change of the machines, whose apply runs the script.
+func syncOfTwo(t *testing.T, apply string) *exec.Cmd {
+	t.Helper()
+	root, stubs := project(t), clusterStubs(t)
+	write(t, filepath.Join(root, "kubernetes", "c", "controllers", "kustomization.yaml"), "kind: Kustomization\n", 0o644)
+	stubs["tofu"] = `case "$2" in
+plan) exit 2 ;;
+show) echo '{"format_version":"1.2"}' ;;
+apply) ` + apply + ` ;;
+esac`
+	cmd, _ := command(t, root, stubs, "cluster", "sync", "c", "--apply")
+	return cmd
+}
+
+func TestAFailedSyncOfSeveralChangesGivesItsReasonOnceAndOnStandardError(t *testing.T) {
+	t.Parallel()
+	cmd := syncOfTwo(t, "exit 4")
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	_ = cmd.Run()
+	if code := cmd.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	want := "\nc: 1 of 2 changes done\n\n 1. done     Files: 8 written\n 2. FAILED   Machines\n               tofu apply: exit status 4\n\n" +
+		"To go on: fix what failed, then run `autark8s cluster sync c` again. It lists only what is left.\n"
+	if !strings.HasSuffix(stderr.String(), want) {
+		t.Errorf("stderr:\n%s\nwant it to end:\n%s", &stderr, want)
+	}
+	if out := stdout.String(); !strings.HasSuffix(out, "\ncommit and push these files: Flux applies them\n") || strings.Contains(out, "FAILED") {
+		t.Errorf("stdout:\n%s", out)
+	}
+}
+
+func TestCtrlCDuringASyncOfSeveralChangesSaysHowEachEnded(t *testing.T) {
+	t.Parallel()
+	reached := filepath.Join(t.TempDir(), "reached")
+	run := start(t, syncOfTwo(t, ": >"+reached+"; exec sleep 60"))
+	run.await(t, reached)
+	run.ctrlC(t)
+	if code := run.code(); code != interruptedCode {
+		t.Errorf("exit %d", code)
+	}
+	want := " 2. FAILED   Machines\n               interrupted\n\nTo go on: run `autark8s cluster sync c` again. It lists only what is left.\nautark8s: interrupted\n"
+	if !strings.HasSuffix(run.stderr.String(), want) {
+		t.Errorf("stderr:\n%s\nwant it to end:\n%s", &run.stderr, want)
+	}
 }
 
 // secretOutOfLine gives the project two admins, one with an age key, and one secret that is not encrypted to it.
@@ -605,6 +654,7 @@ func TestInterruption(t *testing.T) {
 		{fmt.Errorf("get the releases: %w", cut), false, "interrupted: get the releases"},
 		{fmt.Errorf("the file changed, but its secrets did not: %w; run it again", cut), false, "interrupted: the file changed, but its secrets did not; run it again"},
 		{fmt.Errorf("%w; no version changed", cut), false, "interrupted; no version changed"},
+		{&planrun.Shown{Err: fmt.Errorf("the upgrade was cut off: %w", cut)}, true, "interrupted"},
 		{errors.New("the driver says context canceled"), false, "interrupted: the driver says interrupted"},
 	} {
 		if got := interruption(c.err, c.changing); got != c.want {

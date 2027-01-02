@@ -9,6 +9,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // Step is one change: a command and the queries around it. A part that is nil does nothing. One with Messages and no Run is no change:
@@ -89,8 +91,10 @@ const (
 	Running State = "running"
 	Done    State = "done"
 	Failed  State = "failed"
-	// Held is a step whose command was not started.
+	// Held is a step whose command was not started, for its guard or for a step it needs.
 	Held State = "held"
+	// NotStarted is a step that was still to come when the run was cancelled.
+	NotStarted State = "not started"
 )
 
 // Result is how the step with the ID ended, and why where it is not Done. A step that is held for one before it has no error.
@@ -116,6 +120,17 @@ func (r Results) Done(path string) bool {
 		found = true
 	}
 	return found
+}
+
+// Count is how many steps ended in the state.
+func (r Results) Count(state State) int {
+	n := 0
+	for _, one := range r {
+		if one.State == state {
+			n++
+		}
+	}
+	return n
 }
 
 // Err is the first error, or nil where every step is done.
@@ -149,9 +164,13 @@ func (p Plan) Execute(ctx context.Context, told func(Result)) Results {
 	undone := map[string]bool{}
 	for _, s := range p.steps {
 		result := Result{ID: s.ID, State: Held}
-		if !slices.ContainsFunc(s.Needs, func(id string) bool { return undone[id] }) {
+		if err := ctx.Err(); err != nil {
+			result = Result{s.ID, NotStarted, err}
+		} else if !slices.ContainsFunc(s.Needs, func(id string) bool { return undone[id] }) {
 			told(Result{ID: s.ID, State: Running})
-			result = s.execute(ctx)
+			if result = s.execute(ctx); result.State == Failed {
+				tool.AwaitCancel(ctx)
+			}
 		}
 		undone[s.ID] = result.State != Done
 		results = append(results, result)
@@ -161,9 +180,6 @@ func (p Plan) Execute(ctx context.Context, told func(Result)) Results {
 }
 
 func (s Step) execute(ctx context.Context) Result {
-	if err := ctx.Err(); err != nil {
-		return Result{s.ID, Held, err}
-	}
 	if err := s.Guard(ctx); err != nil {
 		return Result{s.ID, Held, err}
 	}

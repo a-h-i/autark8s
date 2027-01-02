@@ -8,8 +8,8 @@ How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they 
 | `cli/internal/clustersync` | The facts and what gathers them, the guards, a strategy for each kind of change, and those of the two commands                       |
 | `cli/internal/effects`     | The words for what the files that follow from the topology do in a cluster, and for what they leave to the operator                  |
 | `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                                                               |
-| `cli/autark8s/cmd/planrun` | Showing a plan, the question, the run, and the closing lines, for any command with a plan                                            |
-| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the words of the question and the closing lines, the exit                                       |
+| `cli/autark8s/cmd/planrun` | Showing a plan, the question, the run, how it ended, and the closing lines, for any command with a plan                              |
+| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the words of the question                                                                       |
 
 A sync goes through them in this order:
 
@@ -70,7 +70,8 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 - **A preview that fails ends the command before the question.**
 - **A preview changes no version, and is not read-only:** `talosctl`'s dry run pulls the images and applies each control plane's machine config again.
 - **Only a command that ended well can make a step done.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check alone can't tell. `Verify` can still fail the step, and is not asked after a failure.
-- **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed` or `held`. It is held, and its command never starts, when a guard refuses, when a step it needs is not done, or after Ctrl-C.
+- **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed`, `held` or `not started`. It is held, and its command never starts, when a guard refuses or when a step it needs is not done. After Ctrl-C no step starts, and each that was still to come is `not started`.
+- **After a step that failed, the run waits a moment for Ctrl-C.** It ends the tool at once and can reach autark8s a little later, and the next step would start in between.
 - **Steps run one at a time, in the order given wherever their needs allow it.** Steps come in the order of their parts.
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
 - **Ctrl-C reads nothing more from the cluster.** Every read is under the run's context, so the list of what is done comes from what `talosctl` had shown.
@@ -92,7 +93,7 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 
 ## The run
 
-`planrun.Run` previews a plan, lists it, asks, runs it and ends with the closing lines. What differs between commands is given to it:
+`planrun.Run` previews a plan, lists it, asks, runs it, says [how each change ended](#the-end-of-a-run) where one is not done, and ends with the closing lines. What differs between commands is given to it:
 
 - **The subject** heads the list. It need not be a cluster.
 - **The question,** and what a no leaves.
@@ -100,6 +101,28 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 - **A trace,** or none.
 
 `cluster upgrade` asks without a list, so it previews and runs its plan itself.
+
+### The end of a run
+
+Where a plan has more than one change and one of them is not done, the run ends with how each did, by its number in the list:
+
+```text
+ci: 2 of 4 changes done
+
+ 1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
+ 2. done     DNS: app zone shop.example.net made and delegated
+ 3. FAILED   Files: 2 written
+               open kubernetes/ci/lb-pools.yaml: permission denied
+ 4. held     Machines, by 3
+
+To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.
+```
+
+- **All of it goes to standard error, the reasons too,** so a script that keeps only that learns why. The line on committing the files goes to standard output, as what a run that is done says.
+- **A reason is said once.** The run returns it as a `planrun.Shown`, which `main.go` does not print again. It still exits 1, or 130 after Ctrl-C.
+- **A plan of one change ends with its reason as the command's error,** without a count and a list. Changes are counted, not the lines of the list.
+- **`by` is worked out from the plan and the results,** by `syncplan.Plan.Ended`, a pure function. A step that its own guard held has its reason instead.
+- **The way on is in `clustersync.Closing`.** After an upgrade that failed it names `cluster upgrade`, then `cluster sync`.
 
 ## The plan of `cluster sync`
 

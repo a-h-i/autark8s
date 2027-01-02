@@ -213,9 +213,10 @@ func TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS(t *testing.T
 			if slices.Contains(p.calls(t), "upgrade:run") != c.during {
 				t.Errorf("ran %v", p.calls(t))
 			}
-			if said := strings.Contains(out, "this plan was not applied in full"); said != c.during {
-				t.Errorf("says that the plan was not applied in full: %t:\n%s", said, out)
+			if said := strings.Contains(out, " 1. done     Kubernetes v"); said != c.during {
+				t.Errorf("says that the upgrade is done: %t:\n%s", said, out)
 			}
+			contains(t, out, "To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n")
 		})
 	}
 }
