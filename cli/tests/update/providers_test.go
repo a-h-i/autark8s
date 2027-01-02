@@ -119,19 +119,16 @@ func TestTheUpdateWritesNoLockFileThatGitIgnores(t *testing.T) {
 func TestTheUpdateNamesAProviderTheLockFileLacks(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, "v0.2.0", "a")
-	lock, _, _ := strings.Cut(read(t, root, lockOfA), "provider \"registry.opentofu.org/siderolabs/talos\"")
+	lock, talos, _ := strings.Cut(read(t, root, lockOfA), "provider \"registry.opentofu.org/siderolabs/talos\"")
+	version := strings.Split(talos, `"`)[1]
 	commitFiles(t, root, map[string]string{lockOfA: lock})
 
 	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
 
 	assertFiles(t, root, map[string]string{lockOfA: lock})
-	for _, part := range []string{
-		"tofu/clusters/a/.terraform.lock.hcl does not lock siderolabs/talos ",
-		": run `tofu -chdir=tofu/clusters/a init -backend=false` and commit the file",
-	} {
-		if !strings.Contains(res.out, part) {
-			t.Errorf("did not print %q:\n%s", part, res.out)
-		}
+	want := "tofu/clusters/a/.terraform.lock.hcl does not lock siderolabs/talos " + version + ": run `tofu -chdir=tofu/clusters/a init -backend=false` and commit the file\n"
+	if !strings.Contains(res.out, want) {
+		t.Errorf("did not print %q:\n%s", want, res.out)
 	}
 }
 
