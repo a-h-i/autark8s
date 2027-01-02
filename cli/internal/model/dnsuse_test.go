@@ -74,3 +74,20 @@ zones: { example.com: { provider: main }, infra.example.com: { provider: main, p
 		t.Errorf("the domain:\n%+v\nwant\n%+v", use.Zones[0], domain)
 	}
 }
+
+func TestDNSUseHasAWriterLeftAtAProviderThatTheProjectNoLongerStates(t *testing.T) {
+	root := withClusters(t, usedDNS, "dns: { writers: { stated: someone } }\n")
+	writeFile(t, root, project.DNSWriterPath("demo", "filed"), "unread\n")
+	use, err := Open(root).DNSUse("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ProviderWriter{
+		{Provider: "main", StatedWriter: StatedWriter{File: project.DNSWriterPath("demo", "main")}, Zones: []string{"demo.infra.example.com"}},
+		{Provider: "filed", StatedWriter: StatedWriter{File: project.DNSWriterPath("demo", "filed"), HasFile: true}},
+		{Provider: "stated", StatedWriter: StatedWriter{Identity: "someone", File: project.DNSWriterPath("demo", "stated")}},
+	}
+	if got := use.Clusters[0].Writers; !reflect.DeepEqual(got, want) {
+		t.Errorf("writers:\n%+v\nwant\n%+v", got, want)
+	}
+}
