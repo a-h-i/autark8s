@@ -18,10 +18,18 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// CheckRoom refuses a plan that moves a VM to a host without room for it, reading the capacity of a copy of the topology with the plan made.
+// CheckRoom refuses a plan that moves a VM to a host without room for it, or apart from a VM of its cluster that no vSwitch joins it with.
+// The room is read from a copy of the topology with the plan made.
 func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 	if !slices.ContainsFunc(p.Clusters, func(c Change) bool { return len(c.Moves) > 0 }) {
 		return nil
+	}
+	clusters, err := p.topology()
+	if err != nil {
+		return err
+	}
+	if err := p.refuseSplit(clusters); err != nil {
+		return err
 	}
 	copied, err := os.MkdirTemp("", "autark8s-host-remove.")
 	if err != nil {
@@ -35,15 +43,11 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 	if err != nil {
 		return err
 	}
-	pinned, err := p.pinned()
-	if err != nil {
-		return err
-	}
-	return p.refuseFull(rooms, pinned)
+	return p.refuseFull(rooms, p.pinned(clusters))
 }
 
-// pinned is, for each destination, the clusters with exclusive VMs there once the plan is made.
-func (p Plan) pinned() (map[string][]string, error) {
+// topology is every cluster of the project as the plan leaves it.
+func (p Plan) topology() ([]topology.Cluster, error) {
 	var clusters []topology.Cluster
 	for _, name := range slices.Sorted(maps.Keys(p.clusters)) {
 		c, err := topology.ParseCluster(topology.ClusterFile("", name), p.clusters[name].Topology())
@@ -52,13 +56,28 @@ func (p Plan) pinned() (map[string][]string, error) {
 		}
 		clusters = append(clusters, c)
 	}
+	return clusters, nil
+}
+
+// refuseSplit refuses moves that put a cluster on no vSwitch on two hosts. One that was on two before may go on.
+func (p Plan) refuseSplit(clusters []topology.Cluster) error {
+	for _, name := range p.project.UnjoinedAs(clusters) {
+		if len(p.project.Unjoined([]string{name})) == 0 {
+			return fmt.Errorf("%s would have VMs on two hosts and is on no vSwitch, which `autark8s cluster sync` refuses: move all its VMs to one host, or first join a vSwitch (`autark8s vswitch cluster add <vswitch> %s`)", name, name)
+		}
+	}
+	return nil
+}
+
+// pinned is, for each destination, the clusters with exclusive VMs there once the plan is made.
+func (p Plan) pinned(clusters []topology.Cluster) map[string][]string {
 	pinned := map[string][]string{}
 	for _, c := range p.Clusters {
 		for _, m := range c.Moves {
 			pinned[m.To] = topology.Pinned(m.To, clusters)
 		}
 	}
-	return pinned, nil
+	return pinned
 }
 
 // copyTopology writes under dir what the room is worked out from: the destinations' host files and the cluster files, as the plan leaves them.

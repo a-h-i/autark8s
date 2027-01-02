@@ -56,6 +56,37 @@ func TestAMoveToAHostOfUnknownRoomIsRefused(t *testing.T) {
 	}
 }
 
+func TestMovesThatSplitAClusterOnNoVSwitchAreRefused(t *testing.T) {
+	t.Parallel()
+	const refused = "ci would have VMs on two hosts and is on no vSwitch, which `autark8s cluster sync` refuses: move all its VMs to one host, or first join a vSwitch (`autark8s vswitch cluster add <vswitch> ci`)"
+	for name, c := range map[string]struct {
+		onVSwitch bool
+		was       string // worker-2's host before
+		moves     []Choice
+		want      string
+	}{
+		"to two hosts":               {false, "atlas", []Choice{moveOf("ci", "cp-1", "castor"), moveOf("ci", "worker-2", "borealis")}, refused},
+		"to one host":                {false, "atlas", []Choice{moveOf("ci", "cp-1", "castor"), moveOf("ci", "worker-2", "castor")}, ""},
+		"to two hosts, on a vSwitch": {true, "atlas", []Choice{moveOf("ci", "cp-1", "castor"), moveOf("ci", "worker-2", "borealis")}, ""},
+		"of one that was split":      {false, "borealis", []Choice{moveOf("ci", "cp-1", "castor")}, ""},
+	} {
+		seen, root := seenOfAtlas(t, func(files map[string]string) {
+			ci := topology.ClusterFile("", "ci")
+			files[ci] = strings.Replace(files[ci], "worker-2: { host: borealis", "worker-2: { host: "+c.was, 1)
+			if c.onVSwitch {
+				files[topology.VSwitchFile("", "v")] = "name: v\nvlan: 4000\nsubnets: [{ ip: 198.51.100.0, mask: 29, gateway: 198.51.100.1 }]\nclusters:\n  ci: { addresses: [{ ip: 198.51.100.2, prefix: 32 }] }\n"
+			}
+		})
+		plan, err := seen.Decide(append(c.moves, dropOf("ci", "worker-1"), dropOf("obs", "worker-1")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.CheckRoom(t.Context(), tool.Plain(root)); (err == nil) != (c.want == "") || (err != nil && err.Error() != c.want) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+}
+
 // The room is worked out from the plan's outcome, with the project's own files as they were.
 func TestTheRoomIsReadFromTheTopologyAsThePlanLeavesIt(t *testing.T) {
 	t.Parallel()
