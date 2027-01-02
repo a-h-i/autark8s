@@ -14,7 +14,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 **You need:**
 
-- a DNS zone at a provider that has a driver: Route 53, Azure DNS, Google Cloud DNS or an RFC 2136 server ([DNS](../project/dns.md#the-drivers-and-their-credentials));
+- a DNS zone at a provider that has a driver: Route 53, Azure DNS, Google Cloud DNS, Cloudflare or an RFC 2136 server ([DNS](../project/dns.md#the-drivers-and-their-credentials));
 - credentials that may change records in that zone, one writer for each cluster and provider (step 3);
 - optionally, an email address for your ACME account (step 2).
 

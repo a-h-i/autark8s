@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s dns provider add <name> --driver cloudflare` gives a project a zone at Cloudflare for its names and certificates, with an API token that has `Zone Read` and `DNS Edit` on it. Every cluster's records go into that one zone, so each cluster's token can change the whole domain ([DNS](https://github.com/a-h-i/autark8s/blob/main/docs/project/dns.md#the-rights-of-a-production-writer)).
+custom:
+  Title: |-
+    Cloudflare is a built-in DNS provider.

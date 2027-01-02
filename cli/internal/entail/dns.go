@@ -62,7 +62,7 @@ const (
 )
 
 // platformDrivers are the drivers whose images the platform publishes.
-var platformDrivers = []string{"azure", "google", "rfc2136", "route53"}
+var platformDrivers = []string{"azure", "cloudflare", "google", "rfc2136", "route53"}
 
 // PlatformDrivers are the names of the drivers that the platform publishes.
 func PlatformDrivers() []string { return slices.Clone(platformDrivers) }
