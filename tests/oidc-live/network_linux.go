@@ -85,7 +85,11 @@ func (p *proof) certificate() string {
 	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 	defer cancel()
 	conn, err := d.DialContext(ctx, "tcp", at)
-	check("TLS chain verifies with service root", err == nil)
+	if err != nil {
+		require("save TLS failure", os.WriteFile(p.logs+"/tls-error", []byte(err.Error()+"\n"), 0600))
+		require("TLS connection to issuer", fmt.Errorf("%T (see tls-error)", err))
+	}
+	fmt.Println("ok TLS chain verifies with service root")
 	defer conn.Close()
 	chain := conn.(*tls.Conn).ConnectionState().PeerCertificates
 	check("three certificates served", len(chain) == 3)
@@ -104,18 +108,41 @@ func (p *proof) discovery() {
 	check("workstation discovery issuer", discovery(raw))
 }
 
+func inspectIssuer() harness.Command {
+	return harness.Command{Args: []string{"podman", "container", "inspect", "--format", "{{.State.Pid}}", "autark8s-dev-oidc-" + a}}
+}
+
+func validPID(pid string) bool {
+	return pid != "" && pid[0] != '0' && strings.Trim(pid, "0123456789") == ""
+}
+
 func (p *proof) pid() string {
-	raw := p.output("issuer PID", "podman", "container", "inspect", "--format", "{{.State.Pid}}", "autark8s-dev-oidc-"+a)
-	pid := strings.TrimSpace(raw)
-	check("issuer process exists", pid != "" && pid != "0" && strings.Trim(pid, "0123456789") == "")
+	pid := strings.TrimSpace(expect("issuer PID", p.command(inspectIssuer()), 0, ""))
+	check("issuer process exists", validPID(pid))
 	return pid
+}
+
+func (p *proof) waitForReplacement(before string) error {
+	ctx, cancel := context.WithTimeout(p.ctx, 90*time.Second)
+	defer cancel()
+	return harness.Wait(ctx, 250*time.Millisecond, func(ctx context.Context) harness.Answer {
+		r := p.runner.Run(ctx, inspectIssuer())
+		if answer := observe(r); answer.Err() != nil {
+			return answer
+		}
+		pid := strings.TrimSpace(r.Stdout)
+		if !validPID(pid) || pid == before {
+			return harness.No("waiting for a new issuer PID")
+		}
+		return harness.Yes()
+	})
 }
 
 func (p *proof) restarts() {
 	before := p.pid()
 	p.output("kill mock server", "podman", "kill", "--signal=KILL", "autark8s-dev-oidc-"+a)
+	require("new process after kill", p.waitForReplacement(before))
 	p.sameAfter("after systemd restart")
-	check("new process after kill", p.pid() != before)
 	p.endNetwork()
 	p.unit("oidc", false)
 	p.cli("namespace", "up", a)

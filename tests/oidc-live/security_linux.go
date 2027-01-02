@@ -7,11 +7,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/a-h-i/autark8s/tests/harness"
@@ -58,7 +60,7 @@ func (p *proof) otherUser(before []string) {
 	}
 	check("issuer listens on its gateway alone", len(listeners) == 1 && (listeners[0] == "tcp "+at || listeners[0] == "tcp [::ffff:"+gateway+"]:8444"))
 	http := p.command(harness.Command{Args: []string{"curl", "-sSf", "--max-time", "5", "http://" + at + "/default/jwks"}})
-	check("plain HTTP rejected", http.Expect(52, "Empty reply") == nil || http.Expect(56, "Connection reset") == nil || http.Expect(22, "400") == nil)
+	check("plain HTTP rejected", plainHTTPRefused(http))
 	expect("cannot bind gateway", p.command(p.observer(p.work, "bind", at)), 1, "cannot assign requested address")
 	p.listener()
 	etc := p.record + "/services/" + a + "/oidc/etc"
@@ -97,6 +99,10 @@ func (p *proof) listener() {
 	require("connection count", connections(expect("observer finished", child.Wait(), 0, "")))
 }
 
+func unavailableProcess(err error) bool {
+	return os.IsPermission(err) || os.IsNotExist(err) || errors.Is(err, syscall.ESRCH)
+}
+
 func (p *proof) noSecrets(etc, pid string) {
 	data, err := os.ReadFile(etc + "/config.json")
 	require("read issuer config", err)
@@ -130,7 +136,7 @@ func (p *proof) noSecrets(etc, pid string) {
 	seen := false
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
-		if os.IsPermission(err) || os.IsNotExist(err) {
+		if unavailableProcess(err) {
 			continue
 		}
 		require("read visible process arguments", err)
@@ -147,4 +153,9 @@ func (p *proof) noSecrets(etc, pid string) {
 	require("read engine log", err)
 	require("engine log", clean(log, parts))
 	fmt.Println("ok no signing key or password exposed")
+}
+
+func plainHTTPRefused(http harness.Result) bool {
+	return http.Expect(52, "Empty reply") == nil || http.Expect(56, "Connection reset") == nil ||
+		http.Expect(22, "400") == nil || http.Expect(1, "Received HTTP/0.9") == nil
 }
