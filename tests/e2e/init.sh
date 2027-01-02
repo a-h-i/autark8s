@@ -37,7 +37,7 @@ e2e_init_host() {
   local p=$E2E_PROJECT drive
   e2e_switch
   e2e_host_server
-  e2e_adopter autark8s host add "$E2E_HOST_NAME" --address "$E2E_HOST_ADDRESS" --region region-1 --read-hardware
+  e2e_adopter autark8s host add "$E2E_HOST_NAME" --address "$E2E_HOST_ADDRESS" --region region-1 --read-hardware --apply
   drive=$(yq -er '.hardware.drives[0].id' "$p/$E2E_HOST_FILE")
   DRIVE=$drive yq -i '.storage = {
     "system": {"on": strenv(DRIVE), "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},

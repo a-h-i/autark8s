@@ -5,8 +5,8 @@ body: |-
 
   They now also refuse:
 
-  - a section at the top of `autark8s.yaml` that autark8s does not know, and a fault in `admins`, `trust`, `dns` or `observability`. `host add` refuses the same, but for `admins` and `trust`
-  - a project that still has `observability.base_remote_url`, which `autark8s update` replaces. `host add` refuses it too
+  - a section at the top of `autark8s.yaml` that autark8s does not know, and a fault in `admins`, `trust`, `dns` or `observability`
+  - a project that still has `observability.base_remote_url`, which `autark8s update` replaces
   - an `id` that two clusters have
   - a VLAN that two vSwitches have, also when neither has a cluster
 

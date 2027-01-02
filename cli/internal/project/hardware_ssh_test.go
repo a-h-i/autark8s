@@ -6,13 +6,16 @@ package project
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/openssh/opensshtest"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
@@ -60,5 +63,26 @@ func TestAWholeDriveWithPartInItsNameKeepsTheName(t *testing.T) {
 	}
 	if found[0].ID != "ata-partner_123" {
 		t.Errorf("the drive is named %q", found[0].ID)
+	}
+}
+
+func TestReadHardwareKeepsTheLastBytesWithALingeringProxy(t *testing.T) {
+	opensshtest.Proxy(t, `cat >/dev/null
+head -c 1048576 /dev/zero | tr '\000' x
+echo
+cat testdata/hardware-dedicated.txt`)
+	hw, cpus, err := ReadHardware(t.Context(), "198.51.100.10", io.Discard)
+	if err != nil || hw.Uplink.Prefix != 26 || !slices.Equal(cpus, CPUsUpTo(8)) {
+		t.Errorf("hardware %+v, CPUs %v, error %v", hw, cpus, err)
+	}
+}
+
+func TestReadHardwareKeepsTheSSHFailureWithALingeringProxy(t *testing.T) {
+	opensshtest.Proxy(t, "echo 'Connection refused' >&2\nexit 7")
+	var stderr strings.Builder
+	_, _, err := ReadHardware(t.Context(), "198.51.100.10", &stderr)
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 7 || stderr.String() != "Connection refused\n" {
+		t.Errorf("got %v and %q, want exit 7 and the ssh error", err, stderr.String())
 	}
 }

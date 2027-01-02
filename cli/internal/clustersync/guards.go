@@ -95,8 +95,10 @@ func (f Facts) blocked() (without, once string) {
 		return "", ""
 	case len(f.Machines.Lost) > 0:
 		return list(f.Machines.Lost), ""
-	case f.NoQuorum:
+	case f.Quorum.Lost():
 		return "an etcd quorum", " once etcd is recovered"
+	case !f.Quorum.HasMajority():
+		return "a verified etcd quorum", " once the voters can be checked"
 	}
 	return "", ""
 }

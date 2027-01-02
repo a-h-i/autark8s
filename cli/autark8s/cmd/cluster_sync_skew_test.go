@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
@@ -63,9 +64,10 @@ func newSkewProject(t *testing.T, version string) skewProject {
 	p.topology(t, version, cp1, cp2, cp3, wk1)
 	u := p.cluster()
 	u.serve(t)
+	p.members(t, cp1, cp2, cp3)
 	u.replay(t, "dry", "dry-run")
 	u.replay(t, "upgrade", "upgrade")
-	t.Cleanup(func() { upgrade.Limit, upgrade.AnswerLimit = 10*time.Minute, 20*time.Second })
+	t.Cleanup(func() { upgrade.Limit, clusterhealth.AnswerLimit = 10*time.Minute, 20*time.Second })
 	stubTool(t, "talosctl", `#!/bin/sh
 echo talosctl >>`+p.answers+`/calls
 case " $* " in
@@ -73,6 +75,18 @@ case " $* " in
 	echo "$4" >>`+p.answers+`/asked
 	[ -e `+p.answers+`/node-$4 ] || { echo "rpc error: connection refused" >&2; exit 1; }
 	. `+p.answers+`/node-$4 ;;
+*" etcd status "*)
+	[ -s `+p.answers+`/status-$4 ] || { echo "status unavailable" >&2; exit 1; }
+	cat `+p.answers+`/status-$4 ;;
+*" etcd members "*)
+	case "$(cat `+p.answers+`/status-$4)" in
+	*0000000000000000*)
+		echo "NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER"
+		echo "error from node $4: rpc error: code = Unknown desc = etcdserver: no leader" >&2
+		exit 1 ;;
+	""|*"   true "*) echo "member list unavailable" >&2; exit 1 ;;
+	esac
+	cat `+p.answers+`/members-$4 ;;
 *" get services "*) . `+p.answers+`/services-$4 ;;
 *" kubeconfig "*) . `+p.answers+`/kubeconfig ;;
 *" upgrade-k8s "*)
@@ -527,9 +541,9 @@ func TestSyncDecidesByTheNodesThatAnswerAndNamesThoseThatDoNot(t *testing.T) {
 }
 
 func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
-	t.Cleanup(func() { upgrade.AnswerLimit = 20 * time.Second })
+	t.Cleanup(func() { clusterhealth.AnswerLimit = 20 * time.Second })
 	t.Run("at once", func(t *testing.T) {
-		upgrade.AnswerLimit = 10 * time.Second
+		clusterhealth.AnswerLimit = 10 * time.Second
 		p := on(t, "v1.37.4", "v1.37.3", patched(cp1), patched(wk1))
 		// Each node answers only once the other was asked too.
 		for node, other := range map[string]string{cp1: wk1, wk1: cp1} {
@@ -541,7 +555,7 @@ func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
 		}
 	})
 	t.Run("a node that does not answer", func(t *testing.T) {
-		upgrade.AnswerLimit = 5 * time.Second
+		clusterhealth.AnswerLimit = 5 * time.Second
 		p := on(t, "v1.37.4", "v1.37.4", patched(cp1))
 		p.script(t, wk1, "exec sleep 60\n")
 		start := time.Now()

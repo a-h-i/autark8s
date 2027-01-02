@@ -166,7 +166,7 @@ func TestCancelledRobotHost(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := robotAddProject(t)
 			http.DefaultTransport = robotEdit{f, func(_, body string) string { return strings.ReplaceAll(body, `"cancelled":false`, `"cancelled":true`) }}
-			args := []string{"host", "add", "atlas", "--hetzner", "--address", "203.0.113.11", "--region", "fsn1.hetzner"}
+			args := []string{"host", "add", "atlas", "--hetzner", "--address", "203.0.113.11", "--region", "fsn1.hetzner", "--apply"}
 			if mode == "manual" {
 				args = append(args, "--cpus", "4", "--memory-mib", "32768")
 			} else {

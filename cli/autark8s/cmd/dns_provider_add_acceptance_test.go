@@ -229,7 +229,7 @@ func (p providerProject) pinned(t *testing.T) {
 func TestScenarioTheFirstProviderTypedAtThePrompt(t *testing.T) {
 	p := newProviderProject(t)
 	shown := []string{
-		"      update mise.toml and mise.lock (autark8s-dns-route53 0.3)", "      create dns/main.sops.yaml", "      add dns.providers.main",
+		"      update mise.lock and mise.toml (autark8s-dns-route53 0.3)", "      create dns/main.sops.yaml", "      add dns.providers.main",
 		"made-up-account", "      set dns.infra.zone to infra.example.org", "      set dns.infra.provider to main",
 	}
 	answers := []string{"made-up-account", "5353", "1", firstID, firstToken, "", "y", "infra.example.org", "", "y"}

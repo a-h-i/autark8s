@@ -78,6 +78,8 @@ type Seen struct {
 	Project *model.Project
 
 	host *model.Host
+	// secrets says the host has a secrets file.
+	secrets bool
 }
 
 // lookUp refuses a destination with a wrong name, or with a fault in what gives its room. One the project has no file for passes.
@@ -270,6 +272,8 @@ type Plan struct {
 	Done []Choice
 
 	host *model.Host
+	// secrets says the host has a secrets file to delete.
+	secrets bool
 	// clusters are all of the project's, as the plan leaves them.
 	clusters map[string]*model.Cluster
 	project  *model.Project
@@ -312,7 +316,7 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 	if len(left) > 0 {
 		return Plan{}, fmt.Errorf("no decision for %s", join(left))
 	}
-	p := Plan{Host: s.Host, host: s.host, clusters: map[string]*model.Cluster{}, project: s.Project}
+	p := Plan{Host: s.Host, host: s.host, secrets: s.secrets, clusters: map[string]*model.Cluster{}, project: s.Project}
 	for _, c := range s.Clusters {
 		p.clusters[c.Name] = c.held
 		if !c.names(s.Host) && c.State.Objects == 0 {

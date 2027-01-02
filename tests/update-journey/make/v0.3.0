@@ -28,8 +28,11 @@ eval "$(mise env -s bash)"
 PATH=$JOURNEY_CLI:$PATH
 
 autark8s admin add ada --age "$JOURNEY_AGE_RECIPIENT" --ssh "$JOURNEY_SSH_KEY"
-autark8s host add h1 --address 198.51.100.10 --region fsn1.hetzner --cpus 64 --memory-mib 262144
+autark8s host add h1 --address 198.51.100.10 --region fsn1.hetzner --cpus 64 --memory-mib 262144 --apply
 describe_host topology/hosts/h1.yaml
+# The secrets autark8s host install makes: no host is installed here.
+autark8s secret new ansible/inventory/host_vars/h1.sops.yaml luks_passphrase
+fill ansible/inventory/host_vars/h1.sops.yaml luks_passphrase
 autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 fill ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 zone=$zone email=$acme_email yq -i '.dns.infra.zone = strenv(zone) | .certificates.issuers.letsencrypt-dns01.acme.email = strenv(email)' autark8s.yaml

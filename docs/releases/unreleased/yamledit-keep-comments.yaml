@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  A comment beside a setting in `autark8s.yaml` or under `topology/`, such as `vlan: 4000 # from the console`, stays when a command changes the setting.
+custom:
+  Title: |-
+    Commands keep the comment beside a setting they change.

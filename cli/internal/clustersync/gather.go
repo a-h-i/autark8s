@@ -17,6 +17,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -113,7 +114,7 @@ func GatherVersions(ctx context.Context, env tool.Env, cluster topology.Cluster,
 	var wait sync.WaitGroup
 	for i, n := range asked {
 		wait.Go(func() {
-			limited, cancel := context.WithTimeout(ctx, upgrade.AnswerLimit)
+			limited, cancel := context.WithTimeout(ctx, clusterhealth.AnswerLimit)
 			defer cancel()
 			raw, err := env.Output(limited, nil, "talosctl", "--talosconfig", talosconfig, "--nodes", cluster.Address(n), "get", "machineconfig", "v1alpha1", "--output", "yaml")
 			if err == nil {
@@ -130,30 +131,16 @@ func GatherVersions(ctx context.Context, env tool.Env, cluster topology.Cluster,
 			f.Silent = append(f.Silent, Silent{n.Name, cluster.Address(n), n.ControlPlane})
 		}
 	}
-	if f.due() && len(f.Machines.Lost) == 0 {
-		f.NoQuorum = !quorum(ctx, env, talosconfig, cluster, f.Machines.Added)
+	if f.needsQuorum() {
+		var planes []topology.Node
+		for _, node := range cluster.Nodes {
+			if node.ControlPlane && !slices.Contains(f.Machines.Added, node.Name) {
+				planes = append(planes, node)
+			}
+		}
+		f.Quorum = clusterhealth.CheckQuorum(ctx, env, talosconfig, cluster, planes)
 	}
 	return f, ctx.Err()
-}
-
-// quorum says whether etcd is healthy on more than half of the control planes not added; one alone has none to lose.
-func quorum(ctx context.Context, env tool.Env, talosconfig string, cluster topology.Cluster, added []string) bool {
-	var addresses []string
-	for _, n := range cluster.Nodes {
-		if n.ControlPlane && !slices.Contains(added, n.Name) {
-			addresses = append(addresses, cluster.Address(n))
-		}
-	}
-	if len(addresses) < 2 {
-		return true
-	}
-	healthy := 0
-	for _, etcd := range upgrade.EtcdHealth(ctx, env, talosconfig, addresses) {
-		if etcd.Healthy {
-			healthy++
-		}
-	}
-	return 2*healthy > len(addresses)
 }
 
 // running reads the Kubernetes images' tags in what `talosctl get` printed, and whether it found each the node has.

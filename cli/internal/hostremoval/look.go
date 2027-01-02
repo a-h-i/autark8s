@@ -18,6 +18,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -50,6 +51,7 @@ func Look(ctx context.Context, env tool.Env, project *model.Project, host string
 	if err := checkLinks(env.Root(), names, host); err != nil {
 		return Seen{}, err
 	}
+	seen.secrets = hasSecrets(env.Root(), host)
 	for i := range seen.Clusters {
 		c := &seen.Clusters[i]
 		if err := c.readState(ctx, env, host); err != nil {
@@ -77,21 +79,20 @@ func checkLinks(root string, clusters []string, host string) error {
 	for _, name := range clusters {
 		paths = append(paths, topology.ClusterFile(root, name))
 	}
-	for _, rel := range (Plan{Host: host}).Files() {
+	for _, rel := range (Plan{Host: host, secrets: true}).Files() {
 		paths = append(paths, filepath.Join(root, rel))
 	}
 	one, other, err := model.OneFile(paths...)
 	if err != nil || one == "" {
 		return err
 	}
-	return fmt.Errorf("%s and %s are the same file: make them two files, then run the command again; nothing was changed", relative(root, one), relative(root, other))
+	return fmt.Errorf("%s and %s are the same file: make them two files, then run the command again; nothing was changed", project.FromRoot(root, one), project.FromRoot(root, other))
 }
 
-func relative(root, path string) string {
-	if rel, err := filepath.Rel(root, path); err == nil {
-		return filepath.ToSlash(rel)
-	}
-	return path
+// hasSecrets is also true of a file that can't be looked at, which the removal then fails on.
+func hasSecrets(root, host string) bool {
+	_, err := os.Lstat(filepath.Join(root, project.HostVarsSecrets(host)))
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 // checkNames refuses a name in the folder or the choices that no file can have, before any file is opened.
@@ -203,7 +204,7 @@ var Answers = func(ctx context.Context, env tool.Env, address string) (bool, err
 	limited, cancel := context.WithTimeout(ctx, 3*answerLimit)
 	defer cancel()
 	args := openssh.Options("-o", "BatchMode=yes", "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=5", "-n", "root@"+address, "true")
-	_, err := env.Output(limited, nil, "ssh", args...)
+	_, err := openssh.Output(env.OutputCommand(limited, "ssh", args...))
 	return err == nil, ctx.Err()
 }
 

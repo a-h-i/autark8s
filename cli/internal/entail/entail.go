@@ -496,17 +496,14 @@ func ForFiles(root string, files *model.Files) Plan {
 	return p
 }
 
-// ForPassphrases plans a new LUKS passphrase for each of the hosts that has none, or with replace for each one.
-func ForPassphrases(root string, replace bool, hosts ...string) (Plan, error) {
+// ForPassphrases plans a new LUKS passphrase for each of the hosts.
+func ForPassphrases(root string, hosts ...string) (Plan, error) {
 	p := newPlan(root)
 	actions := map[string]Action{project.PassphraseCreated: Create, project.PassphraseAdded: Update, project.PassphraseReplaced: Replace}
 	for _, host := range hosts {
-		passphrase, err := project.PlanPassphrase(root, host, replace)
+		passphrase, err := project.PlanPassphrase(root, host)
 		if err != nil {
 			return p, err
-		}
-		if passphrase.Status == project.PassphraseKept {
-			continue
 		}
 		p.passphrases = append(p.passphrases, passphrase)
 		p.Changes = append(p.Changes, Change{Path: filepath.ToSlash(project.HostVarsSecrets(host)), Action: actions[passphrase.Status], secret: true})

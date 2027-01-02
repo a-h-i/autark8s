@@ -21,10 +21,10 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
@@ -423,7 +423,7 @@ func (a *providerAdd) plan(env tool.Env, installed dns.Installed, driver *dns.Dr
 		Plan: plan, Session: a.session, Subject: "the project", Nothing: "nothing changed",
 		Question: "make these changes?", Unchanged: "nothing changed",
 		Closing: func(ended syncplan.Results) []output.Part {
-			parts := report.Results(a.root, saved)
+			parts := filechange.Results(a.root, saved)
 			if ended.Err() != nil {
 				return parts
 			}

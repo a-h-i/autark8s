@@ -55,6 +55,7 @@ func TestTheHostsOwnFilesGoLast(t *testing.T) {
 		"without a secrets file": {false, "deleted topology/hosts/atlas.yaml\n"},
 	} {
 		plan, root := dropsAll(t)
+		plan.secrets = c.withSecrets
 		if c.withSecrets {
 			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(secrets)), 0o755); err != nil {
 				t.Fatal(err)
@@ -84,11 +85,14 @@ func TestTheHostsOwnFilesGoLast(t *testing.T) {
 
 func TestAFileChangedSinceItWasReadStopsTheRemovalBeforeItsFirstStep(t *testing.T) {
 	t.Parallel()
-	for _, changed := range []string{"topology/clusters/obs.yaml", "topology/hosts/atlas.yaml"} {
+	for _, changed := range []string{"topology/clusters/obs.yaml", "topology/hosts/atlas.yaml", "ansible/inventory/host_vars/atlas.sops.yaml"} {
 		plan, root := dropsAll(t)
 		path := filepath.Join(root, changed)
 		raw, err := os.ReadFile(path)
-		if err != nil {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, append(raw, "# edited\n"...), 0o644); err != nil {
