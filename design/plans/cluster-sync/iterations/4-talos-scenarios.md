@@ -43,7 +43,8 @@ Given `ci` upgrading from `v1.14.9` to `v1.15.0`:
 - **Killed during a reboot:** when that sync is killed (`SIGKILL`) while `cp-2` is rebooting and silent, the next sync lists `1. Talos: settle cp-2` before `2. etcd snapshot` (`after 1`), waits for `cp-2` before taking a snapshot, verifies `cp-2` without reinstalling it, leaves `cp-1` untouched (same boot), takes a snapshot for `cp-3`, and finishes `cp-3`, `worker-1` and `Machines`.
 - **Ctrl-C:** no new node starts; sync releases its own cordon if it has not sent the reboot, and sync exits 130 with `not started` for what is left.
 - **Command tests:** killed after Ready but before clearing the target, sync finishes checks and cleanup without reinstalling. With the Kubernetes API down, sync reports unknown intent, plans no Talos step and never says nothing changed.
-- **Recovery test:** with a marked node to remake or start, sync announces deferred targets and cordons, skips Settle, snapshot and upgrades, and runs Machines. Adding a new worker alone keeps the upgrade.
+- **Recovery test:** with a marked node to remake or start, sync skips Settle, snapshot and upgrades and runs Machines. It announces that it defers its cordons and the target of a node to start. It clears the target of a node to remake just before Machines. Adding a new worker alone keeps the upgrade.
+- **Silent worker command test:** name silent `worker-1` before the question. When `worker-2` needs the upgrade, upgrade it first and stop at `worker-1` with Machines held. When no other node needs the upgrade, omit Talos and run Machines. Neither run reports a match.
 
 **Held by:** a command test, and live (below).
 
@@ -127,13 +128,13 @@ One node at a time, quorum kept, and waiting for pods are judged from independen
 
 ## Live proof
 
-Estimate **165 minutes** across two independent runs. Each builds three control planes and one worker (~34 GiB, 30 minutes) on Kubernetes `v1.37.4`. Splitting before the 20-minute timeout limits a late retry to about 85 minutes. The [harness](https://github.com/a-h-i/autark8s/pull/2518) owns interruptions and checks the period record. On the first run verify that `upgrade --no-reboot` leaves the old boot running until the separate reboot.
+Estimate **169 minutes** across two independent runs. Each builds three control planes and one worker (~34 GiB, 30 minutes) on Kubernetes `v1.37.4`. Splitting before the 20-minute timeout limits a late retry to about 85 minutes. The [harness](https://github.com/a-h-i/autark8s/pull/2518) owns interruptions and checks the period record. On the first run verify that `upgrade --no-reboot` leaves the old boot running until the separate reboot.
 
-**Run A starts on `v1.14.7` (80 minutes including setup).**
+**Run A starts on `v1.14.7` (84 minutes including setup).**
 
 1. **Set back (3, 12 min).** Upgrade to `v1.14.9`. Kill during `cp-2`'s install, set the file back and kill its reinstall once. Finish and reboot it to prove GRUB starts `v1.14.7`. Check unchanged boot IDs on `cp-3` and the worker.
 2. **Interruptions (2, 16 min).** Retry the upgrade. Kill during `cp-1`'s install. Observe installer completion, snapshot, reinstall and reboot in order. Kill during `cp-2`'s reboot and resume. Check no further reboot of `cp-1` and unchanged member IDs.
-3. **Majority and rollback (5 and 7, 6 min).** Set the file to `v1.15.0` and start sync. After planning, pause `cp-3` once `cp-1` is Ready on the new version while its pods recover. Trigger on the cluster or trace, never a timer. If the harness misses the roughly 30-second window, fail the row immediately and say so. Check sync clears the target on `cp-1`, names `cp-3`, refuses to touch `cp-2` and holds Machines. Resume `cp-3`, set the file back to `v1.14.9`, check the refusal, run the suggested rollback and verify a clean sync.
+3. **Majority and rollback (5 and 7, 10 min).** Set the file to `v1.15.0` and start sync. After planning, pause `cp-3` once `cp-1` is Ready on the new version while its pods recover. Trigger on the cluster or trace, never a timer. If the harness misses the roughly 30-second window, fail the row immediately and say so. Check sync clears the target on `cp-1`, names `cp-3`, refuses to touch `cp-2` and holds Machines. Resume `cp-3`, set the file back to `v1.14.9`, check the refusal, run the suggested rollback and verify a clean sync.
 4. **Upgrade (1, 16 min).** Upgrade to `v1.15.0`. Check snapshot, versions, boots, member IDs, period record, no restart by Machines and a clean sync.
 
 **Run B starts on `v1.15.0` (85 minutes including setup).**
