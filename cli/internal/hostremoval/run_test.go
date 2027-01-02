@@ -55,6 +55,7 @@ func TestTheHostsOwnFilesGoLast(t *testing.T) {
 		"without a secrets file": {false, "deleted topology/hosts/atlas.yaml\n"},
 	} {
 		plan, root := dropsAll(t)
+		plan.secrets = c.withSecrets
 		if c.withSecrets {
 			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(secrets)), 0o755); err != nil {
 				t.Fatal(err)

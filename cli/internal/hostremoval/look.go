@@ -51,6 +51,7 @@ func Look(ctx context.Context, env tool.Env, project *model.Project, host string
 	if err := checkLinks(env.Root(), names, host); err != nil {
 		return Seen{}, err
 	}
+	seen.secrets = hasSecrets(env.Root(), host)
 	for i := range seen.Clusters {
 		c := &seen.Clusters[i]
 		if err := c.readState(ctx, env, host); err != nil {
@@ -78,7 +79,7 @@ func checkLinks(root string, clusters []string, host string) error {
 	for _, name := range clusters {
 		paths = append(paths, topology.ClusterFile(root, name))
 	}
-	for _, rel := range (Plan{Host: host}).Files() {
+	for _, rel := range (Plan{Host: host, secrets: true}).Files() {
 		paths = append(paths, filepath.Join(root, rel))
 	}
 	one, other, err := model.OneFile(paths...)
@@ -86,6 +87,12 @@ func checkLinks(root string, clusters []string, host string) error {
 		return err
 	}
 	return fmt.Errorf("%s and %s are the same file: make them two files, then run the command again; nothing was changed", project.FromRoot(root, one), project.FromRoot(root, other))
+}
+
+// hasSecrets is also true of a file that can't be looked at, which the removal then fails on.
+func hasSecrets(root, host string) bool {
+	_, err := os.Lstat(filepath.Join(root, project.HostVarsSecrets(host)))
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 // checkNames refuses a name in the folder or the choices that no file can have, before any file is opened.

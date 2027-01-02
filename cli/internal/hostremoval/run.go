@@ -19,7 +19,11 @@ import (
 // Files are the host's own files, relative to the project's root, in the order they are deleted: the host is the
 // project's until the last one is gone.
 func (p Plan) Files() []string {
-	return []string{project.HostVarsSecrets(p.Host), topology.HostFile("", p.Host)}
+	file := topology.HostFile("", p.Host)
+	if !p.secrets {
+		return []string{file}
+	}
+	return []string{project.HostVarsSecrets(p.Host), file}
 }
 
 // Run makes the plan in the project at root and prints each step once it is done. A cluster's state goes before its file,
@@ -73,11 +77,14 @@ func (p Plan) steps(root string) []func(context.Context) (string, error) {
 			})
 		}
 	}
-	secrets, file := p.Files()[0], p.Files()[1]
+	if p.secrets {
+		steps = append(steps, func(context.Context) (string, error) {
+			secrets := project.HostVarsSecrets(p.Host)
+			return deleted(secrets, os.Remove(filepath.Join(root, secrets)))
+		})
+	}
 	return append(steps, func(context.Context) (string, error) {
-		return deleted(secrets, os.Remove(filepath.Join(root, secrets)))
-	}, func(context.Context) (string, error) {
-		return deleted(file, p.host.Delete())
+		return deleted(topology.HostFile("", p.Host), p.host.Delete())
 	})
 }
 
