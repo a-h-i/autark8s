@@ -95,7 +95,7 @@ func TestAChangedLockFileIsToBeCommitted(t *testing.T) {
 }
 
 func TestNodesThatWereNotCheckedAreNamedOnStandardError(t *testing.T) {
-	facts := Facts{Cluster: "ci", File: "v1.37.4", Nodes: []Running{controlPlane("cp", "v1.37.4")}, Silent: []Silent{{"w", "10.0.0.2"}}}
+	facts := Facts{Cluster: "ci", File: "v1.37.4", Nodes: []Running{controlPlane("cp", "v1.37.4")}, Silent: []Silent{{Name: "w", Address: "10.0.0.2"}}}
 	wantSaid(t, VersionNotes(facts), true, said{true, "could not read the Kubernetes version of w (10.0.0.2): not checked.", nil})
 }
 
