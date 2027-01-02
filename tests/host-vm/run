@@ -563,7 +563,8 @@ elif [[ $scenario == in-use ]]; then
   keep_volume plain kept 96
   two=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[1]}")
   keep_volume plain moved 192 "$two-part1:260-307"
-  kept[plain / moved]=$(vm_ssh "{ yes MOVED-BY-A-SHRINK || true; } | dd of=/dev/plain/moved bs=1M count=192 iflag=fullblock oflag=direct status=none && sha256sum < /dev/plain/moved") \
+  moved=plain/moved
+  kept[$moved]=$(vm_ssh "{ yes MOVED-BY-A-SHRINK || true; } | dd of=/dev/plain/moved bs=1M count=192 iflag=fullblock oflag=direct status=none && sha256sum < /dev/plain/moved") \
     || vm_die "can't fill the volume that the shrink moves"
   check_groups 2 2
 
