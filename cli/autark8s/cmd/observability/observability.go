@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
@@ -129,11 +130,14 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	// Every cluster's plan has the periods of all, and the notes on its own.
 	said := map[string]bool{}
 	for _, c := range clusters {
-		for _, line := range report.Retention(c.files.Retention) {
+		for _, line := range effects.Retention(c.files.Retention) {
 			if !said[line] {
 				fmt.Fprintln(out, line)
 			}
 			said[line] = true
+		}
+		for _, line := range effects.StoppedDNS(c.name, c.files) {
+			fmt.Fprintln(out, line)
 		}
 	}
 	files, err := entail.Join(shared, append([]entail.Plan{writers}, plans(clusters)...)...)
@@ -157,15 +161,20 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 			return err
 		}
 	}
-	if line := report.Resent(resent); line != "" {
+	if line := effects.Resent(resent); line != "" {
 		fmt.Fprintln(out, line)
 	}
-	for _, line := range report.Passwords(writers.Passwords) {
+	for _, c := range clusters {
+		if c.files.SelfSignsIngest {
+			fmt.Fprintln(out, effects.SelfSignedIngest(c.name))
+		}
+	}
+	for _, line := range effects.Passwords(writers.Passwords) {
 		fmt.Fprintln(out, line)
 	}
 	// Every cluster's plan has all of the ingest's tenants.
 	if len(clusters) > 0 {
-		for _, line := range report.Tenants(clusters[0].files.Tenants) {
+		for _, line := range effects.Tenants(clusters[0].files.Tenants) {
 			fmt.Fprintln(out, line)
 		}
 	}
@@ -310,7 +319,7 @@ func left(cmd *cobra.Command, p *model.Project, root string, to project.Ingest, 
 				return err
 			}
 			if !slices.Contains(names, to.Cluster) {
-				next = append(next, report.NoIngestCluster(to.Cluster))
+				next = append(next, effects.NoIngestCluster(to.Cluster))
 			}
 		}
 		for _, c := range clusters {
@@ -319,8 +328,8 @@ func left(cmd *cobra.Command, p *model.Project, root string, to project.Ingest, 
 				return err
 			}
 			c.files.Alloy.NoCluster, c.files.Alloy.NoLGTM = "", false
-			next = append(next, report.Alloy(c.name, c.files.Alloy)...)
-			next = append(next, report.Stack(c.files.Stack, c.files.Tenants)...)
+			next = append(next, effects.Alloy(c.name, c.files.Alloy)...)
+			next = append(next, effects.Stack(c.files.Stack, c.files.Tenants)...)
 			if lgtm && c.name != to.Cluster && !holdsBack(clusters, c.name) {
 				next = append(next, fmt.Sprintf("%s still runs LGTM, under the new address, and is not the ingest: take lgtm out of kubernetes/%s/apps/kustomization.yaml when you no longer need it", c.name, c.name))
 			}

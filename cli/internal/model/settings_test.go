@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -439,6 +440,27 @@ func TestRemovingAnAdminTakesTheKeyOutOfTheSOPSConfiguration(t *testing.T) {
 	}
 }
 
+func TestAValueTheFileHasIsNoChange(t *testing.T) {
+	root := settingsProject(t, "admins: { ada: { ssh_key: '"+sshKey(1)+"' } }\n")
+	_, s := openSettings(t, root)
+	for _, admin := range []struct {
+		name  string
+		key   byte
+		dirty bool
+	}{{"ada", 1, false}, {"eve", 2, true}} {
+		if _, err := s.AddAdmin(admin.name, project.AdminKeys{SSH: sshKey(admin.key)}); err != nil {
+			t.Fatal(err)
+		}
+		if s.Dirty() != admin.dirty {
+			t.Errorf("after %s the change is %t, want %t", admin.name, s.Dirty(), admin.dirty)
+		}
+	}
+	saved, err := s.SaveFile()
+	if err != nil || !slices.Equal(saved.Changed, []string{filepath.Join(root, project.File)}) || s.Dirty() {
+		t.Errorf("saved %v: %v", saved, err)
+	}
+}
+
 func TestAFileThatChangedSinceItWasReadIsKept(t *testing.T) {
 	root := settingsProject(t, "admins: {}\n")
 	_, s := openSettings(t, root)
@@ -447,6 +469,7 @@ func TestAFileThatChangedSinceItWasReadIsKept(t *testing.T) {
 	}
 	const now = "admins: {}\ndns: {}\n"
 	writeFile(t, root, project.File, now)
+	refused(t, s.Check(), "run this again")
 	refused(t, s.Save(), "run this again")
 	if textOf(t, root, project.File) != now {
 		t.Error("the file was overwritten")

@@ -255,6 +255,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster bootstrap](#autark8s-cluster-bootstrap)	 - Install what a new cluster needs before Flux can run, and hand it to Flux
 * [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
 * [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
@@ -482,15 +483,15 @@ Give a cluster's apps names in a zone
 
 **Synopsis**
 
-Adds `<zone>` to `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A zone that `dns.zones` in `autark8s.yaml` lacks is added there too, as `autark8s dns zone add` does, with its `--parent` when you give one; comments and layout of the changed files may change.
+Adds `<zone>` to `dns.app_zones` in the cluster's topology file, and writes no file that follows from it. A zone that `dns.zones` in `autark8s.yaml` lacks is added there too, as `autark8s dns zone add` does, with its `--parent` when you give one; comments and layout of the changed files may change.
 
 When the cluster has no writer at the zone's provider, the command makes it, as `autark8s cluster dns writer add` does: `--writer`, `--credentials` and `--same-credentials` are that command's. A writer file that is there is not asked about, and is replaced only when `--credentials` or `--same-credentials` is given.
 
 `--provider` is needed for a new zone when the project has several. A zone that the project states needs neither `--provider` nor `--parent`.
 
-It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, `--writer` when it can't grant one its zones, and what `cluster sync` would refuse of the cluster's DNS.
+It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, and `--writer` when it can't grant one its zones. `cluster sync` judges the rest of the cluster's DNS.
 
-It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.
+It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider. Then run `autark8s cluster sync <cluster>`, which makes a zone that has a parent, grants the writer its zones and writes the files that follow, and commit and push.
 
 ```text
 autark8s cluster dns add <cluster> <zone> [flags]
@@ -568,11 +569,11 @@ Stop a cluster writing a zone
 
 **Synopsis**
 
-Takes `<zone>` out of `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. When the cluster then writes no zone at the zone's provider, its `dns.writers` entry there goes too, and its external-dns; the writer's credentials stay, and `autark8s cluster dns writer remove` takes them out. The zone stays in `autark8s.yaml`, and `autark8s dns zone remove` takes it out. Comments and layout of the topology file may change.
+Takes `<zone>` out of `dns.app_zones` in the cluster's topology file, and writes no other file. When the cluster then writes no zone at the zone's provider, its `dns.writers` entry there goes too; the writer's credentials stay, and `autark8s cluster dns writer remove` takes them out. The zone stays in `autark8s.yaml`, and `autark8s dns zone remove` takes it out. Comments and layout of the topology file may change.
 
 It deletes nothing at the provider: it names the zone, the records and the grant that stay there. A zone the cluster does not name is said and left.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which says what stops and writes the files that follow, and commit and push. Until then the cluster stays as it was.
 
 ```text
 autark8s cluster dns remove <cluster> <zone> [flags]
@@ -630,7 +631,7 @@ Give a cluster its DNS writer at a provider, or replace its credentials
 
 **Synopsis**
 
-Writes the credentials that external-dns and the certificates' DNS-01 solver of the cluster use at the provider to `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, encrypted, and the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A file that is there is replaced, also one made by hand. The provider can be left out when the cluster writes its zones at one alone.
+Writes the credentials that external-dns and the certificates' DNS-01 solver of the cluster use at the provider to `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, encrypted, and no file that follows from it. A file that is there is replaced, also one made by hand. The provider can be left out when the cluster writes its zones at one alone.
 
 The provider's driver says which credentials it takes. In a terminal the command asks for them, and does not show them as you type. `--credentials` takes them as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. `--same-credentials` copies the project's own, which needs an admin's age key; in production give a cluster credentials of its own, with fewer rights.
 
@@ -638,7 +639,7 @@ The provider's driver says which credentials it takes. In a terminal the command
 
 It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and new credentials with a driver too old to say what it takes. It does not ask the provider whether the credentials work.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. For a new writer or identity run `autark8s cluster sync` next, then commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. For a new writer or identity, then run `autark8s cluster sync <cluster>`, which writes the files that follow and grants the identity its zones, and commit and push. New credentials alone, for a writer the cluster runs with, need no sync, unless its identity or the provider's driver changed since the last one: commit and push, and Flux applies them.
 
 ```text
 autark8s cluster dns writer add <cluster> [<provider>] [flags]
@@ -714,13 +715,13 @@ Take a cluster's DNS writer at a provider out
 
 **Synopsis**
 
-Removes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, its line in that folder's `kustomization.yaml` and the cluster's `dns.writers` entry for the provider, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. Comments and layout of the changed files may change.
+Removes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` and the cluster's `dns.writers` entry for the provider, and changes nothing that follows from them. Comments and layout of the topology file may change.
 
-A cluster that still writes zones at the provider keeps them in `dns.app_zones`, and its external-dns and its certificates for them stop: the command names them before it asks. `autark8s cluster dns writer add` gives it a writer again, also one with another identity or none.
+A cluster that still writes zones at the provider keeps them in `dns.app_zones`, and its external-dns and its certificates for them stop once the sync has run and its files are pushed. `autark8s cluster dns writer add` gives it a writer again, also one with another identity or none.
 
 It deletes nothing at the provider: revoke the credentials and grants there. It does not ask the provider anything.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which says what stops and writes the files that follow, and commit and push. Run the sync before the push: `kustomization.yaml` in that folder lists the file until then, so Flux can't build the cluster's controllers, and keeps what runs as it is.
 
 ```text
 autark8s cluster dns writer remove <cluster> <provider> [flags]
@@ -748,6 +749,183 @@ autark8s cluster dns writer remove <cluster> <provider> [flags]
 **SEE ALSO**
 
 * [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
+
+## autark8s cluster issuer
+
+Change which certificate issuers a cluster runs
+
+**Options**
+
+```text
+  -h, --help   help for issuer
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster issuer add](#autark8s-cluster-issuer-add)	 - Run more certificate issuers in a cluster
+* [autark8s cluster issuer default](#autark8s-cluster-issuer-default)	 - Choose the certificate issuer of a cluster's apps
+* [autark8s cluster issuer list](#autark8s-cluster-issuer-list)	 - Show which certificate issuers each cluster states that it runs
+* [autark8s cluster issuer remove](#autark8s-cluster-issuer-remove)	 - Stop running certificate issuers in a cluster
+
+## autark8s cluster issuer add
+
+Run more certificate issuers in a cluster
+
+**Synopsis**
+
+Adds the issuers to `certificates.issuers` in the cluster's topology file, after those it lists, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. An issuer is `selfsigned`, or one that `certificates.issuers` in `autark8s.yaml` declares. Another name is refused.
+
+An issuer the file lists already is named and left. An issuer that `autark8s.yaml` declares waits until the cluster has the credentials of a DNS writer, which `autark8s cluster issuer list` shows. The only issuer of a cluster is the default of its apps. When another one joins it, the command also states it as `certificates.default_issuer`, so it stays the default.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
+
+```text
+autark8s cluster issuer add <cluster> <issuer>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer add ci selfsigned
+  autark8s cluster issuer add ci letsencrypt-dns01 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
+
+## autark8s cluster issuer default
+
+Choose the certificate issuer of a cluster's apps
+
+**Synopsis**
+
+States the issuer as `certificates.default_issuer` in the cluster's topology file, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. Apps whose certificate names `${CLUSTER_ISSUER}` get it, such as Forgejo, LGTM and Radar.
+
+The cluster need not list the issuer, since it can be a `ClusterIssuer` of your own. The command then says so, and `autark8s check` looks for it. It warns when `selfsigned` becomes the default of the cluster that receives the telemetry.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
+
+```text
+autark8s cluster issuer default <cluster> <issuer> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer default ci selfsigned
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for default
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
+
+## autark8s cluster issuer list
+
+Show which certificate issuers each cluster states that it runs
+
+**Synopsis**
+
+Shows what is stated: the issuers each cluster lists in `certificates.issuers` of its topology file, or those of one cluster, the default of its apps, and why an issuer waits, such as for the credentials of a DNS writer. After a change that no sync has carried out yet, `autark8s check` names the files that don't follow. It reads the project's files and no cluster, and changes nothing.
+
+```text
+autark8s cluster issuer list [cluster] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer list
+  autark8s cluster issuer list ci
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
+
+## autark8s cluster issuer remove
+
+Stop running certificate issuers in a cluster
+
+**Synopsis**
+
+Takes the issuers out of `certificates.issuers` in the cluster's topology file, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. An issuer is `selfsigned`, or one that `certificates.issuers` in `autark8s.yaml` declares.
+
+An issuer the file does not list is named and left, and one that it lists can go also when `autark8s.yaml` no longer declares it. Without its last issuer the list stays as `[]`. When `certificates.default_issuer` names what goes, the setting goes with it, and an issuer that is left alone is the default. While several are left the command refuses: choose another default first, with `autark8s cluster issuer default`. After the sync, `autark8s check` names each certificate that asks for an issuer the cluster does not run.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
+
+```text
+autark8s cluster issuer remove <cluster> <issuer>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer remove ci letsencrypt-dns01
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
 
 ## autark8s cluster kubeconfig
 
@@ -964,7 +1142,7 @@ Change what a cluster sends as telemetry
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster signal add](#autark8s-cluster-signal-add)	 - Send more signals from a cluster
-* [autark8s cluster signal list](#autark8s-cluster-signal-list)	 - Show what each cluster sends as telemetry
+* [autark8s cluster signal list](#autark8s-cluster-signal-list)	 - Show what each cluster states that it sends as telemetry
 * [autark8s cluster signal remove](#autark8s-cluster-signal-remove)	 - Stop sending signals from a cluster
 
 ## autark8s cluster signal add
@@ -973,11 +1151,11 @@ Send more signals from a cluster
 
 **Synopsis**
 
-Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
+Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest. Its credential is made as the sync makes it; for an ingest outside the project the command names the file you make. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the file lists already is named and left. The cluster runs Alloy once the project states an ingest, and the command says when it states none. It refuses to change the list of a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
 
 ```text
 autark8s cluster signal add <cluster> <signal>... [flags]
@@ -1009,11 +1187,11 @@ autark8s cluster signal add <cluster> <signal>... [flags]
 
 ## autark8s cluster signal list
 
-Show what each cluster sends as telemetry
+Show what each cluster states that it sends as telemetry
 
 **Synopsis**
 
-Shows the signals each cluster lists in `telemetry.signals` of its topology file, or those of one cluster, and why a cluster sends nothing. It reads the project's files and no cluster, and changes nothing.
+Shows what is stated: the signals each cluster lists in `telemetry.signals` of its topology file, or those of one cluster, and why a cluster sends nothing. After a change that no sync has carried out yet, `autark8s check` names the files that don't follow. It reads the project's files and no cluster, and changes nothing.
 
 ```text
 autark8s cluster signal list [cluster] [flags]
@@ -1048,11 +1226,11 @@ Stop sending signals from a cluster
 
 **Synopsis**
 
-Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
+Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the cluster does not send is named and left. Without its last signal the cluster runs no Alloy, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the file does not list is named and left. Without its last signal the cluster runs no Alloy after the sync, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it asks when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. It refuses to change the list of a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
 
 ```text
 autark8s cluster signal remove <cluster> <signal>... [flags]
@@ -1267,7 +1445,7 @@ Renders the files that follow from the topology: the cluster's `cluster-vars.yam
 
 `--trace <file>` records the run in a new file, to find out later what happened or to send to someone who helps: what sync read, the health of etcd and the nodes around an upgrade, the list, your answer, how each step ended, and each command with its arguments, its exit code and how long it took. It is made to hold no secret: what a tool printed is left out, also where an error quotes it, and an argument that sync does not know as harmless is replaced. It does name hosts, addresses, domains and your own resources, so only you can read the file, and read it before you send it. It is written as the run goes, so a sync that is killed leaves what it had. Keep it out of git.
 
-The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. The zone of the domain, `dns.infra.zone`, is made at `dns.infra.provider` and delegated from `dns.infra.parent` first, when that is set and the provider's driver can make zones; otherwise it is yours to make, and sync stops before it changes anything while it is missing. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, marks an existing unmarked record whose values match what the cluster wants, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made after an upgrade, and before the files are written and the plan applied.
+The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. The zone of the domain, `dns.infra.zone`, is made at `dns.infra.provider` and delegated from `dns.infra.parent` first, when that is set and the provider's driver can make zones; otherwise it is yours to make, and sync stops before it changes anything while it is missing. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, marks an existing unmarked record whose values match what the cluster wants, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made after an upgrade, also one that failed, and before the files are written and the plan applied. When it fails, the files are written all the same, and the plan is not applied.
 
 A `dns.tf` in the cluster's OpenTofu root cannot be used alongside `dns.infra.provider`: `cluster sync` refuses before decrypting credentials, changing DNS, writing files, or running OpenTofu, and names the `v0.2` migration runbook and the manual `state rm` step. Without `dns.infra.provider`, a cluster's own `dns.tf` and its OpenTofu state stay untouched.
 
@@ -1277,7 +1455,7 @@ Don't edit the project while a sync runs. It makes the changes it showed, also o
 
 When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. It names it too when trust-manager comes or goes.
 
-Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run and the checks, and then applies the plan it showed. It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. It starts no upgrade beside a lost node or without etcd's quorum, never runs an upgrade to an older version and skips no minor. Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy, and one that makes and changes no node while a node is newer than the file, and says the way on. Within a minor it refuses no change of a node, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.
+Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run and the checks, and then applies the plan it showed. It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails, the DNS and the files are made all the same, and the machines are held. When you interrupt it, nothing more starts. Sync then says what was made, and how to go on: with `autark8s cluster upgrade <cluster>`, then another sync. When the dry run fails and the plan also changes a machine config, it says how to apply a fix that is among those changes: with `kubernetes_version` set back first. It starts no upgrade beside a lost node or without etcd's quorum, never runs an upgrade to an older version and skips no minor. Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy, and one that makes and changes no node while a node is newer than the file, and says the way on. Within a minor it refuses no change of a node, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
@@ -1559,7 +1737,7 @@ Add a DNS provider with its driver and credentials, or replace one
 
 Adds `<name>` to `dns.providers` in `autark8s.yaml`, writes the project's credentials for it to `dns/<name>.sops.yaml`, encrypted, and pins its driver in `mise.toml` and `mise.lock`. A provider that is there is replaced whole, settings and credentials: what you leave out is dropped.
 
-`--driver` is one that autark8s publishes, azure, google, rfc2136, route53, or one of your own, which `mise.toml` pins already and which needs `--image`. mise installs the driver, and the driver says which settings and credentials it takes. In a terminal the command asks for them, and does not show the credentials as you type. Elsewhere give each setting with `--setting`, and the credentials with `--credentials`, as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. Never put a credential in `--setting`: the shell keeps it.
+`--driver` is one that autark8s publishes, azure, cloudflare, google, hetzner, rfc2136, route53, or one of your own, which `mise.toml` pins already and which needs `--image`. mise installs the driver, and the driver says which settings and credentials it takes. In a terminal the command asks for them, and does not show the credentials as you type. Elsewhere give each setting with `--setting`, and the credentials with `--credentials`, as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. Never put a credential in `--setting`: the shell keeps it.
 
 `--infra-zone` and `--infra-parent` also have the provider serve the project's domain, and `--set-infra` alone does that for the zone that is stated. Without them, a terminal asks about the domain while no provider serves it, and a script leaves it as it is. `autark8s dns infra set` changes it later.
 
@@ -2797,7 +2975,7 @@ It shows the moves, the drops and the lost disks, and asks whether the server is
 
 A host without VMs that still answers is removed all the same, with a warning: wipe a retired server first, since `host wipe` does not work once its file is gone.
 
-It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.
+It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name, and moves that put a cluster on no vSwitch on two hosts. It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.
 
 A run that was cut short is finished by the same command. It builds nothing: https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/ has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
 

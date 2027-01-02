@@ -108,7 +108,7 @@ e2e_upgrade_listed() {
   local line
   for line in " 1. Kubernetes $2 -> $3, one component and one node at a time" \
     "      change the config of small-cp-1, small-cp-2, small-cp-3 and small-worker-1" \
-    "If a step fails, those after it are not started."; do
+    "What needs a step that fails is held, and the rest goes on."; do
     grep -qxF -- "$line" <<<"$1" || echo "missing: $line"
   done
   ! grep -qE '^ > update |^Plan: |will be updated in-place' <<<"$1" || echo "it shows what a tool prints"
@@ -174,15 +174,42 @@ e2e_upgrade_traced() {
 
 e2e_judge_upgrade_cutoff() {
   local log=$E2E_WORK/cutoff.log trace=$E2E_WORK/cutoff.trace first
-  e2e_upgrade_interrupt cutoff "$log" sync --trace "$trace"
+  e2e_upgrade_interrupt cutoff "$log" command sync --trace "$trace"
   first=$(e2e_node_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail cutoff "it must list what is done on each node"
-  grep -qF "none of the plan's changes are made. Run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`: it carries on from there once " "$log" \
-    || e2e_fail cutoff "it must say that the plan's changes are not made, and name the upgrade command"
+  grep -qF "the upgrade carries on from there once " "$log" || e2e_fail cutoff "it must say when the upgrade can carry on"
+  e2e_upgrade_ended cutoff "$log" " 1. FAILED        Kubernetes $E2E_BUILT -> $E2E_FROM, one component and one node at a time" " 2. not started   Machines" \
+    "To go on: run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`. The sync lists only what is left."
   [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail cutoff "the interrupt must come before the kubelets"
   e2e_upgrade_patched no || e2e_fail cutoff "the patch must not be applied"
   e2e_upgrade_traced cutoff "$trace" ' read:$' "runs kubelet $E2E_BUILT" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" \
-    ' ended: (signal|exit status [1-9])' ' step kubernetes: failed: ' ' step vms: held' ' sync ended: '
+    ' ended: (signal|exit status [1-9])' ' step kubernetes: failed: ' ' step vms: not started' ' sync ended: '
+}
+
+# e2e_upgrade_ended <step> <log> <line>...: the log has each line.
+e2e_upgrade_ended() {
+  local step=$1 log=$2 line
+  shift 2
+  for line in "$@"; do
+    grep -qxF -- "$line" "$log" || e2e_fail "$step" "the end must say: $line"
+  done
+}
+
+# An upgrade whose talosctl dies, with a file to write: the file is written after it, and the machines are held.
+e2e_judge_upgrade_failed() {
+  local log=$E2E_WORK/failed.log trace=$E2E_WORK/failed.trace file=$E2E_PROJECT/kubernetes/small/cluster-vars.yaml rendered
+  rendered=$(<"$file")
+  echo '# e2e: a stale line' >>"$file"
+  e2e_upgrade_interrupt failed "$log" talosctl sync --trace "$trace"
+  e2e_upgrade_ended failed "$log" "small: 1 of 3 changes done" " 1. FAILED   Kubernetes $E2E_BUILT -> $E2E_FROM, one component and one node at a time" \
+    " 2. done     Files: 1 written" " 3. held     Machines, by 1" \
+    "Commit the files, and push them once the machines are made: Flux applies what is pushed." \
+    "To go on: fix what failed, then run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`. The sync lists only what is left."
+  [[ $(<"$file") == "$rendered" ]] || e2e_fail failed "the file must be written"
+  [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail failed "the upgrade must fail before the kubelets"
+  e2e_upgrade_patched no || e2e_fail failed "the patch must not be applied"
+  e2e_upgrade_traced failed "$trace" ' plan:$' ' step kubernetes: running$' ": talosctl .*upgrade-k8s .*--to $E2E_FROM\$" ' step kubernetes: failed: ' \
+    ' step files: running$' ' step files: done$' ' step vms: held$' ' sync ended: '
 }
 
 e2e_judge_upgrade_carried() {
@@ -298,10 +325,11 @@ e2e_judge_upgrade_dryrun() {
     || e2e_fail dryrun "it must say that the version is unchanged and name --apply"
 }
 
-# e2e_upgrade_interrupt <step> <log> <sync|upgrade>: stops the CLI that runs the upgrade, and the talosctl it started.
+# e2e_upgrade_interrupt <step> <log> <command|talosctl> <sync|upgrade>: interrupts the CLI that runs the upgrade, or kills the talosctl it
+# started. Both have ended afterwards.
 e2e_upgrade_interrupt() {
-  local step=$1 log=$2 command=$3 pid child status=0 first
-  shift 3
+  local step=$1 log=$2 stopped=$3 command=$4 pid child status=0 want=130 first
+  shift 4
   first=$(e2e_node_address small-cp-1)
   # The script itself, not e2e_adopter: it execs, so $! is the command that the signal is for.
   "$E2E_ADOPTER" autark8s cluster "$command" small --apply "$@" >"$log" 2>&1 &
@@ -315,18 +343,19 @@ e2e_upgrade_interrupt() {
     cat "$log"
     e2e_fail "$step" "the command has no talosctl to stop"
   }
+  [[ $stopped == command ]] || want=1
   if ! e2e_broken "upgrade:$step"; then
-    kill -INT "$pid"
+    if [[ $stopped == command ]]; then kill -INT "$pid"; else kill -KILL "$child"; fi
   fi
   wait "$pid" || status=$?
   cat "$log"
-  ((status != 0)) || e2e_fail "$step" "an interrupted upgrade must fail"
+  ((status == want)) || e2e_fail "$step" "it must exit $want, not $status"
   ! kill -0 "$child" 2>/dev/null || e2e_fail "$step" "talosctl $child still runs"
 }
 
 e2e_judge_upgrade_interrupt() {
   local log=$E2E_WORK/interrupted.log first
-  e2e_upgrade_interrupt interrupt "$log" upgrade
+  e2e_upgrade_interrupt interrupt "$log" command upgrade
   first=$(e2e_node_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail interrupt "it must list what is done on each node"
   grep -qF 'run `autark8s cluster upgrade small` again: it carries on from there once ' "$log" \
@@ -386,7 +415,7 @@ e2e_upgrade_stage() {
   local step
   export TALOSCONFIG
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig small)
-  for step in preview cutoff carried sync skew dryrun interrupt resume again settled; do
+  for step in preview cutoff failed carried sync skew dryrun interrupt resume again settled; do
     e2e_step "upgrade-$step" "$E2E_WORK/upgrade-$step.log" "e2e_judge_upgrade_$step"
   done
   e2e_say "upgrade: every step passed"

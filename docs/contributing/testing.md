@@ -18,7 +18,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on [the test rig](live-proofs.md#3-the-machines), or on a workstation of your own.
 - **A check holds files to a rule; a test runs code and judges what it does.** The checks of a project's files are in [cli/internal/check/home/check.d/](../../cli/internal/check/home/check.d/): `autark8s check` runs them, and every project runs them too. The checks of this repo's own files are file tasks in [mise-tasks/check/](../../mise-tasks/check/). `mise run check` runs both, with the linters: every task tagged `check`. Each check's header says what it holds and why.
 - **Each behaviour is tested once, at the lowest layer that shows it:**
-  - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter and action plugins;
+  - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter plugins, action plugins and the roles' Python programs;
   - scripts and Ansible tasks, in bats with the real binaries `mise.toml` pins (and the checkout's `autark8s` CLI) on `PATH` and stubs for external tools ([mise-tasks/tests/](../../mise-tasks/tests/), with shared helpers and fixtures in [tests/scripts/](../../tests/scripts/));
   - OpenTofu modules, in `tofu test` with the providers mocked;
   - the `install`, `host` and `wipe` playbooks, for real, against throwaway QEMU VMs ([tests/host-vm/](../../tests/host-vm/));
@@ -65,6 +65,8 @@ A component's kind test runs it from our own manifests in a throwaway cluster, w
 - **What each cluster has:** Cilium with the platform's values, the platform's network policies, and Flux's source and helm controllers ([tests/kind/lib.sh](../../tests/kind/lib.sh)). It has one node, or a worker too where the test asks for it.
 - **A pass is stored,** so a change runs only the components whose sources it touches.
 - **In CI** one job of `check` runs them all, on pull requests, on `main` and at night ([scripts/kind-tests](../../scripts/kind-tests)). The pre-push hook and `mise run test` leave them out.
+- **Logs in CI:** download `kind-logs-<attempt>` from the workflow run for up to 30 days, including after a failure or a cancellation that reaches the upload step. The component folders have step and retry output, pod and node logs, pod state, events and sidecar logs. The reports in `tasks/` name each replayed pass with status `cached`. The upload leaves out any file that contains a detected token or cannot be scanned. A token fails the job. An incomplete scan skips the upload.
+- **Logs outside CI:** a failed test prints the log folder on its last diagnostic line. The newest three failure folders per component stay under `${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kind/`. A pass removes its logs.
 - **By hand, run one on the test rig, or leave it to CI:** its kubelet sets `vm.overcommit_memory`, `kernel.panic` and `kernel.panic_on_oops` on the machine it runs on, until the next boot.
 - **Three run side by side,** then each test tagged `alone` by itself.
 - **Pods reserve next to nothing** ([tests/kind/requests-policy.yaml](../../tests/kind/requests-policy.yaml)), so one node holds a component as a cluster sizes it.

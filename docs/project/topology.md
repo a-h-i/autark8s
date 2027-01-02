@@ -104,19 +104,31 @@ telemetry:
 | `audit`   | The Kubernetes audit log                                      |
 | `traces`  | The OpenTelemetry traces your apps send to their node's Alloy |
 
-Change it by command, which writes the list and the cluster's files that follow, and shows both before it asks:
+Change it by command, which shows the change of the list, asks, and writes this file alone:
 
 ```sh
 autark8s cluster signal add <cluster> traces
 autark8s cluster signal remove <cluster> audit
+```
+
+Then write the cluster's files that follow, and commit and push them together with the topology file:
+
+```sh
+autark8s cluster sync <cluster> --files-only
+```
+
+See what each cluster's list states, or why a cluster sends nothing:
+
+```sh
 autark8s cluster signal list
 ```
 
+- **Until the sync** the cluster sends what it sent before, also when you push the topology file alone. `autark8s check` fails then and names the sync. `cluster signal list` shows what is stated already.
 - **`autark8s cluster add`** writes `[metrics, logs, audit]`.
 - **Without the key** a cluster sends nothing and runs no Alloy. In a project with an ingest, `autark8s cluster sync` and `autark8s observability set` name such a cluster.
 - **`signals: []`** does the same, and says that you mean it: no command names the cluster as one that states none. It is what is left when you remove the last signal.
 - **In a project with no ingest** the list changes nothing.
-- **After an edit by hand,** run `autark8s cluster sync <cluster>`. It does the same.
+- **An edit by hand** is the same: run the sync after it.
 - **The command writes the topology file anew:** its settings stay as they are, and its comments and layout may change.
 
 ### `telemetry.retention`: how long a cluster's signals are kept
@@ -144,13 +156,39 @@ certificates:
 ```
 
 - Each entry is either `selfsigned` (predefined, requiring no DNS writer credentials or `adi-bridge`) or an issuer key declared under [`certificates.issuers`](settings.md#certificatesissuers) in `autark8s.yaml`.
+
+Change it by command, which shows the change, asks, and writes this file alone:
+
+```sh
+autark8s cluster issuer add <cluster> selfsigned
+autark8s cluster issuer default <cluster> selfsigned
+autark8s cluster issuer remove <cluster> letsencrypt-dns01
+```
+
+Then write the cluster's files that follow, and commit and push them together with the topology file:
+
+```sh
+autark8s cluster sync <cluster> --files-only
+```
+
+See what each cluster lists, its default, and why an issuer waits:
+
+```sh
+autark8s cluster issuer list
+```
+
+- **Until the sync** the cluster runs the issuers it ran before, also when you push the topology file alone.
+- **The default stays until you change it:** `add` states the only issuer as `default_issuer` when another joins it. `remove` takes `default_issuer` out with the issuer it names, and refuses while several others are left: choose another with `default` first.
+- **To move a cluster to another issuer,** add the new one and remove the old one, then sync once. Beside further issuers, choose the new one with `default` before you remove the old one.
+- **`selfsigned` as the default of the cluster that receives the telemetry:** hosts and clusters that don't trust its certificate deliver nothing. The command and the sync warn when it becomes the default. You can patch that certificate to another issuer, `observability-tls` in `kubernetes/apps/lgtm`.
+- **An edit by hand** is the same: run the sync after it. The commands write the topology file anew: its settings stay as they are, and its comments and layout may change.
 - **`autark8s cluster add`** writes the sorted ACME issuer names declared in `autark8s.yaml`, and omits `certificates` when `autark8s.yaml` declares none.
 - **Without `certificates`, or with `issuers: []`,** the cluster renders zero `ClusterIssuer`s (while keeping `external-dns` if it has a DNS writer file, and keeping `controllers/cert-manager` for namespace-scoped `Issuer`s).
 - **Selected ACME issuers** wait without failing until the cluster has at least one DNS writer file (`controllers/dns-<provider>.sops.yaml`). `selfsigned` renders immediately.
 - **Order does not matter:** `cluster sync` sorts `ClusterIssuer` manifests by `metadata.name`. Duplicate entries, non-DNS-1123 names, and unknown issuer names are refused by `autark8s check` and `autark8s cluster sync`.
-- **Forgejo, LGTM and Radar** use the sole listed issuer automatically. To choose among several, set `certificates.default_issuer` to a lower-case DNS-1123 label (1–63 characters). An explicit choice takes precedence even with one listed issuer.
-- To use a `ClusterIssuer` you manage yourself, set `default_issuer` to its name and include its manifest in the cluster's Kustomize build. Keep `issuers: []` if you generate none.
-- Run `autark8s cluster sync <cluster> --files-only`, then `autark8s check`. A cluster needs no default until a certificate uses `${CLUSTER_ISSUER}`. You can still patch one certificate's `spec.issuerRef.name` to another available issuer.
+- **Forgejo, LGTM and Radar** use the sole listed issuer automatically. To choose among several, run `autark8s cluster issuer default <cluster> <issuer>`, which sets `certificates.default_issuer`, a lower-case DNS-1123 label (1–63 characters). An explicit choice takes precedence even with one listed issuer.
+- To use a `ClusterIssuer` you manage yourself, make it the default with `autark8s cluster issuer default <cluster> <name>` and include its manifest in the cluster's Kustomize build. Keep `issuers: []` if you generate none.
+- `autark8s check` names a certificate that asks for an issuer the cluster does not run. A cluster needs no default until a certificate uses `${CLUSTER_ISSUER}`. You can still patch one certificate's `spec.issuerRef.name` to another available issuer.
 
 ### `etcd.backups`: etcd snapshots on a schedule
 
@@ -303,4 +341,4 @@ Three checks in `autark8s check` read these files without OpenTofu, and name the
 | Two hosts have one `libvirt_uri`                               | this cluster has VMs and lists one of them      | one of them                                                    |
 | Two clusters have exclusive VMs on one host                    | this cluster is one of them                     | that host                                                      |
 
-The commands that only edit a cluster, such as `cluster signal add` and `observability set`, give the warning line. `host unlock`, `pull` and `prove mirror` run no playbook, so `pull` can still repair a host file.
+The commands that only edit a cluster, such as `cluster signal add`, `cluster issuer add` and `observability set`, give the warning line. `host unlock`, `pull` and `prove mirror` run no playbook, so `pull` can still repair a host file.

@@ -41,10 +41,10 @@ flowchart TD
   api --> cm["Controller manager, then scheduler"]
   cm --> kubelet["Kubelet, on each node in turn"]
   kubelet --> read["Read once more: every node Ready on the file's version?"]
-  api -- "a step fails or passes 10 minutes" --> stop3["What is done per node, the check, exit 1. Upgrade: run it again. Sync: plan not applied; run cluster upgrade, then cluster sync"]
+  api -- "a step fails or passes 10 minutes" --> stop3["What is done per node, the check, exit 1. Upgrade: run it again. Sync: DNS and files made, VMs held; run cluster upgrade, then cluster sync"]
   cm -- "fails" --> stop3
   kubelet -- "fails" --> stop3
-  read -- "a kubelet on another version" --> stop4["Exit 1. Upgrade: run it again. Sync: plan not applied; run cluster upgrade, then cluster sync"]
+  read -- "a kubelet on another version" --> stop4["Exit 1. Upgrade: run it again. Sync: DNS and files made, VMs held; run cluster upgrade, then cluster sync"]
   read -- yes --> sync["autark8s cluster sync: writes the version to each node's config ISO, restarts nothing"]
   bump --> sync2["autark8s cluster sync: OpenTofu's plan, read"]
   sync2 --> read2["Reads the version each node's machine config names, unless the plan creates the cluster"]
@@ -127,12 +127,12 @@ A sync judges its whole plan before it lists it and asks. It never splits it.
 
 - **It reads the nodes on every run of a cluster that exists,** a dry run and one with an empty plan included: an earlier sync may have carried the bump into the config ISOs, so that the plan is empty and the nodes are behind. It costs one call per node, at once, and up to 20 seconds for a node that does not answer. When an upgrade is due, no node is lost, and there are two or more control planes, it then also asks every control plane the plan doesn't add for etcd's health, all at once, up to 20 seconds more.
 - **It keeps no state of an upgrade.** Each run compares what the nodes run with the file, and `talosctl` skips what is done. After a stop, or a kubelet left behind, sync says to run `cluster upgrade`, then `cluster sync`. The next sync would carry many a stop on by itself, but `talosctl` writes a node's config before it waits for the kubelet, so a stop at the last kubelet or at the manifests, or a kubelet left behind, can leave every config on the file's version, with nothing due. `cluster upgrade` visits every node and the manifests whatever the configs name.
-- **The upgrade goes before everything else sync changes:** DNS, the rendered files and the VMs. Its question is sync's one question.
+- **The upgrade goes before everything else sync changes:** DNS, the rendered files and the VMs. Its question is sync's one question. Where it fails, the DNS and the files are made all the same, and [the VMs are held](cluster-plans.md#the-plan-of-cluster-sync).
   - With a change to apply: `would upgrade <cluster> from Kubernetes <from> to <version> first, one component and one node at a time, and then make this plan's changes`, then `upgrade <cluster> to Kubernetes <version> and then make these changes?`.
   - With nothing else to apply: the same line without `first` and without its last part, then `upgrade <cluster> to Kubernetes <version>?`.
 - **Only the plan the operator saw is applied.** Sync makes no other one after the upgrade. If OpenTofu can't apply it then, sync says to sync again, which plans anew.
-- **A kubelet on another version after the upgrade stops the plan.** A node that is not `Ready`, an etcd that is not healthy and a read that failed are named, and the plan is applied.
-- **An interrupt stops the sync** and applies nothing of the plan.
+- **A kubelet on another version after the upgrade holds the VMs,** as a failed upgrade does. A node that is not `Ready`, an etcd that is not healthy and a read that failed are named, and hold nothing.
+- **An interrupt stops the sync:** nothing of its plan starts after it.
 - **A lost node** is one the cluster had whose VM is gone, with its disk or without, and that the plan makes or starts again: the plan creates the VM or system disk and no `talos_machine`. The upgrade fails on it while Kubernetes lists it, so sync starts none. A node new to the file is not lost.
   - With its disk kept, it starts on what the disk holds, whatever version that is.
 - **Etcd has its quorum** when it is healthy on more than half of the control planes in the file, those the plan adds aside, read before the dry run. A cluster with one control plane has none to lose, so the check returns true without reading etcd; when a node is lost, it is skipped.

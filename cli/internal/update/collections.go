@@ -29,9 +29,12 @@ const (
 	// inventoryFiltering is what community.general depends on. Its repository is named without the _v1.
 	inventoryFiltering = "community.library_inventory_filtering_v1"
 
-	// galaxyInstall is the ansible-deps command of a project that takes its collections from Galaxy, and listInstall the starter's.
+	// galaxyInstall is the ansible-deps command of a project that takes its collections from Galaxy, and listInstall that of one
+	// that takes them from their repositories.
 	galaxyInstall = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
 	listInstall   = "ansible-galaxy collection install --no-deps -r ansible/requirements.yml -p ansible/collections"
+	// starterInstall is listInstall, with the folder it installs into as the collections path, which ansible-galaxy warns about otherwise.
+	starterInstall = "ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-ansible/collections} " + listInstall
 )
 
 var (
@@ -274,7 +277,7 @@ func (c collection) addAfter(doc []byte, item *yaml.Node) finding {
 	return finding{what: c.name, raised: c.version, edits: []textEdit{{at, at, text}}}
 }
 
-// findInstall finds the ansible-deps command a starter wrote for Galaxy, and has it install the list alone once
+// findInstall finds the ansible-deps command an earlier starter wrote, and makes it the starter's. One for Galaxy changes once
 // requirements holds all the starter's collections from GitHub and none it does not know the dependencies of.
 func findInstall(mise, requirements []byte, want []collection) ([]finding, error) {
 	values, err := tomlStrings(mise)
@@ -287,17 +290,27 @@ func findInstall(mise, requirements []byte, want []collection) ([]finding, error
 			commands = append(commands, v)
 		}
 	}
-	if len(commands) == 0 || installsListAlone(commands) {
+	if len(commands) == 0 {
+		return nil, nil
+	}
+	first := commands[0]
+	isOnly := func(command string) bool {
+		return len(commands) == 1 && bytes.Equal(mise[first.start:first.end], []byte(command))
+	}
+	raised := []finding{{what: "the ansible-deps task", raised: starterInstall, edits: []textEdit{{first.start, first.end, starterInstall}}}}
+	if isOnly(listInstall) {
+		return raised, nil
+	}
+	if installsListAlone(commands) {
 		return nil, nil
 	}
 	docs, err := yamlDocuments(requirements)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not YAML update can read", ansibleFile)
 	}
-	first := commands[0]
 	steps := beforeNoDeps(docs, want)
-	if len(steps) == 0 && len(commands) == 1 && bytes.Equal(mise[first.start:first.end], []byte(galaxyInstall)) {
-		return []finding{{what: "the ansible-deps task", raised: listInstall, edits: []textEdit{{first.start, first.end, listInstall}}}}, nil
+	if len(steps) == 0 && isOnly(galaxyInstall) {
+		return raised, nil
 	}
 	steps = append(steps, "add --no-deps to its ansible-galaxy command")
 	return []finding{{what: "the ansible-deps task", why: "it can ask Ansible Galaxy; to install without it, " + strings.Join(steps, ", then ")}}, nil

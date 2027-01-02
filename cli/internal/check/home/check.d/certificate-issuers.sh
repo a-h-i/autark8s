@@ -63,12 +63,12 @@ check_cluster_issuers() {
     echo "$topo: certificates.default_issuer names $default but $c runs ${available:-no ClusterIssuers}"
     bad=1
   fi
-  advice="set certificates.default_issuer"
-  [[ -n $names ]] || advice="add an entry to certificates.issuers"
+  advice="set certificates.default_issuer in $topo with \`autark8s cluster issuer default $c <issuer>\`"
+  [[ -n $names ]] || advice="add an entry to certificates.issuers in $topo with \`autark8s cluster issuer add $c <issuer>\`"
   while IFS=$'\t' read -r id uses_default requested; do
     [[ -n $id ]] || continue
     if [[ $uses_default == true && -z $requested ]]; then
-      echo "kubernetes/$c: Certificate/$id needs CLUSTER_ISSUER: $advice in $topo"
+      echo "kubernetes/$c: Certificate/$id needs CLUSTER_ISSUER: $advice"
       bad=1
     elif [[ -z $requested ]] || ! grep -Fxq -- "$requested" <<<"$names"; then
       echo "kubernetes/$c: Certificate/$id requests ClusterIssuer/${requested:-<empty>} but $c runs ${available:-no ClusterIssuers}"

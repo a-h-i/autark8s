@@ -1445,11 +1445,31 @@ plaintext() {
 # A value added by hand, not through sops, keeps sops.mac but isn't encrypted.
 @test "sops-encrypted fails for a plaintext value in an encrypted bundle" {
   encrypted_bundle talos/ci/secrets.sops.yaml
-  yq -i '.certs.os.key = "-----BEGIN PRIVATE KEY----- leaked"' "$fx/talos/ci/secrets.sops.yaml"
+  yq -i '.certs.os.key = "-----BEGIN PRIVATE KEY----- leaked" | .pin = 123456 | .enabled = true' "$fx/talos/ci/secrets.sops.yaml"
   run autark8s_check --root "$fx" --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"talos/ci/secrets.sops.yaml"* ]]
   [[ "$output" == *"certs.os.key"* ]]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: pin is not encrypted"* ]]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: enabled is not encrypted"* ]]
+}
+
+@test "sops-encrypted passes for a null value, which sops leaves as it is" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  yq -i '.certs.os.key = null' "$fx/talos/ci/secrets.sops.yaml"
+  printf 'tilde: ~\nnothing:\n' >>"$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "sops-encrypted fails for a plaintext value tagged as a null" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  printf 'password: !!null hunter2\n' >>"$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: password is not encrypted"* ]]
 }
 
 # A skeleton leaves its values empty until a person fills them in.
@@ -2309,6 +2329,12 @@ lb_pools_overlay_tree() {
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: the Cilium values (the platform's and x's) don't set l2announcements.enabled: true"* ]]
+  yq -i '.l2announcements.enabled = true' "$platform/controllers/cilium/values.yaml"
+  mkdir -p "$fx/kubernetes/x/controllers/cilium"
+  printf 'l2announcements: {enabled: false}\n' >"$fx/kubernetes/x/controllers/cilium/values.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the Cilium values (the platform's and x's) don't set l2announcements.enabled: true"* ]]
 }
 
 @test "lb-pools fails when a pool's cidr differs from its block" {
@@ -2424,6 +2450,19 @@ alloy_overlay() {
   [ "$status" -eq 0 ]
 }
 
+@test "alloy-syntax reads a config as Flux applies it, with the cluster's variables filled in" {
+  alloy_overlay 'logging { write_to = ${RECEIVERS} }'
+  yq -i '.data.RECEIVERS = "[]"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alloy-syntax
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.data.RECEIVERS = "["' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alloy-syntax
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap alloy/alloy: alloy validate failed"* ]]
+}
+
 @test "alloy-syntax fails on a broken Alloy config" {
   alloy_overlay 'logging { level = }'
   run autark8s_check --root "$fx" --only alloy-syntax
@@ -2458,6 +2497,31 @@ alert_overlay() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
+}
+
+@test "alert-rules reads an alert as Flux applies it, with the cluster's variables filled in" {
+  alert_overlay '            severity: ${LEVEL}\n' '            summary: s\n            description: d\n' 'vector(${LIMIT})'
+  yq -i '.data.LIMIT = "5" | .data.LEVEL = "warning"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.data.LIMIT = "5 >" | .data.LEVEL = "loud"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'severity "loud" is not critical, warning or none'* ]]
+  [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
+}
+
+@test "the checks that read a layer as Flux applies it fail for a value that leaves no valid YAML" {
+  local only
+  alert_overlay '            severity: ${LEVEL}\n' '            summary: s\n            description: d\n'
+  yq -i '.data.LEVEL = "["' "$fx/kubernetes/ci/cluster-vars.yaml"
+  for only in alert-rules alertmanager-config alloy-syntax; do
+    run autark8s_check --root "$fx" --only "$only"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"kubernetes/ci/configs: not valid YAML once its variables are filled in: "* ]]
+  done
 }
 
 @test "alert-rules fails on an alert without a severity" {
@@ -2557,6 +2621,19 @@ alertmanager_overlay() {
   [ "$status" -eq 0 ]
 }
 
+@test "alertmanager-config reads a config as Flux applies it, with the cluster's variables filled in" {
+  alertmanager_overlay '${RECEIVER}'
+  yq -i '.data.RECEIVER = "slack"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alertmanager-config
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.data.RECEIVER = "missing"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only alertmanager-config
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'undefined receiver "missing"'* ]]
+}
+
 @test "alertmanager-config fails on a route to a receiver the config doesn't define" {
   alertmanager_overlay missing
   run autark8s_check --root "$fx" --only alertmanager-config
@@ -2580,6 +2657,7 @@ alertmanager_overlay() {
   printf '{"uid": "a", "title": "A"}\n' >"$fx/dashboards/hosts/a.json"
   printf '{"uid": "a", "title": "Again"}\n' >"$fx/dashboards/again.json"
   printf '{"title": "No uid"}\n' >"$fx/dashboards/no-uid.json"
+  printf '{"uid": "no-title"}\n' >"$fx/dashboards/no-title.json"
   printf '{"uid": 7, "title": "Number"}\n' >"$fx/dashboards/number.json"
   printf '{"uid": \n' >"$fx/dashboards/broken.json"
   printf 'title: yaml\n' >"$fx/dashboards/notes.yaml"
@@ -2587,6 +2665,7 @@ alertmanager_overlay() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"dashboards/hosts/a.json: uid a is also the uid of dashboards/again.json"* ]]
   [[ "$output" == *"dashboards/no-uid.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/no-title.json: not a JSON dashboard with a uid and a title"* ]]
   [[ "$output" == *"dashboards/number.json: not a JSON dashboard with a uid and a title"* ]]
   [[ "$output" == *"dashboards/broken.json: not a JSON dashboard with a uid and a title"* ]]
   [[ "$output" == *"dashboards/notes.yaml: only dashboards, as .json files, go under dashboards/"* ]]
@@ -2614,9 +2693,10 @@ oidc_vars_tree() {
 
 @test "operator-oidc-vars fails when a claim or the prefix differs from talos/oidc.yaml" {
   oidc_vars_tree
-  yq -i '.groups_claim = "groups" | .prefix = "sso:"' "$fx/talos/oidc.yaml"
+  yq -i '.username_claim = "email" | .groups_claim = "groups" | .prefix = "sso:"' "$fx/talos/oidc.yaml"
   run autark8s_check --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_USERNAME_CLAIM differs from username_claim"* ]]
   [[ "$output" == *"OIDC_GROUPS_CLAIM differs from groups_claim"* ]]
   [[ "$output" == *"OIDC_PREFIX differs from prefix"* ]]
 }
@@ -3807,9 +3887,20 @@ stand_in() {
   [[ "$output" == *"DL3007"* ]]
 }
 
-# environment_of <check>: what the tools of a check of that name see, run as a task file runs it.
+# environment_of <check> [<name>...]: which of the names the tools of such a check see, and the fixture path its test sets.
 environment_of() {
-  printf 'source "$1/scripts/lib/check-task.sh"\ncheck_%s() { env; }\nrun_check %s "$2"\n' "${1//-/_}" "$1" >probe
+  local path=ANSIBLE_COLLECTIONS_PATH
+  [[ $1 != probe ]] || path=TF_PLUGIN_CACHE_DIR
+  cat >probe <<EOF
+source "\$1/scripts/lib/check-task.sh"
+check_${1//-/_}() {
+  local name value
+  for name in ${*:2}; do printenv "\$name" >/dev/null && echo "\$name="; done
+  value=\$(printenv $path) && echo "$path=\$value"
+  true
+}
+run_check $1 "\$2"
+EOF
   bash probe "$repo" "$fx"
 }
 
@@ -3818,7 +3909,7 @@ environment_of() {
     TF_VAR_a TF_WORKSPACE TOFU_X TALOS_HOME AUTARK8S_PROJECT SOPS_AGE_KEY GOFLAGS GOTOOLCHAIN GOOS GOARCH GOWORK GODEBUG CGO_ENABLED)
   for name in "${names[@]}"; do export "$name=from-the-caller"; done
   export TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers
-  run environment_of probe
+  run environment_of probe "${names[@]}"
   [ "$status" -eq 0 ]
   for name in "${names[@]}"; do
     [[ $'\n'$output != *$'\n'"$name="* ]] || {

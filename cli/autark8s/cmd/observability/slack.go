@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
@@ -117,7 +118,7 @@ func changeSlack(cmd *cobra.Command, names []string, change slackChange) error {
 	}
 	now, toFill := files.Tenants, files.Tenants
 	now.Unfilled, toFill.Unknown = nil, nil
-	for _, line := range report.Tenants(now) {
+	for _, line := range effects.Tenants(now) {
 		fmt.Fprintln(out, line)
 	}
 	if len(files.Changes) == 0 {
@@ -200,7 +201,7 @@ func slackState(s entail.Slack, name string) string {
 	case own != "":
 		return "its own config decides, " + own
 	case !slices.Contains(s.Tenants.All, name):
-		return fmt.Sprintf("no tenant of the ingest, with a place in the Slack webhooks: `%s` takes it out", report.TakesOut(s.File, name))
+		return fmt.Sprintf("no tenant of the ingest, with a place in the Slack webhooks: `%s` takes it out", effects.TakesOut(s.File, name))
 	case !s.HasPlace(name):
 		return "does not send to Slack"
 	case !s.Keys[name]:

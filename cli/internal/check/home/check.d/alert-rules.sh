@@ -10,6 +10,7 @@
 # sources, when they are at hand ($AUTARK8S_PLATFORM is their kubernetes/ folder). Every PrometheusRule also passes
 # `promtool check rules`, or `lokitool rules lint` when it is labelled autark8s.org/ruler: loki,
 # whose expressions are LogQL. Passes when the project has no cluster on Flux.
+# A layer is read with the cluster's variables filled in, as Flux applies it.
 check_alert_rules() {
   local c d dir built rule alert severity summary description url path repo_url bad=0
   local settings=kubernetes/settings/repo-vars.yaml sync ref name ruler tool tmp out tree sources=
@@ -29,8 +30,12 @@ check_alert_rules() {
   repo_url=https://${sync%.git}/blob/${ref#refs/heads/}/
   [[ -z ${AUTARK8S_PLATFORM:-} ]] || sources=$(cd -- "$AUTARK8S_PLATFORM/.." && pwd -P)
   tmp=$(mktemp -d)
-  while IFS=$'\t' read -r _ d dir; do
+  while IFS=$'\t' read -r c d dir; do
     built=$(cluster_build "$dir" 2>/dev/null) || continue # the kustomize check reports it
+    built=$(cluster_applied "$c" "$d" <<<"$built") || {
+      bad=1
+      continue
+    }
     while IFS=$'\t' read -r rule alert severity summary description url; do
       [[ -n $rule ]] || continue
       case $severity in

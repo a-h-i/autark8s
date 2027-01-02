@@ -42,23 +42,8 @@
   when: ansible_check_mode and network_switch.needed
 
 - name: Switch to the saved profile inside a checkpoint
+  ansible.builtin.include_tasks: uplink_steps.yml
   when: not ansible_check_mode and network_switch.needed
-  block:
-    - name: Create a checkpoint
-      ansible.builtin.include_tasks: checkpoint_create.yml
-      vars:
-        network_checkpoint_timeout: 80
-
-    - name: Switch and verify, or roll back
-      block:
-        - name: Switch to the saved profile
-          ansible.builtin.include_tasks: switch.yml
-      rescue:
-        - name: Roll back and fail
-          ansible.builtin.include_tasks: checkpoint_rollback.yml
-
-    - name: Commit
-      ansible.builtin.include_tasks: checkpoint_destroy.yml
 
 - name: Name the uplink's saved profile as the VLAN ports' parent
   ansible.builtin.set_fact:

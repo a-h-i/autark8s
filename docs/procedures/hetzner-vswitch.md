@@ -22,7 +22,7 @@ autark8s hetzner vswitch status blue
 autark8s vswitch add blue --hetzner --cluster ci
 ```
 
-Import needs one active network named blue and no local declaration. It copies the ID, VLAN and ordered subnets. Leave off `--vlan`. Both forms accept repeated `--cluster` and neither changes membership.
+Import needs one active network named blue and no local declaration. It copies the ID, VLAN and ordered subnets. Leave off `--vlan` and `--subnet`. Both forms accept repeated `--cluster` and neither changes membership.
 
 **Omitting every cluster writes `clusters: {}`. Applying sync then disconnects every server, including servers outside the project.** After a clusterless import, add the clusters with `autark8s vswitch cluster add blue <cluster>...` before syncing unless you intend to empty it. A new empty network is allowed.
 

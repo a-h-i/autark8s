@@ -20,6 +20,11 @@
 # $CLI_LOG, and does what $UPDATE says: `finish` commits the target's pin on a branch deps/autark8s as
 # `update` does, `alone` commits an earlier version only, `stop` commits one version and leaves a
 # conflict uncommitted with a stop's state, `fail` changes a file and fails, `current` changes nothing.
+# It ends with success and leaves a change for `leaves` (commits an earlier pin under the target's
+# subject and writes the target's), `leaves-new` (a new file) and `staged` (commits nothing, stages
+# the pin); `ignored` leaves a new file Git ignores.
+# A stub `mise` records its arguments and the tokens it was given in $MISE_LOG; its `run` does what
+# $FORMAT says: `change` adds a line to the project's pins, `fail` fails, else it changes nothing.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -33,12 +38,18 @@ to=$3
 pin() { sed "s/^version = .*/version = \"$1\"/" mise.toml >mise.toml.new && mv mise.toml.new mise.toml; }
 case $UPDATE in
   current) echo "already on $to"; exit 0 ;;
+  staged) pin "$to"; git add mise.toml; exit 0 ;;
   fail) pin "$to"; echo "cosign does not verify ghcr.io/a-h-i/autark8s/kubernetes:$to" >&2; exit 1 ;;
 esac
 git checkout --quiet -b deps/autark8s
 echo "updating v0.0.4 to $to on branch deps/autark8s"
 case $UPDATE in
   finish) pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to" ;;
+  leaves) pin v0.0.5; git commit --quiet -am "chore(deps): update autark8s to $to"; pin "$to" ;;
+  leaves-new) pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to"; echo new >new.yaml ;;
+  ignored)
+    pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to"
+    echo new.log >>"$(git rev-parse --git-path info/exclude)"; echo new >new.log ;;
   alone) pin v0.1.0; git commit --quiet -am "chore(deps): update autark8s to v0.1.0" ;;
   stop)
     pin v0.1.0
@@ -84,6 +95,20 @@ case "$1 $2" in
 esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == -C ]] || exit 1
+dir=$2
+shift 2
+echo "$* | tokens: ${GH_TOKEN-}${GITHUB_TOKEN-}${MISE_GITHUB_TOKEN-} | auto install: ${MISE_AUTO_INSTALL-}" >>"$MISE_LOG"
+[[ $1 == run ]] || exit 0
+case ${FORMAT-} in
+  change) echo "# formatted" >>"$dir/examples/reference/mise.toml" ;;
+  fail) echo "yq: bad file" >&2; exit 1 ;;
+esac
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  export MISE_LOG=$BATS_TEST_TMPDIR/mise.log
   export ARCHIVE=$BATS_TEST_TMPDIR/archive
   printf '#!/usr/bin/env bash\n[[ $1 == -m ]] && echo x86_64 || echo Linux\n' >"$BATS_TEST_TMPDIR/bin/uname"
   chmod +x "$BATS_TEST_TMPDIR/bin/uname"
@@ -115,6 +140,33 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   [ "$(sed -n 1,6p "$GH_LOG" | paste -sd' ' -)" = "--base main --head reference-update/v0.1.0 --title chore(example): update the reference project to v0.1.0" ]
   [ "$(grep -cx -- --draft "$GH_LOG")" -eq 0 ]
   [ "$(grep -cF "not to be merged" "$GH_LOG")" -eq 0 ]
+}
+
+@test "adds the repository's formatting as a commit of its own after update's" {
+  export FORMAT=change
+  run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "$(origin log --format=%s main..reference-update/v0.1.0 | paste -sd'|' -)" = "style(example): format what autark8s update wrote|chore(deps): update autark8s to v0.1.0" ]
+  [ "$(origin show reference-update/v0.1.0^:examples/reference/mise.toml | grep -cx '# formatted')" -eq 0 ]
+  [ "$(origin show reference-update/v0.1.0:examples/reference/mise.toml | tail -1)" = "# formatted" ]
+  [ "$(grep -cF "last commit is this repository's formatting" "$GH_LOG")" -eq 1 ]
+}
+
+@test "gives the formatters no token, and installs only their tools" {
+  export GH_TOKEN=app-token GITHUB_TOKEN=app-token MISE_GITHUB_TOKEN=app-token
+  run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "$(cat "$MISE_LOG")" = "install --locked node yq prettier | tokens:  | auto install: false
+run --force format-{yaml,json,markdown} | tokens:  | auto install: false" ]
+}
+
+@test "pushes nothing when formatting fails" {
+  export FORMAT=fail
+  run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"update-reference: could not format what update wrote"* ]]
+  [ -z "$(origin branch --list 'reference-update/*')" ]
+  [ ! -e "$GH_LOG" ]
 }
 
 @test "runs the release's own update to the tag in the reference project, with mise reading its config only" {
@@ -174,11 +226,13 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   grep -qx -- --draft "$GH_LOG"
   grep -qF 'stopped at v0.1.1 on branch deps/autark8s; committed: v0.1.0' "$GH_LOG"
   grep -qF 'patch.yaml: conflict' "$GH_LOG"
+  [ ! -e "$MISE_LOG" ]
 }
 
 @test "an update that ends before the tag opens a draft that says so" {
-  UPDATE=alone run "$repo/scripts/update-reference" v0.2.0
+  FORMAT=change UPDATE=alone run "$repo/scripts/update-reference" v0.2.0
   [ "$status" -eq 0 ]
+  [ ! -e "$MISE_LOG" ]
   [ "$(origin log -1 --format=%s reference-update/v0.2.0)" = "chore(deps): update autark8s to v0.1.0" ]
   grep -qx -- --draft "$GH_LOG"
   grep -qF 'ended before v0.2.0' "$GH_LOG"
@@ -192,6 +246,34 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   [ -z "$(origin branch --list 'reference-update/*')" ]
   [ ! -e "$GH_LOG" ]
   [ "$(git worktree list | wc -l)" -eq 1 ]
+}
+
+# left_behind <stub case> <file>: update-reference fails, naming the file, and pushes nothing.
+left_behind() {
+  UPDATE=$1 run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 1 ]
+  [ "${lines[-1]}" = "update-reference: autark8s update succeeded and left changes it did not commit: $2" ]
+  [ -z "$(origin branch --list 'reference-update/*')" ]
+  [ ! -e "$GH_LOG" ]
+  [ ! -e "$MISE_LOG" ]
+}
+
+@test "fails on a tracked change a successful update left uncommitted" {
+  left_behind leaves examples/reference/mise.toml
+}
+
+@test "fails on a new file a successful update left uncommitted" {
+  left_behind leaves-new examples/reference/new.yaml
+}
+
+@test "fails on a staged change of an update that committed nothing" {
+  left_behind staged examples/reference/mise.toml
+}
+
+@test "a new file Git ignores is not a change left behind" {
+  UPDATE=ignored run "$repo/scripts/update-reference" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = https://github.com/a-h-i/autark8s/pull/400 ]
 }
 
 @test "opens none when the reference project is already on the tag" {

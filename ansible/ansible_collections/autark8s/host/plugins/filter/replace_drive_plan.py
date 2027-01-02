@@ -4,6 +4,8 @@
 
 """Decides how a drive of a mirrored system is replaced: a reading of the host and its host file in, what to say, the steps or the refusals out."""
 
+import re
+
 from ansible_collections.autark8s.host.plugins.module_utils import boot_loader, drive_steps, new_drive
 from ansible_collections.autark8s.host.plugins.module_utils.new_drive import BY_HAND
 
@@ -12,6 +14,8 @@ RUNNING = ("clean", "active", "active-idle", "write-pending", "read-auto")
 IDENTITY = ("name", "size", "diskseq", "serial")
 WRITE_LOADER = "write the boot loader"
 SYSTEM_MOUNTS = ("/", "/boot", "/boot/efi")
+# The drive ids a host file takes: the host picks its names, and one of them ends up in a command to paste.
+DRIVE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:+-]*")
 
 
 def replace_drive_plan(reading, declared, old=None, proof=None, shown=None, new=None):
@@ -21,6 +25,7 @@ def replace_drive_plan(reading, declared, old=None, proof=None, shown=None, new=
     only looks. proof is what `host prove mirror` said of the drive that stays: {passed, boot, said}. shown is the
     take_out or the fill that the person said yes to.
     """
+    reading = {**reading, "links": {link: name for link, name in reading["links"].items() if DRIVE_ID.fullmatch(link)}}
     if new is not None:
         return _FillPlan(reading, declared, new, proof, shown).run()
     return _Plan(reading, declared, old, proof, shown).run()
@@ -422,10 +427,16 @@ class _Plan:
     def _after_removal(self, bad):
         fresh = [link for name, link in self._offered().items() if not self._in_use(name)]
         again = f"  {self.command} --old {bad}"
+        unnamed = [
+            f"{name} has no name in /dev/disk/by-id that a host file takes, so no command fills it."
+            for name in sorted(self.reading["disks"])
+            if name not in self.reading["links"].values() and not name.startswith("sr") and not self._in_use(name)
+        ]
         if not fresh:
             return [
                 f"No array has a part of {bad}. This proves that the other drive can start the server, and says which one to have swapped:",
                 again,
+                *unnamed,
             ]
         return [
             f"No array has a part of {bad}, and the host file does not name these drives of the server:",
@@ -434,6 +445,7 @@ class _Plan:
             *(f"  {self.command} --new {link}" for link in fresh),
             "If none is:",
             again,
+            *unnamed,
         ]
 
     def _in_use(self, name):

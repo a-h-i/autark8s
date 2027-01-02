@@ -441,6 +441,11 @@ func (p Plan) Print(w io.Writer) {
 	for _, n := range p.Notes() {
 		fmt.Fprintf(w, "dns: %s\n", n.Text)
 	}
+	p.PrintChanges(w)
+}
+
+// PrintChanges writes what the plan would do.
+func (p Plan) PrintChanges(w io.Writer) {
 	for _, a := range p.actions {
 		fmt.Fprintf(w, "dns: would %s\n", a.line)
 	}

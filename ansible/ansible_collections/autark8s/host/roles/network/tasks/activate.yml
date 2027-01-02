@@ -23,32 +23,5 @@
   when: not ansible_check_mode and not network_activation.needed
 
 - name: Activate inside a checkpoint
+  ansible.builtin.include_tasks: activate_steps.yml
   when: not ansible_check_mode and network_activation.needed
-  block:
-    - name: Create a checkpoint
-      ansible.builtin.include_tasks: checkpoint_create.yml
-      vars:
-        network_checkpoint_timeout: "{{ network_activation.timeout }}"
-
-    - name: Apply and verify, or roll back
-      block:
-        - name: Load the profiles
-          ansible.builtin.command: nmcli connection load {{ network_connections_dir }}/{{ item }}.nmconnection
-          loop: "{{ network_profiles }}"
-          changed_when: false
-
-        - name: Run each step
-          ansible.builtin.include_tasks: step.yml
-          loop: "{{ network_activation.steps }}"
-          loop_control:
-            loop_var: network_step
-            label: "{{ network_step.action }} {{ network_step.target }}"
-
-        - name: Verify from a new session
-          ansible.builtin.include_tasks: verify.yml
-      rescue:
-        - name: Roll back and fail
-          ansible.builtin.include_tasks: checkpoint_rollback.yml
-
-    - name: Commit
-      ansible.builtin.include_tasks: checkpoint_destroy.yml

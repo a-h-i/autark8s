@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
@@ -22,12 +23,13 @@ import (
 // certificateHours is how long the certificate of one upgrade lasts.
 const certificateHours = 12
 
-// Kubernetes is the upgrade of a cluster's Kubernetes to the version of its file. It prints what talosctl shows and what its
+// noVersionChanged says what a dry run that ends the run leaves.
+const noVersionChanged = "no version changed"
+
+// Kubernetes is the upgrade of a cluster's Kubernetes to the version of its file. It prints what talosctl shows, and tells what its
 // checks find.
 type Kubernetes struct {
-	// Kept says what a dry run that ends the run leaves.
-	Kept string
-	// Again begins the line on carrying on.
+	// Again begins the line on carrying on. It is empty where the run says at its end how to go on.
 	Again string
 	// FailedDry is said after a dry run that failed or took too long, when not empty.
 	FailedDry string
@@ -40,12 +42,14 @@ type Kubernetes struct {
 
 	cluster topology.Cluster
 	run     upgrade.Run
+	// tell gets each message as it comes out of the run.
+	tell func(syncplan.Message)
 	// dir is the run's private folder.
 	dir string
 }
 
-// NewKubernetes writes a talosconfig into dir, with a certificate that outlasts the upgrade.
-func NewKubernetes(ctx context.Context, env tool.Env, c topology.Cluster, dir string, out, errOut io.Writer) (Kubernetes, error) {
+// NewKubernetes writes a talosconfig into dir, with a certificate that outlasts the upgrade. tell gets each message of the run.
+func NewKubernetes(ctx context.Context, env tool.Env, c topology.Cluster, dir string, out, errOut io.Writer, tell func(syncplan.Message)) (Kubernetes, error) {
 	certificate, err := access.Mint(ctx, env, c.Name, access.AdminRole, certificateHours)
 	if err != nil {
 		return Kubernetes{}, err
@@ -54,7 +58,7 @@ func NewKubernetes(ctx context.Context, env tool.Env, c topology.Cluster, dir st
 	if err != nil {
 		return Kubernetes{}, err
 	}
-	return Kubernetes{cluster: c, dir: dir, run: upgrade.Run{
+	return Kubernetes{cluster: c, dir: dir, tell: tell, run: upgrade.Run{
 		Env: env, Talosconfig: talosconfig, Version: c.KubernetesVersion, Out: out, ErrOut: errOut,
 	}}, nil
 }
@@ -72,24 +76,24 @@ func (k Kubernetes) Preview(ctx context.Context) (upgrade.State, error) {
 		quiet.show()
 	}
 	if err != nil {
-		stopped := k.stopped("the dry run", shown, err, k.Kept)
+		stopped := k.stopped("the dry run", shown, err, noVersionChanged)
 		found := k.check(ctx, nil)
 		k.sayStopped(found)
 		if k.FailedDry != "" && ctx.Err() == nil {
-			fmt.Fprintln(k.run.ErrOut, k.FailedDry)
+			k.warn(k.FailedDry)
 		}
 		return found, stopped
 	}
 	found := k.check(ctx, nil)
 	if ctx.Err() != nil {
-		return found, fmt.Errorf("%w; %s", ctx.Err(), k.Kept)
+		return found, fmt.Errorf("%w; %s", ctx.Err(), noVersionChanged)
 	}
 	k.say(found)
 	if !shown.Followed() {
 		return found, fmt.Errorf("autark8s can't follow this talosctl's steps: its dry run of %s showed none it knows, so nothing is upgraded. It follows the talosctl the platform pins", k.cluster.Name)
 	}
 	if found.Fault() {
-		fmt.Fprintln(k.run.ErrOut, "an upgrade can stop halfway while this lasts")
+		k.warn("an upgrade can stop halfway while this lasts")
 	}
 	return found, nil
 }
@@ -118,23 +122,30 @@ func (k Kubernetes) LeftBehind(ctx context.Context) bool {
 		return true
 	}
 	if line := after.Confirmation(); line != "" {
-		fmt.Fprintln(k.run.Out, line)
+		k.tell(syncplan.Message{Text: line})
 	}
 	return false
 }
 
-// say prints what the check found.
+// warn tells a warning, which goes to standard error beside what talosctl shows.
+func (k Kubernetes) warn(text string) {
+	k.tell(syncplan.Message{Text: text, Warning: true, Stderr: true})
+}
+
+// say tells what the check found.
 func (k Kubernetes) say(s upgrade.State) {
-	for _, line := range s.Lines() {
-		fmt.Fprintln(k.run.ErrOut, line)
+	for _, found := range s.Lines() {
+		// A read that failed can quote several lines of a tool.
+		lines := strings.Split(found, "\n")
+		k.tell(syncplan.Message{Text: lines[0], Lines: lines[1:], Warning: true, Stderr: true})
 	}
 }
 
-// sayStopped prints what the check found after a run of talosctl that did not end well.
+// sayStopped tells what the check found after a run of talosctl that did not end well.
 func (k Kubernetes) sayStopped(s upgrade.State) {
 	k.say(s)
 	if line := s.Gone(k.Docs); line != "" {
-		fmt.Fprintln(k.run.ErrOut, line)
+		k.warn(line)
 	}
 }
 
@@ -226,29 +237,34 @@ func (k Kubernetes) finished(p upgrade.Progress) []Finished {
 	return all
 }
 
-// listFinished prints what this run finished on each node.
+// listFinished tells what this run finished on each node.
 func (k Kubernetes) listFinished(all []Finished) {
-	out := k.run.ErrOut
-	fmt.Fprintln(out, "this run finished, on each node:")
+	var nodes []string
 	for _, f := range all {
 		done := strings.Join(f.Components, ", ")
 		if done == "" {
 			done = "nothing"
 		}
-		fmt.Fprintf(out, "  %s: %s\n", k.node(f.Address), done)
+		nodes = append(nodes, fmt.Sprintf("  %s: %s", k.node(f.Address), done))
 	}
+	k.tell(syncplan.Message{Text: "this run finished, on each node:", Lines: nodes, Stderr: true})
 }
 
 // carryOn says how a stopped upgrade carries on; fault when the check found one, which the lines above name.
 func (k Kubernetes) carryOn(p upgrade.Progress, fault bool) {
-	out := k.run.ErrOut
-	if fault {
-		fmt.Fprintf(out, "%s once that is fixed: it carries on from there\n", k.Again)
-		return
-	}
-	healthy := "the cluster is healthy"
+	once := "the cluster is healthy"
 	if step := p.Step(); step.Node != "" {
-		healthy = k.node(step.Node) + " is healthy"
+		once = k.node(step.Node) + " is healthy"
 	}
-	fmt.Fprintf(out, "%s: it carries on from there once %s\n", k.Again, healthy)
+	if fault {
+		once = "that is fixed"
+	}
+	switch {
+	case k.Again == "":
+		k.warn("the upgrade carries on from there once " + once)
+	case fault:
+		k.warn(k.Again + " once that is fixed: it carries on from there")
+	default:
+		k.warn(k.Again + ": it carries on from there once " + once)
+	}
 }

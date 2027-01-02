@@ -87,6 +87,7 @@ The command asks where each VM of the host goes. Type the name of a host with ro
 - **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand. Where you can, choose a host without another control plane of that cluster.
 - **No room, etcd has lost quorum, one control plane still runs, and every lost one was on a dead host?** Then you can drop all of them, never only some. The cluster runs on the one that is left, with no spare: losing that one stops it.
 - **A VM with exclusive CPUs** has no room on a host where another cluster has exclusive VMs. Choose another host, or set `cpu_pool: shared` for the VM in `topology/clusters/<cluster>.yaml`.
+- **A cluster in no vSwitch file:** move all its VMs to one host. The command refuses to split it over two.
 - **A worker you have no room for** can be dropped.
 - **A worker you move:** where you can, choose a host without another worker of that cluster. A Postgres database that keeps its instances on separate hosts leaves one waiting otherwise.
 - **Is every VM of a cluster on this host?** Then at least one must move: the command refuses to leave a cluster without a VM.
@@ -146,6 +147,8 @@ When every cluster is back, go to step 6.
 ### Sync it
 
 `--verbose` shows OpenTofu's whole plan, then a short list and the question. **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
+
+**Answer no as well when the list has a `START` line:** an old VM would run again.
 
 Expected too: Talos and `terraform_data.vms` updated in place, and a change of the API's DNS records.
 

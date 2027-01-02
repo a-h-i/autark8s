@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
@@ -135,7 +136,7 @@ func changeRetention(cmd *cobra.Command, scope, unchanged string, apply func(*mo
 		return err
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
-	for _, line := range report.Retention(files.Retention) {
+	for _, line := range effects.Retention(files.Retention) {
 		fmt.Fprintln(out, line)
 	}
 	if len(change.NoChange) > 0 {
@@ -147,7 +148,7 @@ func changeRetention(cmd *cobra.Command, scope, unchanged string, apply func(*mo
 	for _, c := range files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
-	for _, line := range report.Tenants(files.Tenants) {
+	for _, line := range effects.Tenants(files.Tenants) {
 		fmt.Fprintln(out, line)
 	}
 	if len(files.Changes) == 0 {
@@ -228,7 +229,7 @@ func periodsInForce(stated entail.Periods, tenant string) string {
 	var all []string
 	for _, signal := range signals {
 		period, by := stated.StatedBy(tenant, signal)
-		all = append(all, fmt.Sprintf("%s %s (%s)", signal, report.Period(period), by))
+		all = append(all, fmt.Sprintf("%s %s (%s)", signal, effects.Period(period), by))
 	}
 	return strings.Join(all, ", ")
 }

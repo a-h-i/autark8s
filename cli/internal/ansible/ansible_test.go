@@ -29,7 +29,7 @@ func fakeAnsible(t *testing.T) (root, records string) {
 	tooltest.WriteProgram(t, filepath.Join(tools, "bin", "ansible-playbook"), "#!/bin/sh\nprintf '%s\\n' \"$@\" >"+records+"/args\nenv >"+records+
 		"/env\nfor f in \"$ANSIBLE_INVENTORY\"/*; do printf '%s -> %s\\n' \"${f##*/}\" \"$(readlink \"$f\")\"; done >"+records+"/inventory\n")
 	t.Setenv("PATH", filepath.Join(tools, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, v := range []string{"ANSIBLE_INVENTORY", "ANSIBLE_INVENTORY_ENABLED", "ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED", "ANSIBLE_COLLECTIONS_PATH", "ANSIBLE_VARS_ENABLED", "ANSIBLE_REMOTE_USER", "ANSIBLE_PIPELINING", "ANSIBLE_CONFIG"} {
+	for _, v := range []string{"ANSIBLE_INVENTORY", "ANSIBLE_INVENTORY_ENABLED", "ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED", "ANSIBLE_COLLECTIONS_PATH", "ANSIBLE_VARS_ENABLED", "ANSIBLE_REMOTE_USER", "ANSIBLE_PIPELINING", "ANSIBLE_CONFIG", "ANSIBLE_PYTHON_INTERPRETER"} {
 		t.Setenv(v, "")
 		os.Unsetenv(v)
 	}
@@ -94,6 +94,35 @@ func TestRunSetsAnsiblesSettingsTheEnvironmentLeavesUnset(t *testing.T) {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %s in the environment", want)
 		}
+	}
+}
+
+func TestRunNamesTheHostsPythonUnlessThePersonDoes(t *testing.T) {
+	for _, c := range []struct{ name, variable, config, want string }{
+		{"nothing given", "", "[defaults]\n", "/usr/bin/python3"},
+		{"the environment", "auto", "[defaults]\n", "auto"},
+		{"ansible.cfg", "", "[defaults]\ninterpreter_python = auto\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, records := fakeAnsible(t)
+			t.Setenv("HOME", t.TempDir())
+			write(t, filepath.Join(root, "ansible", "ansible.cfg"), c.config, 0o644)
+			if c.variable != "" {
+				t.Setenv("ANSIBLE_PYTHON_INTERPRETER", c.variable)
+			}
+			if err := Run(context.Background(), tooltest.Env(t, root), Play{Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			for _, line := range lines(t, filepath.Join(records, "env")) {
+				if value, ok := strings.CutPrefix(line, "ANSIBLE_PYTHON_INTERPRETER="); ok {
+					got = value
+				}
+			}
+			if got != c.want {
+				t.Errorf("ANSIBLE_PYTHON_INTERPRETER is %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

@@ -58,6 +58,7 @@ cli/
 - **A flag more than one command takes** is in `cmd/flags/`.
 - **An argument that names something of the project** is completed by `cmd/completion/`: the command sets `ValidArgsFunction: completion.Names(<kind>)`, or `completion.Repeated(<kind>)` where it takes several names without duplicates; a flag's value takes the same through `cmd.RegisterFlagCompletionFunc`, or a helper of its own such as `completion.VM`.
 - **A command names the files it wrote with `cmd/report/`:** `created` and `changed` lines, each path relative to the project's root, so the output is the same from any folder.
+- **A command with a plan of steps shows and runs it with `cmd/planrun/`.** What it says of a change comes from the strategies ([how plans are built](../design/cluster-plans.md)).
 - **A component a cluster can add is one file in `internal/component/`,** named after it, and a line in that package's list. It says what it adds to which layer; `internal/kustomization/` does the editing, and `internal/topology/` answers what the topology says about a cluster.
 
 ## A command's help

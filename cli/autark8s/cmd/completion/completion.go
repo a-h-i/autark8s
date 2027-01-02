@@ -82,6 +82,27 @@ var AddSignals = signals(false)
 // RemoveSignals completes a command's cluster, then the signals its file lists.
 var RemoveSignals = signals(true)
 
+// AddIssuers completes a command's cluster, then the project's certificate issuers that its file does not list.
+var AddIssuers = clusterThen(func(root string, c topology.Cluster) ([]string, error) {
+	declared, err := issuers(root)
+	if err != nil {
+		return nil, err
+	}
+	listed, err := c.CertificateIssuers()
+	return slices.DeleteFunc(declared, func(name string) bool { return slices.Contains(listed, name) }), err
+})
+
+// RemoveIssuers completes a command's cluster, then the certificate issuers its file lists.
+var RemoveIssuers = clusterThen(func(_ string, c topology.Cluster) ([]string, error) { return c.CertificateIssuers() })
+
+// DefaultIssuer completes a command's cluster, then one of the certificate issuers its file lists.
+func DefaultIssuer(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	if len(args) > 1 {
+		return nil, cobra.ShellCompDirectiveDefault
+	}
+	return RemoveIssuers(cmd, args, typed)
+}
+
 // RetentionScope is the kind of what has periods: all clusters, the hosts or a cluster.
 var RetentionScope Kind = func(root string) ([]string, error) {
 	clusters, err := model.Open(root).Clusters()
@@ -245,6 +266,14 @@ func Move(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, 
 
 // signals completes a cluster, then those signals its file lists or not, as listed says, none twice.
 func signals(listed bool) cobra.CompletionFunc {
+	return clusterThen(func(_ string, c topology.Cluster) ([]string, error) {
+		sent, err := c.Signals()
+		return slices.DeleteFunc(topology.SignalNames(), func(s string) bool { return slices.Contains(sent, s) != listed }), err
+	})
+}
+
+// clusterThen completes a cluster, then what names gives for it, none twice.
+func clusterThen(names func(root string, c topology.Cluster) ([]string, error)) cobra.CompletionFunc {
 	return func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		if afterDash(cmd) {
 			return nil, cobra.ShellCompDirectiveDefault
@@ -257,13 +286,8 @@ func signals(listed bool) cobra.CompletionFunc {
 			if err != nil {
 				return nil, err
 			}
-			sent, err := c.Signals()
-			if err != nil {
-				return nil, err
-			}
-			return slices.DeleteFunc(topology.SignalNames(), func(s string) bool {
-				return slices.Contains(sent, s) != listed || slices.Contains(args[1:], s)
-			}), nil
+			offered, err := names(root, c)
+			return slices.DeleteFunc(offered, func(name string) bool { return slices.Contains(args[1:], name) }), err
 		})
 	}
 }
@@ -464,6 +488,19 @@ func dnsProviders(root string) ([]string, error) {
 		return nil, err
 	}
 	return settings.DNSProviders(), nil
+}
+
+// issuers lists the certificate issuers a cluster of the project can run.
+func issuers(root string) ([]string, error) {
+	if err := plain(filepath.Join(root, project.File)); err != nil {
+		return nil, err
+	}
+	settings, err := model.Open(root).Settings()
+	if err != nil {
+		return nil, err
+	}
+	declared, err := settings.Certificates()
+	return append(declared.Names(), project.ReservedIssuer), err
 }
 
 // slackNames is the kind of the tenants and the names in the Slack file that fit, when the files that tell of them are plain.

@@ -22,12 +22,14 @@ const (
 	VMsStep        = "vms"
 )
 
-// Changes is what the parts of a sync make their changes with.
+// Changes is what the parts of a sync make their changes with, and what they say of them.
 type Changes struct {
 	// Kubernetes is used only where the facts say that the sync upgrades.
 	Kubernetes Kubernetes
 	DNS        dns.Plan
 	Files      entail.Plan
+	// Volumes are read only where Files takes TopoLVM away.
+	Volumes Volumes
 	// WriteFiles writes Files and names what it wrote.
 	WriteFiles func(context.Context) error
 	// VMs is the root whose plan, Machines, is saved in PlanFile.
@@ -39,7 +41,7 @@ type Changes struct {
 	Upgraded func(Facts)
 }
 
-// Sync is the strategy of cluster sync: each kind of change that the facts call for, after the one before it.
+// Sync is the strategy of cluster sync: each kind of change that the facts call for, and what it waits for.
 func Sync(f Facts, c Changes) syncplan.Part {
 	facts := &timeline{[]Facts{f}}
 	upgrade := syncplan.Part{Name: KubernetesStep}
@@ -55,13 +57,13 @@ func Sync(f Facts, c Changes) syncplan.Part {
 		Parts: []syncplan.Part{
 			upgrade,
 			dnsChanges(f, c.DNS, c.Files.Conflicts, c.Out),
-			fileChanges(f, c.Files.Changes, c.WriteFiles),
+			fileChanges(f, c.Files, c.Volumes, c.WriteFiles),
 			vmChanges(facts, c.VMs, c.Machines, c.PlanFile, c.Out, c.ErrOut),
 		},
-		After: map[string][]string{
-			DNSStep:   {KubernetesStep},
-			FilesStep: {DNSStep},
-			VMsStep:   {FilesStep},
+		After: map[string][]syncplan.Edge{
+			DNSStep:   {{Part: KubernetesStep, Once: syncplan.HasEnded}},
+			FilesStep: {{Part: DNSStep, Once: syncplan.HasEnded}},
+			VMsStep:   {{Part: KubernetesStep}, {Part: DNSStep}},
 		},
 	}
 }

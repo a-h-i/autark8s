@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -50,6 +52,7 @@ const (
 	bridgePatchFile  = "adi-bridge-patch.yaml"
 	issuersFile      = "clusterissuers.yaml"
 	instancePatch    = "helmrelease-patch.yaml"
+	domainFilters    = "/spec/values/domainFilters"
 	sockets          = "/run/adi"
 	platformImage    = "ghcr.io/a-h-i/autark8s/adi-driver-"
 	tsigAlgorithm    = "HMACSHA512"
@@ -62,7 +65,7 @@ const (
 )
 
 // platformDrivers are the drivers whose images the platform publishes.
-var platformDrivers = []string{"azure", "google", "rfc2136", "route53"}
+var platformDrivers = []string{"azure", "cloudflare", "google", "hetzner", "rfc2136", "route53"}
 
 // PlatformDrivers are the names of the drivers that the platform publishes.
 func PlatformDrivers() []string { return slices.Clone(platformDrivers) }
@@ -250,7 +253,7 @@ func instancePatches(p DNSProvider, all []DNSProvider) []jsonPatch {
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", emptyFolder(socketVolumeName(p.Name))},
 		{"add", "/spec/values/extraVolumes/-", emptyFolder(noTokenVolumeName)},
-		{"replace", "/spec/values/domainFilters", p.Names},
+		{"replace", domainFilters, p.Names},
 		{"replace", "/spec/values/txtOwnerId", Owner("${CLUSTER_NAME}", p.Name)},
 		{"add", "/spec/values/txtPrefix", OwnerPrefix},
 		{"add", "/spec/values/extraArgs/-", "--txt-wildcard-replacement=" + OwnerWildcard},
@@ -339,10 +342,27 @@ func dns01Solvers(providers []DNSProvider) []DNS01Solver {
 	return solvers
 }
 
-// selectIssuers validates the cluster's certificates.issuers against autark8s.yaml and reserved selfsigned.
-func selectIssuers(cluster string, c topology.Cluster, all project.Certificates) (project.Certificates, bool, error) {
+// CheckIssuers refuses a cluster that lists an issuer which the project does not have. It reads no file.
+func CheckIssuers(c topology.Cluster, declared project.Certificates) error {
 	names, err := c.CertificateIssuers()
 	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := declared.CheckIssuer(name); err != nil {
+			return fmt.Errorf("topology/clusters/%s.yaml: certificates.issuers: %w", c.Name, err)
+		}
+	}
+	return nil
+}
+
+// selectIssuers are the cluster's issuers of those the project declares, and whether it lists selfsigned.
+func selectIssuers(c topology.Cluster, all project.Certificates) (project.Certificates, bool, error) {
+	names, err := c.CertificateIssuers()
+	if err != nil {
+		return project.Certificates{}, false, err
+	}
+	if err := CheckIssuers(c, all); err != nil {
 		return project.Certificates{}, false, err
 	}
 	selected := project.Certificates{Issuers: map[string]project.CertificateIssuer{}}
@@ -352,11 +372,7 @@ func selectIssuers(cluster string, c topology.Cluster, all project.Certificates)
 			selfSigned = true
 			continue
 		}
-		issuer, ok := all.Issuers[name]
-		if !ok {
-			return project.Certificates{}, false, fmt.Errorf("topology/clusters/%s.yaml: certificates.issuers names %q, which is neither %q nor declared under certificates.issuers in %s", cluster, name, project.ReservedIssuer, project.File)
-		}
-		selected.Issuers[name] = issuer
+		selected.Issuers[name] = all.Issuers[name]
 	}
 	return selected, selfSigned, nil
 }
@@ -519,11 +535,12 @@ type bridged struct {
 }
 
 // planDNS finds the providers the bridge serves, their TSIG keys, and the entries the cluster's own kustomizations lack,
-// and refuses what they list that the bridge brings or that is gone.
-func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedACME project.Certificates, selfSigned bool) (bridged, error) {
+// takes out the line of a writer file that is gone, and refuses what they list that the bridge brings. stated are the project's
+// DNS providers.
+func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, stated map[string]project.DNSProvider, selectedACME project.Certificates, selfSigned bool) (bridged, error) {
 	var b bridged
 	own, ownConfigs := path.Join(controllers, "kustomization.yaml"), path.Join(configs, "kustomization.yaml")
-	writersListed, err := p.refuseMissingWriters(own)
+	writersListed, err := p.unlistGoneWriters(own, stated)
 	if err != nil {
 		return b, err
 	}
@@ -531,6 +548,9 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedA
 	b.certs = selectedACME
 	b.selfSigned = selfSigned
 	if b.providers, p.Unwritten, err = p.written(controllers, dns); err != nil {
+		return b, err
+	}
+	if p.StoppedDNS, err = p.stoppedDNS(path.Join(controllers, Folder), b.providers, b.all); err != nil {
 		return b, err
 	}
 	p.HasACMEIssuers = len(selectedACME.Issuers) > 0
@@ -630,8 +650,9 @@ func (p *Plan) holds(rel string) (bool, error) {
 	return err == nil, err
 }
 
-// refuseMissingWriters refuses a writer file the cluster's controllers kustomization lists that is gone, and says whether it lists one.
-func (p *Plan) refuseMissingWriters(own string) (listed bool, err error) {
+// unlistGoneWriters takes the line of each writer file that is gone out of the cluster's controllers kustomization, and says whether
+// one that is there is listed. It refuses the line of a missing file that no provider in stated has: sync never writes such a line.
+func (p *Plan) unlistGoneWriters(own string, stated map[string]project.DNSProvider) (listed bool, err error) {
 	raw, err := p.text(own)
 	if err != nil {
 		return false, err
@@ -639,6 +660,10 @@ func (p *Plan) refuseMissingWriters(own string) (listed bool, err error) {
 	values, err := kustomization.ValuesText(filepath.Join(p.root, own), raw, "resources")
 	if err != nil {
 		return false, err
+	}
+	writers := map[string]bool{}
+	for name := range stated {
+		writers[fmt.Sprintf(project.DNSWriterFile, name)] = true
 	}
 	for _, v := range values {
 		if ok, _ := path.Match(fmt.Sprintf(project.DNSWriterFile, "*"), path.Clean(v)); !ok {
@@ -648,12 +673,66 @@ func (p *Plan) refuseMissingWriters(own string) (listed bool, err error) {
 		if err != nil {
 			return false, err
 		}
-		if !there {
-			return false, fmt.Errorf("%s lists %s, which doesn't exist: remove it there to stop writing to that provider, or restore the file", own, v)
+		switch {
+		case there:
+			listed = true
+		case !writers[path.Clean(v)]:
+			return false, fmt.Errorf("%s lists %s, which doesn't exist, for a DNS provider that %s does not state: remove it there, or restore the file", own, v, project.File)
+		default:
+			if err := p.removeEntry(own, kustomization.Entry{List: "resources", Value: v}); err != nil {
+				return false, err
+			}
 		}
-		listed = true
 	}
 	return listed, nil
+}
+
+// stoppedDNS are the names that an external-dns in the generated folder writes, and that none of the providers' does. all are
+// the providers the cluster states zones at.
+func (p *Plan) stoppedDNS(generated string, providers, all []DNSProvider) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(p.root, generated, instancePrefix+"*", instancePatch))
+	if err != nil {
+		return nil, err
+	}
+	var stopped []string
+	for _, file := range files {
+		raw, err := p.files.Text(file)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range writtenNames(raw) {
+			if !servedByAny(providers, all, name) && !slices.Contains(stopped, name) {
+				stopped = append(stopped, name)
+			}
+		}
+	}
+	return stopped, nil
+}
+
+// writtenNames are the names that an external-dns's patches limit it to. A file that is no such list names none, and is written anew.
+func writtenNames(raw []byte) []string {
+	var patches []struct {
+		Path  string    `yaml:"path"`
+		Value yaml.Node `yaml:"value"`
+	}
+	if yaml.Unmarshal(raw, &patches) != nil {
+		return nil
+	}
+	var names []string
+	for _, patch := range patches {
+		if patch.Path == domainFilters && patch.Value.Decode(&names) != nil {
+			return nil
+		}
+	}
+	return names
+}
+
+// servedByAny says whether one of the providers' external-dns writes the name: it leaves the zones below its own to the others of all.
+func servedByAny(providers, all []DNSProvider, name string) bool {
+	in := func(zone string) bool { return name == zone || strings.HasSuffix(name, "."+zone) }
+	return slices.ContainsFunc(providers, func(p DNSProvider) bool {
+		return slices.ContainsFunc(p.Names, in) && !slices.ContainsFunc(lowerZones(p, all), in)
+	})
 }
 
 // listEntry is an entry of one of a kustomization's lists.

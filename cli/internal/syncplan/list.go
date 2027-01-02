@@ -10,9 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
-// List draws the plan as a numbered list of its steps in the order they run, each with the steps it waits for.
+// List draws the plan as a numbered list of its changes in the order they run, each with those it waits for. What is a title or a line
+// of a step stays one line.
 func (p Plan) List() []string {
 	width := 0
 	for _, s := range p.steps {
@@ -22,20 +25,23 @@ func (p Plan) List() []string {
 	}
 	var lines []string
 	for i, s := range p.steps {
-		line := fmt.Sprintf("%2d. %s", i+1, s.Title)
+		line := fmt.Sprintf("%2d. %s", i+1, printable.Text(s.Title))
 		if waits := p.waitsFor(s); len(waits) > 0 {
 			line += strings.Repeat(" ", width-utf8.RuneCountInString(s.Title)+4) + "after " + strings.Join(waits, ", ")
 		}
 		lines = append(lines, line)
 		for _, part := range s.Lines {
-			lines = append(lines, "      "+part)
+			lines = append(lines, "      "+printable.Text(part))
 		}
 	}
 	return lines
 }
 
-// Len is how many steps the plan has.
+// Len is how many changes the plan has.
 func (p Plan) Len() int { return len(p.steps) }
+
+// Messages are those of every step, in the order of the plan.
+func (p Plan) Messages() []Message { return slices.Clone(p.messages) }
 
 // waitsFor are the numbers of the steps that s needs, in the order of the list.
 func (p Plan) waitsFor(s Step) []string {

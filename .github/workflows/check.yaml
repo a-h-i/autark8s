@@ -240,7 +240,7 @@ jobs:
         run: echo "tasks=$(scripts/changed-tasks HEAD^1)" | tee -a "$GITHUB_OUTPUT"
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.18
+          version: 2026.12.21
           cache: false
           install_args: --locked
       # For the traced run at night, and a pull request's traced tasks.
@@ -257,7 +257,45 @@ jobs:
           TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
         run: |
           set -o pipefail
+          export KIND_TEST_LOG_DIR=$RUNNER_TEMP/kind-logs KIND_TEST_WORK_DIR=$RUNNER_TEMP/kind-work
+          printf 'KIND_TEST_LOG_DIR=%s\nKIND_TEST_WORK_DIR=%s\n' "$KIND_TEST_LOG_DIR" "$KIND_TEST_WORK_DIR" >>"$GITHUB_ENV"
           scripts/kind-tests 2>&1 | tee "$RUNNER_TEMP/run.log"
+      - name: Save logs and remove clusters left by an interrupted test
+        if: always()
+        continue-on-error: true
+        run: scripts/kind-tests --finish
+      - name: Check kind logs for tokens
+        id: kind-logs
+        if: always()
+        env:
+          TEST_LOG_JOB_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -d $KIND_TEST_LOG_DIR ]]; then
+            echo "::warning::No kind test logs were collected"
+            exit 0
+          fi
+          if [[ -f $RUNNER_TEMP/run.log ]]; then
+            cp "$RUNNER_TEMP/run.log" "$KIND_TEST_LOG_DIR/job.log" || echo "::warning::Could not copy the kind job output"
+          fi
+          if ! upload=$(mktemp -d "$RUNNER_TEMP/kind-upload.XXXXXX"); then
+            echo "::warning::Could not stage kind logs for upload"
+            exit 0
+          fi
+          status=0
+          timeout -k 2s 90s scripts/test-log-check "$KIND_TEST_LOG_DIR" "$upload" || status=$?
+          case $status in
+            0|3) printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT" ;;
+            *) echo "::warning::Kind log scan did not complete. Upload skipped." ;;
+          esac
+          if [[ $status == 3 ]]; then exit 1; fi
+      - name: Keep the kind logs
+        if: always() && steps.kind-logs.outputs.upload != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-logs-${{ github.run_attempt }}
+          path: ${{ steps.kind-logs.outputs.upload }}
+          retention-days: 30
       - name: Every pass is stored
         if: always() && env.UNCACHED != 'true'
         run: scripts/check-stored "$RUNNER_TEMP/run.log"

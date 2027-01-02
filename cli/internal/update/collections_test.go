@@ -45,7 +45,7 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			name:    "older versions, and the missing sixth",
 			entries: galaxy("0.0.1", five...),
 			want:    updatetest.FromGitHub(t, append(five, inventoryFiltering)...),
-			install: listInstall,
+			install: starterInstall,
 		},
 		{
 			name: "comments, order and quotes stay",
@@ -56,7 +56,7 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 				"  - name: '" + cryptoURL + "' # keys\n    type: git\n    version: \"" + commit + "\" # " + version + " # as tested\n  # The rest.\n" +
 				updatetest.FromGitHub(t, "ansible.posix", "community.general", "community.libvirt") +
 				strings.TrimPrefix(updatetest.FromGitHub(t, inventoryFiltering), regexp.MustCompile(`^  #.*\n`).FindString(updatetest.FromGitHub(t, inventoryFiltering))) + "# The end.\n",
-			install: listInstall,
+			install: starterInstall,
 		},
 		{
 			name:    "a newer version stays",
@@ -87,21 +87,21 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			name:    "a commit behind moves with the version beside it",
 			entries: updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: "+updatetest.NoCommit+" # v0.0.1, as tested", 1),
 			want:    updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: "+commit+" # v"+version+", as tested", 1),
-			install: listInstall,
+			install: starterInstall,
 		},
 		{
 			name:    "a commit without a version stays",
 			entries: updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + noVersion,
 			want:    updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + noVersion,
 			left:    []string{"left community.crypto in ansible/requirements.yml as it is: no comment beside its commit starts with a version to compare"},
-			install: listInstall,
+			install: starterInstall,
 		},
 		{
 			name:    "a branch stays",
 			entries: updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
 			want:    updatetest.FromGitHub(t, append(without("community.crypto"), inventoryFiltering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
 			left:    []string{"left community.crypto in ansible/requirements.yml as it is: its version is not a commit"},
-			install: listInstall,
+			install: starterInstall,
 		},
 		{
 			name:    "the sixth is not added to a list that did not move",
@@ -159,7 +159,7 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			want := updatetest.ListAt("v0.2.0", tc.want)
 			mise := legacyText(t, "legacy-mise.toml.tmpl")
 			wantMise := edit(t, mise, galaxyInstall, tc.install)
-			if tc.install != listInstall {
+			if tc.install != starterInstall {
 				mise = wantMise
 			}
 			texts := map[string]string{ansibleFile: list, "mise.toml": mise}
@@ -172,6 +172,27 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 					t.Errorf("%s run left:\n%s\nwant:\n%s", run, got, want)
 				}
 				texts = raised
+			}
+		})
+	}
+}
+
+func TestTheInstallTaskOfAnEarlierStarterBecomesTheStarters(t *testing.T) {
+	t.Parallel()
+	legacy := legacyText(t, "legacy-mise.toml.tmpl")
+	for _, tc := range []struct{ name, task, want string }{
+		{"as a starter wrote it", listInstall, starterInstall},
+		{"with an edit", listInstall + " --force", listInstall + " --force"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requirements := updatetest.ListAt("v0.2.0", updatetest.FromGitHub(t, "ansible.posix", "community.general", "community.crypto", "community.libvirt", "community.sops", inventoryFiltering))
+
+			raised, left := raiseTexts(t, map[string]string{ansibleFile: requirements, "mise.toml": edit(t, legacy, galaxyInstall, tc.task)})
+
+			assertTexts(t, raised, map[string]string{ansibleFile: requirements, "mise.toml": edit(t, legacy, galaxyInstall, tc.want)})
+			if len(left) != 0 {
+				t.Errorf("left: %v", left)
 			}
 		})
 	}

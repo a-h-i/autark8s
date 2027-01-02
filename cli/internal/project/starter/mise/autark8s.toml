@@ -3,6 +3,11 @@
 # To run another version of a tool, pin it in [tools] of mise.toml, which wins over this file.
 min_version = "2026.12.18"
 
+[env]
+# ansible-core loads DSA support at every start, whatever keys you use, and its cryptography package warns about that.
+# A PYTHONWARNINGS of your own, in the environment or in [env] of mise.toml, replaces this one.
+PYTHONWARNINGS = "{{ get_env(name='PYTHONWARNINGS', default='ignore:DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.:UserWarning') }}"
+
 [tools]
 # uv installs ansible-core with this Python, and records its dependencies in .mise/locks/.
 python = "3.13.18"
@@ -10,7 +15,7 @@ uv = "0.14.0"
 # ansible-core runs the playbooks (autark8s host).
 "pipx:ansible-core" = "2.22.1"
 # opentofu creates the VMs and bootstraps the clusters (autark8s cluster tofu, the tofu-fmt and tofu-validate checks).
-opentofu = "1.13.13"
+opentofu = "1.13.14"
 # talosctl validates the rendered machine configs and reads the clusters (autark8s cluster talosconfig).
 talosctl = "1.15.0"
 # sops encrypts the secrets in the repo, with age keys (autark8s secret new).

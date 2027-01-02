@@ -23,14 +23,12 @@ import (
 
 const (
 	wouldUpgrade   = " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n"
-	afterAFailure  = "If a step fails, those after it are not started.\n"
+	afterAFailure  = "What needs a step that fails is held, and the rest goes on.\n"
 	upgradeAndMake = "upgrade ci to Kubernetes v1.37.4 and then make these changes? [y/N] "
 	nowThePlan     = "all 4 nodes of ci are Ready on Kubernetes v1.37.4\nupgraded ci to Kubernetes v1.37.4: now the plan's changes\n"
 	stillRuns      = "nothing changed: ci still runs Kubernetes v1.36.8"
-	noneMade       = "none of the plan's changes are made"
-	wayOnCI        = "none of the plan's changes are made. Run `autark8s cluster upgrade ci`, then `autark8s cluster sync ci`"
-	cp2Healthy     = wayOnCI + ": it carries on from there once small-cp-2 (10.32.1.12) is healthy\n"
-	stopDryRun     = talosFailed + "; no version changed, and " + noneMade
+	cp2Healthy     = "the upgrade carries on from there once small-cp-2 (10.32.1.12) is healthy\n"
+	stopDryRun     = talosFailed + "; no version changed"
 )
 
 // behindAMinor is a project whose nodes run v1.36.8, whose file says v1.37.4 and whose plan patches every node.
@@ -190,7 +188,7 @@ func TestADryRunThatDoesNotEndWellEndsTheSyncBeforeItsQuestion(t *testing.T) {
 		"it passes the limit": {func(t *testing.T, p skewProject) {
 			upgrade.Limit = time.Second
 			p.cluster().hang(t, "dry", "dry-run", "", 0)
-		}, "the dry run of ci was stopped: the start took more than 1s: talosctl showed no step; no version changed, and " + noneMade},
+		}, "the dry run of ci was stopped: the start took more than 1s: talosctl showed no step; no version changed"},
 		"no step is known": {func(t *testing.T, p skewProject) { p.cluster().script(t, "dry", "echo something else\n") },
 			"autark8s can't follow this talosctl's steps: its dry run of ci showed none it knows, so nothing is upgraded. It follows the talosctl the platform pins"},
 	} {
@@ -225,21 +223,25 @@ func TestAnUpgradeThatStopsLeavesThePlanAndTheNextSyncCarriesOn(t *testing.T) {
 		"the check finds a fault": {func(t *testing.T, p skewProject) {
 			p.cluster().replay(t, "upgrade", "interrupted-at-a-kubelet")
 			p.cluster().unhealthyEtcd(t, "10.32.1.12")
-		}, talosFailed, wayOnCI + " once that is fixed: it carries on from there\n"},
+		}, talosFailed, "the upgrade carries on from there once that is fixed\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := behindAMinor(t)
 			p.staleFile(t)
 			c.make(t, p)
-			files := p.files(t)
 			out, err := p.sync(t, noTerminal(), "--apply")
 			if err == nil || !strings.HasPrefix(err.Error(), c.error) {
 				t.Errorf("got %v", err)
 			}
-			contains(t, out, "this run finished, on each node:\n", c.way)
-			calls := p.calls(t)
-			if slices.Contains(calls, "tofu:apply") || p.files(t) != files {
-				t.Errorf("it made the plan's changes: %v", calls)
+			contains(t, out, "this run finished, on each node:\n", c.way, wayOnCI)
+			if strings.Count(out, "autark8s cluster upgrade ci") != 1 {
+				t.Errorf("it does not name the way on once:\n%s", out)
+			}
+			if calls := p.calls(t); slices.Contains(calls, "tofu:apply") {
+				t.Errorf("it changed the machines: %v", calls)
+			}
+			if strings.Contains(p.read(t, "kubernetes/ci/cluster-vars.yaml"), "stale") {
+				t.Error("it did not write the file")
 			}
 
 			upgrade.Limit = 10 * time.Minute
@@ -283,7 +285,7 @@ func TestAnInterruptStopsTheSync(t *testing.T) {
 		u := p.cluster()
 		u.script(t, "upgrade", u.output(t, "upgrade.out", recording(t, "upgrade").Stdout, 1)+u.becomes(t, "nodes", ": >"+ready+"\nexec sleep 60\n"))
 		out, err := p.syncContext(interruptOnce(t, ready), t, noTerminal(), "--apply")
-		if err == nil || err.Error() != "context canceled: ci is upgraded to Kubernetes v1.37.4, and none of the plan's changes are made" {
+		if err == nil || err.Error() != "context canceled: ci is upgraded to Kubernetes v1.37.4" {
 			t.Errorf("got %v:\n%s", err, out)
 		}
 		if slices.Contains(p.calls(t), "tofu:apply") {
@@ -298,7 +300,7 @@ func TestAKubeletBehindStopsThePlanAndAnotherFaultDoesNot(t *testing.T) {
 		p := behindAMinor(t)
 		p.cluster().duringTheUpgrade(t, p.cluster().becomes(t, "nodes.out", behind(t, recorded(t), "small-worker-1")))
 		out, err := p.sync(t, noTerminal(), "--apply")
-		want := "ci is not on Kubernetes v1.37.4 on every node, and none of the plan's changes are made: run " + upgradeThenSyncCI
+		const want = "ci is not on Kubernetes v1.37.4 on every node"
 		if err == nil || err.Error() != want {
 			t.Errorf("got %v:\n%s", err, out)
 		}
@@ -330,7 +332,8 @@ func TestAPlanThatCannotBeAppliedAfterTheUpgradeIsNotMadeAgain(t *testing.T) {
 	if err == nil {
 		t.Fatal("the sync succeeded")
 	}
-	contains(t, out, "THE APPLY", "ci runs Kubernetes v1.37.4, but this plan was not applied in full: run `autark8s cluster sync ci` again, which shows a new one\n")
+	contains(t, out, "THE APPLY", " 1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n", " FAILED   Machines\n",
+		"To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n")
 	calls := p.calls(t)
 	if strings.Count(strings.Join(calls, " "), "tofu:plan") != 1 {
 		t.Errorf("ran %v", calls)
@@ -498,7 +501,7 @@ func (p skewProject) movesConfigs(t *testing.T) string {
 	return script
 }
 
-const upgradeThenSyncCI = "`autark8s cluster upgrade ci`, then `autark8s cluster sync ci`"
+const wayOnCI = "To go on: fix what failed, then run `autark8s cluster upgrade ci`, then `autark8s cluster sync ci`. The sync lists only what is left.\n"
 
 func TestAStopWithEveryConfigOnTheVersionNamesTheUpgradeCommand(t *testing.T) {
 	p := behindAMinor(t)
@@ -507,7 +510,7 @@ func TestAStopWithEveryConfigOnTheVersionNamesTheUpgradeCommand(t *testing.T) {
 	if err == nil {
 		t.Fatalf("it succeeded:\n%s", out)
 	}
-	contains(t, out, noneMade+". Run "+upgradeThenSyncCI+": it carries on from there once ")
+	contains(t, out, "the upgrade carries on from there once ", wayOnCI)
 	if strings.Contains(out, "sync ci` again") {
 		t.Errorf("it says a next sync carries on:\n%s", out)
 	}
@@ -524,7 +527,8 @@ func TestAKubeletLeftBehindWithEveryConfigOnTheVersionNamesTheUpgradeCommand(t *
 	p.cluster().script(t, "upgrade", p.movesConfigs(t))
 	p.cluster().nodes(t, strings.Replace(testdata(t, "kubectl-get-nodes.json"), "v1.37.4", "v1.36.8", 1))
 	out, err := p.sync(t, noTerminal(), "--apply")
-	want := "ci is not on Kubernetes v1.37.4 on every node, and none of the plan's changes are made: run " + upgradeThenSyncCI
+	const want = "ci is not on Kubernetes v1.37.4 on every node"
+	contains(t, out, wayOnCI)
 	if err == nil || err.Error() != want || slices.Contains(p.calls(t), "tofu:apply") {
 		t.Errorf("got %v\nwant %s\n%s", err, want, out)
 	}

@@ -47,27 +47,30 @@ type Play struct {
 func KeepAlive(env tool.Env, seconds, count int) tool.Env {
 	const extra = "ANSIBLE_SSH_EXTRA_ARGS"
 	given := env.Get(extra)
-	if given == "" && configSetsExtraArgs(env) {
+	if given == "" && configSets(env, extraArgsSetting) {
 		return env
 	}
 	return env.With(extra, strings.TrimSpace(fmt.Sprintf("%s -o ServerAliveInterval=%d -o ServerAliveCountMax=%d", given, seconds, count)))
 }
 
-// configSetsExtraArgs looks in every ansible.cfg Ansible could take.
-func configSetsExtraArgs(env tool.Env) bool {
+// configSets looks for the setting in every ansible.cfg Ansible could take.
+func configSets(env tool.Env, setting *regexp.Regexp) bool {
 	for _, path := range []string{
 		env.Get("ANSIBLE_CONFIG"), filepath.Join(env.Root(), "ansible", "ansible.cfg"),
 		"ansible.cfg", filepath.Join(env.Get("HOME"), ".ansible.cfg"), "/etc/ansible/ansible.cfg",
 	} {
 		raw, err := os.ReadFile(path)
-		if err == nil && extraArgsSetting.Match(raw) {
+		if err == nil && setting.Match(raw) {
 			return true
 		}
 	}
 	return false
 }
 
-var extraArgsSetting = regexp.MustCompile(`(?mi)^\s*ssh_extra_args\s*[=:]`)
+var (
+	extraArgsSetting   = regexp.MustCompile(`(?mi)^\s*ssh_extra_args\s*[=:]`)
+	interpreterSetting = regexp.MustCompile(`(?mi)^\s*interpreter_python\s*[=:]`)
+)
 
 // Run lays out the inventory and runs the playbook from the caller's folder.
 func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (err error) {
@@ -111,6 +114,10 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 	}
 	if config := filepath.Join(root, "ansible", "ansible.cfg"); fileExists(config) {
 		defaults = append(defaults, [2]string{"ANSIBLE_CONFIG", config})
+	}
+	if !configSets(env, interpreterSetting) {
+		// The system's Python, which has dnf's and SELinux's modules. Discovery prefers a newer one that someone installed.
+		defaults = append(defaults, [2]string{"ANSIBLE_PYTHON_INTERPRETER", "/usr/bin/python3"})
 	}
 	for _, d := range defaults {
 		if env.Get(d[0]) == "" {

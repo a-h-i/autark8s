@@ -9,17 +9,24 @@ import (
 	"context"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-// Step is one change: a command and the queries around it. A part that is nil does nothing.
+// Step is one change: a command and the queries around it. A part that is nil does nothing. One with Messages and no Run is no change:
+// its messages are shown, and nothing else of it is used.
 type Step struct {
 	// ID names the step in its part. The only step of a part needs none.
 	ID string
 	// Title says what the step does, in one line, and Lines name the parts of it that have a line of their own.
 	Title string
 	Lines []string
+	// Messages are what is known of the step before the question.
+	Messages []Message
 	// Needs are the IDs of the steps of the same part that have to be done before this one starts.
 	Needs []string
+	// follows are the IDs of the steps in the plan that only have to have ended.
+	follows []string
 	// Preview runs before the question.
 	Preview func(context.Context) error
 	// Guard runs just before the command; its error holds the step.
@@ -30,12 +37,16 @@ type Step struct {
 	Verify func(context.Context) error
 }
 
-// Middleware is a decorator around each step of a plan. It gets every part of the step, none of them nil.
+// tells says whether the step has messages and nothing to run.
+func (s Step) tells() bool { return s.Run == nil && len(s.Messages) > 0 }
+
+// Middleware is a decorator around each change of a plan. It gets every part of the step, none of them nil.
 type Middleware func(Step) Step
 
 // Plan is steps in the order they run. It can't be changed.
 type Plan struct {
-	steps []Step
+	steps    []Step
+	messages []Message
 }
 
 // New is the plan of the whole, its steps in the order of its parts wherever their needs allow it, each in its middleware. It refuses a
@@ -49,10 +60,14 @@ func New(whole Part, around ...Middleware) (Plan, error) {
 	placed := map[string]bool{}
 	for len(left) > 0 {
 		next := slices.IndexFunc(left, func(s Step) bool {
-			return !slices.ContainsFunc(s.Needs, func(id string) bool { return !placed[id] })
+			return !slices.ContainsFunc(slices.Concat(s.Needs, s.follows), func(id string) bool { return !placed[id] })
 		})
-		placed[left[next].ID] = true
-		p.steps = append(p.steps, dressed(left[next], around))
+		s := left[next]
+		placed[s.ID] = true
+		p.messages = append(p.messages, s.Messages...)
+		if !s.tells() {
+			p.steps = append(p.steps, dressed(s, around))
+		}
 		left = slices.Delete(left, next, next+1)
 	}
 	return p, nil
@@ -78,8 +93,10 @@ const (
 	Running State = "running"
 	Done    State = "done"
 	Failed  State = "failed"
-	// Held is a step whose command was not started.
+	// Held is a step whose command was not started, for its guard or for a step it needs.
 	Held State = "held"
+	// NotStarted is a step whose command was still to come when the run was cancelled.
+	NotStarted State = "not started"
 )
 
 // Result is how the step with the ID ended, and why where it is not Done. A step that is held for one before it has no error.
@@ -89,7 +106,7 @@ type Result struct {
 	Err   error
 }
 
-// Results are those of every step, in the order of the plan.
+// Results are those of every change, in the order of the plan.
 type Results []Result
 
 // Done says whether every step at the path or below it was done. It is false where there is none.
@@ -105,6 +122,17 @@ func (r Results) Done(path string) bool {
 		found = true
 	}
 	return found
+}
+
+// Count is how many steps ended in the state.
+func (r Results) Count(state State) int {
+	n := 0
+	for _, one := range r {
+		if one.State == state {
+			n++
+		}
+	}
+	return n
 }
 
 // Err is the first error, or nil where every step is done.
@@ -134,27 +162,41 @@ func (p Plan) Execute(ctx context.Context, told func(Result)) Results {
 		told = func(Result) {}
 	}
 	var results Results
-	// undone are the steps of the plan that did not end well.
-	undone := map[string]bool{}
 	for _, s := range p.steps {
 		result := Result{ID: s.ID, State: Held}
-		if !slices.ContainsFunc(s.Needs, func(id string) bool { return undone[id] }) {
+		if err := ctx.Err(); err != nil {
+			result = Result{s.ID, NotStarted, err}
+		} else if len(s.heldBy(results)) == 0 {
 			told(Result{ID: s.ID, State: Running})
-			result = s.execute(ctx)
+			if result = s.execute(ctx); result.State == Failed {
+				tool.AwaitCancel(ctx)
+			}
 		}
-		undone[s.ID] = result.State != Done
 		results = append(results, result)
 		told(result)
 	}
 	return results
 }
 
-func (s Step) execute(ctx context.Context) Result {
-	if err := ctx.Err(); err != nil {
-		return Result{s.ID, Held, err}
+// heldBy are the places in the results of the steps that keep s from starting.
+func (s Step) heldBy(results Results) []int {
+	var places []int
+	for i, r := range results {
+		if r.State != Done && slices.Contains(s.Needs, r.ID) {
+			places = append(places, i)
+		}
 	}
-	if err := s.Guard(ctx); err != nil {
-		return Result{s.ID, Held, err}
+	return places
+}
+
+func (s Step) execute(ctx context.Context) Result {
+	refused := s.Guard(ctx)
+	// A guard whose read was cancelled has refused nothing.
+	if err := ctx.Err(); err != nil {
+		return Result{s.ID, NotStarted, err}
+	}
+	if refused != nil {
+		return Result{s.ID, Held, refused}
 	}
 	err := s.Run(ctx)
 	if err == nil {

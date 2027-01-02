@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -286,6 +287,15 @@ func (s *Settings) Ingest(others ...string) (project.Ingest, error) {
 	return ingest, s.uses(append(others, "observability")...)
 }
 
+// Certificates are the certificate issuers the project declares.
+func (s *Settings) Certificates() (project.Certificates, error) {
+	certificates, err := project.ParseCertificates(os.ReadFile, s.project.root, s.root)
+	if err != nil {
+		return certificates, err
+	}
+	return certificates, s.uses("certificates")
+}
+
 // HostIngest is where the project's hosts send their telemetry: the ingest, and the address, which is empty when they send nowhere. It
 // also judges the other sections the command uses.
 func (s *Settings) HostIngest(others ...string) (ingest project.Ingest, address string, err error) {
@@ -411,8 +421,7 @@ func (s *Settings) UnsetIngest() (IngestChange, error) {
 
 func (s *Settings) stateIngest(from, to project.Ingest) error {
 	if from != to {
-		to.StateIn(s.root)
-		s.changed = append(s.changed, "observability")
+		s.edit("observability", func() { to.StateIn(s.root) })
 	}
 	_, err := s.text("observability")
 	return err
@@ -420,8 +429,20 @@ func (s *Settings) stateIngest(from, to project.Ingest) error {
 
 // set puts value at the path of keys in the section.
 func (s *Settings) set(section string, value any, keys ...string) {
-	s.root.Set(value, append([]string{section}, keys...)...)
-	s.changed = append(s.changed, section)
+	s.edit(section, func() { s.root.Set(value, append([]string{section}, keys...)...) })
+}
+
+// edit makes the change of the section, and notes the section as changed unless it states what it did before. One that YAML can't hold
+// counts as a change, so that text gives its error.
+func (s *Settings) edit(section string, change func()) {
+	var was, is any
+	before := s.root.Get(section).Decode(&was)
+	change()
+	after := s.root.Get(section).Decode(&is)
+	_, faulty := s.yaml.Bytes()
+	if before != nil || after != nil || faulty != nil || !reflect.DeepEqual(was, is) {
+		s.changed = append(s.changed, section)
+	}
 }
 
 // text is the file as the changes leave it, when the sections in it pass their rules.
@@ -439,16 +460,42 @@ func (s *Settings) text(sections ...string) ([]byte, error) {
 // Save writes the changed file, unless it changed since it was read; with nothing changed it writes nothing.
 func (s *Settings) Save() error { return s.save(func() {}) }
 
-// save is Save, and calls begin once nothing is refused any more, just before it writes.
-func (s *Settings) save(begin func()) error {
-	if len(s.changed) == 0 {
-		return nil
+// SaveFile is Save, and gives the path it wrote.
+func (s *Settings) SaveFile() (Saved, error) {
+	if !s.Dirty() {
+		return Saved{}, nil
 	}
+	if err := s.Save(); err != nil {
+		return Saved{}, err
+	}
+	return Saved{Changed: []string{s.path}}, nil
+}
+
+// Dirty says there is a change to save.
+func (s *Settings) Dirty() bool { return len(s.changed) > 0 }
+
+// Check is what Save refuses, without writing: a changed section that breaks a rule, and a file that changed since it was read.
+func (s *Settings) Check() error {
+	_, err := s.checked()
+	return err
+}
+
+// checked is the file as the changes leave it, once nothing of it is refused.
+func (s *Settings) checked() ([]byte, error) {
 	text, err := s.text(s.changed...)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := s.checkUnchanged(); err != nil {
+	return text, s.checkUnchanged()
+}
+
+// save is Save, and calls begin once nothing is refused any more, just before it writes.
+func (s *Settings) save(begin func()) error {
+	if !s.Dirty() {
+		return nil
+	}
+	text, err := s.checked()
+	if err != nil {
 		return err
 	}
 	begin()

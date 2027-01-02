@@ -22,3 +22,12 @@ func TestFilesAreCounted(t *testing.T) {
 		}
 	}
 }
+
+func TestTheFilesStepWarnsOfTheNamesThatAreNoLongerWritten(t *testing.T) {
+	files := entail.Plan{StoppedDNS: []string{"apps.example.com", "shop.example.org"}}
+	wantSaid(t, fileChanges(Facts{Cluster: "ci", Files: true}, files, Volumes{}, nil), false,
+		said{true, "this stops external-dns on ci for apps.example.com, shop.example.org: their records stay as they are", nil})
+	files.HasACMEIssuers = true
+	wantSaid(t, fileChanges(Facts{Cluster: "ci", Files: true}, files, Volumes{}, nil), false,
+		said{true, "this stops external-dns and certificates on ci for apps.example.com, ", nil})
+}

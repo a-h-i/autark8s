@@ -68,7 +68,7 @@ go get github.com/a-h-i/autark8s/adi@latest
    - **Each type has a name,** a few words for a person to choose by. An embedded struct has it in its tag `type`. Credentials with no embedded struct have it as the last argument: `sdk.Describe(settings{}, credentials{}, "TSIG key")`. The driver panics when it starts if a name is missing.
    - **A credential is of the type whose required fields are all there.** So each type needs a required field, and no type's fields, required or optional, may contain all the required fields of another: a credential of the one would also fit the other. The conformance test checks both.
    - **In the JSON the types are `credentialTypes`,** each with its `name` and `fields`. The schema calls them `credential_types`.
-   - **`sdk.Describe` takes flat structs only:** exported fields that are strings or numbers, each with its key alone in the tag `json`, and in the credentials embedded structs of such fields, with the tag `type` alone. The driver panics when it starts on a field of another type, on a missing tag, and on a tag with which `Decode` refuses the key as described, such as `json:"port,string"`.
+   - **`sdk.Describe` takes flat structs only:** exported fields, each with its key alone in the tag `json` and a non-empty tag `help`. A setting is a string or a number. A credential is a string, and the credentials may embed structs of strings, each with the tag `type` alone. The driver panics when it starts on a field of another type, on a missing `json`, `help` or `type` tag, and on a tag with which `Decode` refuses the key as described, such as `json:"port,string"`.
    - **A driver whose structs don't fit** writes its `Description` out, with the same three data types for its settings.
    - **Without a `Description`** the driver speaks ADI 1.0 and 1.1 only, and does not pass the conformance test.
 2. Implement `sdk.Provider`. Embed `sdk.Unimplemented` for the capabilities it lacks.
@@ -107,6 +107,30 @@ It writes and deletes records in the zone it is given: use a zone nothing else d
 - **A writer can delete its zone,** by choice: DNS Zone Contributor allows it, and a built-in role needs no custom role definition in the subscription.
 - **A batch is not atomic.** A conflict the driver can see beforehand changes nothing. A failure during the writes leaves the earlier ones in place.
 - **Azure's limits are per zone:** [60 lists, 200 creates, 200 updates and 200 deletes a minute](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-dns-limits). Over one, the driver waits as long as Azure asks when the operation's time limit allows it, and fails with unavailable otherwise.
+
+### Cloudflare
+
+- **It finds a zone by its name,** which takes `Zone Read`, and refuses two with the same one, in two accounts.
+- **Each operation finds the zone and reads the whole of it.** It fails when a page has fewer records than Cloudflare says.
+- **A batch is one call,** made as a whole or not at all. Cloudflare's name servers get its records one by one.
+- **Cloudflare has no conditional write.** The driver reads the zone and then writes, so a change by someone else between the two can be overwritten. When Cloudflare refuses the batch because of it, the driver fails with a conflict that may be tried again.
+- **It changes a record rather than replacing it,** so the record keeps its proxy status, comment, tags and settings. Cloudflare treats the A and AAAA records of a name as proxied when one of them is, so a record that joins them is proxied too. Any other new record is not.
+- **A change that takes the last proxied record of a name** and leaves DNS-only ones is refused with a conflict: they would become public. Proxy or delete those at Cloudflare first.
+- **A proxied record is listed with its own values,** not Cloudflare's addresses, and a flattened CNAME as the CNAME it is.
+- **The TTL Auto is listed as 300,** which is what it means. A proxied set takes no other.
+- **A record that Cloudflare marks as locked,** such as Email Routing's, is listed with no values, and no change touches it. So is a TXT record whose content is not whole quoted strings. Without the mark, Cloudflare itself refuses the change.
+- **It writes the types the schema names,** and lists the others.
+- **A full zone fails with internal,** and the message gives the cause. Cloudflare's rate limit blocks a user for 5 minutes, so the driver doesn't wait: it fails with unavailable, and says when to try again if Cloudflare does.
+
+### Hetzner
+
+- The [Cloud API](https://docs.hetzner.cloud/reference/cloud#tag/zones) takes existing primary zones. It cannot host a subdomain as a zone. The driver declares no optional capabilities.
+- The driver writes A, AAAA, CAA, CNAME, MX, NS, PTR, SRV and TXT. It lists other types too. Relative targets are listed as full names. Surviving records keep their spelling and comments.
+- Each operation reads the zone and all its record sets, 50 to a page. The driver follows `next_page`, checks page sizes and the apex sets, and ignores the reported total. A set without a TTL inherits the zone's.
+- The driver checks the whole batch against that read before sending changes. Hetzner has no conditional write. Another writer can change the same set between the read and the write.
+- The driver submits up to 25 independent changes before polling their action IDs together. It waits for deletes before creates and for a TTL change before replacing values. **TTL comes first.** If the second action fails, the old values still match the request, so a replay can finish the update. A replay skips completed changes. If any change already matches while the zone is being published, the driver returns `unavailable`. A batch of entirely new changes can proceed during publication. A large batch can take several attempts within ADI's time limits.
+- `set_records` carries over comments on surviving values and leaves set labels alone. Change protection blocks a write. Zone deletion protection only applies to deleting the zone.
+- A rate limit returns `unavailable` immediately with the provider's retry delay or reset timestamp. Publication to authoritative servers can lag a successful action.
 
 ### Google Cloud DNS
 
@@ -294,7 +318,7 @@ Both commands answer on port 8080:
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** the `unit:adi`, `unit:adi-bridge` and `unit:dns-<driver>` tasks and `mise run lint:go` cover every module. They run on fakes: Azure's on the Azure SDK's fake servers, Google's and Route 53's on a fake of the provider's API, and RFC 2136's on a fake server in the test's own process.
+- **Tests:** the `unit:adi`, `unit:adi-bridge` and `unit:dns-<driver>` tasks and `mise run lint:go` cover every module. They run on fakes: Azure's on the Azure SDK's fake servers, Cloudflare's, Google's, Hetzner's and Route 53's on a fake of the provider's API, and RFC 2136's on a fake server in the test's own process.
 
 **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. It also needs:
 
@@ -307,32 +331,47 @@ Both commands answer on port 8080:
 
 Only the live tests reach a provider, or BIND. Each runs in a workflow when the schema, the SDK or its driver changes. The bridge's also runs when a manifest it uses changes, and Route 53's when the CLI's DNS code does, since it runs the CLI's live test too. The workflow's `paths` has the full list.
 
-| Test     | Workflow                                                       | On                                                           |
-| -------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
-| Azure    | [adi-live-azure](../.github/workflows/adi-live-azure.yaml)     | A zone at Azure                                              |
-| Google   | [adi-live-google](../.github/workflows/adi-live-google.yaml)   | A zone at Cloud DNS                                          |
-| Route 53 | [adi-live-route53](../.github/workflows/adi-live-route53.yaml) | Zones and IAM users, the users under the path `/adi-live/`   |
-| RFC 2136 | [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml) | BIND in a container, with a plain zone and a signed one      |
-| Bridge   | [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml)   | A kind cluster, a BIND server and Pebble, a test ACME server |
+| Test       | Workflow                                                             | On                                                           |
+| ---------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Azure      | [adi-live-azure](../.github/workflows/adi-live-azure.yaml)           | A zone at Azure                                              |
+| Cloudflare | [adi-live-cloudflare](../.github/workflows/adi-live-cloudflare.yaml) | One test zone, which every run shares                        |
+| Google     | [adi-live-google](../.github/workflows/adi-live-google.yaml)         | A zone at Cloud DNS                                          |
+| Hetzner    | [adi-live-hetzner](../.github/workflows/adi-live-hetzner.yaml)       | A temporary primary zone at Hetzner                          |
+| Route 53   | [adi-live-route53](../.github/workflows/adi-live-route53.yaml)       | Zones and IAM users, the users under the path `/adi-live/`   |
+| RFC 2136   | [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml)       | BIND in a container, with a plain zone and a signed one      |
+| Bridge     | [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml)         | A kind cluster, a BIND server and Pebble, a test ACME server |
 
-**At a cloud,** the test runs only with its variable set to 1, `ADI_AZURE_LIVE`, `ADI_GOOGLE_LIVE` or `ADI_ROUTE53_LIVE`:
+**At a cloud,** the test runs only with its variable set to 1, `ADI_AZURE_LIVE`, `ADI_CLOUDFLARE_LIVE`, `ADI_GOOGLE_LIVE`, `ADI_HETZNER_LIVE` or `ADI_ROUTE53_LIVE`:
 
 ```sh
 cd adi/drivers/azure
 ADI_AZURE_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
 ```
 
-For the others, run the same command in `adi/drivers/google` with `ADI_GOOGLE_LIVE=1`, or in `adi/drivers/route53` with `ADI_ROUTE53_LIVE=1`.
+For the others, run the same command in `adi/drivers/cloudflare` with `ADI_CLOUDFLARE_LIVE=1`, in `adi/drivers/google` with `ADI_GOOGLE_LIVE=1`, in `adi/drivers/hetzner` with `ADI_HETZNER_LIVE=1`, or in `adi/drivers/route53` with `ADI_ROUTE53_LIVE=1`.
 
-- **What it makes** is named `adi-live-<time>-<random>` (a zone ends in `.invalid`), and it deletes it. It first deletes any older than an hour that a killed run left.
+- **What it makes,** except at Cloudflare and Hetzner, is named `adi-live-<time>-<random>` (a zone ends in `.invalid`), and it deletes it. It first deletes any older than an hour that a killed run left.
 - **It runs the conformance test,** logs what each operation takes, and fails where the provider answers an error other than its fake does.
-- **In the workflow it logs in with GitHub's OIDC token.** The token's subject has the owner and the repository with their ids, such as `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live`. `gh api repos/a-h-i/autark8s/actions/oidc/customization/sub` prints them.
+- **In the workflow it logs in with GitHub's OIDC token,** except at Cloudflare and Hetzner. The token's subject has the owner and the repository with their ids, such as `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live`. `gh api repos/a-h-i/autark8s/actions/oidc/customization/sub` prints them.
 
 **Azure:**
 
 - Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `ADI_AZURE_RESOURCE_GROUP`, and either `AZURE_FEDERATED_TOKEN_FILE` or `AZURE_CLIENT_SECRET`.
 - The subject's environment is `adi-live`.
 - It can't show how long a new role assignment takes to work, only how long until Azure lists it.
+
+**Hetzner:**
+
+- In the environment `adi-live-hetzner`, set the secret `HCLOUD_TOKEN` to a Read & Write token for an empty project and the variable `ADI_HETZNER_ZONE` to a registered domain you own. The token can create billable resources. The test only makes a zone and records.
+- Leave the domain delegated elsewhere. The test uses only the API. It creates a primary zone with the label `autark8s.org/adi-live=hetzner` and deletes it afterwards. It first removes a zone of that name with the same label left by an interrupted run. Run only one at a time.
+- It compares refusals and metadata with the fake, checks relative targets and TXT encoding, and exercises ownership names and ADI conformance.
+
+**Cloudflare:**
+
+- Set `ADI_CLOUDFLARE_ZONE`, a Free zone that nothing else uses, and `CLOUDFLARE_API_TOKEN`, an API token with `Zone Read` and `DNS Edit` on that zone alone.
+- The workflow takes both from the environment `adi-live-cloudflare`: the zone as a variable, the token as a secret. Cloudflare has no login with an OIDC token.
+- The zone may have no TXT record at its apex. The test fills the zone past Cloudflare's limit of 200 records, and deletes the records it makes, which have a label that starts with `adi-` or an ownership record's name at the apex. It first deletes those of an earlier run, so run one at a time.
+- It can't show what Cloudflare answers for a record it locks.
 
 **Google:**
 

@@ -230,7 +230,7 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 		p.accepts(t, users)
 	})
 
-	t.Run("cluster signal add", func(t *testing.T) {
+	t.Run("cluster sync after cluster signal add", func(t *testing.T) {
 		t.Parallel()
 		p := project.copied(t)
 		p.must(t, ingestClusterArgs("ci")...)
@@ -240,10 +240,11 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 		}
 		p.must(t, "cluster", "sync", "ci", "--files-only")
 		p.runs(t, "ci", noAlloy)
+		p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply")
 		p.unchanged(t, func() {
-			wouldWrite(t, p.must(t, "cluster", "signal", "add", "ci", "logs"), p.credential("ci"), ingestList)
+			wouldWrite(t, p.must(t, "cluster", "sync", "ci", "--verbose"), p.credential("ci"), ingestList)
 		})
-		out := p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply")
+		out := p.syncs(t, "ci")
 		password := p.passwordOf(t, "ci")
 		isMade(t, "ci", password, out)
 		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})

@@ -2,22 +2,10 @@
 
 ## The planner
 
-### Every strategy runs, and a graph orders their plans
-
-- **Decided (the maintainer, 2026-12-31):** each strategy builds its own plan, and the builder joins them into a dependency graph from the start.
-- **Why:** one sync can need DNS, files and an upgrade together. A rollout that cordons, drains and upgrades each node has dozens of steps, which a plain list does not order well.
-- **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans.
-
-### Strategies are made of strategies, and the order is computed
-
-- **Decided (the maintainer, 2027-01-01):** a strategy composes others and orders them, and the builder computes the graph and refuses cycles.
-- **Why:** commands do different things for the same change today. What they share has to be a part that each can place in its own order.
-- **Rejected:** that each strategy names the steps it waits for. The order is then spread over the parts, and none can be used without its neighbours.
-
 ### Middleware can branch, and only along what the plan declares
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
-- **Decided (the maintainer, 2027-01-01):** the branches are built in iteration 3 and do not wait for the Talos upgrade.
+- **Decided (the maintainer, 2027-01-02):** named choices, the branches a plan declares, are built in iteration 4 and not in 3. The drain option of a Talos upgrade is their first use. A new host needs none.
 - **Why:** a drain that a PodDisruptionBudget blocks leaves the node cordoned with the new Talos set to start at any reboot ([findings](../cluster-versions/findings.md)). The plan needs a way on from there.
 - **Rejected:** middleware that changes the plan while it runs. `--apply` would then do what nobody saw.
 
@@ -25,11 +13,6 @@
 
 - **Proposed (the line lead, 2026-12-31):** the middleware of a step is a decorator, and gatherers get the same for a time limit and `--verbose`.
 - **Rejected:** decorating strategies, guards or plans. Behaviour would hide in a wrapper that a test of the pure function does not see.
-
-### The dry run is a numbered list
-
-- **Decided (the maintainer, 2026-12-31):** the steps in the order they run, each with what it waits for.
-- **Rejected:** an ASCII graph. With hosts, DNS, machines and the bootstrap in it, most joins no longer fit the drawing.
 
 ### etcd is saved before what can cost it its state, and never restored by a sync
 
@@ -39,7 +22,26 @@
 ### Steps that do not depend on a failed one go on
 
 - **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
-- **Rejected:** stopping the whole sync, as it does today.
+- **Rejected:** stopping the whole sync.
+
+### A run that is not done ends with how each change did
+
+- **Decided (the line lead, 2027-01-02):** `syncplan` draws [the end](../../cluster-plans.md#the-end-of-a-run) from the plan and the results, and `planrun` prints it to standard error, the reasons too. `main.go` does not print an error that is in it again.
+- **Decided (the line lead, 2027-01-02):** a plan of one step ends with its reason alone. Steps are counted, not lines, so that a zone on one line can still say `made, but not delegated`.
+- **Rejected:** each command draws its own end, or the trace's listener does as steps end, which has no number for what never started.
+- **Rejected:** the end on standard output. A script that keeps only standard error would not learn why.
+
+### A part with a title is one line of the list
+
+- **Decided (the line lead, 2027-01-02):** `Part.Title` makes one line of the steps in it, and their titles say how far it came. From outside, `After` names the titled part and never something in it, which keeps its steps together.
+- **Cost:** a zone below another also waits for the grant of the one above.
+- **Rejected:** one step that says how far it came, since nothing can be asked or held inside it. A key on each step that the list groups by, since nothing then keeps the steps of a line together.
+
+### One part can wait for another to have ended, done or not
+
+- **Decided (the line lead with Bram, 2027-01-02, from the discussion with the maintainer about branches):** an edge, `After`, has [a condition](../../cluster-plans.md#a-strategy): done, the default, or ended, which orders and never holds.
+- **Why:** a choice between paths will be a third condition on the same edge, so there is one mechanism and not two.
+- **Rejected:** refusing an `After` that goes against the list. Deletes could then not come after the machines.
 
 ### Each DNS action is a sub-plan with its own order
 
@@ -47,12 +49,6 @@
 - **Why:** they need different things, and different things need them. The API's record needs the hosts' proxies, and an app zone needs only its parent.
 - **Proposed (the line lead, 2026-12-31):** deletes come after the machines. Today all DNS comes before them.
 - **Rejected:** one DNS step, and one for each zone.
-
-### Warnings come from the strategy, not from the command
-
-- **Decided (the maintainer, 2027-01-01):** warnings, information and errors are about the action, so they belong to the steps, and one view shows every plan. A step that changes something can carry them, and a step can have nothing else.
-- **Why:** each command that writes a cluster's files prints its own choice of them today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
-- **Rejected:** warnings as a second kind of value beside the steps. Every consumer would then handle two.
 
 ### The Git keys of Flux are part of a sync of a running cluster
 
@@ -70,11 +66,6 @@
 
 - **Decided (the maintainer, 2026-12-31):** `host configure` runs from any sync that needs it. A change to another cluster's proxy means that proxy was out of date.
 - **Rejected:** a guard that refuses it and names the other cluster.
-
-### Nothing checks that the project's files stay the same during a sync
-
-- **Decided (the maintainer, 2026-12-31):** the operator is told not to edit them, as with OpenTofu modules during a run ([how it is built](../../cluster-plans.md#the-files-of-a-sync)).
-- **Decided (the maintainer, 2027-01-01):** it holds for encrypted files too.
 
 ### OpenTofu's plan waits for a host that is not set up
 
@@ -104,19 +95,9 @@
 ### A timeline of facts, and states where behaviour differs
 
 - **Decided (the maintainer, 2026-12-31):** a run keeps its facts as a timeline of snapshots. A snapshot shares its unchanged parts with the one before it.
-- **Decided (the maintainer, 2026-12-31):** `--trace` writes the timeline to a file, with the commands that ran, for debugging.
 - **Proposed (the line lead, 2026-12-31):** the phases of a machine are a list with one function. A sketch of the Talos upgrade written both ways planned the same steps, and six phases needed only two kinds of step.
 - **Reopen the state pattern** when machines, phases and kinds of step grow, such as with probing servers and running playbooks.
 - **Rejected:** states of the store, which is data and behaves the same whatever it holds, and an object for each state of a step, which would share with the middleware the job of driving it.
-
-## Gathering
-
-### Standard channels and workers
-
-- **Decided (the maintainer, 2026-12-31).** The reads are a short, known list.
-- **Rejected:**
-  - `errgroup`: it cancels the other reads at the first error, and a silent node is no failure.
-  - A circuit breaker: sync asks each node once, so a time limit does its work. Reopen when sync becomes a controller that keeps running.
 
 ## Markers
 

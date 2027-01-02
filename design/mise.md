@@ -8,6 +8,7 @@ The CLI carries the versions of the tools it runs, in one file built into it: [m
 
 - **In a project the file is `.mise/autark8s.toml`,** which the project's `mise.toml` includes. `autark8s init` writes both, and `autark8s update` writes the file whole at each release, so a project on a release runs the tools the release was tested with.
 - **A project's own `mise.toml` wins.** A tool pinned in its `[tools]` replaces the release's definition of that tool, whole. `autark8s update` leaves such a pin and names it at each update. The project's own tools go there too.
+- **Its `[env]` holds one value,** `PYTHONWARNINGS`, which leaves out the one warning ansible-core causes at every start, whatever the project holds. The person's environment and the project's own `[env]` win. It goes when the pinned ansible-core no longer causes the warning.
 - **A file of its own, not pins written into `mise.toml`:** the update overwrites one file instead of editing the project's, a tool a release drops leaves with it, and a project can hold one tool back, as [upgrading Talos](../docs/procedures/upgrade-talos.md) needs.
 - **An explicit `include`, not one of mise's `conf.d` folders:** mise writes a second `mise.lock` beside a `conf.d` file, and one lock for an include.
 - **The exception is `.mise/conf.d/autark8s-completion.toml`,** which declares the [shell completion](the-project-model.md#the-shell-completes-a-projects-names): mise rejects `settings` and `completions` in an included file, and this one pins no tool, so no second lock is written.

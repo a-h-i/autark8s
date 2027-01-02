@@ -28,7 +28,7 @@
 #             an encrypted group and a plain one, each under a volume that reaches past the new end, while the power is cut in the
 #             overwrite of what the plain one's volume was moved off, of which nothing may be left to read; then in one run deletes a partition,
 #             grows both groups, the encrypted one closed and without its keyfile and the other deactivated, and removes a third,
-#             which LVM's devices file doesn't list, with its mirror; that run is killed part way, and the next one finishes it. Each run has to take exactly the steps
+#             which LVM's devices file doesn't list, with its mirror, of which a member failed and has to be named as one that can still hold data; that run is killed part way, and the next one finishes it. Each run has to take exactly the steps
 #             named for it, a second run of it has to change nothing, and what stays has to keep its layers and its content, also after a reboot.
 #             What it deleted or wiped has to read as zeros at both ends. Then the unencrypted group goes while it holds the disk of a VM
 #             that is shut off and a snapshot: the power is cut while they are overwritten, which has to leave the group
@@ -600,14 +600,22 @@ elif [[ $scenario == in-use ]]; then
   mark_ends "$one" 2
   mark_ends "/dev/disk/by-id/$three"
   mark_ends "/dev/disk/by-id/$four"
+  say "a member of the mirror fails"
+  vm_ssh "mdadm \$(readlink -e /dev/md/mirror) --fail /dev/disk/by-id/$four" >&2 || vm_die "can't fail a member of the mirror"
   say "the encrypted group is closed and loses its keyfile, and the other one is deactivated"
   vm_ssh 'mapper=$(pvs --noheadings -o pv_name -S vg_name=data | xargs) && vgchange --activate n data plain && cryptsetup close "$mapper" \
     && rm /etc/luks/data.key && [[ ! -e $mapper ]]' >&2 || vm_die "can't close the group data and deactivate plain"
   declare_groups 2 2
   in_host_files 'del(.storage.volume_groups.old)'
   stopped_run "a run that is killed once it blanked the encrypted volume on the mirror" "$HOST_VM_STATE/stopped.log" "Blank /dev/md"
+  grep -qE "\"erase_luks /dev/md[0-9]+ \(but not on $four\)\"" "$HOST_VM_STATE/stopped.log" \
+    || vm_die "the plan doesn't say which member keeps its LUKS keys ($HOST_VM_STATE/stopped.log)"
+  grep -q "the array mirror doesn't write to $four: any copy of the array's data there isn't erased" "$HOST_VM_STATE/stopped.log" \
+    || vm_die "the plan doesn't warn of the member that failed ($HOST_VM_STATE/stopped.log)"
   in_use_change "the rest: a partition and the mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \
     stop_array delete_partition wipe_drive resize_partition resize_luks resize_pv
+  sed '0,/Warn again at the end/d' "$HOST_VM_STATE/remove.log" | grep "WARNING: the array mirror doesn't write to $four:.* with the old key or passphrase if it was encrypted" >&2 \
+    || vm_die "the run that removed the mirror doesn't warn at its end of the member that failed ($HOST_VM_STATE/remove.log)"
   check_groups 2 2
   nothing_left "$one-part2" "$three" "$four"
   ends_blanked

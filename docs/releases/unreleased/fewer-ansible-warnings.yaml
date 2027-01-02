@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  A run where all was well could warn that DSA is deprecated, that the collections path is not configured, that a Python interpreter was discovered, that `reset_connection` takes no condition, and that a connection could not be reset. None of these said anything about your host. Warnings about your own setup still show.
+
+  The playbooks now use the host's `/usr/bin/python3`, where Ansible used to take the newest Python it found. If your hosts need another, `ANSIBLE_PYTHON_INTERPRETER`, `interpreter_python` in an `ansible.cfg`, or `ansible_python_interpreter` in `host_vars` sets it. `autark8s update` changes the `ansible-deps` task only where it is still as `autark8s init` wrote it: in one you changed, put `ANSIBLE_COLLECTIONS_PATH=ansible/collections` before the `ansible-galaxy` command.
+custom:
+  Title: |-
+    The host commands and `mise run ansible-deps` no longer print warnings you can do nothing about.

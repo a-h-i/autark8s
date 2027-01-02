@@ -45,6 +45,12 @@ func StopWith(ctx context.Context) { process = ctx }
 // Interrupted is the error of the process's context: not nil once a signal came.
 func Interrupted() error { return process.Err() }
 
+// Uncancelled is text without the words of a cancelled context, which say nothing to the operator.
+func Uncancelled(text string) string {
+	canceled := context.Canceled.Error()
+	return strings.ReplaceAll(strings.ReplaceAll(text, ": "+canceled, ""), canceled, "interrupted")
+}
+
 // AwaitCancel gives ctx a moment to be cancelled: the Ctrl-C that ended a tool can reach this process a little later.
 func AwaitCancel(ctx context.Context) {
 	select {
@@ -127,7 +133,7 @@ type Env struct {
 	watch     Watch
 }
 
-// For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when it has one and mise is on PATH.
+// For returns the environment of the project at root: this process's, with PATH and PYTHONWARNINGS from the project's mise.toml when it has one and mise is on PATH.
 func For(root string) (Env, error) { return Watched(root, nil) }
 
 // Watched is For whose every command, the one that reads the environment included, watch is told of.
@@ -160,6 +166,9 @@ func Watched(root string, watch Watch) (Env, error) {
 			return Env{}, fmt.Errorf("mise env in %s: %w", root, &Quoted{err.Error() + "\n" + said, err})
 		}
 		return Env{}, fmt.Errorf("mise env in %s: %w", root, err)
+	}
+	if warnings, ok := vars["PYTHONWARNINGS"]; ok {
+		e = e.With("PYTHONWARNINGS", warnings)
 	}
 	return e.With("PATH", vars["PATH"]), nil
 }

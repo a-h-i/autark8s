@@ -345,3 +345,19 @@ func TestTheIngestComesAndGoesWithoutThePeriods(t *testing.T) {
 		}
 	}
 }
+
+func TestObservabilitySetWarnsOfASelfSignedIngest(t *testing.T) {
+	t.Parallel()
+	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	p.must(t, "observability", "set", "--cluster", "mon", "--apply")
+	for _, cluster := range []string{"mon", "ci"} {
+		p.edit(t, topology(cluster), func(c map[string]any) {
+			c["certificates"] = map[string]any{"issuers": []any{"selfsigned"}}
+		})
+	}
+	out := p.must(t, "observability", "set", "--cluster", "mon")
+	saysAll(t, out, "selfsigned becomes the default issuer of mon, which receives the telemetry")
+	if strings.Contains(out, "default issuer of ci") {
+		t.Errorf("warns of a cluster that only sends:\n%s", out)
+	}
+}

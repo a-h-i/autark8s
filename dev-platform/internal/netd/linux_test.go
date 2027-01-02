@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,6 +73,25 @@ func TestALinkIsSecuredOnAKernelWithoutIPv6(t *testing.T) {
 	sys := &Linux{Tools: iproute.Tools{Exec: (&scriptedExec{}).exec}, Sysctl: settings(t, "0")}
 	must(t, os.RemoveAll(filepath.Join(sys.Sysctl, "ipv6")))
 	must(t, sys.SecureLink(context.Background(), "a8s0"))
+}
+
+// A link inherits the workstation's DNS over TLS and DNSSEC, and the namespace's server has neither.
+func TestALinkAsksItsResolverWithNoTLSAndNoDNSSEC(t *testing.T) {
+	run := &scriptedExec{}
+	sys := &Linux{Tools: iproute.Tools{Exec: run.exec}}
+	must(t, sys.SetDomainRouting(context.Background(), "a8s0", linkSpec("198.51.100.1/24").Resolver, "dev.u1000.autark8s.internal"))
+	want := []string{
+		"resolvectl llmnr a8s0 no",
+		"resolvectl mdns a8s0 no",
+		"resolvectl dnsovertls a8s0 no",
+		"resolvectl dnssec a8s0 no",
+		"resolvectl default-route a8s0 no",
+		"resolvectl dns a8s0 198.51.100.1:10053",
+		"resolvectl domain a8s0 ~dev.u1000.autark8s.internal",
+	}
+	if !slices.Equal(run.asked, want) {
+		t.Errorf("asked %q, want %q", run.asked, want)
+	}
 }
 
 func TestNamesOnAWorkstationWithoutResolvedAreUnsupported(t *testing.T) {

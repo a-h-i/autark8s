@@ -135,6 +135,17 @@ func TestHostConfigureKeepsASilentConnectionAliveAndTheSSHOptionsGiven(t *testin
 	}
 }
 
+func TestReplaceDriveEndsAConnectionThatIsSilentForFortySeconds(t *testing.T) {
+	root, runs := hostProject(t, "a")
+	stubTool(t, "ansible-playbook", "#!/bin/sh\necho \"<$ANSIBLE_SSH_EXTRA_ARGS>\" >>"+runs+"\nexit 4\n")
+	t.Setenv("ANSIBLE_SSH_EXTRA_ARGS", "-o ProxyJump=hop")
+	_, err := runIn(t, noTerminal(), "--project", root, "host", "replace-drive", "a")
+	want := []string{"<-o ProxyJump=hop -o ServerAliveInterval=10 -o ServerAliveCountMax=4>"}
+	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
+		t.Errorf("ssh gets %q, want %q: %v", got, want, err)
+	}
+}
+
 func TestHostUpdateAppliesOnAYesInATerminalAndOnApplyOutsideOne(t *testing.T) {
 	for _, c := range []struct {
 		name string

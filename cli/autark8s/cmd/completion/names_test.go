@@ -99,6 +99,26 @@ func TestTheSignalsThatAClusterCanGainOrLose(t *testing.T) {
 	wantOffers(t, "the cluster", cmd, AddSignals, nil, []string{"broken", "ci", "logs"})
 }
 
+func TestTheIssuersThatAClusterCanGainOrLose(t *testing.T) {
+	cmd := inProject(t, map[string]string{
+		"autark8s.yaml":               "certificates: {issuers: {company-ca: {acme: {server: https://acme.example.com/directory, challenge: dns01}}}}\n",
+		"topology/clusters/ci.yaml":   "name: ci\ncertificates: {issuers: [selfsigned, gone]}\n",
+		"topology/clusters/logs.yaml": "name: logs\n",
+	})
+	for _, c := range []struct {
+		args         []string
+		add, removed []string
+	}{
+		{nil, []string{"ci", "logs"}, []string{"ci", "logs"}},
+		{[]string{"ci"}, []string{"company-ca"}, []string{"gone", "selfsigned"}},
+		{[]string{"ci", "gone"}, []string{"company-ca"}, []string{"selfsigned"}},
+		{[]string{"logs", "selfsigned"}, []string{"company-ca"}, nil},
+	} {
+		wantOffers(t, "add", cmd, AddIssuers, c.args, c.add)
+		wantOffers(t, "remove", cmd, RemoveIssuers, c.args, c.removed)
+	}
+}
+
 // onSwitches is a project with the clusters and vSwitches of the vswitch cluster scenarios, but no file for production.
 func onSwitches() map[string]string {
 	files := map[string]string{

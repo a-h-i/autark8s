@@ -152,6 +152,8 @@ func TestClusterSignalAcceptanceStopSendingASignal(t *testing.T) {
 		names(t, out, `(?i)\bcommit\b`, `(?i)\bpush\b`)
 	})
 	p.lists(t, "ci", "metrics", "logs")
+	p.runs(t, "ci", remoteAlloy)
+	p.changesOnly(t, "ci", func() { p.syncs(t, "ci") })
 	p.runs(t, "ci", remoteSending("metrics", "logs"))
 	p.passesCheck(t)
 }
@@ -182,12 +184,15 @@ func TestClusterSignalAcceptanceStartSendingSignals(t *testing.T) {
 			t.Parallel()
 			p := project.copied(t)
 			c.given(t, p)
+			sent := p.alloy(t, "ci")
 			p.changesOnly(t, "ci", func() {
 				if out, err := p.says(t, yes(), append([]string{"cluster", "signal", "add", "ci"}, c.add...)...); err != nil {
 					t.Fatalf("yes: %s", out)
 				}
 			})
 			p.lists(t, "ci", c.want...)
+			p.runs(t, "ci", sent)
+			p.changesOnly(t, "ci", func() { p.syncs(t, "ci") })
 			p.runs(t, "ci", remoteSending(c.want...))
 			p.passesCheck(t)
 		})
@@ -230,11 +235,9 @@ func TestClusterSignalAcceptanceTakeTheLastSignalOut(t *testing.T) {
 			sending := projectTree(t, p.path("kubernetes"))
 			remove := append([]string{"cluster", "signal", "remove", c.cluster}, signals...)
 			p.unchanged(t, func() {
-				out, err := p.says(t, interact.AsTerminal(strings.NewReader("n\n")), remove...)
-				if err != nil {
+				if out, err := p.says(t, interact.AsTerminal(strings.NewReader("n\n")), remove...); err != nil {
 					t.Fatalf("no: %s", out)
 				}
-				names(t, out, c.says...)
 			})
 			p.changesOnly(t, c.cluster, func() {
 				if out, err := p.says(t, yes(), remove...); err != nil {
@@ -242,6 +245,8 @@ func TestClusterSignalAcceptanceTakeTheLastSignalOut(t *testing.T) {
 				}
 			})
 			p.lists(t, c.cluster)
+			p.runs(t, c.cluster, c.runs)
+			p.changesOnly(t, c.cluster, func() { names(t, p.syncs(t, c.cluster), c.says...) })
 			p.runs(t, c.cluster, noAlloy)
 			p.passesCheck(t)
 			if p.text(t, p.credential("ci")) != sending[p.path(p.credential("ci"))] {
@@ -255,6 +260,8 @@ func TestClusterSignalAcceptanceTakeTheLastSignalOut(t *testing.T) {
 
 			p.must(t, append(append([]string{"cluster", "signal", "add", c.cluster}, signals...), "--apply")...)
 			p.lists(t, c.cluster, signals...)
+			p.runs(t, c.cluster, noAlloy)
+			p.syncs(t, c.cluster)
 			p.runs(t, c.cluster, c.runs)
 			if !maps.Equal(sending, projectTree(t, p.path("kubernetes"))) {
 				t.Error("adding the signals again does not bring the cluster's files back as they were")

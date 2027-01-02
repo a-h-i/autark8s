@@ -204,9 +204,10 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 - **`notes-to-main` uses the release GitHub App's token,** made for this repository only, with `contents: write` and `pull-requests: write`. A pull request opened with the workflow's own token would start no workflow, so `main`'s required CI would never run on it.
 - **A failure of `notes-to-main` leaves the release published.** Open the pull request by hand ([Cutting a release](cut-a-release.md#a-patch-by-cherry-pick)).
 - **`reference-update` moves the reference project as an adopter's project moves.** [scripts/update-reference](../../scripts/update-reference) downloads the tag's CLI from the release, verifies its build attestation by this workflow on the tag, and runs its `autark8s update --to <tag>` in `examples/reference`, on `main`'s tip. It pushes the commits `update` made as a branch `reference-update/<tag>` and opens the pull request, with the same app token as `notes-to-main`, and never merges it. The pull request's CI is the first run of `update` on a real project with a real release.
+  - **When `update` reaches the tag, the job formats what it wrote,** in a commit of its own after `update`'s, with this repository's `mise run format` for YAML, JSON and Markdown. `update` keeps the settings of a file it rewrites, not its layout, and an adopter with a formatter runs it too.
   - **A candidate's pull request is not merged.** It is for its CI, and for fixing `update` before the release. The full release's pull request is the one that merges, so `main`'s reference project pins only releases.
-  - **If `update` stops** for a file it could not merge or a step for the operator, the job commits what `update` left, conflict markers included, and opens the pull request as a draft with `update`'s output in its body. The same when `update` ends before the tag, at a version deployed on its own.
-  - **A failure of `update` that is not a stop** pushes nothing and fails the job, with `update`'s output in its log. So does a failed attestation.
+  - **If `update` stops** for a file it could not merge or a step for the operator, the job commits what `update` left, conflict markers included, without formatting them, and opens the pull request as a draft with `update`'s output in its body. The same when `update` ends before the tag, at a version deployed on its own.
+  - **A failure of `update` that is not a stop** pushes nothing and fails the job, with `update`'s output in its log. So does a failed attestation, and an `update` that succeeds and leaves a change uncommitted, such as a new file.
   - **It opens none** when the reference project is already on the tag. When the branch exists, it pushes nothing, and opens its pull request, as a draft, if it has none.
   - **A patch below the highest full release** gets no pull request: `main`'s reference project is already on a newer release.
 
@@ -364,7 +365,7 @@ Each part keeps its notes in its own folder, as the platform does, under the rul
 | A driver | `docs/releases/adi/drivers/<driver>/unreleased/` | `docs/releases/adi/drivers/<driver>/vX.Y.Z.md`, and its notes in `vX.Y.Z/` |
 
 - **A note has no `kind`:** a part is one thing an adopter runs. [docs/releases/adi/changie.yaml](../releases/adi/changie.yaml) is the configuration all the parts share, and the `release-notes` check holds the folders to it.
-- **The bridge's and the drivers' 0.1.0 releases have no notes file.** Their tags run the gate they were made with, which needs none; any later tag needs one.
+- **The 0.1.0 releases of the bridge and of the `azure`, `google`, `rfc2136` and `route53` drivers have no notes file.** Their tags run the gate they were made with, which needs none; any other tag needs one.
 - **The notes are the GitHub release's description,** followed by the image's reference and digest. A platform release never reads them.
 
 - **The tags are the Go module tags** of `adi/bridge` and `adi/drivers/<driver>`. An image is for linux/amd64 and linux/arm64.

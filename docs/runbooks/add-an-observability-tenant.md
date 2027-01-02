@@ -70,6 +70,8 @@ The project states its [ingest](../project/settings.md#observabilityingest). The
    autark8s cluster signal add <cluster> traces
    ```
 
+   It changes the cluster's topology file alone. The sync of step 3 writes the files that follow.
+
 2. **Its credential,** only for an ingest outside the project: create `kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml` for the Secret `alloy/alloy-ingest`, encrypted to the cluster:
 
    ```sh
