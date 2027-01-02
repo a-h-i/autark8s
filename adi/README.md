@@ -353,7 +353,7 @@ For the others, run the same command in `adi/drivers/cloudflare` with `ADI_CLOUD
 
 - Set `ADI_CLOUDFLARE_ZONE`, a Free zone that nothing else uses, and `CLOUDFLARE_API_TOKEN`, an API token with `Zone Read` and `DNS Edit` on that zone alone.
 - The workflow takes both from the environment `adi-live-cloudflare`: the zone as a variable, the token as a secret. Cloudflare has no login with an OIDC token.
-- The zone may have no TXT record at its apex. The test fills the zone to Cloudflare's limit of 200 records, and deletes the records it makes, which have a label that starts with `adi-` or an ownership record's name at the apex. It first deletes those of an earlier run, so run one at a time.
+- The zone may have no TXT record at its apex. The test fills the zone past Cloudflare's limit of 200 records, and deletes the records it makes, which have a label that starts with `adi-` or an ownership record's name at the apex. It first deletes those of an earlier run, so run one at a time.
 - It can't show what Cloudflare answers for a record it locks.
 
 **Google:**

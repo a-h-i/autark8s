@@ -392,7 +392,7 @@ A credential that names a token file needs that file in the driver's container t
 - **A proxied Cloudflare record stays proxied,** with its comment and tags, when a cluster changes its address. Its TTL is always 300, and a change to another is refused. A record that a cluster adds is not proxied, unless the name already has a proxied address.
 - **Don't mix proxied and DNS-only addresses on one Cloudflare name.** Cloudflare treats them all as proxied until the last proxied one goes, and the others then become public. A cluster's change that would do that is refused: proxy or delete the DNS-only ones first.
 - **A record that a Cloudflare service locks,** such as Email Routing's, can't be changed by a cluster: change it in that service.
-- **A Free zone at Cloudflare holds 200 records,** and 1,000 if it is older than September 2024. Each name a cluster writes takes two, one of them its ownership marker. When the zone is full, the error says so.
+- **A Free zone at Cloudflare holds 200 records,** and 1,000 if it is older than September 2024. Each name a cluster writes takes two, one of them its ownership marker. When the zone is full, the error says so. Cloudflare counts some seconds late, so a deletion makes room only after a moment.
 - **Cloudflare takes 1,200 API calls in 5 minutes** from one user, over all of their tokens, then refuses every call for 5 minutes. A cluster that shares a user with other tools shares that limit.
 
 ## The rights of a production writer

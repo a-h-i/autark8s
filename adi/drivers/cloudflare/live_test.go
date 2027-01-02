@@ -86,14 +86,15 @@ func live(t *testing.T, transport http.RoundTripper, token, name string) {
 		t.Fatalf("%s has a TXT record of its own, which the conformance test would delete: the live test needs a zone without one", name)
 	}
 
-	t.Run("refusals", func(t *testing.T) { compareRefusals(t, transport, p, z) })
-	sweep(t, p, z)
+	t.Run("refusals", func(t *testing.T) { compareRefusals(t, transport, p, z, probe) })
 	t.Run("texts", func(t *testing.T) { texts(t, conn, token, name) })
 	t.Run("a proxied record", func(t *testing.T) { proxied(t, p, conn, token, z) })
 	t.Run("the names of ownership records", func(t *testing.T) { ownershipNames(t, conn, account(token), name) })
 	t.Run("conformance", func(t *testing.T) {
 		conformance.Run(t, conformance.Setup{Driver: conn, Provider: account(token), Zone: name})
 	})
+	// The full zone comes last: Cloudflare goes on refusing records for some seconds after it is emptied.
+	t.Run("a full zone", func(t *testing.T) { compareRefusals(t, transport, p, z, fill) })
 }
 
 func openProvider(t *testing.T, d sdk.Driver, token string) *provider {
@@ -196,11 +197,14 @@ func answerOf(err error) answered {
 	return answered{said: fmt.Sprint(err)}
 }
 
+// probing makes calls that are refused, and gives the answers by what each call is.
+type probing func(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[string]answered
+
 // compareRefusals holds the fake to what Cloudflare answers.
-func compareRefusals(t *testing.T, transport http.RoundTripper, p *provider, z zone) {
+func compareRefusals(t *testing.T, transport http.RoundTripper, p *provider, z zone, ask probing) {
 	c := newCloud(z.Name)
-	fake := probe(t, c, openProvider(t, driver("live", c), goodToken), zone{ID: c.zones[0].id, Name: z.Name})
-	real := probe(t, transport, p, z)
+	fake := ask(t, c, openProvider(t, driver("live", c), goodToken), zone{ID: c.zones[0].id, Name: z.Name})
+	real := ask(t, transport, p, z)
 	for _, name := range slices.Sorted(maps.Keys(real)) {
 		got, want := real[name], fake[name]
 		t.Logf("%s: taken as %q: %s", name, got.code, got.said)
@@ -210,37 +214,41 @@ func compareRefusals(t *testing.T, transport http.RoundTripper, p *provider, z z
 	}
 }
 
+// address is a record to make.
+func address(z zone, label string) post {
+	return post{Name: label + "." + z.Name, Type: "A", TTL: 300, content: content{Content: "192.0.2.1"}}
+}
+
+// addresses are count records to make, each with a name of its own.
+func addresses(z zone, label string, count int) []post {
+	var posts []post
+	for i := range count {
+		posts = append(posts, address(z, fmt.Sprintf("adi-%s-%d", label, i)))
+	}
+	return posts
+}
+
 // probe makes the calls the driver counts on Cloudflare to refuse.
 func probe(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[string]answered {
 	t.Helper()
-	address := func(label string, last int) post {
-		return post{Name: label + "." + z.Name, Type: "A", TTL: 300, content: content{Content: fmt.Sprintf("192.0.2.%d", last)}}
-	}
-	many := func(label string, count int) []post {
-		var posts []post
-		for i := range count {
-			posts = append(posts, address(fmt.Sprintf("adi-%s-%d", label, i), 1))
-		}
-		return posts
-	}
 	alias := post{Name: "adi-probe." + z.Name, Type: "CNAME", TTL: 300, content: content{Content: "target.example.com"}}
 	otherAlias := alias
 	otherAlias.Name = "adi-alias." + z.Name
-	short := address("adi-short", 1)
+	short := address(z, "adi-short")
 	short.TTL = 20
 	missing := strings.Repeat("0", 32)
-	if err := p.api.send(t.Context(), z, batch{Posts: []post{address("adi-probe", 1), otherAlias}}); err != nil {
+	if err := p.api.send(t.Context(), z, batch{Posts: []post{address(z, "adi-probe"), otherAlias}}); err != nil {
 		t.Fatal(err)
 	}
 	answers := map[string]answered{}
 	for name, b := range map[string]batch{
 		"a delete of a missing record":     {Deletes: []deletion{{missing}}},
 		"a patch of a missing record":      {Patches: []patch{{ID: missing, TTL: 600}}},
-		"a record that is there":           {Posts: []post{address("adi-probe", 1)}},
+		"a record that is there":           {Posts: []post{address(z, "adi-probe")}},
 		"a CNAME beside an A":              {Posts: []post{alias}},
-		"an A beside a CNAME":              {Posts: []post{address("adi-alias", 1)}},
+		"an A beside a CNAME":              {Posts: []post{address(z, "adi-alias")}},
 		"a TTL below the least":            {Posts: []post{short}},
-		"a failure after a record is made": {Posts: []post{address("adi-half", 1), address("adi-probe", 1)}},
+		"a failure after a record is made": {Posts: []post{address(z, "adi-half"), address(z, "adi-probe")}},
 	} {
 		answers[name] = answerOf(p.api.send(t.Context(), z, b))
 	}
@@ -253,12 +261,7 @@ func probe(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[s
 			t.Error("a failed batch made a record")
 		}
 	}
-	answers["a batch over the limit"] = answerOf(p.api.send(t.Context(), z, batch{Posts: many("over", batchLimit+1)}))
-	if err := p.api.send(t.Context(), z, batch{Posts: many("fill", quota-50)}); err != nil {
-		t.Errorf("filling the zone: %v", err)
-	}
-	answers["a full zone"] = answerOf(overfill(t, p, z, many("full", 51), many("more", 20)))
-	pages(t, p, z)
+	answers["a batch over the limit"] = answerOf(p.api.send(t.Context(), z, batch{Posts: addresses(z, "over", batchLimit+1)}))
 
 	unknown := strings.Repeat("a", 40)
 	_, err = openProvider(t, driver("live", transport), unknown).api.call(t.Context(), http.MethodGet, "/zones?name="+z.Name, nil, nil)
@@ -266,16 +269,20 @@ func probe(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[s
 	return answers
 }
 
-// overfill takes a zone over its quota, then adds a record at a time until Cloudflare refuses one, as it counts late.
-func overfill(t *testing.T, p *provider, z zone, over, more []post) error {
+// fill takes a zone over its quota, then adds a record a second until Cloudflare refuses one, as it counts late.
+func fill(t *testing.T, _ http.RoundTripper, p *provider, z zone) map[string]answered {
 	t.Helper()
-	err := p.api.send(t.Context(), z, batch{Posts: over})
+	if err := p.api.send(t.Context(), z, batch{Posts: addresses(z, "fill", quota-50)}); err != nil {
+		t.Fatalf("filling the zone: %v", err)
+	}
+	pages(t, p, z)
+	err := p.api.send(t.Context(), z, batch{Posts: addresses(z, "full", 51)})
 	start := time.Now()
-	for _, one := range more {
+	for _, one := range addresses(z, "more", 60) {
 		if err != nil {
 			break
 		}
-		time.Sleep(5 * time.Second)
+		time.Sleep(time.Second)
 		err = p.api.send(t.Context(), z, batch{Posts: []post{one}})
 	}
 	var usage struct {
@@ -290,7 +297,7 @@ func overfill(t *testing.T, p *provider, z zone, over, more []post) error {
 		quota = strconv.Itoa(*usage.Quota)
 	}
 	t.Logf("%s after the zone went over: Cloudflare counts %d records, and its quota is %s", time.Since(start).Round(time.Second), usage.Usage, quota)
-	return err
+	return map[string]answered{"a full zone": answerOf(err)}
 }
 
 // pages compares a list read in small pages with the same list in one.
