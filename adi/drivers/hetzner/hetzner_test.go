@@ -401,30 +401,18 @@ func TestRelativeHostTargets(t *testing.T) {
 }
 
 func TestVisibleBeforePublished(t *testing.T) {
-	for _, status := range []string{"running", "error", "missing", "rate limit"} {
-		c := newCloud()
-		c.put(rrset{Name: "seen", Type: "A", Records: []record{{Value: "192.0.2.1"}}})
-		tr := transport(func(req *http.Request) (*http.Response, error) {
-			if req.Method != "GET" {
-				t.Fatal("resent a visible change")
-			}
-			if strings.HasSuffix(req.URL.Path, "/actions") {
-				if status == "missing" {
-					return reply(200, "{}"), nil
-				}
-				if status == "rate limit" {
-					return reply(429, ""), nil
-				}
-				if req.URL.Query().Get("per_page") != "2" {
-					t.Fatal("did not check both actions")
-				}
-				return reply(200, `{"actions":[{"id":43,"status":"success"},{"id":42,"status":"`+status+`"}]}`), nil
-			}
-			return c.RoundTrip(req)
-		})
-		set := &adiv1.RecordSet{Name: "seen.example.com", Type: "A", Ttl: 3600, Values: []string{"192.0.2.1"}}
-		err := open(t, driver("test", tr), "fixture").Apply(t.Context(), testZone, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: set}}, {Change: &adiv1.Change_Delete{Delete: &adiv1.RecordSet{Name: "gone.example.com", Type: "A", Values: []string{"192.0.2.2"}}}}})
-		wantFailure(t, err, sdk.Unavailable, status)
+	c := newCloud()
+	c.status = "updating"
+	p := open(t, driver("test", c), "fixture")
+	set := &adiv1.RecordSet{Name: "seen.example.com", Type: "A", Ttl: 60, Values: []string{"192.0.2.1"}}
+	batch := []*adiv1.Change{{Change: &adiv1.Change_Create{Create: set}}}
+	if err := p.Apply(t.Context(), testZone, batch); err != nil {
+		t.Fatal(err)
+	}
+	wantFailure(t, p.Apply(t.Context(), testZone, batch), sdk.Unavailable, "publishing")
+	c.status = "ok"
+	if err := p.Apply(t.Context(), testZone, batch); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -453,4 +441,34 @@ func TestIndependentChanges(t *testing.T) {
 	}
 	err := open(t, driver("test", tr), "fixture").Apply(t.Context(), testZone, changes)
 	wantFailure(t, err, sdk.Unavailable, "service_error")
+}
+
+func TestRetryFailedCreate(t *testing.T) {
+	c := newCloud()
+	failed := false
+	tr := transport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/v1/zones/7/actions" && failed {
+			return reply(200, `{"actions":[{"id":43,"status":"error","error":{"code":"service_error"}}]}`), nil
+		}
+		if _, madeA := c.sets[key{"a", "A"}]; req.Method == "POST" && !failed && madeA {
+			failed = true
+			return reply(201, `{"action":{"id":43,"status":"error","error":{"code":"service_error"}}}`), nil
+		}
+		return c.RoundTrip(req)
+	})
+	p := open(t, driver("test", tr), "fixture")
+	var batch []*adiv1.Change
+	for _, label := range []string{"a", "b"} {
+		set := &adiv1.RecordSet{Name: label + "." + testZone, Type: "A", Ttl: 60, Values: []string{"192.0.2.1"}}
+		batch = append(batch, &adiv1.Change{Change: &adiv1.Change_Create{Create: set}})
+	}
+	wantFailure(t, p.Apply(t.Context(), testZone, batch), sdk.Unavailable, "service_error")
+	if err := p.Apply(t.Context(), testZone, batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"a", "b"} {
+		if !slices.Equal(c.sets[key{label, "A"}].Records, []record{{Value: "192.0.2.1"}}) {
+			t.Errorf("missing %s after retry", label)
+		}
+	}
 }

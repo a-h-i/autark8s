@@ -237,7 +237,22 @@ func refusals(t *testing.T, d sdk.Driver, token, name string) map[string]sdk.Cod
 func probeValues(t *testing.T, p *provider, z zone) {
 	ctx := t.Context()
 	r := rrset{Name: "adi-relative", Type: "MX", Records: []record{{Value: "10 mail", Comment: "keep"}}}
-	if err := p.api.change(ctx, mutation{"POST", z.path(), r}); err != nil {
+	pending := map[int64]string{}
+	if err := p.api.start(ctx, mutation{"POST", z.path(), r}, pending); err != nil {
+		t.Fatal(err)
+	}
+	for id := range pending {
+		current, err := p.api.lookup(ctx, z.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct{ Action action }
+		if err := p.api.call(ctx, "GET", fmt.Sprintf("/actions/%d", id), nil, &result); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("relative MX creation: zone %s, action %s", current.Status, result.Action.Status)
+	}
+	if err := p.api.wait(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
 	texts := []string{`a "quote" and \ slash ;`, "café", strings.Repeat("x", 255)}

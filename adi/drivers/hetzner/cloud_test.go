@@ -66,10 +66,6 @@ func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(404)
 		return
 	}
-	if path == "7/actions" {
-		fmt.Fprint(w, `{"actions":[{"id":42,"status":"success"}]}`)
-		return
-	}
 	if path == "7" && req.Method == "DELETE" {
 		*c = *newCloud()
 		c.absent = true

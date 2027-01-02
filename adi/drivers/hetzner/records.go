@@ -190,7 +190,7 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 		return err
 	}
 	var plan []mutation
-	replayed := 0
+	replay := false
 	for _, change := range changes {
 		target := sdk.Target(change)
 		h := held[key{target.Name, target.Type}]
@@ -199,27 +199,12 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 			return err
 		}
 		if len(steps) == 0 {
-			replayed++
+			replay = true
 		}
 		plan = append(plan, steps...)
 	}
-	if z.Status == "updating" {
+	if replay && z.Status == "updating" {
 		return sdk.Errorf(sdk.Unavailable, "Hetzner is publishing %s", name)
-	}
-	if replayed > 0 {
-		var history struct{ Actions []action }
-		path := fmt.Sprintf("/%d/actions?sort=id:desc&per_page=%d", z.ID, min(replayed, actionBatch))
-		if err := p.api.call(ctx, "GET", path, nil, &history); err != nil {
-			return err
-		}
-		if history.Actions == nil {
-			return sdk.Errorf(sdk.Unavailable, "missing Hetzner action history")
-		}
-		for _, act := range history.Actions {
-			if act.Status != "success" {
-				return sdk.Errorf(sdk.Unavailable, "Hetzner action %d for %s is %s (%s)", act.ID, name, act.Status, act.Error.Code)
-			}
-		}
 	}
 	pending := map[int64]string{}
 	for i, m := range plan {
