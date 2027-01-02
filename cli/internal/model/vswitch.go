@@ -137,6 +137,30 @@ func (v *VSwitch) change() ClusterChange {
 	return ClusterChange{VSwitch: v.name, Path: topology.VSwitchFile(v.project.root, v.name), Bound: bound}
 }
 
+type vSwitchCluster struct {
+	Addresses []topology.AddressBlock `yaml:"addresses"`
+}
+
+type vSwitchNetwork struct {
+	VLAN    *int              `yaml:"vlan"`
+	Subnets []topology.Subnet `yaml:"subnets"`
+}
+
+type vSwitchBinding struct {
+	ProviderID *int `yaml:"provider_id"`
+}
+
+func updateVSwitch[T any](v *VSwitch, path []string, edit func(*T) error) ([]yamledit.Change, error) {
+	changes, err := yamledit.Update(v.root, path, edit)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range changes {
+		v.changed[c.Path[0]] = true
+	}
+	return changes, nil
+}
+
 // AddClusters adds each cluster the vSwitch does not list, without public addresses.
 func (v *VSwitch) AddClusters(clusters ...string) (ClusterChange, error) {
 	if err := v.checkClusters(); err != nil {
@@ -145,17 +169,22 @@ func (v *VSwitch) AddClusters(clusters ...string) (ClusterChange, error) {
 	if err := v.checkCanAdd(clusters); err != nil {
 		return ClusterChange{}, err
 	}
-	change, listed := v.change(), v.listed()
-	for _, c := range clusters {
-		if listed[c] {
-			change.Listed = append(change.Listed, c)
-			continue
+	change := v.change()
+	_, err := updateVSwitch(v, []string{"clusters"}, func(on *map[string]vSwitchCluster) error {
+		if *on == nil {
+			*on = map[string]vSwitchCluster{}
 		}
-		v.root.Set(map[string]any{"addresses": []any{}}, "clusters", c)
-		v.changed["clusters"] = true
-		change.Added = append(change.Added, c)
-	}
-	return change, nil
+		for _, c := range clusters {
+			if _, ok := (*on)[c]; ok {
+				change.Listed = append(change.Listed, c)
+				continue
+			}
+			(*on)[c] = vSwitchCluster{Addresses: []topology.AddressBlock{}}
+			change.Added = append(change.Added, c)
+		}
+		return nil
+	})
+	return change, err
 }
 
 // checkCanAdd refuses a name that is no cluster's of the project, or one on another vSwitch.
@@ -238,9 +267,15 @@ func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 		return ClusterChange{}, err
 	}
 	change.Released = released
-	for _, c := range change.Removed {
-		v.root.Get("clusters", c).Remove()
-		v.changed["clusters"] = true
+	if len(change.Removed) > 0 {
+		if _, err := updateVSwitch(v, []string{"clusters"}, func(on *map[string]any) error {
+			for _, c := range change.Removed {
+				delete(*on, c)
+			}
+			return nil
+		}); err != nil {
+			return ClusterChange{}, err
+		}
 	}
 	if err := v.checkWhatStays(); err != nil {
 		return ClusterChange{}, err
@@ -278,10 +313,16 @@ func (v *VSwitch) AddBlocks(cluster string, blocks ...topology.AddressBlock) (Bl
 	if err := topology.CheckAddresses(v.name, subnets, all, map[string][]topology.AddressBlock{cluster: added}); err != nil {
 		return BlockChange{}, err
 	}
-	for _, b := range added {
-		v.root.Append(b, "clusters", cluster, "addresses")
-		v.changed["clusters"] = true
-		change.Added = append(change.Added, b.CIDR())
+	if len(added) > 0 {
+		if _, err := updateVSwitch(v, []string{"clusters", cluster}, func(on *vSwitchCluster) error {
+			on.Addresses = append(on.Addresses, added...)
+			return nil
+		}); err != nil {
+			return BlockChange{}, err
+		}
+		for _, b := range added {
+			change.Added = append(change.Added, b.CIDR())
+		}
 	}
 	return change, nil
 }
@@ -295,27 +336,22 @@ func (v *VSwitch) RemoveBlocks(cluster string, blocks ...topology.AddressBlock) 
 	if !v.listed()[cluster] {
 		return BlockChange{}, fmt.Errorf("%s does not list %s", v.name, cluster)
 	}
-	items := v.root.Get("clusters", cluster, "addresses").Items()
-	var found []*yamledit.Node
-	for _, b := range blocks {
-		if slices.Contains(change.Removed, b.CIDR()) {
-			continue
-		}
-		before := len(found)
-		for _, item := range items {
-			var has topology.AddressBlock
-			if item.Decode(&has) == nil && has == b {
-				found = append(found, item)
+	if _, err := updateVSwitch(v, []string{"clusters", cluster}, func(on *vSwitchCluster) error {
+		var removed []topology.AddressBlock
+		for _, b := range blocks {
+			if slices.Contains(removed, b) {
+				continue
 			}
+			if !slices.Contains(on.Addresses, b) {
+				return fmt.Errorf("%s does not have %s on %s", cluster, b.CIDR(), v.name)
+			}
+			removed = append(removed, b)
+			change.Removed = append(change.Removed, b.CIDR())
 		}
-		if len(found) == before {
-			return BlockChange{}, fmt.Errorf("%s does not have %s on %s", cluster, b.CIDR(), v.name)
-		}
-		change.Removed = append(change.Removed, b.CIDR())
-	}
-	for _, item := range found {
-		item.Remove()
-		v.changed["clusters"] = true
+		on.Addresses = slices.DeleteFunc(on.Addresses, func(b topology.AddressBlock) bool { return slices.Contains(removed, b) })
+		return nil
+	}); err != nil {
+		return BlockChange{}, err
 	}
 	if err := v.checkWhatStays(); err != nil {
 		return BlockChange{}, err
@@ -439,9 +475,7 @@ func (v *VSwitch) Hosts(fields ...string) ([]topology.Host, error) {
 
 // blocks is the address blocks of each cluster on the vSwitch.
 func (v *VSwitch) blocks() (map[string][]topology.AddressBlock, error) {
-	var clusters map[string]struct {
-		Addresses []topology.AddressBlock `yaml:"addresses"`
-	}
+	var clusters map[string]vSwitchCluster
 	if err := v.part("clusters", &clusters); err != nil {
 		return nil, err
 	}
@@ -519,15 +553,19 @@ func (v *VSwitch) SetNetwork(vlan int, routed []topology.Subnet) (NetworkChange,
 			change.Moved = append(change.Moved, MovedTable{key, old[key], next[key]})
 		}
 	}
-	if vlan != was {
-		v.root.Set(vlan, "vlan")
-		v.changed["vlan"] = true
+	changes, err := updateVSwitch(v, nil, func(n *vSwitchNetwork) error {
+		if vlan != was {
+			n.VLAN = &vlan
+		}
+		if change.SubnetsReplaced {
+			n.Subnets = change.Subnets
+		}
+		return nil
+	})
+	if err != nil {
+		return NetworkChange{}, err
 	}
-	if change.SubnetsReplaced {
-		v.root.Set(change.Subnets, "subnets")
-		v.changed["subnets"] = true
-	}
-	if change.Changed() {
+	if len(changes) > 0 {
 		_, err = v.text()
 	}
 	return change, err
@@ -543,10 +581,12 @@ func (v *VSwitch) SetID(id int) error {
 		return fmt.Errorf("invalid binding %d for %s", id, v.name)
 	}
 	if was != id {
-		v.root.Set(id, "provider_id")
-		v.changed["provider_id"] = true
+		_, err = updateVSwitch(v, nil, func(b *vSwitchBinding) error {
+			b.ProviderID = &id
+			return nil
+		})
 	}
-	return nil
+	return err
 }
 
 // CheckBinding is Check for a vSwitch the provider has yet to make, with what Save would refuse once its ID is set.
@@ -555,7 +595,10 @@ func (v *VSwitch) CheckBinding() error {
 		return err
 	}
 	_, err := v.text()
-	v.root.Get("provider_id").Remove()
+	_, _ = yamledit.Update(v.root, nil, func(b *vSwitchBinding) error {
+		b.ProviderID = nil
+		return nil
+	})
 	delete(v.changed, "provider_id")
 	if err != nil {
 		return err
