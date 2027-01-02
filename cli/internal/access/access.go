@@ -163,7 +163,7 @@ func (w Wait) try(ctx context.Context, ask func(context.Context) error) error {
 
 func (w Wait) fetch(ctx context.Context, cluster string, ask func(context.Context) error) error {
 	tries := 0
-	read := func() (bool, error) {
+	return wait.Until(ctx, w.Every, func() (bool, error) {
 		tries++
 		err := w.try(ctx, ask)
 		if err == nil {
@@ -179,12 +179,7 @@ func (w Wait) fetch(ctx context.Context, cluster string, ask func(context.Contex
 			fmt.Fprintf(w.Log, "waiting for the API proxy of %s: %v\n", cluster, err)
 		}
 		return false, nil
-	}
-	if w.Tries <= 1 {
-		_, err := read()
-		return err
-	}
-	return wait.Until(ctx, w.Every, read)
+	})
 }
 
 // Kubeconfig fetches an admin kubeconfig from the cluster into dir, and returns its path.
