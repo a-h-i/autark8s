@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# save-logs <cluster> <work folder> <log folder> <sidecar names...>
+set -uo pipefail
+name=$1 work=$2 logs=$3
+shift 3
+status=0
+export KUBECONFIG=$work/kubeconfig
+mkdir -p "$logs/nodes" "$logs/sidecars" || exit 1
+shopt -s nullglob
+for file in "$work"/{forward-*.log,quiet.log}; do
+  [[ -f $file ]] || continue
+  cp -- "$file" "$logs/" || status=1
+done
+if [[ -s $work/last ]]; then cp -- "$work/last" "$logs/last-attempt.log" || status=1; fi
+exported=$(mktemp -d "$work/exported.XXXXXX") || exit 1
+timeout -k 2s 40s kind export logs --name "$name" "$exported" >"$logs/export.log" 2>&1 || status=1
+for node in "$exported"/"$name"-*/; do
+  node=${node%/}
+  target=$logs/nodes/${node##*/}
+  mkdir -p "$target" || { status=1; continue; }
+  for file in "$node"/{serial.log,journal.log,kubelet.log,containerd.log,images.log,pods}; do
+    [[ -e $file ]] || continue
+    cp -a -- "$file" "$target/" || status=1
+  done
+done
+if [[ -s $KUBECONFIG ]]; then
+  for resource in pods events; do
+    kubectl --request-timeout=8s get "$resource" -A -o json >"$logs/$resource.json" 2>"$logs/$resource.stderr.log" || status=1
+  done
+fi
+for container; do
+  timeout -k 1s 5s docker logs "$container" >"$logs/sidecars/$container.log" 2>&1 || status=1
+done
+exit "$status"

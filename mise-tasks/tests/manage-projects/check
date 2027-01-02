@@ -1076,6 +1076,24 @@ plaintext() {
   [[ "$output" == *"talos/ci/secrets.sops.yaml: enabled is not encrypted"* ]]
 }
 
+@test "sops-encrypted passes for a null value, which sops leaves as it is" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  yq -i '.certs.os.key = null' "$fx/talos/ci/secrets.sops.yaml"
+  printf 'tilde: ~\nnothing:\n' >>"$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "sops-encrypted fails for a plaintext value tagged as a null" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  printf 'password: !!null hunter2\n' >>"$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: password is not encrypted"* ]]
+}
+
 # A skeleton leaves its values empty until a person fills them in.
 @test "sops-encrypted fails for an empty value, naming the command that fills it in" {
   encrypted_bundle talos/ci/secrets.sops.yaml

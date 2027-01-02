@@ -41,7 +41,7 @@ spec:
             severity: warning
           annotations:
             summary: Alloy rejected its latest config and runs on the previous one.
-            description: "Alloy on {{ $labels.node }} failed to load its config."
+            description: "{{ with $labels.node }}Alloy on {{ . }}{{ else }}alloy-rules{{ end }} failed to load its config."
         - alert: AlloyComponentUnhealthy
           # A node's Alloy labels its own metrics with the node; alloy-rules, a Deployment, has none.
           expr: alloy_component_controller_running_components{health_type="unhealthy", node!=""} > 0

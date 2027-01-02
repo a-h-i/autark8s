@@ -122,11 +122,11 @@ issues() { jq -r '.[] | "\(.number) \(.state) \(.title) +\(.comments | length)"'
   [ "$(issues)" = '1 open The scheduled run of check does not pass +0' ]
 }
 
-@test "a run's issue report is in the opened issue and in each comment, as text that mentions nobody" {
+@test "a run's issue report is in the opened issue and in each comment, as code after the list of jobs has ended" {
   printf 'Data races in: example.com/r\n\nWARNING: DATA RACE by @someone\n' >"$GH/report"
   ended check failure
   ended check failure
-  expected=$'\n\n    Data races in: example.com/r\n    \n    WARNING: DATA RACE by @someone'
+  expected=$'\n\nThe run\'s report:\n\n    Data races in: example.com/r\n    \n    WARNING: DATA RACE by @someone'
   [[ $(jq -r '.[0].body' "$GH/issues.json") == *"$expected"* ]]
   [[ $(jq -r '.[0].comments[0]' "$GH/issues.json") == *"$expected"* ]]
 }
@@ -134,7 +134,7 @@ issues() { jq -r '.[] | "\(.number) \(.state) \(.title) +\(.comments | length)"'
 @test "no line of a report ends its code block, a fence or a carriage return included" {
   printf 'output\n~~~~~~\n@someone\r@other\n```\n' >"$GH/report"
   ended check failure
-  [[ $(jq -r '.[0].body' "$GH/issues.json") == *$'\n\n    output\n    ~~~~~~\n    @someone\n    @other\n    ```\n\n'* ]]
+  [[ $(jq -r '.[0].body' "$GH/issues.json") == *$'\n\nThe run\'s report:\n\n    output\n    ~~~~~~\n    @someone\n    @other\n    ```\n\n'* ]]
 }
 
 @test "a long report is cut, so that GitHub takes the issue" {

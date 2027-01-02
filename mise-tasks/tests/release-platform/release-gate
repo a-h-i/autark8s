@@ -302,9 +302,11 @@ green() {
   green release/v0.0 "$base"
   git tag v0.0.4 "$branch_tip"
   run_of check release/v0.0 "$branch_tip" push success
+  run_of macos release/v0.0 "$branch_tip" push success
   run_of adi-liveness release/v0.0 "$branch_tip" push failure
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
+  [[ $output == *"not a success on "*": adi-liveness"* ]]
 }
 
 @test "a failed run of any adi-live-* workflow on the tag's commit is not judged" {
