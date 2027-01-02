@@ -92,6 +92,7 @@ func reversed(t *testing.T, list string) string {
 // serve makes the reads answer as a healthy cluster: each address serves answers/services-<address>, or the recording.
 func (p upgradeProject) serve(t *testing.T) {
 	t.Helper()
+	p.members(t, cp1, cp2, cp3)
 	for address, name := range map[string]string{
 		"10.32.1.10": "talosctl-get-services.yaml", "10.32.1.12": "talosctl-get-services.yaml", "10.32.1.13": "talosctl-get-services.yaml",
 	} {
@@ -104,6 +105,12 @@ func (p upgradeProject) serve(t *testing.T) {
 func (p upgradeProject) etcd(t *testing.T, address, script string) {
 	t.Helper()
 	p.script(t, "services-"+address, script)
+}
+
+// afterDry changes an etcd answer only after the initial quorum check.
+func (p upgradeProject) afterDry(t *testing.T, address, script string) {
+	t.Helper()
+	p.etcd(t, address, "if [ -s "+p.answers+"/calls ]; then\n"+script+"else\ncat "+p.answers+"/services-"+address+".out\nfi\n")
 }
 
 func (p upgradeProject) unhealthyEtcd(t *testing.T, address string) {
@@ -370,7 +377,7 @@ func TestAReadThatFailsIsSaidAndChangesNothingElse(t *testing.T) {
 func TestAReadThatFailsStandsBesideTheOtherFindings(t *testing.T) {
 	p := newUpgradeProject(t)
 	p.unhealthyEtcd(t, "10.32.1.12")
-	p.etcd(t, "10.32.1.13", "exit 1\n")
+	p.afterDry(t, "10.32.1.13", "exit 1\n")
 	p.notReady(t, "small-worker-1")
 	out, err := p.upgrade(t, noTerminal())
 	if err != nil {
@@ -403,7 +410,7 @@ func TestTheReadsRunAtOnce(t *testing.T) {
 		return ": >" + p.answers + "/at-" + name + "\nwhile [ $(ls " + p.answers + "/at-* | wc -l) -lt 4 ]; do sleep 0.05; done\n"
 	}
 	for _, address := range []string{"10.32.1.10", "10.32.1.12", "10.32.1.13"} {
-		p.etcd(t, address, meet(address)+p.output(t, address+".out", testdata(t, "talosctl-get-services.yaml"), 1))
+		p.afterDry(t, address, meet(address)+p.output(t, address+".out", testdata(t, "talosctl-get-services.yaml"), 1))
 	}
 	p.script(t, "kubeconfig", meet("nodes")+"for last; do :; done\necho kubeconfig >\"$last\"\n")
 	out, err := p.upgrade(t, noTerminal())

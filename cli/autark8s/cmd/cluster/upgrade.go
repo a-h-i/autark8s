@@ -62,6 +62,9 @@ func upgradeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := k.RequireQuorum(cmd.Context()); err != nil {
+				return err
+			}
 			plan, err := syncplan.New(clustersync.Upgrade(k))
 			if err != nil {
 				return err

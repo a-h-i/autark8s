@@ -6,11 +6,23 @@ package clustersync
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
+
+// RequireQuorum checks the cluster before a direct upgrade, which has no OpenTofu plan.
+func (k Kubernetes) RequireQuorum(ctx context.Context) error {
+	q := checkQuorum(ctx, k.run.Env, k.run.Talosconfig, k.cluster, nil)
+	if ctx.Err() != nil || q.HasMajority() {
+		return ctx.Err()
+	}
+	lines := append(quorumProblems(q), withoutQuorum(q, k.cluster.Name, "upgrade"))
+	return errors.New(strings.Join(lines, "\n"))
+}
 
 // Upgrade is the strategy of cluster upgrade: Kubernetes, whether an upgrade is due or not.
 func Upgrade(k Kubernetes) syncplan.Part {

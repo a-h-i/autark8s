@@ -125,13 +125,7 @@ func (f Facts) Lines() []string {
 	if f.Upgrades() {
 		return lines
 	}
-	for _, problem := range f.Quorum.Problems {
-		line := problem.Reason
-		if problem.Name != "" {
-			line = upgrade.Named(problem.Name, problem.Address) + ": " + line
-		}
-		lines = append(lines, line)
-	}
+	lines = append(lines, quorumProblems(f.Quorum)...)
 	if refusal(f) != nil {
 		return lines
 	}
@@ -144,14 +138,35 @@ func (f Facts) Lines() []string {
 			list(names(moved)), list(versions(moved, f.File)), f.File, together, f.Cluster))
 	}
 	switch left := f.left(); {
-	case f.Quorum.Lost():
-		lines = append(lines, fmt.Sprintf("etcd of %s has no quorum, so this sync does not upgrade: run `autark8s cluster upgrade %s` once etcd is recovered", f.Cluster, f.Cluster))
 	case f.needsQuorum():
-		lines = append(lines, fmt.Sprintf("could not verify etcd quorum on %s, so this sync does not upgrade: run `autark8s cluster sync %s` again once the voters can be checked", f.Cluster, f.Cluster))
+		lines = append(lines, withoutQuorum(f.Quorum, f.Cluster, "sync"))
 	case len(left) > 0:
 		lines = append(lines, fmt.Sprintf("this plan does not bring %s to Kubernetes %s: run `autark8s cluster upgrade %s` after it", list(names(left)), f.File, f.Cluster))
 	}
 	return lines
+}
+
+func quorumProblems(q clusterhealth.Quorum) []string {
+	var lines []string
+	for _, problem := range q.Problems {
+		line := problem.Reason
+		if problem.Name != "" {
+			line = upgrade.Named(problem.Name, problem.Address) + ": " + line
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+func withoutQuorum(q clusterhealth.Quorum, cluster, command string) string {
+	reason, when := "could not verify etcd quorum on "+cluster, "once the voters can be checked"
+	if q.Lost() {
+		reason, when = "etcd of "+cluster+" has no quorum", "once etcd is recovered"
+	}
+	if command == "sync" {
+		reason += ", so this sync does not upgrade"
+	}
+	return fmt.Sprintf("%s: run `autark8s cluster %s %s` again %s", reason, command, cluster, when)
 }
 
 // left are the answering nodes the plan does not bring to the file's version, where `cluster upgrade` can.

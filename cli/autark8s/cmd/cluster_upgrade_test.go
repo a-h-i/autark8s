@@ -63,6 +63,8 @@ func newUpgradeProject(t *testing.T) upgradeProject {
 	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) exit 1 ;; esac\n")
 	stubTool(t, "talosctl", `#!/bin/sh
 talosconfig=$2
+case " $* " in
+`+p.etcdCommands()+`esac
 shift 2
 case "$*" in
 *"get services"*) . `+p.answers+`/services-$2; exit ;;

@@ -64,7 +64,6 @@ func newSkewProject(t *testing.T, version string) skewProject {
 	p.topology(t, version, cp1, cp2, cp3, wk1)
 	u := p.cluster()
 	u.serve(t)
-	p.members(t, cp1, cp2, cp3)
 	u.replay(t, "dry", "dry-run")
 	u.replay(t, "upgrade", "upgrade")
 	t.Cleanup(func() { upgrade.Limit, clusterhealth.AnswerLimit = 10*time.Minute, 20*time.Second })
@@ -75,19 +74,7 @@ case " $* " in
 	echo "$4" >>`+p.answers+`/asked
 	[ -e `+p.answers+`/node-$4 ] || { echo "rpc error: connection refused" >&2; exit 1; }
 	. `+p.answers+`/node-$4 ;;
-*" etcd status "*)
-	[ -s `+p.answers+`/status-$4 ] || { echo "status unavailable" >&2; exit 1; }
-	cat `+p.answers+`/status-$4 ;;
-*" etcd members "*)
-	case "$(cat `+p.answers+`/status-$4)" in
-	*0000000000000000*)
-		echo "NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER"
-		echo "error from node $4: rpc error: code = Unknown desc = etcdserver: no leader" >&2
-		exit 1 ;;
-	""|*"   true "*) echo "member list unavailable" >&2; exit 1 ;;
-	esac
-	cat `+p.answers+`/members-$4 ;;
-*" get services "*) . `+p.answers+`/services-$4 ;;
+`+u.etcdCommands()+`*" get services "*) . `+p.answers+`/services-$4 ;;
 *" kubeconfig "*) . `+p.answers+`/kubeconfig ;;
 *" upgrade-k8s "*)
 	echo $$ >`+p.answers+`/pid
