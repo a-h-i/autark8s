@@ -324,17 +324,23 @@ def _uplink_switch(observed, declared, preflight, saved, cmdline):
         return result, report_changes
     result["needed"] = True
     result["uuid"] = profile["connection.uuid"]
-    result["modify"] = named != mac or profile.get("connection.interface-name", "") not in ("", uplink)
+    iface = profile.get("connection.interface-name", "")
+    result["modify"] = named != mac or iface not in ("", uplink)
     if result["modify"]:
         result["changes"].append(
             f"puts the uplink's MAC {mac} in the profile {profile['connection.id']}, which names {named or 'no MAC'}"
         )
+        fields = []
+        if named != mac:
+            fields.append(report_field("mac", named or "none", mac))
+        if iface:
+            fields.append(report_field("interface", iface, "none"))
         report_changes.append(
             report_change(
                 "update",
                 "network_profile",
                 profile["connection.id"],
-                [report_field("mac", named or "none", mac)],
+                fields,
             )
         )
     result["changes"].append(

@@ -522,6 +522,45 @@ def test_switch_to_the_saved_profile_with_the_hosts_address(active, profile, mod
     assert (got["needed"], got["modify"], got["uuid"], got["problems"]) == (True, modify, "uuid-uplink", [])
 
 
+@pytest.mark.parametrize(
+    "profile, expected_fields",
+    [
+        (
+            saved(mac=UPLINK_MAC.upper(), interface="enp9s0"),
+            [{"name": "interface", "was": "enp9s0", "is": "none"}],
+        ),
+        (
+            saved(interface="eno1"),
+            [
+                {"name": "mac", "was": "none", "is": UPLINK_MAC},
+                {"name": "interface", "was": "eno1", "is": "none"},
+            ],
+        ),
+        (
+            saved(mac=OLD_MAC),
+            [{"name": "mac", "was": OLD_MAC.lower(), "is": UPLINK_MAC}],
+        ),
+    ],
+    ids=["clears interface only", "sets mac and clears interface", "updates mac only"],
+)
+def test_switch_report_lists_only_changed_profile_fields(profile, expected_fields):
+    got = switch(on_initramfs(), profile)
+    assert got["report"]["changes"] == [
+        {
+            "action": "update",
+            "kind": "network_profile",
+            "name": "uplink",
+            "fields": expected_fields,
+        },
+        {
+            "action": "switch",
+            "kind": "uplink",
+            "name": "eno1",
+            "fields": [{"name": "profile", "was": "Wired Connection", "is": "uplink"}],
+        },
+    ]
+
+
 @pytest.mark.parametrize("profiles", [[], [saved(mac=UPLINK_MAC)], [saved(mac=OLD_MAC)]])
 @pytest.mark.parametrize("cmdline", ["ro quiet\n", "ro rd.bootif=01 xrd.bootif=0\n"])
 def test_switch_leaves_a_runtime_profile_alone_on_a_boot_without_rd_bootif_0(profiles, cmdline):
