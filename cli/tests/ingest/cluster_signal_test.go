@@ -151,8 +151,8 @@ func TestASignalRemovalListsTheChangeBeforeItsPreviewRefuses(t *testing.T) {
 	p.hasOwnTracesFilter(t, "ci")
 	p.unchanged(t, func() {
 		out, err := p.says(t, neverAsked{t}, "cluster", "signal", "remove", "ci", "traces")
-		const list = "\nci: 1 change\n\n 1. Topology: what ci sends, in topology/clusters/ci.yaml\n" +
-			"      metrics, logs, audit, traces -> metrics, logs, audit\n\n"
+		const list = "\nci: 1 change\n\n 1. Signals sent by ci\n" +
+			"      update topology/clusters/ci.yaml\n      remove traces from telemetry.signals\n\n"
 		if err == nil || !strings.Contains(err.Error(), ownTracesFilter) ||
 			!strings.HasSuffix(out, list+"No planned changes were applied.\n"+err.Error()) {
 			t.Fatalf("got %v, printed:\n%s", err, out)
