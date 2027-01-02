@@ -16,13 +16,12 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/credentials"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
-	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // zoneFlags are what cluster dns add is given beside its arguments.
@@ -70,26 +69,26 @@ func dnsAddCommand() *cobra.Command {
 
 // addZone gives the cluster the zone, and what it lacks for it, once the person agrees.
 func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
-	e, err := openEdit(cmd, cluster)
+	d, err := openDNS(cmd, cluster)
 	if err != nil {
 		return err
 	}
-	if err := credentials.Check(e.session, given.writer.credentials); err != nil {
+	if err := credentials.Check(d.session, given.writer.credentials); err != nil {
 		return err
 	}
-	settings, err := e.project.Settings()
+	settings, err := d.project.Settings()
 	if err != nil {
 		return err
 	}
-	provider, known, only, err := e.zoneProvider(settings, zone, given.provider)
+	provider, known, err := d.zoneProvider(settings, zone, given.provider)
 	if err != nil {
 		return err
 	}
-	env, err := e.env()
+	env, err := tool.For(d.root)
 	if err != nil {
 		return err
 	}
-	stated, err := e.provider(provider)
+	stated, err := d.provider(provider)
 	if err != nil {
 		return err
 	}
@@ -104,16 +103,16 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 		return report.NoZones(zone, provider)
 	}
 	if !known {
-		if e.session.Terminal() && !e.session.ApplyGiven() {
-			yes, err := e.session.Accept(zone + " is not in " + project.File + "; add it?")
+		if d.session.Terminal() && !d.session.ApplyGiven() {
+			yes, err := d.session.Accept(zone + " is not in " + project.File + "; add it?")
 			if err != nil || !yes {
 				fmt.Fprintln(cmd.ErrOrStderr(), "nothing changed")
 				return err
 			}
 		}
-		if given.parent == "" && driver.Has(sdk.Zones) && !e.session.ApplyGiven() {
+		if given.parent == "" && driver.Has(sdk.Zones) && !d.session.ApplyGiven() {
 			ask := interact.Arg("parent", "parent zone to create and delegate it from; none if "+zone+" exists already", &given.parent)
-			if err := e.session.Offer(ask); err != nil {
+			if err := d.session.Offer(ask); err != nil {
 				return err
 			}
 		}
@@ -123,58 +122,40 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 	if err != nil {
 		return err
 	}
-	if change.Added {
-		e.settings = settings
-	}
-	appAdded, err := e.cluster.AddAppZone(zone)
+	added, err := d.cluster.AddAppZone(zone)
 	if err != nil {
 		return err
 	}
-	writer, err := e.zoneWriter(env, provider, stated, driver, zone, given.writer)
+	writer, readable, err := d.zoneWriter(env, provider, stated, driver, given.writer)
 	if err != nil {
 		return err
 	}
-	_, plan, err := e.plan()
+	sharing, err := d.cluster.ClustersNaming(zone)
 	if err != nil {
 		return err
 	}
-
-	warn(cmd, e.project)
-	nameRetention(cmd, plan)
-	if only && !known {
-		fmt.Fprintf(cmd.OutOrStdout(), "info: using provider %s (only provider)\n", provider)
+	next := declare.Next(cluster)
+	if !change.Added && !added && writer.Change != nil {
+		next = declare.WriterNext(cluster, *writer.Change)
 	}
-	if err := e.showZone(change, appAdded); err != nil {
-		return err
-	}
-	if writer.kept != nil {
-		e.nameReused(provider, zone, *writer.kept, driver, given.writer.identity)
-	}
-	if writer.change != nil {
-		if writer.change.Is.Identity != writer.change.Was.Identity {
-			e.identity = writer.change.Is.Identity
-		}
-		showWriter(cmd, cluster, provider, *writer.change)
-	}
-	return e.saveZone(plan, writer.files)
+	return d.run(next, readable, declare.Zone(d.cluster, settings, change, added, sharing, writer, d.saved))
 }
 
-// zoneProvider is the provider of the zone, asked for when a new zone could be at several. known says the project states the zone,
-// and only that the provider is the only one.
-func (e *edit) zoneProvider(settings *model.Settings, zone, given string) (provider string, known, only bool, err error) {
+// zoneProvider is the provider of the zone, asked for when a new zone could be at several. known says the project states the zone.
+func (d *dnsChange) zoneProvider(settings *model.Settings, zone, given string) (provider string, known bool, err error) {
 	stated, err := settings.DNS()
 	if err != nil {
-		return "", false, false, err
+		return "", false, err
 	}
 	if is, ok := stated.Zones[zone]; ok {
 		if given == "" {
 			given = is.Provider
 		}
 		provider, _, err = settings.ZoneProvider(zone, given)
-		return provider, true, false, err
+		return provider, true, err
 	}
 	if err := project.CheckZoneName(zone); err != nil {
-		return "", false, false, err
+		return "", false, err
 	}
 	if has := settings.DNSProviders(); given == "" && len(has) > 1 {
 		list := printable.Text(strings.Join(has, ", "))
@@ -185,117 +166,51 @@ func (e *edit) zoneProvider(settings *model.Settings, zone, given string) (provi
 			}
 			return nil
 		}
-		if given == "" && !e.session.Terminal() {
-			return "", false, false, fmt.Errorf("missing --provider: the project has %s", list)
+		if given == "" && !d.session.Terminal() {
+			return "", false, fmt.Errorf("missing --provider: the project has %s", list)
 		}
-		if err := e.session.Fill([]interact.Value{ask}, nil); err != nil {
-			return "", false, false, err
+		if err := d.session.Fill([]interact.Value{ask}, nil); err != nil {
+			return "", false, err
 		}
 	}
-	provider, only, err = settings.ZoneProvider(zone, given)
-	return provider, false, only, err
+	provider, _, err = settings.ZoneProvider(zone, given)
+	return provider, false, err
 }
 
-// madeWriter is what cluster dns add does to the writer: nothing when change is nil.
-type madeWriter struct {
-	kept   *model.StatedWriter // the writer whose file stays
-	change *model.WriterChange
-	files  []string // the readable files the credentials came from
-}
-
-// zoneWriter gives the cluster what its writer at the provider lacks, or what the flags replace.
-func (e *edit) zoneWriter(env tool.Env, provider string, stated project.DNSProvider, driver *dns.Driver, zone string, given writerFlags) (madeWriter, error) {
-	var made madeWriter
-	was, err := e.cluster.Writer(provider)
+// zoneWriter gives the cluster what its writer at the provider lacks, or what the flags replace, and the readable files that new
+// credentials came from.
+func (d *dnsChange) zoneWriter(env tool.Env, provider string, stated project.DNSProvider, driver *dns.Driver, given writerFlags) (made declare.ZoneWriter, readable []string, err error) {
+	made.Grants = driver.Has(sdk.WriterGrants)
+	was, err := d.cluster.Writer(provider)
 	if err != nil {
-		return made, err
+		return made, nil, err
 	}
 	replaces := given.credentials != "" || given.same
 	if was.HasFile && !replaces {
-		made.kept = &was
+		made.Kept = &was
 		if given.identity == "" {
-			return made, nil
+			return made, nil, nil
 		}
 	}
 	writer := model.Writer{Identity: given.identity}
 	if !was.HasFile || replaces {
-		accepted, err := e.accepts(driver, given)
+		accepted, err := d.accepts(driver, given)
 		if err != nil {
-			return made, err
+			return made, nil, err
 		}
 		if !was.HasFile {
-			fmt.Fprintf(e.cmd.OutOrStdout(), "%s has no writer for %s; set up %s\n", e.cluster.Name(), provider, was.File)
+			fmt.Fprintf(d.cmd.OutOrStdout(), "%s has no writer for %s; set up %s\n", d.cluster.Name(), provider, was.File)
 			if writer.Identity == "" {
-				if writer.Identity, err = e.askIdentity(provider, was, driver); err != nil {
-					return made, err
+				if writer.Identity, err = d.askIdentity(provider, was, driver); err != nil {
+					return made, nil, err
 				}
 			}
 		}
-		if writer.Credentials, made.files, err = e.writerCredentials(env, provider, stated, accepted, given); err != nil {
-			return made, err
+		if writer.Credentials, readable, err = d.writerCredentials(env, provider, stated, accepted, given); err != nil {
+			return made, nil, err
 		}
 	}
-	change, err := e.cluster.SetWriter(e.cmd.Context(), env, provider, writer)
-	made.change = &change
-	return made, err
-}
-
-// nameReused says that the writer's file stays, and what sync does with the zone and the identity.
-func (e *edit) nameReused(provider, zone string, was model.StatedWriter, driver *dns.Driver, identity string) {
-	out := e.cmd.OutOrStdout()
-	fmt.Fprintf(out, "info: reusing writer %s\n", was.File)
-	switch {
-	case identity != "" || !driver.Has(sdk.WriterGrants):
-	case was.Identity != "":
-		fmt.Fprintf(out, "info: dns.writers.%s is %s; sync grants it %s\n", provider, printable.Text(was.Identity), printable.Text(zone))
-	default:
-		fmt.Fprintf(out, "info: dns.writers.%s is not stated, so sync grants %s to nobody: --writer <identity> states it, here or on `autark8s cluster dns writer add %s %s`\n",
-			provider, printable.Text(zone), e.cluster.Name(), provider)
-	}
-}
-
-// showZone prints what the zone changes in the project file and the topology file, and what a person should know of it.
-func (e *edit) showZone(change model.ZoneChange, appAdded bool) error {
-	out, cluster, zone := e.cmd.OutOrStdout(), e.cluster.Name(), printable.Text(change.Name)
-	switch {
-	case change.Added:
-		if change.ParentAdded {
-			report.ParentAdded(out, change.Zone.Parent, change.Zone.Provider)
-		}
-		report.ZoneAdded(out, change.Name, change.Zone)
-		if change.Zone.Parent == "" {
-			fmt.Fprintf(out, "info: make sure %s exists at %s before %s is synced\n", zone, change.Zone.Provider, cluster)
-		}
-	default:
-		others, err := e.cluster.ClustersNaming(change.Name)
-		if err != nil {
-			return err
-		}
-		shared := ""
-		if len(others) > 0 {
-			shared = "; shared with: " + strings.Join(others, ", ")
-		}
-		fmt.Fprintf(out, "info: %s is already in %s (%s%s)\n", zone, project.File, report.Zone(change.Zone), shared)
-		if len(others) > 0 {
-			fmt.Fprintf(out, "info: each cluster keeps its own records with the owner ID %s\n", entail.Owner(cluster, change.Zone.Provider))
-		}
-	}
-	if !appAdded {
-		fmt.Fprintf(out, "info: %s has %s in dns.app_zones already\n", cluster, zone)
-		return nil
-	}
-	fmt.Fprintf(out, "would add %s to dns.app_zones in %s\n", zone, topology.ClusterFile("", cluster))
-	return nil
-}
-
-// saveZone shows the files that follow, saves once the person agrees, and says what comes next.
-func (e *edit) saveZone(plan entail.Plan, readable []string) error {
-	e.show(plan)
-	e.syncFirst = true
-	saved, err := e.save(plan)
-	if err != nil || !saved {
-		return err
-	}
-	credentials.WarnReadable(e.cmd.ErrOrStderr(), readable)
-	return nil
+	change, err := d.cluster.SetWriter(d.cmd.Context(), env, provider, writer)
+	made.Change = &change
+	return made, readable, err
 }
