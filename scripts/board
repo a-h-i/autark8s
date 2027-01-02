@@ -109,15 +109,18 @@ REST = "everything else"
 NIGHTS = 2
 
 
-def output_of(command, *args):
-    done = subprocess.run([command, *args], capture_output=True, text=True)
+def output_of(command, *args, env=None):
+    done = subprocess.run([command, *args], capture_output=True, text=True, env=env)
     if done.returncode != 0:
         sys.exit(f"board: {command} {' '.join(args[:2])} failed: {done.stderr.strip()}")
     return done.stdout
 
 
 def gh(*args):
-    return output_of("gh", *args)
+    env = os.environ.copy()
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("GH_FORCE_TTY", None)
+    return output_of("gh", *args, env=env)
 
 
 def title_by(login, what, title):
