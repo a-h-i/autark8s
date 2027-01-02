@@ -14,7 +14,7 @@
 }
 
 Name:           autark8s-dev
-Version:        0.3.2
+Version:        0.3.3
 Release:        1%{?dist}
 Summary:        Runs an autark8s project on a workstation, with local VMs as its hosts
 # The package's own code is MPL-2.0; the rest is what its modules, vendored, and Go's library are under.
@@ -105,6 +105,12 @@ if [ $1 -eq 1 ] && [ -d /run/systemd/system ]; then
         wait
     fi
 fi
+# The links that are there get what a new link gets. The restart first leaves no daemon of another version running.
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload && systemctl try-restart autark8s-dev-netd.service || :
+    %{_bindir}/autark8s-dev-netd --repair-links \
+        || echo "autark8s-dev: a namespace's names may not resolve: once systemd-resolved runs, run /usr/bin/autark8s-dev-netd --repair-links as root" >&2
+fi
 :
 
 %preun
@@ -141,6 +147,15 @@ fi
 %ghost %dir /run/%{name}
 
 %changelog
+* Fri Jan 01 2027 autark8s maintainers <maintainers@autark8s.org> - 0.3.3-1
+- Nothing to do on upgrade: no command you have now needs a change.
+- Fixed:
+  - names of a namespace resolve on a workstation whose systemd-resolved has DNSOverTLS=yes or DNSSEC=yes. Only the namespace's link turns them off; the workstation's other links keep your settings. The upgrade turns them off on the links that are there too.
+  - a removal of a record, zone, repository, Git key, bucket, user or service named .. fails, and no longer removes the whole namespace. The fix is in the autark8s-dev command, not the engine: an older copy of the command still removes it.
+  - a user removed while the OIDC service stops can no longer sign in, and service start no longer fails then.
+  - a Git key or repository removed while the Git service restarts is dropped from it.
+- Changed: in the API, a record removal or a vSwitch detach of something absent answers Autark8s-Removed: false.
+
 * Wed Dec 30 2026 autark8s maintainers <maintainers@autark8s.org> - 0.3.2-1
 - Nothing to do on upgrade. A server or service that already runs takes the first fix below at its next start; for a running service, that is a service stop and a service start.
 - Fixed: a server or service that failed says why in more places:
