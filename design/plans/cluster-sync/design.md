@@ -214,15 +214,21 @@ sequenceDiagram
 
 **Removing a host.** On a working host, remove its machines from the topology, sync to destroy them, then run `host wipe` and `host remove`. Only a person can distinguish permanent loss from silence. For permanent loss keep `host remove` whole, including forgetting the host's state so OpenTofu can plan.
 
+### One set of node changes
+
+Today [`tofu.Plan`](../../../cli/internal/tofu/plan.go) holds typed resource changes. No fact tells a strategy that a node leaves a host. Sync will read the addresses once into a set of node changes independent of OpenTofu.
+
+- Each change names the node, host and role. It says what is made, changed, restarted, replaced or deleted across the VM, system disk, data disks and configuration. A move deletes the node on one host and creates it on another.
+- Read the system disk address even for an unchanged disk. `system` means worker and `system_controlplane` means control plane, even after the node leaves the topology.
+- Upgrades and their guards, host configuration, leaving etcd, the list of lost volumes and the dry run all read this set. Show any unrecognised resource by address.
+- A bridge change appears as an in-place VM change. Today the reader drops the bridge. Keeping it lets sync plan host cleanup after Machines and name the downtime.
+
 ### Machines on a host that is not set up
 
-OpenTofu connects to libvirt on each host when it plans, and `host configure` installs libvirt. So on a new host its plan can't be made before the question.
+OpenTofu needs libvirt on every host to plan. Normally sync saves the plan before the question. On a new host, `host configure` must install libvirt first.
 
-- **The preview then lists the VMs from the topology,** and says that OpenTofu's plan follows once the host is set up.
-- **After the hosts' step sync makes the plan and applies it,** without a second question: OpenTofu does what the topology declares.
-- **One thing stops it there: a volume that the plan deletes and the list did not name.** OpenTofu plans the whole cluster and not the new host alone, so a disk could go that nobody saw. Sync names the volume, the node and the host, and the step is held.
-- **The list from the topology names the volumes that go** with a node that moves to the new host.
-- **On hosts that are set up nothing changes:** the plan is made before the question and saved.
+- Build the same set from topology and OpenTofu state for the preview. Name the volumes lost in a move and say when the real plan follows.
+- After Hosts, compare the planned node changes with the preview. Apply without a second question unless the plan deletes a volume the preview did not name. OpenTofu plans the whole cluster, so this could be on another host. Name the volume, node and host and hold Machines.
 
 ### A control plane that leaves
 
@@ -391,9 +397,12 @@ An annotation on a node records intent: who is changing it, and towards which ve
 Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plans.md).
 
 3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan.
-4. **Talos as a strategy.** Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.
+4. **Talos as a strategy.** First put `Machines()`, `Lines()` and `DeletedVolumes()` on [one set of node changes](#one-set-of-node-changes). Include only the fields they use. Keep behaviour and the dry run and guard tests unchanged.
+
+   Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.
+
 5. **Commit and push** as one repeatable step, proven live from `main` and another branch. Include the commit in `host install`.
-6. **Hosts and leaving etcd.** Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half. Of the vSwitch changes, only a move between two vSwitches is untried. Test it live before replacing the procedure.
+6. **Hosts and leaving etcd.** Add the bridge and build node changes from topology and state on new hosts. Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half. Of the vSwitch changes, only a move between two vSwitches is untried. Test it live before replacing the procedure.
 7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps. The quickstart then has one sync for `host configure`, `cluster sync`, `cluster bootstrap` and the pushes between them. Install and unlock the host and add the deploy key at the Git host before that sync. Restart the host afterwards to test it.
 
 **Later**, [`host reboot`](https://github.com/a-h-i/autark8s/issues/461) uses the same availability check.

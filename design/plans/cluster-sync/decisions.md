@@ -92,9 +92,14 @@
 - **Decided (Ebbe and Rowan, 2027-01-02):** [one check](design.md#before-a-node-or-host-goes-down) for a node or all affected nodes on a host. Checking one at a time misses their combined loss. Always refusing downtime would rule out maintenance on small control planes.
 - **Decided (the maintainer, 2027-01-02):** no drain by default. When requested, drain before installation so a blocked eviction can stop the upgrade before the next boot changes.
 
+### Read node changes once
+
+- **Decided (Ebbe and Bram, 2027-01-02):** share [one set of node changes](design.md#one-set-of-node-changes) across strategies and the dry run. It must also describe a new host before OpenTofu can plan.
+- **Rejected:** a fourth reader of resource addresses for hosts. `Machines()`, `Lines()` with its private `vms`, and `DeletedVolumes()` already interpret them separately.
+
 ### OpenTofu's plan waits for a host that is not set up
 
-- **Decided (the maintainer, 2027-01-01):** the preview lists the VMs from the topology, and the plan is made after the hosts' step and applied without a second question. It stops where it deletes a volume that the list did not name.
+- **Decided (the maintainer, 2027-01-01):** the preview lists the VMs from topology and OpenTofu state, and the plan is made after the hosts' step and applied without a second question. It stops where it deletes a volume that the list did not name.
 - **Rejected:** comparing the whole plan with the list, and asking again.
 - **Rejected:** a sync that asks for `host configure` first, which is a step of this one.
 
