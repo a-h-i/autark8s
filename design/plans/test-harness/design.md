@@ -31,7 +31,9 @@ Go never repeats a change to judge it. **Go owns a command it interrupts.** It s
 
 Prefer JSON. Read `talosctl etcd members` and `status` with one strict reader per table and 1.14 and 1.15 recordings. Unknown headers or columns are permanent errors. Ask each control plane separately. Require agreement on voters and leader and unchanged member IDs. No Talos client needed.
 
-**Open for this trial.** Which independent record shows each node recovered before the next went down, and how long does it survive? Boot IDs and the latest Ready transitions cannot exclude overlap. Kubernetes Events are best effort. Sync's own trace cannot prove this alone.
+**One node at a time.** Record one host's HAProxy journal from before the step through its end. Require one process, no reload or suppressed entries, and only the `kubernetes_<cluster>` backend for the evidence. Each control plane must go DOWN at least once and recover before another goes down. Include the worker by timestamped ping from its host. Allow for detection delays on both paths by requiring a gap larger than the measured margin. Check boot IDs separately.
+
+Collect the first recording and measure those delays before writing the reader. Observe pod readiness times in that run. This evidence alone cannot show that sync waited for pods and disruption budgets.
 
 ## OIDC
 
@@ -45,7 +47,7 @@ A Go fixture beside the harness replaces the `oidc-live` engine lifecycle in the
 - **Exceptions.** Exclude streams with credentials usable after cleanup. Check OIDC's journal and process arguments in memory because they can contain unrelated credentials. Omit signing keys and the ID token from `oidchelper signin`. Record omissions and verdicts.
 - **Reports and CI downloads** hold only fields the question names as safe. CI keeps these logs for 30 days, pass or fail ([#2473](https://github.com/a-h-i/autark8s/issues/2473)). [The token check](../../../scripts/test-log-check) excludes matching files and fails the job. Incomplete scans prevent upload.
 
-Both trials require [scripts/test-slice](../../../scripts/test-slice) to confirm a fresh scope and watcher before work, even inside the slice. Late scopes can miss their watcher. Shared scopes can outlive a step.
+Both trials use [scripts/test-slice --run](../../../scripts/test-slice). The parent watches from outside the scope and releases the program only after it joins a fresh scope, even inside the slice.
 
 Bash sends TERM and allows longer than Go's bounded cleanup before KILL. Go stops command groups, including local SSH, and reaps children. Bash waits for an empty scope. Its bounded exit trap, armed before setup, handles the rest.
 

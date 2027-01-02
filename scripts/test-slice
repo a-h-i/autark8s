@@ -5,6 +5,7 @@
 
 # Moves a process, and all it starts from then on, into the systemd user slice every test run of a user shares.
 # Usage: scripts/test-slice <pid>
+#        scripts/test-slice --run <program> [args...]
 #        scripts/test-slice --available
 #        scripts/test-slice --container <podman|docker>
 #
@@ -18,6 +19,9 @@
 #
 # Without a systemd user manager (macOS, a container, ssh without a session) and on CI it does nothing.
 # AUTARK8S_TEST_SLICE names another slice, for tests; empty, it does nothing.
+#
+# --run requires a fresh scope even inside the slice. The calling script watches from outside the scope,
+# releases the child only after it joins, and waits for everything left in the scope before returning.
 #
 # --available says by its exit status whether there is such a manager.
 #
@@ -45,28 +49,93 @@ if [[ ${1:-} == --available ]]; then
   exit
 fi
 
-pid=${1:?usage: scripts/test-slice <pid>}
-[[ -n $slice && -z ${CI:-} ]] && ! in_slice "$pid" && has_manager || exit 0
+required=false
+if [[ ${1:-} == --run ]]; then
+  required=true
+  shift
+  (($#)) || {
+    echo "usage: scripts/test-slice --run <program> [args...]" >&2; exit 2
+  }
+else
+  pid=${1:?usage: scripts/test-slice <pid>}
+  in_slice "$pid" && exit 0
+fi
 
-limits=$(timeout 5 systemctl --user show "$slice" -P CPUWeight -P MemoryHigh 2>/dev/null) || exit 0
+unavailable() {
+  "$required" || exit 0
+  echo "test-slice: fresh scope unavailable" >&2
+  exit 1
+}
+
+[[ -n $slice && -z ${CI:-} ]] && has_manager || unavailable
+
+limits=$(timeout 5 systemctl --user show "$slice" -P CPUWeight -P MemoryHigh 2>/dev/null) || unavailable
 if [[ $limits == $'[not set]\ninfinity' ]]; then
   # The last asks systemd-oomd to leave the slice alone; one that watches the whole user session may still end a run.
   timeout 5 systemctl --user set-property --runtime "$slice" \
-    CPUWeight=20 MemoryHigh=50% ManagedOOMMemoryPressure=auto 2>/dev/null || exit 0
+    CPUWeight=20 MemoryHigh=50% ManagedOOMMemoryPressure=auto 2>/dev/null || unavailable
 fi
 
-unit=autark8s-tests-$pid-$RANDOM.scope
-timeout 5 busctl --user --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
-  StartTransientUnit 'ssa(sv)a(sa(sv))' "$unit" fail 4 \
-  PIDs au 1 "$pid" Slice s "$slice" TimeoutStopUSec t 5000000 CollectMode s inactive-or-failed 0 2>/dev/null || exit 0
-for _ in {1..200}; do
-  # Only a scope the process was seen in is ever stopped.
-  if grep -qsF "/$unit" "/proc/$pid/cgroup"; then
-    # Outside the scope: it stops what is left once the process is gone.
+start_scope() {
+  unit=autark8s-tests-$pid-$RANDOM.scope
+  timeout 5 busctl --user --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+    StartTransientUnit 'ssa(sv)a(sa(sv))' "$unit" fail 4 \
+    PIDs au 1 "$pid" Slice s "$slice" TimeoutStopUSec t 5000000 CollectMode s inactive-or-failed 0 2>/dev/null || return 1
+  for _ in {1..200}; do
+    grep -qsF "/$slice/$unit" "/proc/$pid/cgroup" && return 0
+    sleep 0.01
+  done
+  return 1
+}
+
+if ! "$required"; then
+  if start_scope; then
     # shellcheck disable=SC2016
     setsid bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; systemctl --user stop "$2"' \
       _ "$pid" "$unit" </dev/null >/dev/null 2>&1 &
-    exit 0
   fi
-  sleep 0.01
-done
+  exit 0
+fi
+
+# The watcher is the parent. Its death before release closes the gate.
+exec {input}<&0 {output}>&1
+coproc {
+  read -rt 15 gate && [[ $gate == start ]] || exit 1
+  exec "$@" <&"$input" >&"$output"
+}
+pid=$COPROC_PID
+gate=${COPROC[1]}
+
+stop_scope() {
+  local left
+  timeout 8 systemctl --user stop "$unit" >/dev/null 2>&1 || true
+  left=$(timeout 2 systemctl --user list-units --all --no-legend "$unit") && [[ -z $left ]] && return 0
+  echo "test-slice: could not confirm removal of $unit" >&2
+  return 1
+}
+
+# shellcheck disable=SC2329 # The signal traps call it.
+interrupted() {
+  trap '' INT TERM
+  kill -TERM "$pid" 2>/dev/null || true
+  for _ in {1..80}; do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [[ -n ${unit:-} ]]; then stop_scope || exit 1; fi
+  exit "$1"
+}
+
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+if ! start_scope || ! echo start >&"$gate"; then
+  echo "test-slice: scope did not start for $pid" >&2
+  exec {gate}>&-
+  wait "$pid" || true
+  exit 1
+fi
+status=0
+wait "$pid" || status=$?
+trap '' INT TERM
+stop_scope || exit 1
+exit "$status"
