@@ -152,7 +152,7 @@ These read only the project's files.
 
 ## A provider by hand
 
-`dns provider add` needs a driver that speaks ADI 1.2: the built-in ones from 0.3, `rfc2136` from 0.2, and every version of `cloudflare`. For another one, state the provider in [`autark8s.yaml`](#autark8syaml) and pin its driver in `mise.toml`:
+`dns provider add` needs a driver that speaks ADI 1.2: the built-in ones from 0.3, `rfc2136` from 0.2, and every version of `cloudflare` and `hetzner`. For another one, state the provider in [`autark8s.yaml`](#autark8syaml) and pin its driver in `mise.toml`:
 
 ```toml
 [tool_alias]
@@ -213,7 +213,7 @@ certificates:
 | `dns.infra.parent`                 | Optional. The zone of `dns.zones` above your domain that sync delegates it from, at that zone's provider. If `dns.zones` also gives your domain a `parent`, both must be the same.                                                                  |
 | `certificates.issuers.<name>.acme` | A named ACME DNS-01 issuer: `server`, optional `email` and `ca_roots`, `challenge: dns01` ([Settings](settings.md#certificatesissuers)).                                                                                                            |
 | `dns.providers.<name>`             | One account at a DNS provider. Two accounts at one cloud are two providers. The name is lower-case letters, digits and dashes.                                                                                                                      |
-| `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `cloudflare`, `google`, `rfc2136`, `route53`, or one of your own.                                                                                                   |
+| `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `cloudflare`, `google`, `hetzner`, `rfc2136`, `route53`, or one of your own.                                                                                        |
 | `dns.providers.<name>.settings`    | The driver's [settings](#built-in-driver-reference).                                                                                                                                                                                                |
 | `dns.providers.<name>.credentials` | The encrypted file of the driver's credentials, in `dns/`, which only the admins can decrypt.                                                                                                                                                       |
 | `dns.providers.<name>.image`       | Required for a driver of your own, and a mirror's for a built-in one: the repository of the driver's image, without a tag. The image holds `/usr/local/bin/autark8s-dns-<driver>`; sync tags it with the installed driver's version, without a `v`. |
@@ -371,6 +371,20 @@ Driver: `cloudflare`. Declares `atomic-batch`.
 - **The driver makes no zones:** Cloudflare takes a subdomain as a zone of its own only on Enterprise, and a whole domain's name servers are set once, by hand, at its registrar.
 - **Writer identity:** none.
 
+**Hetzner**
+
+Use `autark8s dns provider add main --driver hetzner`. The driver declares no optional capabilities.
+
+| Key         | In          | Meaning                                                         |
+| ----------- | ----------- | --------------------------------------------------------------- |
+| `api_token` | credentials | A Hetzner Cloud API token with Read & Write for the DNS project |
+
+1. **Keep the zones in a separate Hetzner project.** A [Read & Write token](https://docs.hetzner.com/cloud/api/getting-started/generating-api-token/) can delete servers and volumes in its project. Even in an empty project it can create resources that cost money. Keep servers in another project.
+2. **Create a primary zone** for your registered domain, such as `example.com`, and delegate it at the registrar to the assigned name servers. Set `dns.infra.zone` to that domain and leave out `dns.infra.parent`. [Hetzner](https://docs.hetzner.cloud/reference/cloud#tag/zones) does not host a subdomain as a zone. Cluster names go into the domain's zone.
+3. **Make a separate token for sync and for each cluster** so you can revoke them separately. Give no writer identity. Every token can change or delete every zone in the project, redirect traffic and answer DNS challenges for certificates. Separate unrelated domains into different projects.
+
+Give each record set a single writer. A concurrent edit can be overwritten. Changes run one at a time and a failure can leave earlier changes in place. Retry the same request to finish. Lift change protection at Hetzner only for sets you want the driver to manage.
+
 **RFC 2136**
 
 Driver: `rfc2136`, for any server that takes TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are made on the server.
@@ -409,7 +423,7 @@ A credential that names a token file needs that file in the driver's container t
 
 ## The rights of a production writer
 
-Give each cluster an identity and a credential of its own, with fewer rights than the project's.
+Give each cluster an identity and a credential of its own, with fewer rights than the project's where the provider allows it.
 
 | Driver       | Give the writer                                                 | What it can then do                                                             |
 | ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -417,6 +431,7 @@ Give each cluster an identity and a credential of its own, with fewer rights tha
 | `azure`      | Nothing: sync assigns `DNS Zone Contributor` per zone           | Change its zones' records, **and delete those zones**                           |
 | `cloudflare` | A token of its own, with `Zone Read` and `DNS Edit` on the zone | Change **every record of the whole domain**, other clusters' included           |
 | `google`     | Nothing: sync grants it each zone                               | Change its zones' records; it can't delete a zone or change its policy          |
+| `hetzner`    | A separate Read & Write token in a zones-only project           | Manage **all resources in that project**, including creating billable servers   |
 | `rfc2136`    | A TSIG key of its own, with transfer and update                 | What the server's update policy allows: limit it                                |
 
 **With a driver that can't make zones, the writer holds rights on your whole domain:** every cluster's records are in one zone. Limit each key in the server's update policy, such as BIND's `update-policy { grant <key> subdomain ci.infra.example.com ANY; };`, so that one cluster can't write another's names.
