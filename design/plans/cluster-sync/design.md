@@ -164,6 +164,8 @@ sequenceDiagram
 
 ### Hosts
 
+**Which hosts does sync check?** Before the question, sync fixes the list of hosts named in the cluster's topology or still holding its machines according to OpenTofu's state. If sync stops after deleting the last machine on a host the cluster has left, the next sync omits that host. What it kept stays until `host configure` runs there directly or as part of another cluster's sync.
+
 **Which hosts need work?** Sync compares one SHA-256 checksum with the one in a file on the host that only root can read. A missing or different checksum calls for a dry run. No answer means unknown and holds what needs that host. A match still misses manual changes and a new autark8s release. Running `host configure` directly finds both.
 
 - Hash everything the playbook receives for that host, including its inventory entry, shared variables, host variables and secrets. This covers the ingest address, resolvers, SSH keys, trusted roots, telemetry password and disk passphrase.
@@ -185,7 +187,10 @@ sequenceDiagram
 - Keep its proxy entry, API firewall ports and SELinux labels while a control plane is defined there or a VM's role is unknown. A worker alone needs no proxy.
 - Apply both rules to every cluster, including the one being synced. If the host cannot list its machines, keep everything. Say what stayed.
 
-**After the machines.** The same host can run again to remove what it kept. Wait for the API record's five-minute lifetime before removing a proxy or dropping it as a backup. If interrupted during that wait, the next sync has no timestamp and may remove the proxy immediately, leaving clients with a stale address for up to five minutes.
+**After the machines.** The same host can run again to remove what it kept. Wait for the API record's five-minute lifetime before removing a proxy or dropping it as a backup. If interrupted during that wait, the next sync has no timestamp.
+
+- On a host still on the list, for example where a worker stays, sync may remove the proxy immediately. Clients can have a stale address for up to five minutes.
+- On a host the cluster has left completely, the proxy stays too long instead.
 
 **Before the question**, refuse a storage pool swap on one host. Show two syncs. The first adds the new pool and moves the VMs. The second retires the old pool. A push cannot combine them or the two halves of a control plane move.
 

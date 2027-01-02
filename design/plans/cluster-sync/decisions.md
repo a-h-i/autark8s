@@ -72,6 +72,10 @@
 
 ### When to run the playbook
 
+- **Decided (Ebbe and Rowan, 2027-01-02):** limit the [host list](design.md#hosts) to the cluster's topology and the hosts where OpenTofu's state still places its machines.
+- **Rejected:** checking every host in the project. One cluster's sync could reconfigure a host unrelated to it and erase data there.
+- **Accepted:** an interrupted sync can leave a proxy entry or an open API port with nothing behind it, or an unused bridge.
+
 - **Decided (Ebbe and Rowan, 2027-01-02):** compare a checksum of all [playbook inputs](design.md#hosts). Topology alone misses changes such as a removed SSH key. The storage role adds the disk passphrase to encrypted drives that lack it. A failed or partial run leaves none so sync checks again.
 - **Rejected:** previewing every host. Two dry runs took 52 and 77 seconds on a CI VM. There is no measurement on a real server. The [limits](design.md#hosts) justify keeping a direct run available.
 - **Decided (Ebbe and Rowan, 2027-01-02):** finish upgrades first and stop at the first host failure. A control plane may already be down. An omitted upgrade must still allow replacement of a lost node.
