@@ -27,7 +27,7 @@ storage_commands:
     - --nosuffix
     - -o
     - "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count"
-  vgs: [vgs, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o, "vg_name,vg_uuid,vg_extent_size,pv_count"]
+  vgs: [vgs, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o, "vg_name,vg_uuid,vg_extent_size,pv_count,vg_tags"]
   lvs:
     - lvs
     - -a
@@ -54,5 +54,9 @@ storage_commands:
     - "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name"
   mdadm-examine: [mdadm, --examine, --scan, --verbose]
   domains: [virsh, list, --all, --name]
+# Reads which extents of the physical volume storage_device have a logical volume, and its volume group's tags.
+storage_read_segments: >-
+  pvs --noheadings --segments --units b --nosuffix --separator ,
+  -o pe_start,vg_extent_size,pvseg_start,pvseg_size,lv_name,vg_tags {{ storage_device }}
 # How cryptsetup exits when it read the LUKS volume and the key isn't one of its keys.
 storage_luks_wrong_key: 2

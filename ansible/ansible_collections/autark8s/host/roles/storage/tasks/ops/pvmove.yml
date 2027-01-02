@@ -4,6 +4,11 @@
   vars:
     storage_ref: "{{ storage_action.at }}"
 
+- name: Record which extents the move empties, until they are overwritten
+  ansible.builtin.command: vgchange --addtag {{ storage_action.tag }} {{ storage_action.vg }}
+  when: storage_action.tag is truthy
+  changed_when: true
+
 - name: Move extents off the end of the physical volume of {{ storage_action.vg }}
   ansible.builtin.command:
     argv: >-

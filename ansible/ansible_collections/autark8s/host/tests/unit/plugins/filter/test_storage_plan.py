@@ -24,6 +24,8 @@ from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     storage_drive_commands,
     storage_dump_safe,
     storage_erases,
+    storage_moved,
+    storage_overwriting,
     storage_plan,
     storage_preflight,
     storage_prepare,
@@ -183,6 +185,7 @@ class Render:
         if vg:
             self.vgs.setdefault(vg_uuid, dict(vg_name=vg, vg_uuid=vg_uuid, vg_extent_size=str(EXTENT), pv_count=0))
             self.vgs[vg_uuid]["pv_count"] += 1
+            self.vgs[vg_uuid]["vg_tags"] = ",".join(p.get("tags", []))
 
     def drives(self):
         for key in ("drives", "unlisted"):
@@ -2767,20 +2770,21 @@ def test_a_group_with_no_volume_left_announces_no_overwrite():
 
 
 def test_every_range_a_volume_has_is_overwritten_and_free_ones_are_not():
-    text = """  1048576,4194304,0,10,disk
-  1048576,4194304,10,5,
-  1048576,4194304,15,2,[pool_tdata]
+    text = """  1048576,4194304,0,10,disk,
+  1048576,4194304,10,5,,
+  1048576,4194304,15,2,[pool_tdata],
 """
     assert storage_allocated(text) == [[1048576, 41943040], [63963136, 8388608]]
-    assert storage_allocated("  1048576,4194304,0,255,\n") == []
+    assert storage_allocated("  1048576,4194304,0,255,,\n") == []
 
 
 @pytest.mark.parametrize(
-    "text", ["", "\n", "  1048576,4194304,0,10\n", "  1048576,4194304,,10,disk\n", "no such device"]
+    "text", ["", "\n", "  1048576,4194304,0,10,disk\n", "  1048576,4194304,,10,disk,\n", "no such device"]
 )
 def test_an_answer_that_isnt_a_physical_volumes_ranges_is_never_read_as_no_volumes(text):
-    with pytest.raises(ValueError, match="pvs doesn't say which extents are in use"):
-        storage_allocated(text)
+    for read in (storage_allocated, storage_moved, storage_overwriting):
+        with pytest.raises(ValueError, match="pvs doesn't say which extents are in use"):
+            read(text)
 
 
 def test_a_removal_interrupted_after_its_volume_group_carries_on_with_the_luks_volume_and_the_partition():
@@ -3304,6 +3308,7 @@ def test_a_smaller_size_gib_moves_the_data_off_the_end_then_shrinks_the_physical
         "direction": "shrink",
         "source": "12795-12999",
         "dest": ["1000-1204"],
+        "tag": None,
         "devs": [VMS_MAPPER],
     }
 
@@ -3390,6 +3395,171 @@ def test_a_resumed_pvmove_that_is_still_unfinished_after_the_run_is_an_error():
     ]
     assert storage_wiring(render(vms_lvs(lvs)), SHRUNK, ["vms"])["errors"] == [
         "after the run, the plan still has actions: resume_pvmove vms"
+    ]
+
+
+# Overwriting the extents that a shrink moved a volume off
+
+PLAIN_SHRUNK = with_vgs(declared(), vms={"on": A, "size_gib": 50}, data={"on": B})
+# The extents that 50 GiB holds: a volume with one at or past it is moved.
+KEPT_EXTENTS = (50 * GIB - MIB) // EXTENT
+
+
+def plain_vms(lvs, *tags):
+    """plain_built() with these logical volumes in vms, and the extents its tags name as emptied by a move."""
+    sc = plain_built()
+    tags = ["ours", *(f"autark8s.overwrite={t}" for t in tags)]
+    sc["drives"][A]["partitions"][3]["content"]["pv"].update(lvs=lvs, tags=tags)
+    return sc
+
+
+def lv(name, *segments, **more):
+    return {"name": name, "extents": sum(n for _, n in segments), "segments": [list(x) for x in segments], **more}
+
+
+def overwrites(result):
+    """What the plan does, the extents each move records and the GiB each overwrite writes."""
+    return [
+        (a["action"], a.get("tag") or (a["size"] / GIB if a["action"] == "overwrite_moved" else None))
+        for a in result["actions"]
+    ]
+
+
+SLICE_RESIZED = [("resize_pv", None), ("resize_partition", None)]
+
+
+def test_a_shrink_records_what_each_move_empties_and_overwrites_it_before_the_resize():
+    result = plan(plain_vms([lv("a", (12543, 512)), lv("b", (20000, 512))]), PLAIN_SHRUNK)
+    assert result["errors"] == []
+    assert overwrites(result) == [
+        ("pvmove", "autark8s.overwrite=12799-13054"),
+        ("pvmove", "autark8s.overwrite=20000-20511"),
+        ("overwrite_moved", 3.0),
+        *SLICE_RESIZED,
+    ]
+    assert storage_describe(result["actions"][2]) == (
+        "overwrite_moved vms (where its volumes were moved from, with zeros: 3.00 GiB, about a minute on a hard disk that "
+        "writes 150 MB/s)"
+    )
+    assert storage_erases(result["actions"]) == []
+    assert result["notes"] == []
+
+
+def test_a_shrink_that_moves_nothing_overwrites_nothing():
+    assert overwrites(plan(plain_vms([lv("a", (0, 512))]), PLAIN_SHRUNK)) == SLICE_RESIZED
+
+
+def test_a_shrink_of_an_encrypted_group_records_and_overwrites_nothing():
+    result = plan(vms_lvs([lv("b", (20000, 512))]), SHRUNK)
+    assert overwrites(result) == [("pvmove", None), SLICE_RESIZED[0], ("resize_luks", None), SLICE_RESIZED[1]]
+
+
+def test_a_shrink_cut_off_before_a_move_plans_it_again():
+    assert overwrites(plan(plain_vms([lv("b", (20000, 512))], "20000-20511"), PLAIN_SHRUNK)) == [
+        ("pvmove", "autark8s.overwrite=20000-20511"),
+        ("overwrite_moved", 2.0),
+        *SLICE_RESIZED,
+    ]
+
+
+def test_a_shrink_cut_off_after_the_move_overwrites_what_it_emptied():
+    result = plan(plain_vms([lv("b", (0, 512))], "20000-20255", "20256-20511"), PLAIN_SHRUNK)
+    assert overwrites(result) == [("overwrite_moved", 2.0), *SLICE_RESIZED]
+    assert result["notes"] == []
+
+
+def test_a_shrink_cut_off_in_the_move_overwrites_once_the_move_is_finished():
+    moving = [lv("b", (20000, 512)), lv("[pvmove0]", (0, 512), attr="p-C-ao----")]
+    assert overwrites(plan(plain_vms(moving, "20000-20511"), PLAIN_SHRUNK)) == [
+        ("resume_pvmove", None),
+        ("overwrite_moved", 2.0),
+    ]
+
+
+OVERWRITING = lv("autark8s-overwrite", (20000, 512))
+
+
+def test_the_volume_a_cut_off_overwrite_left_goes_first_and_its_extents_are_free_for_a_move():
+    result = plan(plain_vms([lv("autark8s-overwrite", (0, 512)), lv("b", (20000, 512))], "0-511"), PLAIN_SHRUNK)
+    assert overwrites(result) == [
+        ("drop_overwrite", None),
+        ("pvmove", "autark8s.overwrite=20000-20511"),
+        ("overwrite_moved", 2.0),
+        *SLICE_RESIZED,
+    ]
+    assert result["actions"][1]["dest"] == ["0-511"]
+
+
+def test_an_overwrite_that_still_runs_stops_the_plan():
+    still = [lv("b", (0, 512)), dict(OVERWRITING, open=True)]
+    assert errors(plain_vms(still, "20000-20511"), PLAIN_SHRUNK) == [
+        "the volume group vms is still being overwritten where a run that was cut off moved its volumes from. Run again "
+        "once `pgrep -x blkdiscard` on the host prints nothing"
+    ]
+
+
+@pytest.mark.parametrize("tags", [(), ("20000-20510",), ("30000-30511",)], ids=["no record", "one short", "elsewhere"])
+def test_a_volume_of_that_name_outside_the_recorded_extents_is_moved_like_any_other(tags):
+    result = plan(plain_vms([OVERWRITING], *tags), PLAIN_SHRUNK)
+    assert [a["action"] for a in result["actions"]][:2] == ["pvmove", "overwrite_moved"]
+    assert result["actions"][0]["source"] == "20000-20511"
+
+
+@pytest.mark.parametrize("size", [100, 60, 200], ids=["the old size", "another smaller size", "a larger size"])
+def test_recorded_extents_are_overwritten_whatever_size_the_host_file_has_by_then(size):
+    sc = plain_vms([lv("b", (0, 512), open=size != 60)], "20000-20511")
+    result = plan(sc, with_vgs(declared(), vms={"on": A, "size_gib": size}, data={"on": B}))
+    assert result["errors"] == []
+    assert overwrites(result)[0] == ("overwrite_moved", 2.0)
+
+
+def test_recorded_extents_that_a_volume_has_by_then_are_left_out_and_named():
+    sc = plain_vms([lv("b", (0, 512)), lv("new", (20100, 56)), lv("[lvol0_pmspare]", (20200, 56))], "20000-20511")
+    result = plan(sc, plain_declared())
+    assert overwrites(result) == [("overwrite_moved", 400 * EXTENT / GIB)]
+    assert result["notes"] == [
+        f"vms: a run that was cut off meant to overwrite the extents {extents}, which the volume {name} has now, so they "
+        "stay as they are. If it was made after that run, it can read there what another volume held"
+        for extents, name in (("20100-20155", "new"), ("20200-20255", "[lvol0_pmspare]"))
+    ]
+
+
+def test_a_record_whose_extents_all_have_a_volume_only_goes():
+    result = plan(plain_vms([lv("b", (20000, 512))], "20000-20511"), plain_declared())
+    assert [storage_describe(a) for a in result["actions"]] == [
+        "overwrite_moved vms (nothing is left to overwrite, and the record of it goes)"
+    ]
+
+
+def test_extents_a_move_goes_to_are_not_counted_as_overwritten():
+    result = plan(plain_vms([lv("a", (0, 1000)), lv("b", (20000, 512))], "1000-1255"), PLAIN_SHRUNK)
+    assert result["actions"][0]["dest"] == ["1000-1511"]
+    assert overwrites(result)[1] == ("overwrite_moved", 2.0)
+
+
+def test_removing_a_group_overwrites_the_recorded_extents_too():
+    removed = with_vgs(declared(), data={"on": B})
+    lines = [
+        storage_erases(plan(plain_vms(lvs, "20000-20511"), removed)["actions"])[1]
+        for lvs in ([lv("b", (0, 512))], [], [lv("b", (0, 512)), OVERWRITING])
+    ]
+    assert [line.split(", about")[0] for line in lines] == [
+        "remove_vg vms (first overwrites its volumes b with zeros: 4.00 GiB",
+        "remove_vg vms (first overwrites where its volumes were moved from with zeros: 2.00 GiB",
+        "remove_vg vms (first overwrites its volumes b with zeros: 4.00 GiB",
+    ]
+
+
+@pytest.mark.parametrize("tag", ["", "400", "500-400", "400-500-600"])
+def test_a_record_that_names_no_range_of_extents_is_refused(tag):
+    assert errors(plain_vms([], tag), plain_declared()) == [
+        f"the volume group vms: the tag autark8s.overwrite={tag} names no range of extents. Look at it with `vgs -o vg_tags`"
+    ]
+
+
+def test_the_boot_is_not_wired_while_recorded_extents_are_left():
+    assert storage_wiring(render(plain_vms([], "20000-20511")), plain_declared())["errors"] == [
+        "after the run, the plan still has actions: overwrite_moved vms"
     ]
 
 
