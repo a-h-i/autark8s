@@ -25,7 +25,8 @@
 #             runs the working tree's playbook again, and fails if that run changes anything. A <git-ref>
 #             whose install can't run in a VM gets the working tree's image.
 #   in-use    changes the drives of a host whose volume groups hold data, with the storage and libvirt roles alone: it shrinks
-#             an encrypted group under a volume that reaches past the new end and a plain one, then in one run deletes a partition,
+#             an encrypted group and a plain one, each under a volume that reaches past the new end, while the power is cut in the
+#             overwrite of what the plain one's volume was moved off, of which nothing may be left to read; then in one run deletes a partition,
 #             grows both groups, the encrypted one closed and without its keyfile and the other deactivated, and removes a third,
 #             which LVM's devices file doesn't list, with its mirror, of which a member failed and has to be named as one that can still hold data; that run is killed part way, and the next one finishes it. Each run has to take exactly the steps
 #             named for it, a second run of it has to change nothing, and what stays has to keep its layers and its content, also after a reboot.
@@ -283,7 +284,7 @@ check_layers() {
   layers_are "$got" "$2" || vm_die "the volume group $1 isn't a partition of $2 GiB whose layers fill it"
 }
 
-# keep_volume <group> <volume> <MiB> [lvcreate args...]: a volume of random bytes, whose checksum check_groups compares.
+# keep_volume <group> <volume> <MiB> [lvcreate args...]: a volume of random bytes, whose checksum check_kept compares.
 declare -A kept
 keep_volume() {
   local group=$1 volume=$2 mib=$3 path=$1/$2
@@ -292,15 +293,20 @@ keep_volume() {
     || vm_die "can't write the volume $volume in $group"
 }
 
-# check_groups <data's GiB> <plain's GiB>: each group's layers fill the size asked for, and each kept volume holds what was written.
-check_groups() {
+# check_kept: each kept volume holds what was written.
+check_kept() {
   local volume sum
-  check_layers data "$1"
-  check_layers plain "$2"
   for volume in "${!kept[@]}"; do
     sum=$(vm_ssh "sha256sum < /dev/$volume") || vm_die "can't read the volume $volume"
     [[ $sum == "${kept[$volume]}" ]] || vm_die "the volume $volume lost its content"
   done
+}
+
+# check_groups <data's GiB> <plain's GiB>: each group's layers fill the size asked for, and check_kept.
+check_groups() {
+  check_layers data "$1"
+  check_layers plain "$2"
+  check_kept
 }
 
 # took_steps <log> <step...>: stops unless the storage role's steps in that run were of exactly these kinds.
@@ -389,10 +395,10 @@ ends_blanked() {
   ((left == 0)) || vm_die "$left of ${#ends[@]} ends weren't blanked"
 }
 
-# marks_on <drive's by-id path>: how many lines of each of leave_marks' two texts the drive has past its first 32 MiB.
+# marks_on <drive's by-id path>: how many lines of each text that marks a VM's data the drive has past its first 32 MiB.
 marks_on() {
   vm_ssh "set -euo pipefail
-    dd if=$1 bs=4M skip=8 iflag=direct status=none | tr -s '\\0' '\\n' | { grep -aoE 'DISK-OF-A-VM|KEPT-BY-A-SNAPSHOT' || true; } | sort | uniq -c | xargs"
+    dd if=$1 bs=4M skip=8 iflag=direct status=none | tr -s '\\0' '\\n' | { grep -aoE 'DISK-OF-A-VM|KEPT-BY-A-SNAPSHOT|MOVED-BY-A-SHRINK' || true; } | sort | uniq -c | xargs"
 }
 
 # leave_marks <group>: a shut-off VM's disk, and a snapshot that alone has what the disk held before, each with a text of its own.
@@ -409,8 +415,7 @@ leave_marks() {
     [[ \$(virsh domstate gone) == 'shut off' ]]" >&2 || vm_die "can't fill the group $1"
 }
 
-# cut_while_overwriting <drive's by-id path> <log> <its marks>: starts the run, slows its writes to that drive, and cuts the
-# power once some of the marks are gone.
+# cut_while_overwriting <drive's by-id path> <log> <MiB>: starts the run, slows its writes to that drive, and cuts the power once the overwrite wrote that much.
 cut_while_overwriting() {
   local run
   # Killing QEMU loses what a drive was never told to flush.
@@ -418,13 +423,17 @@ cut_while_overwriting() {
     || vm_die "can't slow the writes to $1"
   tree_play "$HOST_VM_STATE/tree-head" host "$2" --apply &
   run=$!
-  until vm_ssh pgrep -x blkdiscard >/dev/null 2>&1; do
-    kill -0 "$run" 2>/dev/null || vm_die "the run ended before it overwrote anything ($2)"
-    sleep 1
-  done
-  while [[ $(marks_on "$1") == "$3" ]]; do
-    kill -0 "$run" 2>/dev/null || vm_die "the run ended before it overwrote a mark ($2)"
-  done
+  # The VM watches its own writes, and slows the rest of the overwrite to over two minutes.
+  vm_ssh "timeout 900 bash -s '$1' '$3'" <<'SH' || vm_die "the run didn't overwrite anything ($2)"
+set -euo pipefail
+written() { awk '{ print $7 }' "/sys/class/block/$(basename "$(readlink -e "$1")")/stat"; }
+until pgrep -x blkdiscard >/dev/null; do sleep 0.1; done
+from=$(written "$1")
+until (($(written "$1") >= from + $2 * 2048)); do sleep 0.1; done
+systemctl set-property --runtime user.slice "IOWriteBandwidthMax=$1 1M"
+# A flush from user.slice would wait behind every slowed write, until the overwrite's end.
+systemd-run --quiet --wait --slice=system.slice sync "$1"
+SH
   kill -KILL "$(<"$HOST_VM_STATE/qemu.pid")"
   ! wait "$run" || vm_die "the run went through without its host ($2)"
   vm_start "$HOST_VM_STATE/tree-head"
@@ -560,12 +569,28 @@ elif [[ $scenario == in-use ]]; then
   keep_volume data front 32 "$pv:8-15"
   keep_volume data kept 96 "$pv:240-263"
   keep_volume plain kept 96
+  two=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[1]}")
+  keep_volume plain moved 192 "$two-part1:260-307"
+  moved=plain/moved
+  kept[$moved]=$(vm_ssh "{ yes MOVED-BY-A-SHRINK || true; } | dd of=/dev/plain/moved bs=1M count=192 iflag=fullblock oflag=direct status=none && sha256sum < /dev/plain/moved") \
+    || vm_die "can't fill the volume that the shrink moves"
   check_groups 2 2
 
   declare_groups 1 1
   THREE=$three FOUR=$four in_host_files '.storage.arrays.mirror = {"raid": 1, "drives": [strenv(THREE), strenv(FOUR)]}'
-  in_use_change "both groups to 1 GiB, one under a volume that reaches past the new end" "$HOST_VM_STATE/shrink.log" \
-    pvmove resize_pv resize_luks resize_partition
+  once=$(marks_on "$two")
+  say "on the drive of plain before the shrink: $once"
+  say "both groups to 1 GiB, each under a volume that reaches past the new end; the power is cut in the overwrite"
+  cut_while_overwriting "$two" "$HOST_VM_STATE/shrink-cut.log" 40
+  took_steps "$HOST_VM_STATE/shrink-cut.log" pvmove overwrite_moved resize_pv resize_luks resize_partition
+  marks=$(marks_on "$two")
+  say "on the drive of plain after the cut: $marks"
+  check_kept
+  ((${marks%% *} > ${once%% *} && ${marks%% *} < ${once%% *} * 2)) || vm_die "the power wasn't cut in the overwrite"
+  in_use_change "the rest of the shrink, after the cut" "$HOST_VM_STATE/shrink.log" drop_overwrite overwrite_moved resize_pv resize_partition
+  marks=$(marks_on "$two")
+  say "on the drive of plain after the shrink: $marks"
+  [[ $marks == "$once" ]] || vm_die "what the volume held can still be read where it was moved from"
   check_groups 1 1
 
   vm_ssh "sgdisk --new=2:0:+500M --change-name=2:stray $one && partx --update $one && udevadm settle && mkfs.ext4 -q -F $one-part2" >&2 \
@@ -599,20 +624,21 @@ elif [[ $scenario == in-use ]]; then
   vm_reboot "$HOST_VM_STATE/tree-head"
   check_groups 2 2
 
-  two=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[1]}")
   leave_marks plain
   marks=$(marks_on "$two")
   say "on the drive of plain before its removal: $marks"
   [[ $marks == *DISK-OF-A-VM*KEPT-BY-A-SNAPSHOT* ]] || vm_die "what the removal has to overwrite isn't all on the drive"
   in_host_files 'del(.storage.volume_groups.plain)'
   tree_play "$HOST_VM_STATE/tree-head" host "$HOST_VM_STATE/overwrite-dry.log" || vm_die "the dry run failed ($HOST_VM_STATE/overwrite-dry.log)"
-  grep -o 'remove_vg plain (first overwrites its volumes before, gone-system, kept with zeros: [^)]*)' "$HOST_VM_STATE/overwrite-dry.log" >&2 \
+  grep -o 'remove_vg plain (first overwrites its volumes before, gone-system, kept, moved with zeros: [^)]*)' "$HOST_VM_STATE/overwrite-dry.log" >&2 \
     || vm_die "the dry run doesn't say which volumes it overwrites ($HOST_VM_STATE/overwrite-dry.log)"
   say "the power is cut while the volumes of plain are overwritten"
-  cut_while_overwriting "$two" "$HOST_VM_STATE/cut.log" "$marks"
+  # The overwrite starts with the 96 MiB of plain/kept, which hold none of the marks.
+  cut_while_overwriting "$two" "$HOST_VM_STATE/cut.log" 160
+  before=$marks
   marks=$(marks_on "$two")
   say "on the drive of plain after the cut: $marks"
-  [[ -n $marks ]] || vm_die "the overwrite had ended before the power was cut"
+  [[ -n $marks && $marks != "$before" ]] || vm_die "the power wasn't cut in the overwrite"
   vm_ssh "vgs plain" >&2 || vm_die "the cut run removed the group while its disks can still be read"
   in_use_change "the unencrypted group removed, after the cut" "$HOST_VM_STATE/overwrite.log" retire_pool remove_vg wipe_drive
   marks=$(marks_on "$two")
