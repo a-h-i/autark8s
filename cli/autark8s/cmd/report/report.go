@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/output/terminal"
@@ -53,21 +54,7 @@ func Changed(w io.Writer, root string, paths ...string) {
 // Saved prints a line for each file that was written or removed.
 func Saved(w io.Writer, root string, s model.Saved) {
 	view := terminal.New(w, w)
-	output.Show(view, Results(root, s))
-}
-
-// Results names each saved file relative to the project, in write order.
-func Results(root string, s model.Saved) []output.Part {
-	var parts []output.Part
-	add := func(action output.Action, paths []string) {
-		for _, path := range paths {
-			parts = append(parts, output.Result{Action: action, Kind: output.File, Name: Path(root, path)})
-		}
-	}
-	add(output.Add, s.Created)
-	add(output.Update, s.Changed)
-	add(output.Remove, s.Removed)
-	return parts
+	output.Show(view, filechange.Results(root, s))
 }
 
 // Plan prints a line for each file the plan wrote or removed.
