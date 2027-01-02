@@ -345,7 +345,7 @@ The DNS strategy makes a sub-plan for each action, and gives each its own order:
 
 - **An app zone that fails holds only what is below it.** Today it stops the machines too. One case stays: where the cluster's own domain is below an app zone that is still to delegate, the API's name does not resolve before that, so the machines wait for it.
 - **Each zone is a part of its own, and each delete is apart from its zone.** Zones can wait for each other in either direction, so bigger parts could make a cycle.
-- **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
+- **A record and its marker stay one action.** The marker says whose the record is, so sync writes it first and deletes it last.
 - **external-dns makes the apps' records,** not sync.
 - **`dns.Plan.Actions` gives the changes one by one,** each with those it needs. Sync already runs each delete after the machines.
 
