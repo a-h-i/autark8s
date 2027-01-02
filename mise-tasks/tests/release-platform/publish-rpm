@@ -12,6 +12,8 @@
 # AlmaLinux, signed with a key made for the run in the AlmaLinux build-tools image. The target is a local folder, or a
 # stub `aws` over one.
 
+load ../../../tests/scripts/fake_aws
+
 setup_file() {
   local repo fixture
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -102,38 +104,12 @@ packages() { # RELEASE
   (cd "published/almalinux/$1/x86_64" && echo *.rpm)
 }
 
-# bucket: makes the target s3://rpm, the folder bucket/ behind a stub `aws`, which writes each upload to the file
-# uploads. STOP_AT makes the upload of that number fail. The key is where lib.sh has the hosts' key.
+# bucket: makes the target s3://rpm, the folder bucket/ behind a stub `aws` of fake_aws. The key is where lib.sh has the hosts' key.
 bucket() {
-  mkdir -p bin bucket
-  cat >bin/aws <<'AWS'
-#!/usr/bin/env bash
-[[ $1 == s3 && -n $AWS_DEFAULT_REGION && $AWS_MAX_ATTEMPTS == 10 && "$*" == *"--endpoint-url https://r2.example"* ]] || exit 2
-case $2 in
-  sync)
-    from=bucket/${3#s3://rpm/}
-    [[ ! -d $from ]] || cp -a "$from." "$4"
-    ;;
-  cp)
-    if [[ $3 == s3://* ]]; then
-      [[ ! -f bucket/${3#s3://rpm/} ]] || cp "bucket/${3#s3://rpm/}" "$4"
-      exit
-    fi
-    [[ $(($(wc -l <uploads) + 1)) != "${STOP_AT-}" ]] || exit 1
-    echo "${4#s3://rpm/}" >>uploads
-    mkdir -p "$(dirname "bucket/${4#s3://rpm/}")"
-    cp "$3" "bucket/${4#s3://rpm/}"
-    ;;
-  *) exit 2 ;;
-esac
-AWS
-  chmod +x bin/aws
-  : >uploads
-  PATH=$tree/bin:$PATH
+  fake_aws rpm
   key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
   mkdir -p "$(dirname "$key")"
   cp "$fixture/key.pub" "$key"
-  export R2_ENDPOINT=https://r2.example
   unset PUBLISH_TARGET PUBLISH_KEY
 }
 
@@ -218,6 +194,28 @@ versions() {
   [ "$status" -ne 0 ]
   [[ $output == *"rpm refuses a package's signature"* ]]
   [[ ! -s uploads ]]
+}
+
+@test "what a host asks for by a fixed name is cached for minutes, and what never changes for a year" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  bucket
+  publish_all 1
+  [[ $(grep -v ': public, max-age=31536000, immutable$' cached | LC_ALL=C sort) == "RPM-GPG-KEY-autark8s: public, max-age=300
+almalinux/10/x86_64/repodata/repomd.xml.asc: public, max-age=300
+almalinux/10/x86_64/repodata/repomd.xml: public, max-age=300
+almalinux/autark8s.repo: public, max-age=300" ]]
+  grep -qx 'almalinux/10/x86_64/publish-test-1-1.el10.noarch.rpm: public, max-age=31536000, immutable' cached
+}
+
+@test "a bucket that can't be read stops the run before any package or index is uploaded" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  bucket
+  publish_all 1
+  : >uploads
+  UNREADABLE=1 run publish_all 2
+  [ "$status" -ne 0 ]
+  [[ $output == *"Could not connect to the endpoint URL"* ]]
+  [[ $(cat uploads) != *almalinux/10* ]]
 }
 
 @test "a release taken out of the file gets no new package, and its tree stays as it was" {

@@ -44,15 +44,15 @@ Without a terminal, the credentials come on stdin as one JSON or YAML mapping of
   --infra-zone infra.example.com --credentials - --apply
 ```
 
-| You want to                          | Do                                                                                                                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| Give credentials from a file         | `--credentials <path>`. Keep the file outside the checkout, readable by you alone, and delete it once the command has written. |
-| Give a setting                       | `--setting key=value`, once for each. Never a credential: the shell keeps what you type.                                       |
-| Have sync make your domain's zone    | `--infra-parent example.com`, a zone above it that exists at the provider.                                                     |
-| Serve the stated domain from here    | `--set-infra`                                                                                                                  |
-| Change the domain later              | `autark8s dns infra set`, with `--zone`, `--provider` or `--parent`. A flag you leave out keeps its value.                     |
-| Rotate credentials, change a setting | Run the command again with every setting: it replaces the provider whole. Then sync the clusters it names.                     |
-| Use a driver of your own             | Pin and install it as `autark8s-dns-<driver>`, then `--driver <driver> --image <repository>`.                                  |
+| You want to                               | Do                                                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Give credentials from a file              | `--credentials <path>`. Keep the file outside the checkout, readable by you alone, and delete it once the command has written.                                    |
+| Give a setting                            | `--setting key=value`, once for each. Never a credential: the shell keeps what you type.                                                                          |
+| Have sync make your domain's zone         | `--infra-parent example.com`, a zone above it that exists at the provider.                                                                                        |
+| Serve the stated domain from here         | `--set-infra`                                                                                                                                                     |
+| Change the domain, its provider or parent | `autark8s dns infra set`, with `--zone`, `--provider` or `--parent`. A flag you leave out keeps its value ([details](#change-the-domain-its-provider-or-parent)). |
+| Rotate credentials, change a setting      | Run the command again with every setting: it replaces the provider whole. Then sync the clusters it names.                                                        |
+| Use a driver of your own                  | Pin and install it as `autark8s-dns-<driver>`, then `--driver <driver> --image <repository>`.                                                                     |
 
 A file credential, such as Google's `credentials_json`, is asked for by path. A mapping takes its text:
 
@@ -60,6 +60,15 @@ A file credential, such as Google's `credentials_json`, is asked for by path. A 
 jq -n --rawfile key key.json '{credentials_json: $key}' |
   autark8s dns provider add gcp --driver google --setting project_id=example-project --credentials - --apply
 ```
+
+### Change the domain, its provider or parent
+
+When you run `autark8s dns infra set`:
+
+- `--provider` also moves an existing `dns.zones.<zone>.provider` entry for the domain.
+- `--parent` adds a missing parent to `dns.zones` at the domain's provider (refused when the driver cannot make zones).
+- Changing `--zone` while `observability.ingest` names a cluster (without `url`) moves the ingest address, and the command names the files whose passwords will be sent to the new address (never a password itself). If the new address uses another password or should not receive one, replace it with `sops edit` before pushing and before the next `autark8s host configure`.
+- It writes no cluster files: run `autark8s cluster sync <cluster>` for each cluster it lists afterward. Hosts take the ingest address from the inventory and follow at their next `autark8s host configure`.
 
 ## The cluster's writer
 
