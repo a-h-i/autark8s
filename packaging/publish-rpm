@@ -4,7 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Publish the packages packaging/build-unit built for DIST RELEASE, of every unit, that the repo doesn't have yet,
-# signed, and the repo's metadata, signed, after packaging/verify-rpm-repo accepts them. The rpm-publish workflow runs it on main.
+# signed, and the repo's metadata, signed, after packaging/verify-rpm-repo accepts them. Nothing is
+# uploaded before that. The rpm-publish workflow runs it on main.
 # Usage: packaging/publish-rpm DIST RELEASE, from the repository's root. RELEASE is one packaging/distributions.yaml lists.
 #
 # The repo is <distro>/<releasever>/<arch>/ under PUBLISH_TARGET: s3://rpm, the R2
@@ -100,9 +101,6 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=$url/RPM-GPG-KEY-autark8s
 REPO
-publish_file "$key" RPM-GPG-KEY-autark8s
-publish_file "$repofile" "$distro/autark8s.repo"
-rm -f "$repofile"
 
 rpms=(packaging/*/build/"$dist$releasever"/rpm/RPMS/*/*.rpm)
 [[ -f ${rpms[0]} ]] || {
@@ -136,6 +134,8 @@ for arch in "${arches[@]}"; do
 
   IMAGE_ENV=RPM_SIGNING_KEY "${run[@]}" packaging/sign-rpm-repo "$tree" "${new[@]}"
   "${run[@]}" packaging/verify-rpm-repo "$tree" "$key"
+  publish_file "$key" RPM-GPG-KEY-autark8s
+  publish_file "$repofile" "$distro/autark8s.repo"
 
   # Everything new but repomd.xml first, so the metadata it names is there before it.
   while IFS= read -r file; do
@@ -152,3 +152,4 @@ for arch in "${arches[@]}"; do
   push "$tree/repodata/repomd.xml" "$prefix/repodata/repomd.xml" "$short"
   echo "$prefix: published repodata/repomd.xml"
 done
+rm -f "$repofile"
