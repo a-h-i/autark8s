@@ -53,7 +53,7 @@ func TestClusterDNSAddWithSeveralProviders(t *testing.T) {
 	contains(t, err.Error(), "missing --provider: the project has main, other")
 	// A zone that the project states needs no --provider.
 	out = p.mustZoneAdd(t, noTerminal(), "ci", "example.com", "--credentials", p.credentialsFile(t))
-	contains(t, out, "dns.app_zones in topology/clusters/ci.yaml: example.com added")
+	contains(t, out, "add example.com to dns.app_zones")
 	if !maps.Equal(before, projectTree(t, p.root)) {
 		t.Error("a dry run changed the project")
 	}
@@ -71,7 +71,7 @@ func TestClusterDNSAddAsksOnlyWhatTheZoneNeeds(t *testing.T) {
 		p.write(t, "autark8s.yaml", strings.ReplaceAll(p.read(t, "autark8s.yaml"), ", parent: example.com", ""))
 		dnstest.Capabilities(t, "fake", "")
 		p.hasWriterByHand(t)
-		p.atTerminal(t, []string{"y", "y"}, []string{"dns.zones.apps.example.org: provider main\n", "make sure apps.example.org exists at main"}, "ci", "apps.example.org")
+		p.atTerminal(t, []string{"y", "y"}, []string{"set dns.zones.apps.example.org.provider to main\n", "make sure apps.example.org exists at main"}, "ci", "apps.example.org")
 	})
 }
 
@@ -96,7 +96,7 @@ func TestClusterDNSAddWithAWriterThatIsThere(t *testing.T) {
 	}
 	file := p.credentialsFile(t)
 	out = p.mustZoneAdd(t, noTerminal(), "ci", "dev.example.com", "--credentials", file, "--apply")
-	contains(t, out, writerFile+": new credentials in place of those there", "delete "+file, "next: commit and push, and Flux gives ci the new credentials")
+	contains(t, out, "replace "+writerFile, "delete "+file, "next: commit and push, and Flux gives ci the new credentials")
 	p.holds(t, map[string]string{"key_id": secondID, "token": secondToken})
 }
 
@@ -104,7 +104,7 @@ func TestClusterDNSAddWithApplyAsksNoParent(t *testing.T) {
 	p := newWriterProject(t)
 	p.hasWriterByHand(t)
 	out := p.mustZoneAdd(t, typed(), "ci", "apps.example.org", "--apply")
-	contains(t, out, "dns.zones.apps.example.org: provider main\n")
+	contains(t, out, "set dns.zones.apps.example.org.provider to main\n")
 	if strings.Contains(out, "parent zone") {
 		t.Errorf("it asked for a parent:\n%s", out)
 	}

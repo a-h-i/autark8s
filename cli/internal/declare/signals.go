@@ -10,6 +10,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -24,8 +25,8 @@ const NoIngest = "the project states no ingest: state one with `autark8s observa
 // saved gets what was written.
 func Signals(c *model.Cluster, change model.ListChange, used *model.Resolved, saved func(model.Saved)) syncplan.Part {
 	return clusterTopology(c, stated{
-		title:    "Topology: what " + c.Name() + " sends, in " + clusterFile(c.Name()),
-		lines:    []string{Listed(change.Was) + " -> " + Listed(change.Is)},
+		title:    "Signals sent by " + c.Name(),
+		changes:  append(filechange.Of(used.Root(), c.Files().Changes()), listChange("telemetry.signals", change)),
 		messages: signalMessages(c.Name(), change, used.Settings.Ingest),
 		refuse:   func() error { return refuseSignals(used) },
 	}, saved)

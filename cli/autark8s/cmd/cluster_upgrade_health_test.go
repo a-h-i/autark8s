@@ -157,7 +157,7 @@ func TestAHealthyClusterHasNoFindingAndItsUpgradeIsConfirmed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := said(t, "dry-run") + upgradePlan + c.after(t); out != want {
+			if want := upgradePlan + said(t, "dry-run") + c.after(t); out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})
@@ -211,7 +211,7 @@ func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if want := said(t, "dry-run") + f.lines + halfwayLine + upgradePlan + m.after(t, f.lines, f.confirmed); out != want {
+				if want := upgradePlan + said(t, "dry-run") + f.lines + halfwayLine + m.after(t, f.lines, f.confirmed); out != want {
 					t.Errorf("got:\n%s\nwant:\n%s", out, want)
 				}
 				if got := p.calls(t); !slices.Equal(got, m.calls) {
@@ -231,7 +231,7 @@ func TestUpgradeNamesNodesAsTheFileDoesAndByKubernetesWhereItDoesNot(t *testing.
 		t.Fatal(err)
 	}
 	// small-worker-1 is in the file and Kubernetes does not list it, which is no finding.
-	if want := said(t, "dry-run") + "joined-by-hand (10.32.1.99) is not Ready\n" + halfwayLine + upgradePlan + dryOnly; out != want {
+	if want := upgradePlan + said(t, "dry-run") + "joined-by-hand (10.32.1.99) is not Ready\n" + halfwayLine + dryOnly; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
@@ -314,7 +314,7 @@ func TestAFailedDryRunIsFollowedByWhatTheCheckFinds(t *testing.T) {
 				if err == nil || err.Error() != talosFailed+"; no version changed" {
 					t.Errorf("got %v", err)
 				}
-				if want := said(t, "skipped-minor") + c.lines; out != want {
+				if want := upgradePlan + said(t, "skipped-minor") + c.lines + "No planned changes were applied.\n"; out != want {
 					t.Errorf("got:\n%s\nwant:\n%s", out, want)
 				}
 				if got := p.calls(t); !slices.Equal(got, []string{dryCall}) {
@@ -369,7 +369,7 @@ func TestAReadThatFailsIsSaidAndChangesNothingElse(t *testing.T) {
 			if strings.HasPrefix(c.line, nodesUnread) {
 				confirmed = ""
 			}
-			if want := said(t, "dry-run") + c.line + "\n" + upgradePlan + savedLine(t) + said(t, "upgrade") + c.line + "\n" + confirmed + upgradedLine; out != want {
+			if want := upgradePlan + said(t, "dry-run") + c.line + "\n" + savedLine(t) + said(t, "upgrade") + c.line + "\n" + confirmed + upgradedLine; out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})
@@ -385,7 +385,7 @@ func TestAReadThatFailsStandsBesideTheOtherFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := said(t, "dry-run") + etcdLine + etcdUnread + "talosctl failed\n" + workerLine + halfwayLine + upgradePlan + dryOnly; out != want {
+	if want := upgradePlan + said(t, "dry-run") + etcdLine + etcdUnread + "talosctl failed\n" + workerLine + halfwayLine + dryOnly; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
@@ -399,7 +399,7 @@ func TestAReadThatFailsNeverHidesTheFailureOfTalosctl(t *testing.T) {
 	if err == nil || err.Error() != talosFailed+"; no version changed" {
 		t.Errorf("got %v", err)
 	}
-	if want := said(t, "skipped-minor") + etcdUnread + "talosctl failed\n" + nodesUnread + "no kubeconfig could be fetched\n"; out != want {
+	if want := upgradePlan + said(t, "skipped-minor") + etcdUnread + "talosctl failed\n" + nodesUnread + "no kubeconfig could be fetched\nNo planned changes were applied.\n"; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
@@ -419,7 +419,7 @@ func TestTheReadsRunAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := said(t, "dry-run") + upgradePlan + dryOnly; out != want {
+	if want := upgradePlan + said(t, "dry-run") + dryOnly; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
@@ -521,7 +521,7 @@ func TestTalosctlsLinesKeepTheirOrderWhereBothStreamsAreOneFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(raw), all) {
+	if !strings.HasPrefix(string(raw), upgradePlan+all) {
 		t.Errorf("got:\n%s", raw)
 	}
 }
@@ -533,7 +533,7 @@ func TestTalosctlsStreamsStayApartWhereTheyGoToTwoPlaces(t *testing.T) {
 	if err := p.upgradeInto(t.Context(), &out, &errOut); err == nil {
 		t.Error("the dry run did not fail")
 	}
-	if out.String() != wantOut || !strings.HasPrefix(errOut.String(), wantErr) {
+	if out.String() != upgradePlan+wantOut || !strings.HasPrefix(errOut.String(), wantErr) {
 		t.Errorf("standard output:\n%s\nstandard error:\n%s", &out, &errOut)
 	}
 }
@@ -545,7 +545,7 @@ func TestTheCheckPrintsOnStandardError(t *testing.T) {
 	if err := p.upgradeInto(t.Context(), &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
-	if want := etcdLine + halfwayLine + dryOnly; !strings.HasSuffix(errOut.String(), want) || out.String() != recording(t, "dry-run").Stdout+upgradePlan {
+	if want := etcdLine + halfwayLine + dryOnly; !strings.HasSuffix(errOut.String(), want) || out.String() != upgradePlan+recording(t, "dry-run").Stdout {
 		t.Errorf("standard error:\n%s\nstandard output:\n%s", &errOut, &out)
 	}
 }
@@ -562,7 +562,7 @@ func TestADryRunStoppedAtTheLimitIsFollowedByWhatTheCheckFinds(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	// upgradeInto is a release's build, which links its own line of the docs.
-	if want := strings.Replace(workerGone, "/latest/", "/v0.3/", 1); errOut.String() != want || stdout.Len() != 0 {
+	if want := strings.Replace(workerGone, "/latest/", "/v0.3/", 1) + "No planned changes were applied.\n"; errOut.String() != want || stdout.String() != upgradePlan {
 		t.Errorf("standard error:\n%s\nstandard output:\n%s", &errOut, &stdout)
 	}
 }
@@ -613,7 +613,7 @@ func TestAClusterWithOneControlPlaneIsCheckedTheSameWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := said(t, "dry-run") + "etcd is not healthy on small-cp-1 (10.32.1.10)\n" + nodesUnread + "kubectl failed\n" + halfwayLine + upgradePlan + questionLine + unchanged + "\n"
+	want := upgradePlan + said(t, "dry-run") + "etcd is not healthy on small-cp-1 (10.32.1.10)\n" + nodesUnread + "kubectl failed\n" + halfwayLine + questionLine + unchanged + "\n"
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}

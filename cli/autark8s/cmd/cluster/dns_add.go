@@ -139,7 +139,7 @@ func addZone(cmd *cobra.Command, cluster, zone string, given zoneFlags) error {
 	if !change.Added && !added && writer.Change != nil {
 		next = declare.WriterNext(cluster, *writer.Change)
 	}
-	return d.run(next, readable, declare.Zone(d.cluster, settings, change, added, sharing, writer, d.saved))
+	return d.run(next, readable, declare.Zone(d.cluster, d.root, settings, change, added, sharing, writer, d.saved))
 }
 
 // zoneProvider is the provider of the zone, asked for when a new zone could be at several. known says the project states the zone.

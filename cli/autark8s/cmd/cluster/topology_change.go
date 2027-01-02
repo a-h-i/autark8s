@@ -50,7 +50,7 @@ func changeTopology[Change any](cmd *cobra.Command, cluster string, state strate
 			if ended.Err() != nil {
 				return nil
 			}
-			return planrun.Messages(declare.Next(cluster))
+			return []output.Part{declare.Next(cluster)}
 		},
 	}.Do(cmd)
 }

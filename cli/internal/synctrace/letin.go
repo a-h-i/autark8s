@@ -240,7 +240,7 @@ func known(f clustersync.Facts) []string {
 	for _, c := range []struct {
 		does  string
 		nodes []string
-	}{{"makes", f.Machines.Made}, {"changes the config of", f.Machines.Changed}, {"finds no VM of", f.Machines.Lost}} {
+	}{{"makes", f.Machines.Made}, {"changes the config of", f.Machines.Changed}, {"brings back", f.Machines.Lost}} {
 		if len(c.nodes) > 0 {
 			lines = append(lines, "OpenTofu "+c.does+" "+strings.Join(c.nodes, ", "))
 		}

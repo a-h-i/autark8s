@@ -34,6 +34,7 @@ func TestSyncCountsOnlyEtcdVoters(t *testing.T) {
 	}
 	t.Run("a healthy learner cannot replace a voter", func(t *testing.T) {
 		p := project(t)
+		p.write(t, "autark8s.yaml", strings.TrimSuffix(p.read(t, "autark8s.yaml"), snapshotAdmin))
 		p.cluster().members(t, cp1, cp2)
 		p.cluster().unhealthyEtcd(t, addresses[cp2])
 		out := p.omitsUpgrade(t, "etcd of ci has no quorum", "small-cp-2 (10.32.1.12)")

@@ -19,7 +19,7 @@ type Machines struct {
 	Added []string
 	// Changed are the other nodes whose machine config differs beyond the Kubernetes version.
 	Changed []string
-	// Lost are the nodes the cluster had whose VM is gone, with its disk or without, and that the plan makes or starts again.
+	// Lost are existing nodes whose missing or stopped VMs the plan brings back.
 	Lost []string
 }
 
@@ -38,7 +38,7 @@ func (p Plan) Machines() Machines {
 					lost = append(lost, node[1])
 				}
 			}
-		case c.Type == "libvirt_domain" && c.Name == "this" && slices.Equal(c.Actions, []string{"create"}):
+		case c.Type == "libvirt_domain" && c.Name == "this" && (c.Starts || slices.Equal(c.Actions, []string{"create"})):
 			if node := nodeKey.FindStringSubmatch(c.Address); node != nil {
 				lost = append(lost, node[1])
 			}

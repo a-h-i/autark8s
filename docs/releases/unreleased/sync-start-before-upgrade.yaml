@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When a VM was switched off, the Kubernetes dry run could fail before sync showed the plan that would start it. Sync now lists `START` under `Machines` and defers the upgrade. Check that the VM is safe to start before applying the plan. Run `autark8s cluster sync <cluster>` again once all nodes are ready.
+custom:
+  Title: |-
+    `autark8s cluster sync` can start a stopped VM before a Kubernetes upgrade.

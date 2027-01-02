@@ -28,7 +28,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
     2. Kubernetes <old> -> <version>, one component and one node at a time    after 1
    ```
 
-   Before the question it runs `talosctl`'s dry run, which changes no version but is not free of effects: it pulls the new images onto every node and applies each control plane's machine config again. Answer `n` if a line says `RESTART <node>, to install` a Talos image: that is a Talos upgrade. Answer `y` to save a snapshot, upgrade and then make the other changes. Outside a terminal, `--apply` does this without asking.
+   After the list and before the question, `talosctl`'s dry run pulls the new images onto every node and applies each control plane's machine config again. The dry run changes no version. Answer `n` if a line says `RESTART <node>, to install` a Talos image: that is a Talos upgrade. Answer `y` to save a snapshot, upgrade and then make the other changes. Outside a terminal, `--apply` does this without asking.
 
    - The first step prints the path of a fresh [etcd snapshot](take-an-etcd-snapshot.md) in the current folder, encrypted to the admins. Keep it somewhere safe. Check it with `autark8s cluster snapshot verify <cluster> '<file>'`.
    - Expect the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when a node is not `Ready`, `kubectl get nodes` fails, or a node reports no kubelet version; see [What is checked](#what-is-checked)), `upgraded <cluster> to Kubernetes <version>: now the plan's changes` and the apply.
@@ -45,7 +45,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
    - Expected: every node `Ready`, with the new version under `VERSION`.
 
-**To see each component's change and change nothing,** run `autark8s cluster sync <cluster> --verbose` and answer `n`. It shows OpenTofu's whole plan too, and the dry run, with a line such as `update kubelet: 1.37.3 -> 1.37.4` for each component on each node. `autark8s cluster upgrade <cluster>` shows the dry run and the two steps without an OpenTofu plan.
+**To see each component's change and change nothing,** run `autark8s cluster sync <cluster> --verbose` and answer `n`. It shows OpenTofu's whole plan too, and the dry run, with a line such as `update kubelet: 1.37.3 -> 1.37.4` for each component on each node. `autark8s cluster upgrade <cluster>` shows the two steps and then the dry run without an OpenTofu plan.
 
 ## Upgrading without a sync
 
@@ -56,16 +56,17 @@ autark8s cluster upgrade <cluster>
 autark8s cluster sync <cluster>
 ```
 
-It requires the same healthy majority of etcd voters as sync. If quorum is lost or cannot be verified, it stops before the dry run. Otherwise it shows the dry run and asks its own question. A yes or `--apply` saves a fresh snapshot before the upgrade. Its last line is ``upgraded <cluster> to Kubernetes <version>: run `autark8s cluster sync <cluster>` next``. That sync writes the version to each config ISO and restarts nothing.
+It requires the same healthy majority of etcd voters as sync. If quorum is lost or cannot be verified, it stops before the dry run. Otherwise it lists the steps, shows the dry run and asks its own question. A yes or `--apply` saves a fresh snapshot before the upgrade. Its last line is ``upgraded <cluster> to Kubernetes <version>: run `autark8s cluster sync <cluster>` next``. That sync writes the version to each config ISO and restarts nothing.
 
 ## When a sync does not upgrade
 
 It says what it does before it asks, or refuses the plan:
 
-- **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. With its disk kept, sync says it could not read that node's version. With its disk gone too, sync names it only when it refuses the plan; otherwise it names the nodes left behind. A node made again on a newer minor than an API server can't join it, so follow [When it stops](#when-it-stops).
+- **A VM is stopped.** The upgrade's dry run needs to reach it. Sync lists `START` under `Machines` and leaves the upgrade for the next sync. If the plan also changes the stopped node's machine config and sync refuses the resulting mix of versions, set `kubernetes_version` as the refusal says and sync again. For a control plane, [check that it is safe to start](../troubleshooting/control-plane-vm-stopped.md) before applying the plan. Run `autark8s cluster sync <cluster>` again once all nodes are ready.
+- **A VM or its system disk is missing.** Sync leaves the upgrade out while it brings the node back. If a new system disk or a machine config change would give the node a Kubernetes version incompatible with the running nodes, sync refuses. Follow [When it stops](#when-it-stops).
 - **Etcd has lost its quorum.** Check the other control planes before recovery. A node cut off from the others can see no leader while the others still have one.
 - **Sync could not verify etcd's quorum.** Check the control planes or voter IDs it names, then sync again. On a voting control plane, use `talosctl -n <ip> etcd members` to match a voter ID to a hostname or peer URL and `talosctl -n <ip> etcd status` to see the local member and leader. A voter still counts after its machine leaves the cluster's file.
-- **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, upgrade, and go on from there.
+- **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, run `autark8s cluster sync <cluster>` and go on from there.
 - **A node is newer than the file:** sync runs no upgrade to an older version. A plan that makes and changes no node is refused, in a dry run too: so is one of only DNS, files or host changes, and one that only starts a lost VM on its old disk. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, with no node lost, run `autark8s cluster upgrade <cluster>`.
 - **A node was taken out of the file and Kubernetes still lists it:** the dry run fails, and sync says to run `kubectl delete node <name>` if the node is gone for good.
 
@@ -106,7 +107,7 @@ Fix what they show, then run the command again. If they show nothing you can fix
 
 ### A removed feature gate, flag or API version
 
-Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feature gate, flag, admission plugin or API version, and prints a table with the node's address, the component and the setting, or the API version and how many objects use it. Nothing has changed at that point.
+Each Kubernetes minor removes some. `talosctl`'s dry run fails on a removed feature gate, flag, admission plugin or API version, and prints a table with the node's address, the component and the setting, or the API version and how many objects use it. The list stays visible and sync applies none of the planned changes.
 
 - **Objects of a removed API version:** move them to a newer one, then run the sync again.
 - **A setting from a patch of yours** can't be taken out by the next sync alone: the plan that holds the fix waits for the upgrade, which the old setting fails. Where the plan changes a machine config and the answering nodes all run one version, sync says so under the dry run's failure.

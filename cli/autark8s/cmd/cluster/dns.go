@@ -88,7 +88,7 @@ func (d *dnsChange) again() []syncplan.Message {
 
 // run shows the part, makes its changes once the person agrees, and then says what comes next. readable are the files that hold the
 // credentials readable.
-func (d *dnsChange) run(next syncplan.Message, readable []string, part syncplan.Part) error {
+func (d *dnsChange) run(next output.Next, readable []string, part syncplan.Part) error {
 	if _, err := d.cluster.ResolveToEdit(); err != nil {
 		return err
 	}
@@ -108,8 +108,7 @@ func (d *dnsChange) run(next syncplan.Message, readable []string, part syncplan.
 			if ended.Err() != nil {
 				return planrun.Messages(d.again()...)
 			}
-			credentials.WarnReadable(d.cmd.ErrOrStderr(), readable)
-			return planrun.Messages(next)
+			return append(credentials.ReadableWarnings(readable), next)
 		},
 	}.Do(d.cmd)
 }
@@ -227,7 +226,7 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 		return err
 	}
 	d.newWriter = &change
-	return d.run(declare.WriterNext(cluster, change), files, declare.Writer(d.cluster, provider, change, d.saved))
+	return d.run(declare.WriterNext(cluster, change), files, declare.Writer(d.cluster, d.root, provider, change, d.saved))
 }
 
 // checkGrants refuses an identity for a driver that can't grant a writer its zones.

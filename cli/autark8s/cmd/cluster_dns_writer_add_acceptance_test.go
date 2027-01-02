@@ -253,7 +253,7 @@ func TestScenarioCredentialsPipedFromASecretTool(t *testing.T) {
 	p := newWriterProject(t)
 	before := projectTree(t, p.root)
 	out := p.must(t, strings.NewReader(`{"key_id":"`+firstID+`","token":"`+firstToken+`"}`), "main", "--credentials", "-", "--apply")
-	contains(t, out, "next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push\n")
+	contains(t, out, "next: `autark8s cluster sync ci`\nnext: commit and push\n")
 	p.changedSince(t, before, writerFile)
 	asksNothing(t, out)
 	p.holds(t, map[string]string{"key_id": firstID, "token": firstToken})
@@ -289,9 +289,9 @@ func TestScenarioAWriterThatIsThereAlready(t *testing.T) {
 	p.synced(t)
 	before := projectTree(t, p.root)
 	out := p.must(t, typed("1", secondID, secondToken, "", "y"), "main")
-	contains(t, out, "next: commit and push, and Flux gives ci the new credentials. ")
+	contains(t, out, "next: if the identity or the provider's driver changed since the last sync: `autark8s cluster sync ci`\nnext: commit and push, and Flux gives ci the new credentials\n")
 	p.changedSince(t, before, writerFile)
-	replaces, asks := strings.Index(out, writerFile+": new credentials in place of those there"), strings.Index(out, "[y/N]")
+	replaces, asks := strings.Index(out, "replace "+writerFile), strings.Index(out, "[y/N]")
 	if replaces < 0 || asks < replaces {
 		t.Errorf("it does not name the file it replaces before it asks:\n%s", out)
 	}

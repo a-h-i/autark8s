@@ -27,6 +27,8 @@ func machine(node string, actions []string, configUnknown bool) Change {
 }
 
 func TestMachinesSaysWhichNodesAPlanTouches(t *testing.T) {
+	start := ofVM("w-1", "libvirt_domain", "this", update)
+	start.Starts = true
 	for name, tc := range map[string]struct {
 		changes []Change
 		want    Machines
@@ -53,6 +55,10 @@ func TestMachinesSaysWhichNodesAPlanTouches(t *testing.T) {
 		"a VM and its disk gone from the host": {
 			[]Change{ofVM("w-1", "libvirt_volume", "system", create), ofVM("w-1", "libvirt_domain", "this", create)},
 			Machines{Made: []string{"w-1"}, Lost: []string{"w-1"}},
+		},
+		"a stopped VM starts beside a running VM that restarts": {
+			[]Change{start, ofVM("w-2", "libvirt_domain", "this", update)},
+			Machines{Lost: []string{"w-1"}},
 		},
 		"a VM gone, its disk left": {
 			[]Change{ofVM("w-1", "libvirt_domain", "this", create)},

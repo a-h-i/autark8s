@@ -365,17 +365,86 @@ func TestSyncRefusesAConfigChangeAcrossAMinorBesideALostNode(t *testing.T) {
 }
 
 func TestSyncStartsALostNodeWhoseDiskIsThereOnAnyVersion(t *testing.T) {
-	vm := planned{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"create"}, false}
+	vm := vmChange(wk1, "create")
 	p := on(t, "v1.37.4", "v1.36.8", vm)
 	p.silence(wk1)
-	p.passes(t, worker1Unread, notBrought(everyCP, "v1.37.4"))
+	p.passes(t, worker1Unread, "this sync brings back small-worker-1 first. To upgrade "+everyCP+" to Kubernetes v1.37.4, run `autark8s cluster sync ci` again once all nodes are ready.")
 	if slices.Contains(p.calls(t), "upgrade:dry") {
 		t.Error("it started a dry run")
 	}
 }
 
+func TestSyncStartsAStoppedVMAndUpgradesOnTheNextRun(t *testing.T) {
+	start := startVM(cp3)
+	p := on(t, "v1.37.4", "v1.37.3", start, bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
+	p.silence(cp3)
+	admins := p.read(t, "autark8s.yaml")
+	p.write(t, "autark8s.yaml", strings.TrimSuffix(admins, snapshotAdmin))
+	trace, out, err := p.traced(t, "--apply")
+	if calls := p.calls(t); err != nil || !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "tofu:show", "tofu:apply"}) {
+		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
+	}
+	contains(t, out, "START small-cp-3 on h6, which is not running", "this sync brings back small-cp-3 first",
+		"run `autark8s cluster sync ci` again once all nodes are ready")
+	contains(t, trace, "OpenTofu brings back small-cp-3")
+
+	p.write(t, "autark8s.yaml", admins)
+	p.runs(t, "v1.37.3", cp3)
+	p.answer(t, "plan", "0")
+	out, err = p.sync(t, noTerminal(), "--apply")
+	if calls := p.calls(t); err != nil || !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "snapshot", "upgrade:run"}) {
+		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
+	}
+	contains(t, out, "Kubernetes v1.37.3 -> v1.37.4")
+}
+
+func TestSyncRefusesToStartAWorkerWithAConfigNewerThanTheAPIServers(t *testing.T) {
+	start := startVM(wk1)
+	p := on(t, "v1.37.4", "v1.36.8", start, patched(wk1))
+	p.silence(wk1)
+	p.refused(t, joinRefused(wk1, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, without(wk1, "v1.36.8")))
+}
+
+func TestSyncChecksTheVersionGivenToASilentNode(t *testing.T) {
+	t.Run("a stopped control plane behind the kubelets", func(t *testing.T) {
+		p := on(t, "v1.36.8", "v1.37.4", startVM(cp3), patched(cp3))
+		p.silence(cp3)
+		p.refused(t, cp3+" would join on Kubernetes v1.36.8 while small-cp-1, small-cp-2 and small-worker-1 run the kubelet of v1.37.4. "+notAMinorNewer+" "+backTo("v1.37.4"))
+	})
+	t.Run("a stopped control plane two minors behind the API servers", func(t *testing.T) {
+		p := on(t, "v1.35.9", "v1.37.4", startVM(cp3), patched(cp3))
+		p.silence(cp3)
+		p.refused(t, cp3+" would join on Kubernetes v1.35.9 while small-cp-1, small-cp-2 and small-worker-1 run the kubelet of v1.37.4. "+notAMinorNewer+" "+backTo("v1.37.4")+"\n"+
+			joinRefused(cp3, "v1.35.9", "small-cp-1 and small-cp-2", "run", "v1.37.4", "The API servers of a cluster must be within one minor.", backTo("v1.37.4")))
+	})
+	t.Run("a stopped worker four minors behind", func(t *testing.T) {
+		p := on(t, "v1.33.9", "v1.37.4", startVM(wk1), patched(wk1))
+		p.silence(wk1)
+		p.refused(t, joinRefused(wk1, "v1.33.9", everyCP, "run", "v1.37.4", notThreeOlder, backTo("v1.37.4")))
+	})
+	t.Run("a silent worker beside a stopped control plane", func(t *testing.T) {
+		p := on(t, "v1.37.4", "v1.36.8", startVM(cp3), patched(wk1))
+		p.silence(cp3)
+		p.silence(wk1)
+		p.refused(t, joinRefused(wk1, "v1.37.4", "small-cp-1 and small-cp-2", "run", "v1.36.8", notAMinorNewer, without(cp3, "v1.36.8")))
+	})
+}
+
+func TestSyncNamesTheNextMinorBesideAStoppedVM(t *testing.T) {
+	p := on(t, "v1.38.1", "v1.36.8", startVM(cp3), bumped(cp3))
+	p.silence(cp3)
+	p.refused(t, "ci runs Kubernetes v1.36.8 and its file says v1.38.1. "+skip("v1.37"))
+	p.plans(t, startVM(cp3), patched(cp3))
+	p.refused(t, joinRefused(cp3, "v1.38.1", "small-cp-1 and small-cp-2", "run", "v1.36.8", notAMinorNewer, skip("v1.37")+ifLost("v1.36.8")))
+}
+
+func TestSyncUpgradesBeforeRestartingARunningVM(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", vmChange(wk1, "update"))
+	p.upgrades(t, "RESTART small-worker-1 on h6, to change its VM")
+}
+
 func TestSyncOffersNoWayBackBesideALostNode(t *testing.T) {
-	vm := planned{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"create"}, false}
+	vm := vmChange(wk1, "create")
 	p := on(t, "v1.37.3", "v1.37.4", vm)
 	p.silence(wk1)
 	p.refused(t, newerRefused("v1.37.4", "v1.37.3", "To keep what runs, set kubernetes_version to v1.37.4 (the newest the nodes run), then sync again."))
@@ -427,20 +496,56 @@ func TestAFailedDryRunNamesTheWayOnForAFixThatWaitsInThePlan(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			p := behindAMinor(t)
 			p.cluster().replay(t, "dry", "skipped-minor")
-			var out, errOut strings.Builder
+			p.plans(t, append(patchedAll(), planned{
+				address: `module.host["h6"].module.vm["small-worker-1"].libvirt_volume.data["fast"]`,
+				typ:     "libvirt_volume", name: "data", index: "fast", actions: []string{"delete"},
+			})...)
+			files := p.files(t)
+			traceFile := filepath.Join(t.TempDir(), "sync.trace")
+			var shown transcript
 			cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
-			cmd.SetOut(&out)
-			cmd.SetErr(&errOut)
+			stdout := &stream{to: &shown, name: "out"}
+			stderr := &stream{to: &shown, name: "err"}
+			cmd.SetOut(stdout)
+			cmd.SetErr(stderr)
 			cmd.SetIn(interact.AsTerminal(strings.NewReader("y\n")))
-			cmd.SetArgs(append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...))
+			cmd.SetArgs(append([]string{"--project", p.root, "cluster", "sync", "ci", "--trace", traceFile}, args...))
 			err := cmd.ExecuteContext(t.Context())
 			if err == nil || err.Error() != stopDryRun {
 				t.Errorf("got %v", err)
 			}
-			contains(t, errOut.String(), "unsupported upgrade path 1.37->1.39", heldFix)
-			if strings.Contains(out.String(), "wait for the upgrade") || strings.Contains(out.String(), "[y/N]") {
-				t.Errorf("standard output:\n%s", out.String())
+			out := shown.text.String()
+			inOrder(t, out,
+				`^out\|  1\. etcd snapshot, saved encrypted in the current folder$`,
+				`^out\|  2\. Kubernetes v1\.36\.8 -> v1\.37\.4.*after 1$`,
+				`^out\|  3\. Machines +after 2$`,
+				"^out\\| +DELETE small-worker-1's data disk `fast` on h6$",
+				`^err\| waiting for talosctl's dry run`,
+				`^err\| unsupported upgrade path 1\.37->1\.39`,
+				`^err\| this plan's machine config changes wait for the upgrade`,
+				`^err\| No planned changes were applied\.$`)
+			contains(t, out, "err| "+heldFix)
+			if strings.Contains(out, "out| this plan's machine config changes wait for the upgrade") ||
+				strings.Contains(out+string(stdout.part)+string(stderr.part), "[y/N]") ||
+				strings.Contains(out, "this deletes volumes of ci:") {
+				t.Errorf("the sync went on after the preview failed:\n%s", out)
 			}
+			p.untouched(t, files, true)
+
+			trace, unread := os.ReadFile(traceFile)
+			if unread != nil {
+				t.Fatal(unread)
+			}
+			inOrder(t, string(trace),
+				at+`plan:$`, `^     1\. etcd snapshot, saved encrypted in the current folder$`,
+				`^     2\. Kubernetes v1\.36\.8 -> v1\.37\.4.*after 1$`,
+				"^ +DELETE small-worker-1's data disk `fast` on h6$",
+				at+`command \d+: talosctl .* upgrade-k8s .* --dry-run$`,
+				at+`sync ended: talosctl upgrade-k8s failed with exit status 1`)
+			if strings.Contains(string(trace), "  asked:") || strings.Contains(string(trace), "  step ") {
+				t.Errorf("the trace shows confirmation or execution after the failure:\n%s", trace)
+			}
+			t.Log(out + "err| autark8s: " + err.Error())
 		})
 	}
 }
@@ -559,7 +664,7 @@ func TestTwoControlPlanesWithOneUnhealthyHaveNoQuorum(t *testing.T) {
 
 // A node whose disk and VM are replaced while it runs is not lost.
 func TestSyncUpgradesAheadOfANodeReplacedWhileItRuns(t *testing.T) {
-	vm := planned{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"delete", "create"}, false}
+	vm := vmChange(wk1, "delete", "create")
 	p := on(t, "v1.37.4", "v1.36.8", bumped(wk1), vm, volumeMade(wk1, "delete", "create"))
 	p.upgrades(t)
 }

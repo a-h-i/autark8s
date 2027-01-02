@@ -136,10 +136,28 @@ func minorByOrder(f Facts) error {
 		f.Cluster, list(runs), f.File, list(names(moved)), f.File, way)
 }
 
-// versionPolicy refuses a plan that makes nodes on a version that Kubernetes does not support beside what runs.
+// joining lists nodes that get the file's version without reporting their own, and the control planes among them.
+func (f Facts) joining() (nodes, planes []string) {
+	nodes, planes = slices.Clone(f.Machines.Made), slices.Clone(f.madeControlPlanes)
+	for _, node := range f.Silent {
+		if !slices.Contains(f.Machines.Changed, node.Name) {
+			continue
+		}
+		nodes = append(nodes, node.Name)
+		if node.controlPlane {
+			planes = append(planes, node.Name)
+		}
+	}
+	slices.Sort(nodes)
+	slices.Sort(planes)
+	return nodes, planes
+}
+
+// versionPolicy refuses versions Kubernetes does not support beside what runs.
 func versionPolicy(f Facts) error {
+	joining, planes := f.joining()
 	var broken []error
-	for _, refusal := range []string{f.refuseNewerKubelet(), f.refuseOlderKubelet(), f.refuseOlderServer(), f.refuseAPIServerSkew()} {
+	for _, refusal := range []string{f.refuseNewerKubelet(joining), f.refuseOlderKubelet(joining), f.refuseOlderServer(planes), f.refuseAPIServerSkew(planes)} {
 		if refusal != "" {
 			broken = append(broken, errors.New(refusal))
 		}
@@ -147,34 +165,33 @@ func versionPolicy(f Facts) error {
 	return errors.Join(broken...)
 }
 
-// refuseNewerKubelet refuses a made node whose kubelet would be a minor newer than an API server.
-func (f Facts) refuseNewerKubelet() string {
-	return f.refuseJoin(f.Machines.Made, func(behind int) bool { return behind < 0 }, "A kubelet must not be a minor newer than an API server.",
+func (f Facts) refuseNewerKubelet(joining []string) string {
+	return f.refuseJoin(joining, func(behind int) bool { return behind < 0 }, "A kubelet must not be a minor newer than an API server.",
 		fmt.Sprintf("Run `autark8s cluster upgrade %s` first, then sync again.", f.Cluster))
 }
 
-// refuseOlderKubelet refuses a made node whose kubelet would be too many minors older than an API server.
-func (f Facts) refuseOlderKubelet() string {
+// refuseOlderKubelet refuses a joining node whose kubelet would be too many minors older than an API server.
+func (f Facts) refuseOlderKubelet(joining []string) string {
 	// The file is behind such a server, so the way on is never the one for a file ahead.
-	return f.refuseJoin(f.Machines.Made, func(behind int) bool { return behind > maxKubeletSkew }, "A kubelet must not be more than three minors older than an API server.", "")
+	return f.refuseJoin(joining, func(behind int) bool { return behind > maxKubeletSkew }, "A kubelet must not be more than three minors older than an API server.", "")
 }
 
-// refuseOlderServer refuses a made control plane that would be a minor older than a running kubelet.
-func (f Facts) refuseOlderServer() string {
+// refuseOlderServer refuses a joining control plane that would be a minor older than a running kubelet.
+func (f Facts) refuseOlderServer(planes []string) string {
 	var newer []Running
 	for _, n := range f.Nodes {
 		if minor(n.Kubelet) > minor(f.File) {
 			newer = append(newer, n)
 		}
 	}
-	return f.joinRefusal(f.madeControlPlanes, newer, func(n Running) string { return n.Kubelet }, "the kubelet",
+	return f.joinRefusal(planes, newer, func(n Running) string { return n.Kubelet }, "the kubelet",
 		"A kubelet must not be a minor newer than an API server.", "")
 }
 
-// refuseAPIServerSkew refuses a made control plane whose API server would be more than one minor older than another.
-func (f Facts) refuseAPIServerSkew() string {
+// refuseAPIServerSkew refuses a joining control plane whose API server would be more than one minor older than another.
+func (f Facts) refuseAPIServerSkew(planes []string) string {
 	// An API server that much older than another is refused as a kubelet newer than one.
-	return f.refuseJoin(f.madeControlPlanes, func(behind int) bool { return behind > 1 }, "The API servers of a cluster must be within one minor.", "")
+	return f.refuseJoin(planes, func(behind int) bool { return behind > 1 }, "The API servers of a cluster must be within one minor.", "")
 }
 
 // refuseJoin refuses a plan that makes joining while breaks holds for how many minors newer than the file an API server is.
@@ -221,7 +238,7 @@ func (f Facts) wayOn(ahead, then string) (way string, upgrades bool) {
 		if minor(f.File)-minor(from) <= 1 {
 			return ahead, true
 		}
-		return fmt.Sprintf("`autark8s cluster upgrade` skips no minor: set kubernetes_version to a version of %s.%d, run `autark8s cluster upgrade %s`, and go on from there.",
+		return fmt.Sprintf("`autark8s cluster upgrade` skips no minor: set kubernetes_version to a version of %s.%d, run `autark8s cluster sync %s`, and go on from there.",
 			semver.Major(from), minor(from)+1, f.Cluster), true
 	}
 	return fmt.Sprintf("`autark8s cluster upgrade` does not go back a minor: %s%s", f.setNewest(), then), false

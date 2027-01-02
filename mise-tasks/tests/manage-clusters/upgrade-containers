@@ -237,7 +237,7 @@ upgrades_to() {
   mv "${snapshots[0]}" "$BATS_TEST_TMPDIR/$version.snap.zst.age" || return
   # kube-proxy's pods are replaced after the command ends.
   eventually 120 is_on "$version" || return
-  dry=$(awk '/^small: [0-9]+ changes/ { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
+  dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
   upgrade=$(awk -v question="$question" 'index($0, question) { asked = 1 } asked && /^automatically detected/ { on = 1 } on { print } on && /^done\r?$/ { exit }' <<<"$output")
   same_steps "$2" "$dry" || return
   same_steps "$3" "$upgrade"

@@ -72,7 +72,7 @@ When the host is back and its root is encrypted, run `autark8s host unlock <host
 
 ```sh
 mdadm --detail /dev/md/<array>
-ls -l /dev/disk/by-id/ | grep -v -e -part -e /dm- -e /md
+ls -l /dev/disk/by-id/ | grep -v -E -e '-part[0-9]+ ->' -e '/(dm-|md)'
 lsblk -o NAME,SIZE,LOG-SEC,SERIAL,MODEL,TYPE,MOUNTPOINTS
 ls -l /dev/md/
 ```

@@ -298,9 +298,9 @@ esac
 	run.await(t, reached)
 	run.ctrlC(t)
 	const shown = "updating \"kubelet\" to version \"1.33.0\"\n > \"10.32.1.10\": starting update\n"
-	want := shown + "\nc: 2 changes\n\n 1. etcd snapshot, saved encrypted in the current folder\n      create c-<time>.snap.zst.age\n" +
+	want := "\nc: 2 changes\n\n 1. etcd snapshot, saved encrypted in the current folder\n      create c-<time>.snap.zst.age\n" +
 		" 2. Kubernetes v1.33.0, one component and one node at a time    after 1\n\nWhat needs a step that fails is held, and the rest goes on.\n\n" +
-		"saved an etcd snapshot from n in " + savedSnapshot(t, root) + "\n" + shown + "upgraded c to Kubernetes v1.33.0: run `autark8s cluster sync c` next\n"
+		shown + "saved an etcd snapshot from n in " + savedSnapshot(t, root) + "\n" + shown + "upgraded c to Kubernetes v1.33.0: run `autark8s cluster sync c` next\n"
 	if code := run.code(); code != 0 || run.stderr.String() != "" || run.stdout.String() != want {
 		t.Errorf("exit %d (%s), stdout %q, stderr %q", code, cmd.ProcessState, &run.stdout, &run.stderr)
 	}
