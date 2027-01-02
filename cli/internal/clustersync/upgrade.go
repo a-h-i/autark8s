@@ -36,18 +36,15 @@ func Upgrade(k Kubernetes) syncplan.Part {
 // leaves them.
 func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, done func(Facts)) syncplan.Step {
 	name, version := k.cluster.Name, k.run.Version
-	now := ""
-	// none ends what is said of a run that stops, where there are changes to leave.
-	none := ""
 	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
 	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", name, name)
+	now, run := "", ": run "+wayOn
 	k.Again = "Run " + wayOn
 	if changes {
-		now = ": now the plan's changes"
-		none = ", and none of the plan's changes are made"
-		k.Again = "none of the plan's changes are made. " + k.Again
+		// The end of a run with more changes names the way on.
+		now, run, k.Again = ": now the plan's changes", "", ""
 	}
-	k.Kept = "no version changed" + none
+	k.Kept = "no version changed"
 	k.FailedDry = f.heldFix()
 	return syncplan.Step{
 		Title: kubernetesTitle(f),
@@ -65,9 +62,9 @@ func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, don
 			behind := k.LeftBehind(ctx)
 			switch {
 			case ctx.Err() != nil:
-				return fmt.Errorf("%w: %s is upgraded to Kubernetes %s%s", ctx.Err(), name, version, none)
+				return fmt.Errorf("%w: %s is upgraded to Kubernetes %s", ctx.Err(), name, version)
 			case behind:
-				return fmt.Errorf("%s is not on Kubernetes %s on every node%s: run %s", name, version, none, wayOn)
+				return fmt.Errorf("%s is not on Kubernetes %s on every node%s", name, version, run)
 			}
 			k.tell(syncplan.Message{Text: fmt.Sprintf("upgraded %s to Kubernetes %s%s", name, version, now)})
 			done(upgraded(f))

@@ -28,7 +28,7 @@ const certificateHours = 12
 type Kubernetes struct {
 	// Kept says what a dry run that ends the run leaves.
 	Kept string
-	// Again begins the line on carrying on.
+	// Again begins the line on carrying on. It is empty where the run says at its end how to go on.
 	Again string
 	// FailedDry is said after a dry run that failed or took too long, when not empty.
 	FailedDry string
@@ -251,13 +251,19 @@ func (k Kubernetes) listFinished(all []Finished) {
 
 // carryOn says how a stopped upgrade carries on; fault when the check found one, which the lines above name.
 func (k Kubernetes) carryOn(p upgrade.Progress, fault bool) {
-	if fault {
-		k.warn(k.Again + " once that is fixed: it carries on from there")
-		return
-	}
-	healthy := "the cluster is healthy"
+	once := "the cluster is healthy"
 	if step := p.Step(); step.Node != "" {
-		healthy = k.node(step.Node) + " is healthy"
+		once = k.node(step.Node) + " is healthy"
 	}
-	k.warn(fmt.Sprintf("%s: it carries on from there once %s", k.Again, healthy))
+	if fault {
+		once = "that is fixed"
+	}
+	switch {
+	case k.Again == "":
+		k.warn("the upgrade carries on from there once " + once)
+	case fault:
+		k.warn(k.Again + " once that is fixed: it carries on from there")
+	default:
+		k.warn(k.Again + ": it carries on from there once " + once)
+	}
 }

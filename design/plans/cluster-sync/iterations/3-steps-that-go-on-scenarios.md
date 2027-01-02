@@ -89,15 +89,20 @@ Given a record with the cluster's marker that someone turned into an alias at th
 
 ## Tests that change, because the behaviour does
 
-- **What goes on after a failure:** `TestDNSThatCannotBeChangedStopsTheFilesAndTheVMs` and `TestAnUpgradeThatStopsLeavesThePlanAndTheNextSyncCarriesOn`. Both still hold that no VM changes.
+- **What goes on after a failure.** All still hold that no VM changes:
+  - `TestDNSThatCannotBeChangedHoldsOnlyTheMachines`, once `TestDNSThatCannotBeChangedStopsTheFilesAndTheVMs`: the files are written, OpenTofu applies nothing, and the end says that the DNS holds the machines.
+  - `TestAnUpgradeThatStopsLeavesThePlanAndTheNextSyncCarriesOn`: the file is written and nothing is applied. The way on is named once, in the end, and the next sync carries on as before.
+  - `TestATraceSaysWhyAStepFailedAndWhatWasNotStarted`: after the failed upgrade the trace has the DNS and the files as done and the machines as held.
+  - `TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld` and `TestAnUpgradeComesFirstWhereverItsPartStands`, in place of `TestEachStepOfASyncWaitsForTheOneBeforeIt`: what holds each step, and that the upgrade runs first whatever the order of the parts.
+- **The upgrade's own words, in a sync with other changes:** the other tests of `cluster_sync_upgrade_test.go` that expected `none of the plan's changes are made`. They hold what the upgrade finished, when it can carry on, and the same two commands, in the end.
 - **The end, where a change is not done:**
   - `TestNoStepStartsOnceTheRunIsCancelled`: what is left after Ctrl-C is `not started`, and none of it was called.
   - `TestACommandNamesItsSubjectAndClosesWithItsOwnLinesInOrder`: standard error has the count, each change and the reason, then the command's own line. The error is one that is not printed again.
   - `TestAPlanThatCannotBeAppliedAfterTheUpgradeIsNotMadeAgain`: the end says that the upgrade is done and the machines failed, and names the next sync. OpenTofu still plans once.
   - `TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS`: the end says that the upgrade is done only where it was, and always names the next sync. Nothing else is changed, as before.
-  - The step `cutoff` of the `upgrade` stage: its trace says that the machines were not started.
+  - The step `cutoff` of the `upgrade` stage: its trace says that the machines were not started, and its end has both changes and both commands.
 - **What is said of the push after a failed apply:** `TestSyncWritesTheFilesWhenTheApplyFails`. The files are written, and the line says to commit them and to push once the machines are made.
-- **The list, and the line under it:** the transcripts of `TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream`, the tests of `cluster_sync_list_test.go`, and the `upgrade` stage.
+- **The list, and the line under it:** the transcripts of `TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream`, the tests of `cluster_sync_list_test.go`, `TestATraceTellsWhatASyncReadPlannedAndRan`, and the `upgrade` stage. `after` names only what holds.
 
 ## Live proof
 

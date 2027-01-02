@@ -60,10 +60,10 @@ func Sync(f Facts, c Changes) syncplan.Part {
 			fileChanges(f, c.Files, c.Volumes, c.WriteFiles),
 			vmChanges(facts, c.VMs, c.Machines, c.PlanFile, c.Out, c.ErrOut),
 		},
-		After: map[string][]string{
-			DNSStep:   {KubernetesStep},
-			FilesStep: {DNSStep},
-			VMsStep:   {FilesStep},
+		After: map[string][]syncplan.Edge{
+			DNSStep:   {{Part: KubernetesStep, Once: syncplan.HasEnded}},
+			FilesStep: {{Part: KubernetesStep, Once: syncplan.HasEnded}},
+			VMsStep:   {{Part: KubernetesStep}, {Part: DNSStep}},
 		},
 	}
 }

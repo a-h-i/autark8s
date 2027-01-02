@@ -6,7 +6,6 @@ package clustersync
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -69,28 +68,35 @@ func TestTheStepsASyncTakes(t *testing.T) {
 	}
 }
 
-func TestEachStepOfASyncWaitsForTheOneBeforeIt(t *testing.T) {
-	all := everyChange("v1.36.8")
-	for name, leave := range map[string]func(f *Facts){
-		"every step":    func(*Facts) {},
-		"no upgrade":    func(f *Facts) { f.NoQuorum = true },
-		"no DNS":        func(f *Facts) { f.DNS = false },
-		"no files":      func(f *Facts) { f.Files = false },
-		"only the ends": func(f *Facts) { f.DNS, f.Files = false, false },
+func TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld(t *testing.T) {
+	const upgrade = " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time"
+	for name, c := range map[string]struct {
+		leave func(f *Facts)
+		want  []string
+	}{
+		"every step":         {func(*Facts) {}, []string{upgrade, " 2. DNS", " 3. Files: ", " 4. Machines    after 1, 2"}},
+		"no upgrade":         {func(f *Facts) { f.NoQuorum = true }, []string{" 1. DNS", " 2. Files: ", " 3. Machines    after 1"}},
+		"no DNS":             {func(f *Facts) { f.DNS = false }, []string{upgrade, " 2. Files: ", " 3. Machines    after 1"}},
+		"no files":           {func(f *Facts) { f.Files = false }, []string{upgrade, " 2. DNS", " 3. Machines    after 1, 2"}},
+		"files and machines": {func(f *Facts) { f.DNS, f.NoQuorum = false, true }, []string{" 1. Files: ", " 2. Machines"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := all
-			leave(&f)
+			f := everyChange("v1.36.8")
+			c.leave(&f)
 			plan, err := syncplan.New(Sync(f, Changes{}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for i, line := range plan.List()[:plan.Len()] {
-				if after := fmt.Sprintf(" after %d", i); strings.HasSuffix(line, after) != (i > 0) {
-					t.Errorf("step %d is listed as %q", i+1, line)
-				}
+			if got := plan.List()[:plan.Len()]; err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("got %q, %v, want %q", got, err, c.want)
 			}
 		})
+	}
+}
+
+func TestAnUpgradeComesFirstWhereverItsPartStands(t *testing.T) {
+	whole := Sync(everyChange("v1.36.8"), Changes{})
+	slices.Reverse(whole.Parts)
+	plan, err := syncplan.New(whole)
+	if got, want := ids(t, plan), []string{KubernetesStep, FilesStep, DNSStep, VMsStep}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q, %v, want %q", got, err, want)
 	}
 }
 
