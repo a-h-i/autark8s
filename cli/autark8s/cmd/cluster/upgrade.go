@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/clustersync"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -65,7 +66,11 @@ func upgradeCommand() *cobra.Command {
 			if err := k.RequireQuorum(cmd.Context()); err != nil {
 				return err
 			}
-			plan, err := syncplan.New(clustersync.Upgrade(k))
+			snapshot, err := upgradeSnapshot(cmd, env, c)
+			if err != nil {
+				return err
+			}
+			plan, err := syncplan.New(clustersync.Upgrade(snapshot, k))
 			if err != nil {
 				return err
 			}
@@ -88,17 +93,19 @@ func newKubernetes(cmd *cobra.Command, env tool.Env, c topology.Cluster, dir str
 
 // runUpgrade previews the plan, asks, and runs it.
 func runUpgrade(cmd *cobra.Command, c topology.Cluster, plan syncplan.Plan) error {
-	ctx, name, version := cmd.Context(), c.Name, c.KubernetesVersion
-	if err := plan.Preview(ctx); err != nil {
-		return err
-	}
-	yes, err := interact.New(cmd).Confirm(fmt.Sprintf("upgrade %s to Kubernetes %s?", name, version), name+"'s Kubernetes version is unchanged")
-	if err != nil || !yes {
-		return err
-	}
-	if err := plan.Execute(ctx, nil).Err(); err != nil {
-		return err
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
-	return nil
+	name, version := c.Name, c.KubernetesVersion
+	return planrun.Run{
+		Plan: plan, Subject: name,
+		Question:  fmt.Sprintf("upgrade %s to Kubernetes %s?", name, version),
+		Unchanged: name + "'s Kubernetes version is unchanged",
+		Closing: func(ended syncplan.Results) []output.Part {
+			if !ended.Done(clustersync.SnapshotStep) {
+				return []output.Part{output.Message{Stderr: true, Text: fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)}}
+			}
+			if !ended.Done(clustersync.KubernetesStep) {
+				return nil
+			}
+			return []output.Part{output.Message{Text: fmt.Sprintf("upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next", name, version, name)}}
+		},
+	}.Do(cmd)
 }

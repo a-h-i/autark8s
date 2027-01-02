@@ -16,6 +16,7 @@ func (p upgradeProject) etcdCommands() string {
 	echo snapshot >>` + p.answers + `/calls
 	. ` + p.answers + `/snapshot; exit ;;
 *" etcd status "*)
+	[ ! -f ` + p.answers + `/offline ] || { echo ` + held + ` >&2; exit 1; }
 	[ -s ` + p.answers + `/status-$4 ] || { echo "status unavailable" >&2; exit 1; }
 	cat ` + p.answers + `/status-$4; exit ;;
 *" etcd members "*)

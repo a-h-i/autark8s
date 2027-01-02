@@ -332,12 +332,16 @@ func (s *sync) run() error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var snapshot clustersync.Snapshot
 	var kubernetes clustersync.Kubernetes
 	if facts.Upgrades() {
 		// A reader of the output that is gone must not end the command before talosctl does.
 		broken := make(chan os.Signal, 1)
 		signal.Notify(broken, syscall.SIGPIPE)
 		defer signal.Stop(broken)
+		if snapshot, err = upgradeSnapshot(s.cmd, s.env, s.topology); err != nil {
+			return err
+		}
 		if kubernetes, err = newKubernetes(s.cmd, s.env, s.topology, found.private); err != nil {
 			return err
 		}
@@ -345,7 +349,7 @@ func (s *sync) run() error {
 		kubernetes.Checked = s.trace.Checked
 	}
 	plan, err := syncplan.New(clustersync.Sync(facts, clustersync.Changes{
-		Kubernetes: kubernetes, DNS: found.dns, Files: s.files, Volumes: volumes,
+		Snapshot: snapshot, Kubernetes: kubernetes, DNS: found.dns, Files: s.files, Volumes: volumes,
 		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) },
 		VMs:        found.root, Machines: found.machines, PlanFile: found.planFile, Out: out, ErrOut: errOut, Upgraded: s.trace.Upgraded,
 	}))
@@ -355,7 +359,7 @@ func (s *sync) run() error {
 	question, unchanged := "make these changes to "+s.cluster+"?", found.nothing
 	if facts.Upgrades() {
 		question = fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, s.topology.KubernetesVersion)
-		if plan.Len() > 1 {
+		if facts.DNS || facts.Files || facts.VMs {
 			question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, s.topology.KubernetesVersion)
 		}
 		unchanged = fmt.Sprintf("%s: %s still runs Kubernetes %s", unchanged, s.cluster, facts.From())

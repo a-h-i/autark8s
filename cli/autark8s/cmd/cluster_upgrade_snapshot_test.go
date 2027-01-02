@@ -71,7 +71,7 @@ func TestUpgradeStopsOnASnapshotFailure(t *testing.T) {
 	if err == nil || !slices.Equal(p.calls(t), []string{dryCall, "snapshot"}) {
 		t.Fatalf("%v, ran %v", err, p.calls(t))
 	}
-	contains(t, out+err.Error(), "no snapshot of small was taken", "autark8s cluster upgrade small", "held   Kubernetes")
+	contains(t, out+err.Error(), "no snapshot of small was taken", "autark8s cluster upgrade small", " 2. held     Kubernetes", ", by 1")
 	folderHolds(t, ".")
 }
 
@@ -128,4 +128,17 @@ func TestSnapshotChecksBeforeTheUpgradeQuestion(t *testing.T) {
 			t.Fatalf("%v, ran %v", err, p.calls(t))
 		}
 	})
+}
+
+func TestSyncTraceOmitsFailedSnapshotSourceReplies(t *testing.T) {
+	p := behindAMinor(t)
+	p.cluster().script(t, "dry", "touch "+p.answers+"/offline\n"+p.stubbed(t, "dry"))
+	trace, out, err := p.traced(t, "--apply")
+	if err == nil || !strings.Contains(out, "no control plane gave an answer") || !strings.Contains(out, held) {
+		t.Fatalf("missing source failure: %v", err)
+	}
+	if strings.Contains(trace, held) {
+		t.Error("the trace includes talosctl's error")
+	}
+	contains(t, trace, "step snapshot: failed", "step kubernetes: held")
 }

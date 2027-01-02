@@ -137,22 +137,23 @@ func choose(answers []answer, named bool) (answer, error) {
 			return a, nil
 		}
 	}
-	var without, silent []string
+	var without []string
+	var silent []error
 	for _, a := range answers {
 		switch {
 		case a.err != nil:
-			silent = append(silent, a.node.Name+": "+a.err.Error())
+			silent = append(silent, fmt.Errorf("%s: %w", a.node.Name, a.err))
 		case a.leader || named:
 			return a, nil
 		default:
 			without = append(without, a.node.Name)
 		}
 	}
-	if len(without) == 0 {
-		return answer{}, fmt.Errorf("no control plane gave an answer about its etcd\n%s", strings.Join(silent, "\n"))
+	text := "no control plane gave an answer about its etcd"
+	if len(without) > 0 {
+		text = fmt.Sprintf("etcd has no leader on %s, so what it holds may be old. To save it as it is, name the control plane: --node %s", strings.Join(without, ", "), without[0])
 	}
-	text := fmt.Sprintf("etcd has no leader on %s, so what it holds may be old. To save it as it is, name the control plane: --node %s", strings.Join(without, ", "), without[0])
-	return answer{}, errors.New(strings.Join(append([]string{text}, silent...), "\n"))
+	return answer{}, errors.Join(errors.New(text), errors.Join(silent...))
 }
 
 // talosctl asks the cluster's nodes through the hosts' API proxy.

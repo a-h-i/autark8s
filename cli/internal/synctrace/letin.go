@@ -38,7 +38,7 @@ var arguments = map[string][]string{
 	"sops":    {"--config", "decrypt", "--extract", "--output-type", "json", "encrypt", "--filename-override", "--input-type", "yaml", "/dev/stdin", "set", "--value-stdin", "unset"},
 	"findmnt": {"-no", "FSTYPE", "--target"},
 	"talosctl": {"--talosconfig", "--nodes", "get", "machineconfig", "v1alpha1", "services", "--output", "yaml", "kubeconfig", "--force", "--merge=false",
-		"upgrade-k8s", "--to", "--dry-run", "etcd", "status", "members"},
+		"upgrade-k8s", "--to", "--dry-run", "etcd", "status", "members", "snapshot"},
 	"kubectl": {"--kubeconfig", "get", "nodes", "--output", "json", "crd", "logicalvolumes.topolvm.io", "--ignore-not-found", "-o", "name"},
 	"tofu":    {"-chdir", "init", "-input=false", "-no-color", "plan", "-detailed-exitcode", "-out", "-json-into", "show", "-json", "apply"},
 	// macOS has these for its RAM disk.
@@ -51,7 +51,7 @@ var arguments = map[string][]string{
 var fields = []string{"certs", "os", "k8s", "crt", "key", "passphrase", "access_key_id", "secret_access_key", "data", "stringData", "username", "password"}
 
 // ownFiles are the files that sync makes in its private folder.
-var ownFiles = []string{"plan", "plan.log", "talosconfig", "kubeconfig"}
+var ownFiles = []string{"plan", "plan.log", "talosconfig", "kubeconfig", "snapshot"}
 
 var (
 	keyPath = regexp.MustCompile(`^(\["[^"\\]+"\])+$`)

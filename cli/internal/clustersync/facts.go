@@ -139,7 +139,7 @@ func (f Facts) Lines() []string {
 	}
 	switch left := f.left(); {
 	case f.needsQuorum():
-		lines = append(lines, withoutQuorum(f.Quorum, f.Cluster, "sync"))
+		lines = append(lines, withoutQuorum(f.Quorum, f.Cluster, "sync", ", so this sync does not upgrade"))
 	case len(left) > 0:
 		lines = append(lines, fmt.Sprintf("this plan does not bring %s to Kubernetes %s: run `autark8s cluster upgrade %s` after it", list(names(left)), f.File, f.Cluster))
 	}
@@ -158,15 +158,12 @@ func quorumProblems(q clusterhealth.Quorum) []string {
 	return lines
 }
 
-func withoutQuorum(q clusterhealth.Quorum, cluster, command string) string {
+func withoutQuorum(q clusterhealth.Quorum, cluster, command, clause string) string {
 	reason, when := "could not verify etcd quorum on "+cluster, "once the voters can be checked"
 	if q.Lost() {
 		reason, when = "etcd of "+cluster+" has no quorum", "once etcd is recovered"
 	}
-	if command == "sync" {
-		reason += ", so this sync does not upgrade"
-	}
-	return fmt.Sprintf("%s: run `autark8s cluster %s %s` again %s", reason, command, cluster, when)
+	return fmt.Sprintf("%s: run `autark8s cluster %s %s` again %s", reason+clause, command, cluster, when)
 }
 
 // left are the answering nodes the plan does not bring to the file's version, where `cluster upgrade` can.
