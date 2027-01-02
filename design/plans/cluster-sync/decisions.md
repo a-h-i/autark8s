@@ -95,6 +95,8 @@
 ### Read node changes once
 
 - **Decided (Ebbe and Bram, 2027-01-02):** share [one set of node changes](design.md#one-set-of-node-changes) across strategies and the dry run. It must also describe a new host before OpenTofu can plan.
+- **Decided (Ebbe, Bram and the Talos builder, 2027-01-02):** move node changes, protected machine configuration and the view of changed paths to iteration 6. Hosts is their first reader.
+- **Why:** Talos reads the image, intent and health from nodes and takes order and role from topology. Only the planned schematic comes from OpenTofu, even with no changes.
 - **Rejected:** a fourth reader of resource addresses for hosts. `Machines()`, `Lines()` with its private `vms`, and `DeletedVolumes()` already interpret them separately.
 
 ### Machine configuration in memory
