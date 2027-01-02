@@ -182,7 +182,7 @@ Give the playbook a cluster's bridge and VLAN port only on hosts where the topol
 **Changing networks.** Before the question, show “down for about a minute (estimate)”. Sync accepts the downtime without trying to avoid it. [A move between two vSwitches](../../../docs/procedures/put-a-cluster-on-a-vswitch.md) has not been run yet.
 
 - Clusters share a vSwitch's bridge. If it already exists, there is nothing to add. The checksum still applies.
-- For a host's first port on a vSwitch, remind the operator to connect the server at the provider. Disconnect it from the old vSwitch only after this sync.
+- For a host's first port on a vSwitch, remind the operator to connect the server at the provider. Disconnect the server from the old vSwitch only after this sync and only if no other cluster on that server uses it.
 
 **What else needs work?** Sync compares one SHA-256 checksum with the one in a file on the host that only root can read. A missing or different checksum calls for a dry run. No answer means unknown and holds what needs that host. A match still misses manual changes and a new autark8s release. Running `host configure` directly finds both.
 
@@ -265,7 +265,7 @@ Any strategy can place this step wherever later work needs it. Fetch before the 
 
 - Compare each step's files, including edited topology, with the remote's `main`. Count local changes from any run, committed or not. Ignore differences due only to the remote moving ahead.
 - Omit the step if none of its files needs pushing. Unrelated commits alone never trigger a push.
-- If there is something to push and the remote's `main` has commits this checkout lacks, stop before the question. Tell the operator to run `git pull --rebase --autostash`. With nothing to push, go on even if behind.
+- Only on the `main` branch, if there is something to push and the remote's `main` has commits this checkout lacks, stop before the question. Tell the operator to run `git pull --rebase --autostash`. With nothing to push, go on even if behind.
 
 Before the question, fix each file list. Show the files, message, remote, direct push to `main` and earlier unpushed commits it takes along. Yes or `--apply` covers every push, even when an admin can bypass a pull request rule.
 
