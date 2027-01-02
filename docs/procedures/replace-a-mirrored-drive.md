@@ -61,7 +61,7 @@ autark8s host replace-drive <host> --new <id of the new drive>
 
 ## 5. Record it, and prove it
 
-In the host file, put the new drive's id in the place of the failed drive's, in `drives` under `storage.arrays`. Then:
+Apply the `topology/hosts/<host>.yaml` drive-name replacements that `autark8s host replace-drive <host> --new` printed—for the new drive, and for the good drive too if listed—in `drives` under `storage.arrays`. Then:
 
 ```sh
 autark8s host pull <host>
