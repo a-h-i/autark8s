@@ -52,6 +52,28 @@ func TestToolsRunFromTheProjectsPathInItsFolder(t *testing.T) {
 	}
 }
 
+func TestToolsGetThePythonWarningsOfTheProject(t *testing.T) {
+	for name, c := range map[string]struct{ said, want string }{
+		"the project sets them": {`,"PYTHONWARNINGS":"project's"`, "project's"},
+		"the project does not":  {"", "the shell's"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, bin := t.TempDir(), t.TempDir()
+			script(t, bin, "mise", `cat <<'JSON'
+{"PATH":"`+os.Getenv("PATH")+`"`+c.said+`}
+JSON`)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("PYTHONWARNINGS", "the shell's")
+			if err := os.WriteFile(filepath.Join(root, "mise.toml"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := forProject(t, root).Get("PYTHONWARNINGS"); got != c.want {
+				t.Errorf("PYTHONWARNINGS %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestOutputsErrorHoldsWhatTheToolSaid(t *testing.T) {
 	dir := t.TempDir()
 	script(t, dir, "thing", "echo printed; echo why >&2; exit 2")

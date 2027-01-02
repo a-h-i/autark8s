@@ -24,7 +24,7 @@ import (
 const (
 	filtering        = "community.library_inventory_filtering_v1"
 	galaxyInstall    = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
-	listInstall      = "ansible-galaxy collection install --no-deps -r ansible/requirements.yml -p ansible/collections"
+	starterInstall   = "ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-ansible/collections} ansible-galaxy collection install --no-deps -r ansible/requirements.yml -p ansible/collections"
 	requirementsFile = "ansible/requirements.yml"
 	yqPatch          = "kubernetes/a/apps/lgtm/alertmanager-patch.yaml"
 	forgejoPatch     = "kubernetes/b/apps/forgejo/image-patch.yaml"
@@ -87,8 +87,8 @@ func TestTheUpdateMovesTheCollectionsAndThenTheInstallTask(t *testing.T) {
 		if got := leftLines(res.out); got != nil {
 			t.Errorf("%s left: %v", tag, got)
 		}
-		if got := read(t, root, "mise.toml"); !strings.Contains(got, "\nrun = \""+listInstall+"\"\n") {
-			t.Errorf("%s: the task does not run %q:\n%s", tag, listInstall, got)
+		if got := read(t, root, "mise.toml"); !strings.Contains(got, "\nrun = \""+starterInstall+"\"\n") {
+			t.Errorf("%s: the task does not run %q:\n%s", tag, starterInstall, got)
 		}
 	}
 }

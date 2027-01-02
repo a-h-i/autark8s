@@ -1,0 +1,18 @@
+---
+# Switches the uplink to its saved profile inside a NetworkManager checkpoint, and rolls back unless it passes from a new SSH session.
+# Included, so that what it includes inherits no `when`, which meta: reset_connection does not support.
+- name: Create a checkpoint
+  ansible.builtin.include_tasks: checkpoint_create.yml
+  vars:
+    network_checkpoint_timeout: 80
+
+- name: Switch and verify, or roll back
+  block:
+    - name: Switch to the saved profile
+      ansible.builtin.include_tasks: switch.yml
+  rescue:
+    - name: Roll back and fail
+      ansible.builtin.include_tasks: checkpoint_rollback.yml
+
+- name: Commit
+  ansible.builtin.include_tasks: checkpoint_destroy.yml
