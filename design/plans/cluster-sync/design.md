@@ -196,12 +196,14 @@ sequenceDiagram
 
 **Before the machines.** Wait for each planned upgrade to succeed. A failed upgrade may leave a control plane down. When a lost node rules out the upgrade, hosts still run so the node can come back.
 
-- Run the full `host configure` on one host at a time. A failure stops the next host. Only when the dry run changes networking, ask each cluster whether it can [spare its nodes on that host](#before-a-node-or-host-goes-down).
+- Run the full `host configure` on one host at a time. A failure stops the next host.
+- Before the question, name every cluster whose running VMs a change to the uplink or an attached bridge could interrupt. Ask each whether it can [spare its nodes on that host](#before-a-node-or-host-goes-down).
+- Adding a bridge or removing an unused one needs no check. Moving the synced cluster's own VMs to another network also skips this check. The plan shows the accepted downtime.
 - Show storage first, including every erase, resize and creation. An erase missing from the preview stops the step.
 - Add the bridge, firewall rules and proxy entries. A new proxy can forward to those hosts before its own control plane runs.
 - Keep a bridge and its VLAN port while any VM defined on the host is attached to that bridge, whichever cluster owns it. Read the attachment from the libvirt domain definition so stopped VMs count.
 - Keep a cluster’s proxy entry, API firewall ports and SELinux labels while a control plane is defined there or a VM's role is unknown. A worker alone needs no proxy.
-- Apply both rules to every cluster, including the one being synced. If the host cannot list its machines, keep everything. Say what stayed.
+- Apply both rules to every cluster, including the one being synced. If the host cannot list its machines, keep everything. Say what stayed and for which cluster. For example, “Keep br-vlan4000 and its port. Cluster B's VMs still use them even though B's file no longer names this network. Sync B to move them.”
 
 **Which VMs are control planes?** Count a VM if the topology says so or if a `server` line in `/etc/haproxy/haproxy.cfg` names it without `backup`. Otherwise, a readable file means the VM is a worker. An unreadable file leaves the role unknown. With no file there is no proxy to keep.
 
