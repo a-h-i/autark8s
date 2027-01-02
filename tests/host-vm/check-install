@@ -125,6 +125,46 @@ done
 [[ -z $(ls /etc/systemd/network) ]] || fail "/etc/systemd/network holds $(ls /etc/systemd/network | xargs)"
 [[ ! -e /sys/class/net/inst0 ]] || fail "the uplink still has the installer's name, inst0"
 [[ -z $(ls /root/*.cfg 2>/dev/null) ]] || fail "the installer left $(ls /root/*.cfg | xargs)"
-held=$(grep -rlF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run -e "$passphrase" / 2>/dev/null || true)
-[[ -z $held ]] || fail "these files hold the passphrase: $(xargs <<<"$held")"
+scan_started=$SECONDS
+scan=$(mktemp -d /run/host-vm-passphrase.XXXXXXXX) || {
+  fail "could not make a directory for the passphrase scan"
+  exit "$bad"
+}
+control=
+trap 'rm -f -- "$control"; rm -rf -- "$scan"' EXIT
+if ! control=$(mktemp /root/.host-vm-passphrase.XXXXXXXX); then
+  fail "could not make a control file for the passphrase scan"
+  exit "$bad"
+fi
+marker="host-vm-passphrase-control-${control##*.}"
+if ! printf '%s\n' "$marker" >"$control" \
+  || ! find / -mindepth 1 -maxdepth 1 ! -type l ! -name dev ! -name proc ! -name run ! -name sys -print0 >"$scan/tops" 2>"$scan/errors"; then
+  fail "could not prepare the passphrase scan"
+  exit "$bad"
+fi
+mapfile -d '' -t tops <"$scan/tops"
+if ((${#tops[@]} == 0)); then
+  fail "the passphrase scan has no paths to search"
+  exit "$bad"
+fi
+status=0
+LC_ALL=C grep -rlZF --devices=skip -e "$passphrase" -e "$marker" -- "${tops[@]}" >"$scan/matches" 2>"$scan/errors" || status=$?
+saw_control=false
+while IFS= read -r -d '' path; do
+  if [[ $path == "$control" ]]; then
+    saw_control=true
+  else
+    printf -v path '%q' "${path//"$passphrase"/[redacted]}"
+    fail "file holds the disk passphrase: $path"
+  fi
+done <"$scan/matches"
+$saw_control || fail "the passphrase scan did not find its control file"
+while IFS= read -r error || [[ -n $error ]]; do
+  [[ $error == 'grep: '*': No such file or directory' ]] && continue
+  fail "the passphrase scan could not finish: ${error//"$passphrase"/[redacted]}"
+done <"$scan/errors"
+if ((status > 2)) || { ((status == 2)) && [[ ! -s $scan/errors ]]; }; then
+  fail "the passphrase scan stopped with grep status $status"
+fi
+printf 'passphrase scan took %s seconds\n' "$((SECONDS - scan_started))"
 exit "$bad"

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -113,7 +114,7 @@ func GatherVersions(ctx context.Context, env tool.Env, cluster topology.Cluster,
 	var wait sync.WaitGroup
 	for i, n := range asked {
 		wait.Go(func() {
-			limited, cancel := context.WithTimeout(ctx, upgrade.AnswerLimit)
+			limited, cancel := context.WithTimeout(ctx, clusterhealth.AnswerLimit)
 			defer cancel()
 			raw, err := env.Output(limited, nil, "talosctl", "--talosconfig", talosconfig, "--nodes", cluster.Address(n), "get", "machineconfig", "v1alpha1", "--output", "yaml")
 			if err == nil {
@@ -148,7 +149,7 @@ func quorum(ctx context.Context, env tool.Env, talosconfig string, cluster topol
 		return true
 	}
 	healthy := 0
-	for _, etcd := range upgrade.EtcdHealth(ctx, env, talosconfig, addresses) {
+	for _, etcd := range clusterhealth.EtcdHealth(ctx, env, talosconfig, addresses) {
 		if etcd.Healthy {
 			healthy++
 		}

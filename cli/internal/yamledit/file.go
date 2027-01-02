@@ -298,23 +298,17 @@ func otherTag(n *yaml.Node) int {
 	return 0
 }
 
-// Set puts value at the path of keys, or here without one, adding the maps it lacks; float64(1) is written as 1.
+// Set puts value at the path of keys, or here without one, adding the maps it lacks, and keeps the comments of a scalar it replaces; float64(1) is written as 1.
 func (n *Node) Set(value any, keys ...string) {
 	if at := n.make(keys, true); at != nil {
 		if at.fixed() {
 			at.file.fail(errShared)
 		} else if v := at.file.node(value); v != nil {
+			if at.raw.Kind == yaml.ScalarNode && v.Kind == yaml.ScalarNode {
+				v.HeadComment, v.LineComment, v.FootComment = at.raw.HeadComment, at.raw.LineComment, at.raw.FootComment
+			}
 			at.replace(v)
 		}
-	}
-}
-
-// SetText is Set for a text, and keeps the comments of a value it replaces.
-func (n *Node) SetText(text string, keys ...string) {
-	old := n.Get(keys...).raw
-	n.Set(text, keys...)
-	if at := n.Get(keys...).raw; old != nil && at != nil {
-		at.HeadComment, at.LineComment, at.FootComment = old.HeadComment, old.LineComment, old.FootComment
 	}
 }
 
@@ -383,6 +377,22 @@ func (n *Node) Remove() {
 			n.file.fail(fmt.Errorf("line %d: cannot remove a key that a merge also gives", p.Line))
 		}
 		return
+	}
+}
+
+// Prune takes the value at the path of keys out, and then each map along the path inside n that it leaves empty.
+func (n *Node) Prune(keys ...string) {
+	at := n.Get(keys...)
+	if !at.Exists() {
+		return
+	}
+	at.Remove()
+	for end := len(keys) - 1; end > 0; end-- {
+		m := n.Get(keys[:end]...)
+		if len(deref(m.raw).Content) > 0 {
+			return
+		}
+		m.Remove()
 	}
 }
 

@@ -241,15 +241,18 @@ func RunsLGTM(root, cluster string) (bool, error) {
 // StateIn states the ingest in the settings, or takes the key out for the zero value, and the section once it is empty. It takes
 // out base_remote_url, which the ingest replaces.
 func (i Ingest) StateIn(settings *yamledit.Node) {
-	settings.Get("observability", "base_remote_url").Remove()
-	if i.Stated() {
-		settings.Set(i, "observability", "ingest")
+	if !i.Stated() {
+		settings.Prune("observability", "base_remote_url")
+		settings.Prune("observability", "ingest")
 		return
 	}
-	settings.Get("observability", "ingest").Remove()
-	section, stated, err := observability(settings)
-	if fields, ok := section.(map[string]any); err == nil && stated && ok && len(fields) == 0 {
-		settings.Get("observability").Remove()
+	settings.Get("observability", "base_remote_url").Remove()
+	for _, field := range []struct{ key, value string }{{"cluster", i.Cluster}, {"url", i.URL}} {
+		if field.value != "" {
+			settings.Set(field.value, "observability", "ingest", field.key)
+		} else {
+			settings.Get("observability", "ingest", field.key).Remove()
+		}
 	}
 }
 

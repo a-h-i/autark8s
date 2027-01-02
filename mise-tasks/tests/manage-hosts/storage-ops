@@ -76,7 +76,7 @@ EOF
 }
 
 # The disk tools the ops call, which answer, and the ones they must never call, which only record and fail.
-tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm sync)
+tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs lvcreate lvremove cryptsetup udevadm sync)
 tripwires=(dd parted dmsetup)
 # What Ansible and the stubs run besides.
 basics=(sh bash env cat cp mv rm mkdir chmod id uname sleep python3)
@@ -136,7 +136,7 @@ echo "$STUB_SIZE"
 EOF
   # blkdiscard opens its last argument; a path that isn't a device fails as the real tool does on a host.
   cat >>"$stub/bin/blkdiscard" <<'EOF'
-[[ $1 == --zeroout && $2 == --offset && $4 == --length ]] || { echo "stub blkdiscard: unexpected arguments: $*" >&2; exit 2; }
+[[ $1 == --zeroout && ($2 == --offset && $4 == --length || $# == 2) ]] || { echo "stub blkdiscard: unexpected arguments: $*" >&2; exit 2; }
 [[ ${@: -1} == /dev/* ]] || { echo "blkdiscard: cannot open ${@: -1}: No such file or directory" >&2; exit 1; }
 [[ $* != "${STUB_ZERO_FAILS:-}" ]] || { echo "blkdiscard: ${@: -1}: BLKZEROOUT ioctl failed: Input/output error" >&2; exit 1; }
 EOF
@@ -205,17 +205,20 @@ EOF
 cat "$STUB/sfdisk.json"
 EOF
   # pvs: the device number LVM has for a physical volume (STUB_PV_AT), where one starts and ends (STUB_PV_SIZE), and its
-  # segments (STUB_SEGMENTS), one free one when unset.
+  # segments (STUB_SEGMENTS), one free one when unset, and STUB_CREATED once lvcreate has run.
   cat >>"$stub/bin/pvs" <<'EOF'
 case "$*" in
   "--noheadings -o pv_major,pv_minor --select pv_uuid="*) printf '%b' "${STUB_PV_AT-  259 5\n}" ;;
-  "--noheadings --segments --units b --nosuffix --separator , -o pe_start,vg_extent_size,pvseg_start,pvseg_size,lv_name /dev/"*)
-    printf '%b' "${STUB_SEGMENTS-  1048576,4194304,0,255,\n}" ;;
+  "--noheadings --segments --units b --nosuffix --separator , -o pe_start,vg_extent_size,pvseg_start,pvseg_size,lv_name,vg_tags /dev/"*)
+    if [[ $(<"$STUB/calls") == *$'\n'"lvcreate "* ]]; then printf '%b' "$STUB_CREATED"; else printf '%b' "${STUB_SEGMENTS-  1048576,4194304,0,255,,\n}"; fi ;;
   "--noheadings --units b --nosuffix -o pe_start,pv_size /dev/"*) printf '%b' "${STUB_PV_SIZE-  1048576 1069547520\n}" ;;
   *) echo "stub pvs: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
   # lvs: the logical volumes of vms, with an unfinished move while STUB_MOVE is set.
+  cat >>"$stub/bin/lvcreate" <<'EOF'
+[[ -z ${STUB_NAME_TAKEN:-} ]] || { echo '  Logical Volume "autark8s-overwrite" already exists in volume group "vms"' >&2; exit 5; }
+EOF
   cat >>"$stub/bin/lvs" <<'EOF'
 [[ $* == "--all --noheadings --options lv_name,lv_attr vms" ]] || { echo "stub lvs: unexpected arguments: $*" >&2; exit 2; }
 echo "  a         -wI-a-----"
@@ -482,7 +485,7 @@ order() {
 }
 
 @test "the extents of a group's volumes are overwritten while the group still exists, and the free ones are not" {
-  export STUB_SEGMENTS='  1048576,4194304,0,50,c-cp-1-system\n  1048576,4194304,50,10,\n  1048576,4194304,60,2,[pool_tdata]\n'
+  export STUB_SEGMENTS='  1048576,4194304,0,50,c-cp-1-system,\n  1048576,4194304,50,10,,\n  1048576,4194304,60,2,[pool_tdata],\n'
   remove_vg
   passes
   order '^vgchange --activate n ' \
@@ -495,7 +498,7 @@ order() {
 }
 
 @test "a group whose overwrite fails, or whose extents can't be read, is not removed" {
-  export STUB_SEGMENTS='  1048576,4194304,0,50,a\n  1048576,4194304,50,10,b\n'
+  export STUB_SEGMENTS='  1048576,4194304,0,50,a,\n  1048576,4194304,50,10,b,\n'
   STUB_ZERO_FAILS='--zeroout --offset 1048576 --length 209715200 /dev/nvme0n1p5' remove_vg
   stops "BLKZEROOUT ioctl failed"
   [ "$(calls '^(vgremove|pvremove|wipefs --all) ')" -eq 0 ]
@@ -678,9 +681,70 @@ dd_does() {
   STUB_MOVE=yes op ops/resume_pvmove "$action"
   passes
   [ "$(calls '^pvmove /dev/nvme0n1p5$')" -eq 1 ]
+  order '^pvmove /dev/nvme0n1p5$' '^sync /dev/nvme0n1p5$'
   op ops/resume_pvmove "$action"
   passes
   [ "$(calls '^pvmove')" -eq 0 ]
+}
+
+# on_vms <op> [<more of the action as JSON>]: that op on the physical volume of vms.
+on_vms() {
+  holds /dev/nvme0n1p5 LVM2_member "$pv"
+  op "ops/$1" "{\"action\": \"$1\", \"target\": \"vms\", \"vg\": \"vms\", ${2:-}
+    \"at\": {$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}}"
+}
+
+@test "what a move empties is recorded before the move, and not for an encrypted group" {
+  on_vms pvmove '"source": "60-69", "dest": ["0-9"], "tag": "autark8s.overwrite=60-69",'
+  passes
+  order '^vgchange --addtag autark8s.overwrite=60-69 vms$' '^pvmove --alloc anywhere /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:0-9$' '^sync /dev/nvme0n1p5$'
+  on_vms pvmove '"source": "60-69", "dest": ["0-9"], "tag": null,'
+  passes
+  [ "$(calls '^vgchange ')" -eq 0 ]
+}
+
+# The free part of two ranges that moves emptied, 60-79 and 90-99, of which another volume has 70-74; 80-89 was never emptied.
+tags='ours,autark8s.overwrite=60-79,autark8s.overwrite=90-99'
+before="  1,4194304,0,60,a,$tags\n  1,4194304,60,10,,$tags\n  1,4194304,70,5,new,$tags\n  1,4194304,75,180,,$tags\n"
+created="  1,4194304,0,60,a,$tags\n  1,4194304,60,10,autark8s-overwrite,$tags\n  1,4194304,70,5,new,$tags\n"
+created+="  1,4194304,75,5,autark8s-overwrite,$tags\n  1,4194304,80,10,,$tags\n  1,4194304,90,10,autark8s-overwrite,$tags\n"
+
+@test "the free extents a move emptied are overwritten through a volume on exactly those, and then their record goes" {
+  STUB_SEGMENTS=$before STUB_CREATED=$created on_vms overwrite_moved
+  passes
+  order '^sync /dev/nvme0n1p5$' \
+    '^lvcreate --yes --wipesignatures y --zero y --setautoactivation n --addtag autark8s.temporary --type linear --alloc anywhere --extents 25 --name autark8s-overwrite vms /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:75-79 /dev/nvme0n1p5:90-99$' \
+    '^blkdiscard --zeroout /dev/vms/autark8s-overwrite$' '^sync /dev/vms/autark8s-overwrite$' '^lvremove --yes --select lv_tags=\{autark8s.temporary\} vms/autark8s-overwrite$' \
+    '^vgchange --deltag autark8s.overwrite=60-79 --deltag autark8s.overwrite=90-99 vms$'
+}
+
+@test "nothing is overwritten, and the record stays, when the volume is on another extent or the overwrite fails" {
+  STUB_SEGMENTS=$before STUB_CREATED=${created/75,5,autark8s-overwrite/80,5,autark8s-overwrite} on_vms overwrite_moved
+  stops "isn't on the extents 60-69, 75-79, 90-99, but on 60-69, 80-84, 90-99. Nothing was overwritten."
+  [ "$(calls '^(blkdiscard|vgchange) ')" -eq 0 ]
+  STUB_ZERO_FAILS='--zeroout /dev/vms/autark8s-overwrite' STUB_SEGMENTS=$before STUB_CREATED=$created on_vms overwrite_moved
+  stops "BLKZEROOUT ioctl failed"
+  [ "$(calls '^(sync /dev/vms/autark8s-overwrite|lvremove .*|vgchange .*)$')" -eq 0 ]
+}
+
+@test "nothing is overwritten or removed, and the record stays, when another volume has the temporary one's name" {
+  STUB_NAME_TAKEN=yes STUB_SEGMENTS=$before on_vms overwrite_moved
+  stops 'already exists in volume group'
+  [ "$(calls '^(blkdiscard|lvremove|vgchange) ')" -eq 0 ]
+}
+
+@test "the volume a cut-off overwrite left is removed by its name, and only with its tag" {
+  on_vms drop_overwrite
+  passes
+  [ "$(calls '^lvremove ')" -eq 1 ]
+  order '^lvremove --yes --select lv_tags=\{autark8s.temporary\} vms/autark8s-overwrite$'
+}
+
+@test "a record whose extents all have a volume goes, and nothing is overwritten" {
+  STUB_SEGMENTS='  1,4194304,0,60,a,autark8s.overwrite=0-9\n' on_vms overwrite_moved
+  passes
+  order '^vgchange --deltag autark8s.overwrite=0-9 vms$'
+  [ "$(calls '^(lvcreate|blkdiscard|lvremove) ')" -eq 0 ]
 }
 
 # shrink_partition: shrinks partition 5, on which the physical volume sits, to 1 GiB.

@@ -47,19 +47,67 @@ journal_of() {
 
 # services_hold: no unit has failed, and systemd had to start no service again by itself.
 services_hold() {
-  local unit count
-  while read -r unit; do
+  local failed services restarts unit count
+  if ! failed=$(systemctl list-units --all --state=failed --plain --no-legend) \
+    || ! services=$(systemctl show '*.service' -p Id -p NRestarts); then
+    echo "not as expected: could not read the state of systemd's services"
+    bad=1
+    return
+  fi
+  if ! restarts=$(awk -F= '
+    $1 == "Id" { id = $2 }
+    $1 == "NRestarts" { n = $2 }
+    !NF { report() }
+    END { report(); exit (incomplete || !seen) }
+    function report() {
+      if (id == "" && n == "") return
+      seen = 1
+      if (id == "" || n !~ /^[0-9]+$/) incomplete = 1
+      if (n > 0) print id "=" n
+      id = n = ""
+    }' <<<"$services"); then
+    echo "not as expected: could not read systemd's service restart counts"
+    bad=1
+    return
+  fi
+  while read -r unit _; do
+    [[ -n $unit ]] || continue
     echo "not as expected: the unit $unit failed"
     journal_of "$unit"
     bad=1
-  done < <(systemctl list-units --all --state=failed --plain --no-legend | awk '{ print $1 }')
+  done <<<"$failed"
   while IFS='=' read -r unit count; do
+    [[ -n $unit ]] || continue
     # At each boot systemd stops the initramfs's journald and starts it again on the real root.
     [[ $unit == systemd-journald.service && $count == 1 ]] && continue
     echo "not as expected: the unit $unit ended by itself, and systemd started it $count times"
     journal_of "$unit"
     bad=1
-  done < <(systemctl show '*.service' -p Id -p NRestarts | awk -F= '$1 == "Id" { id = $2 } $1 == "NRestarts" { n = $2 } !NF { if (n > 0) print id "=" n; n = 0 } END { if (n > 0) print id "=" n }')
+  done <<<"$restarts"
+}
+
+# audit_holds <what> <denial pattern> <command...>: the audit read includes a fresh marker and no matching denial.
+audit_holds() {
+  local what=$1 denied=$2 marker="host-vm-audit-$BASHPID-$RANDOM-$RANDOM" records n status
+  shift 2
+  if ! auditctl -m "$marker" >/dev/null 2>&1; then
+    echo "not as expected: could not send the audit marker for $what"
+    bad=1
+    return
+  fi
+  for ((n = 0; n < 10; n++)); do
+    if records=$("$@" 2>/dev/null) && [[ $records == *"$marker"* ]]; then
+      status=0
+      grep -qE "$denied" <<<"$records" || status=$?
+      ((status == 1)) && return
+      echo "not as expected: $what"
+      bad=1
+      return
+    fi
+    sleep 1
+  done
+  echo "not as expected: could not read a fresh audit record for $what"
+  bad=1
 }
 
 # eventually <what> <pattern> <command...>: within 20 seconds, the command's output matches the glob pattern.
@@ -103,10 +151,23 @@ is "the profile the uplink runs on" "uplink" nmcli -g GENERAL.CONNECTION device 
 is "the volume groups" "data system vms" bash -c "vgs --noheadings -o vg_name | xargs -n 1 | sort | xargs"
 is "what the volume group vms sits on" "crypt disk part" under vms
 # The install makes three partitions, and a fourth, the BIOS boot partition, on a host that boots with BIOS and with UEFI.
-of_install=$(lsblk -nro PARTTYPE "$system" | grep -c 21686148-6449-6e6f-744e-656564454649)
-is "the partition under the volume group vms" "${system}p$((4 + of_install))" \
-  bash -c "lsblk -slnpo NAME,TYPE \$(pvs --noheadings -o pv_name -S vg_name=vms) | awk '\$2 == \"part\" { print \$1 }'"
-((of_install == 0)) || ok "both boot loaders are their packages'" grep -q '"healthy": true' <(/usr/local/libexec/autark8s-boot-loaders-check)
+if parttypes=$(lsblk -nro TYPE,PARTTYPE "$system") && grep -qE '^part [^[:space:]]' <<<"$parttypes"; then
+  of_install=0
+  if [[ ${parttypes,,} == *21686148-6449-6e6f-744e-656564454649* ]]; then
+    of_install=1
+    if loaders=$(/usr/local/libexec/autark8s-boot-loaders-check); then
+      ok "both boot loaders are their packages'" grep -q '"healthy": true' <<<"$loaders"
+    else
+      echo "not as expected: could not check the boot loaders"
+      bad=1
+    fi
+  fi
+  is "the partition under the volume group vms" "${system}p$((4 + of_install))" \
+    bash -c "lsblk -slnpo NAME,TYPE \$(pvs --noheadings -o pv_name -S vg_name=vms) | awk '\$2 == \"part\" { print \$1 }'"
+else
+  echo "not as expected: could not read the partition types on the system drive"
+  bad=1
+fi
 is "what the volume group data sits on" "crypt disk raid1" under data
 is "the members of the mirror" "2" bash -c "cat /sys/block/md*/md/raid_disks"
 is "the mirror's level" "raid1" bash -c "cat /sys/block/md*/md/level"
@@ -277,7 +338,8 @@ is "the smartctl exporter's domain" "system_u:system_r:autark8s_smartctl_exporte
   bash -c "tr -d '\\0' </proc/\$(systemctl show -P MainPID smartctl-exporter)/attr/current"
 eventually "the libvirt exporter's metrics on localhost" "*libvirt_up 1*" curl -s --max-time 5 http://127.0.0.1:9177/metrics
 eventually "the smartctl exporter's metrics on localhost" "*smartctl_version*" curl -s --max-time 5 http://127.0.0.1:9633/metrics
-ok "no SELinux denial of an autark8s domain since boot" bash -c "! ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -q autark8s_"
+audit_holds "no SELinux denial of an autark8s domain since boot" '^type=(AVC|USER_AVC) .*denied .*autark8s_' \
+  ausearch --input-logs --raw -m AVC,USER_AVC,USER -ts boot
 for port in 6443 50000; do
   eventually "vm-a's API name on $port" "vm-a-cp-1" reach "$api_a" "$port"
   eventually "vm-b's API name on $port" "vm-b-cp-[12]" reach "$api_b" "$port"
@@ -299,6 +361,6 @@ for port in 6443 50000; do
 done
 ok "the proxy's log in the journal" bash -c "journalctl -u haproxy -b | grep -q 'kubernetes_vm-a/vm-a-cp-1'"
 ok "the proxy's metrics on localhost" bash -c "curl -s --max-time 5 http://127.0.0.1:8405/metrics | grep -q '^haproxy_backend_'"
-ok "no SELinux denial for the proxy" bash -c "! grep -q 'denied .*comm=\"haproxy\"' /var/log/audit/audit.log"
+audit_holds "no SELinux denial for the proxy" 'denied .*comm="haproxy"' cat /var/log/audit/audit.log
 
 exit "$bad"

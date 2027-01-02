@@ -92,6 +92,10 @@ ssh root@<ip> 'mdadm /dev/md/<array> --re-add /dev/disk/by-id/<absent id> && mda
     ```
 
   - **When the drive can't be written any more,** destroy it once it is out of use. Don't send it back.
+- **`overwrite_moved <group> (where its volumes were moved from, with zeros: ...)`:** the group isn't encrypted and gets smaller, and `pvmove` copies a volume off the space that goes. The run writes zeros over the old copy, so that no later VM can read it. It loses nothing that is in use, so `erases` doesn't list it. 300 GiB takes about 35 minutes on a hard disk, and the run prints nothing meanwhile.
+  - **When the run is cut off,** run again: it starts the overwrite from the beginning. Until then, the group has a tag for what is left, `autark8s.overwrite=<extents>`, which `vgs -o vg_name,vg_tags` shows. Leave it: it goes away by itself.
+  - **`is still being overwritten`:** the overwrite goes on without the run that was cut off. Wait until `pgrep -x blkdiscard` on the host prints nothing, then run again.
+  - **`meant to overwrite the extents <extents>, which the volume <volume> has now`:** if that volume is a VM's disk made since the run that was cut off, its VM can read there what another VM's disk held. If that matters, remove the VM and make it again: `autark8s cluster sync` overwrites its disk when it deletes it.
 - Everything the `storage` block doesn't declare is removed: a drive it doesn't use, and anything undeclared on a drive it uses.
 
 ## A refusal

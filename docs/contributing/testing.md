@@ -59,7 +59,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 
 ### The kind tests
 
-A component's kind test runs it from our own manifests in a throwaway cluster, with a sample project's config, and has it do its job once. It catches what no check that reads files can, such as a new version that refuses our config while every pod is healthy.
+A component's kind test runs it from our own manifests in a throwaway cluster, with a sample project's config, and has it do its job once. It catches what no check that reads files can, such as a new version that refuses our config while every pod is healthy. The kind tests are our automated base for showing that our configuration and a component still fit together when its version changes.
 
 - **One task for each component,** in [mise-tasks/kind/](../../mise-tasks/kind/): `mise run kind:mimir`. It needs docker, takes minutes, and removes its cluster and containers when it ends.
 - **What each cluster has:** Cilium with the platform's values, the platform's network policies, and Flux's source and helm controllers ([tests/kind/lib.sh](../../tests/kind/lib.sh)). It has one node, or a worker too where the test asks for it.
@@ -100,7 +100,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md));
   - adding a kept volume group's PV to the LVM devices file when it is missing there;
   - the boot order with an unencrypted volume group.
-- **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
+- **An interrupted `pvmove`.** No test runs the real step that finishes one: only a stub does. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives. One run by hand showed it, with the power cut in a move slowed down through `dm_mirror`'s `raid1_resync_throttle`.
 - **A drive replacement.** The install VM test (`tests/host-vm/install` `bios-mirror`) and the wipe VM test (`tests/host-vm/wipe`) each take a drive out with `host replace-drive`, cut the power while the root is copied back, and start the host from each drive, on BIOS and on UEFI. They fill the drive that was taken out, not one with a new id. No test runs the steps by hand, of [a system drive](../procedures/replace-a-mirrored-drive-by-hand.md) or [a data mirror's](../procedures/replace-a-drive-of-a-data-mirror.md), a host that `installimage` installed, a used drive with a volume group of its own, places that can't be read or a drive that never answers: those ran by hand in VMs. No run covers a real drive that answers slowly, or SATA on UEFI.
 - **A mirrored host in other states.** No test or run covers:
   - a UEFI host on real firmware after its install;

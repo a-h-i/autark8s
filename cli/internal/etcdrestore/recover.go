@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 	"github.com/a-h-i/autark8s/cli/internal/wait"
 )
@@ -35,7 +36,7 @@ func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
 	starting, stop := context.WithTimeout(ctx, StartLimit)
 	defer stop()
 	err := wait.Until(starting, askEvery, func() (bool, error) {
-		if upgrade.EtcdHealth(ctx, t.env, t.config, []string{target.Address})[0].Healthy {
+		if clusterhealth.EtcdHealth(ctx, t.env, t.config, []string{target.Address})[0].Healthy {
 			return true, nil
 		}
 		membership, err := t.get(ctx, target.Address, "etcdmembershipstatus")
