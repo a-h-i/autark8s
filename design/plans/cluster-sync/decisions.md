@@ -67,6 +67,7 @@
 ### What host configuration may remove
 
 - **Decided (the maintainer, 2027-01-02):** any sync can update another cluster's proxy, but [keep the network](design.md#hosts) of every cluster with machines still defined there. A worker needs the bridge and VLAN port. Only a control plane needs the proxy. Keep everything if the host cannot list its machines.
+- **Decided (Ebbe, 2027-01-02, after review):** identify local control planes from topology and [HAProxy's local servers](design.md#hosts). A VM missing from the control plane inventory can be a worker. Treating every such VM as unknown would keep the proxy forever.
 - **Why:** edited topology can be ahead of running machines. Applying removals immediately could cut them off. One pass cannot both add what new machines need and wait for old machines to leave.
 - **Rejected:** asking DNS adds a read and gives the wrong answer between the record change and VM deletion. Refusing every change to another cluster would block safe additions.
 
@@ -114,6 +115,7 @@
 - **Decided (the maintainer, 2027-01-02):** push what a writer needs and wait until it works. The example pairs the tenant with its hash. A new cluster can push both with its files because its own Flux has yet to start.
 - **Decided (the line lead, 2027-01-02):** for a running cluster [push the hash alone first](design.md#telemetry). The [gateway policy](../../../kubernetes/apps/lgtm/ingest/securitypolicy.yaml) sets `X-Scope-OrgID` from the authenticated username. That suffices to accept and store telemetry without losing the first batches.
 - **Rejected:** adding the tenant first. In Forgejo fixture copies, `autark8s check` rejected a new or first-signal tenant without `telemetry.signals` (`cluster-files`). Adding the declaration requires the writer credential and both controller kustomizations, which start Alloy. The hosts already have a tenant and their list change passed.
+- **Decided (Ebbe, 2027-01-02, after review):** once the [sign-in wait](design.md#telemetry) starts, retry every unsuccessful attempt until the deadline. A single lost connection could otherwise start a writer before the gateway accepts it.
 - **Cost (Iris, 2027-01-02):** after the second push the writer's Flux can apply it before the ingest's, just as with a single push. For a few minutes Grafana lacks the tenant, [Alertmanager refuses alerts until its config loads](../../observability/observability.md) and rules send them again at the next evaluation. A new retention period takes effect late without loss.
 
 ### The core and the new dry run come before Talos

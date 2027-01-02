@@ -156,7 +156,7 @@ sequenceDiagram
 | Early commit and push            | Files done and [an early push planned](#telemetry)                                                 | Give the gateway time to accept the writer before it starts                                                                                                                                  |
 | Wait for Flux or sign-in         | The corresponding push done, or the files already on `main`                                        | A refused push holds the wait. Delivery alone does not prove the change is live                                                                                                              |
 | Hosts, before                    | Planned upgrades and Files done, any hosts' sign-in wait ended                                     | A VM needs its bridge and firewall. The API record needs the [proxies](../../networking/api-proxy.md)                                                                                        |
-| Control plane leaves etcd        | Snapshot and change to the API record done                                                         | Stop directing clients there before the reset wipes the disk                                                                                                                                 |
+| Control plane leaves etcd        | Snapshot, planned upgrades, Hosts before and any change to the API record done                     | Even without a DNS change, a failed upgrade or host setup must hold the reset                                                                                                                |
 | Commit and push of cluster files | Files and Machines done, and for a running cluster any sign-in wait ended                          | Flux can now apply files that need the new nodes                                                                                                                                             |
 | Machines                         | Talos, Kubernetes, Hosts before, a control plane leaving etcd, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies |
 | Hosts, after                     | Files and Machines done, and five minutes since the API's record changed                           | `host configure`: remove obsolete entries only where no defined VM needs them. Clients can still use the old address until its time to live expires                                          |
@@ -171,8 +171,9 @@ sequenceDiagram
 - Hash everything the playbook receives for that host, including its inventory entry, shared variables, host variables and secrets. This covers the ingest address, resolvers, SSH keys, trusted roots, telemetry password and disk passphrase.
 - Take the checksum from the inputs before the run starts. Remove the old checksum at the start. On success write the value taken at the start so an edit during the run still shows up next time.
 - Write none if the run kept anything due for removal or used the operator's own `ANSIBLE_INVENTORY`.
+- If the dry run shows no change, plan a step only if it can write the checksum. Say that it only records the checksum.
 
-**Hosts' password.** In any sync that configures hosts, Hosts waits for Files to succeed and only reads the password.
+**Hosts' password.** In any sync that configures hosts, Hosts waits for Files to succeed and only reads the password. With the operator's own `ANSIBLE_INVENTORY`, make no password and ask for none. The following applies to the project inventory.
 
 - For the project's own ingest, Files makes a missing password even when syncing another cluster.
 - Without an ingest, make none.
@@ -187,12 +188,14 @@ sequenceDiagram
 - Keep its proxy entry, API firewall ports and SELinux labels while a control plane is defined there or a VM's role is unknown. A worker alone needs no proxy.
 - Apply both rules to every cluster, including the one being synced. If the host cannot list its machines, keep everything. Say what stayed.
 
+**Which VMs are control planes?** Count a VM if the topology says so or if a `server` line in `/etc/haproxy/haproxy.cfg` names it without `backup`. Otherwise, a readable file means the VM is a worker. An unreadable file leaves the role unknown. With no file there is no proxy to keep.
+
 **After the machines.** The same host can run again to remove what it kept. Wait for the API record's five-minute lifetime before removing a proxy or dropping it as a backup. If interrupted during that wait, the next sync has no timestamp.
 
 - On a host still on the list, for example where a worker stays, sync may remove the proxy immediately. Clients can have a stale address for up to five minutes.
 - On a host the cluster has left completely, the proxy stays too long instead.
 
-**Before the question**, refuse a storage pool swap on one host. Show two syncs. The first adds the new pool and moves the VMs. The second retires the old pool. A push cannot combine them or the two halves of a control plane move.
+**Before the question**, refuse a storage pool swap on one host. Name the volumes that go. The first sync adds the new pool and gives the VMs new, empty volumes there. No data moves. The second sync retires the old pool. Replace a control plane as in [a move](#a-control-plane-that-leaves).
 
 **Removing a host.** On a working host, remove its machines from the topology, sync to destroy them, then run `host wipe` and `host remove`. Only a person can distinguish permanent loss from silence. For permanent loss keep `host remove` whole, including forgetting the host's state so OpenTofu can plan.
 
@@ -226,7 +229,7 @@ Before the question, fix each file list. Show the files, message, remote, direct
 - On the plan's line for each commit an early push takes along, say that Flux will apply its files before the machines are made. That can start Alloy before the gateway accepts it. A committed signal declaration alone leaves `autark8s check` failing until the second push supplies the files.
 - Name unrelated edits and leave them alone. Refuse unencrypted secrets. Use the operator's Git identity, signing, hooks and credentials. Never force.
 - **Held**, for example while Machines is held, means files stay written and uncommitted.
-- **Push failed.** Keep the commit. Fetch again because `main` may have moved during the run. Distinguish no answer, a remote ahead and server refusal. Report “left to you”, show how to put the commit on a branch for a pull request, hold steps requiring delivery and exit 1.
+- **Push failed.** Keep the commit. Fetch again because `main` may have moved during the run. Distinguish no answer, a remote ahead and server refusal. Report “left to you”, hold steps requiring delivery and exit 1. Show how to switch to a new branch for a pull request. The operator keeps the commit and files there and syncs from that branch until the pull request merges.
 
 `cluster bootstrap` uses the step before starting Flux. [Commands that only declare](../declare-and-carry-out/outline.md), `sync --files-only` and `autark8s update` omit it.
 
@@ -236,13 +239,15 @@ Before the question, fix each file list. Show the files, message, remote, direct
 
 A separate step waits for Flux to apply files when that is all the next step needs. For telemetry, test sign-in instead. Flux having the commit does not prove the gateway uses it. Both waits have a time limit.
 
-**Before the question**, check each writer that sends to the ingest, even on a repeat run. Try the writer's password. When Files still has to make it, send the GET without credentials. Only a 401 then shows the ingest answers.
+**Before the question**, check the writers that send to the ingest. Limit the check to the cluster being synced and the hosts. Check the hosts even when none needs work. Try each writer's password. When Files still has to make it, send the GET without credentials. Only a 401 then shows the ingest answers.
 
 - **Accepted with the password.** No early push or sign-in wait.
-- **401 from the project's ingest.** If `main` already has the hash, wait without pushing it again. If this run will push the hash, wait for sign-in after that push.
+- **401 from the project's ingest.** Where a push is possible, push a missing hash in the order below. If `main` already has it, no push of the hash is needed.
 - **No push planned for a missing or unconfirmed hash.** Omit the sign-in wait and warn that telemetry is lost until the hash reaches `main`. This omission does not change the exit code.
 - **External ingest.** There is no ingest push or wait. Warn on refusal and go on.
 - **No answer or any other response.** Warn and plan neither early push nor wait. Include pending ingest files in the later push if planned.
+
+**Plan a sign-in wait only if a later step in this run needs it.** If the hosts need no work and their hash is missing, still push it where allowed and warn about lost telemetry. Omit the wait.
 
 **Proposed by Iris, 2027-01-02.** Use [`GET /mimir/prometheus/config/v1/rules`](../../../kubernetes/apps/lgtm/ingest/httproute.yaml), a route Alloy uses. Writing would store test data. Only success with credentials proves acceptance. An unknown path could return 404 without checking credentials.
 
@@ -254,7 +259,7 @@ A separate step waits for Flux to apply files when that is all the next step nee
 | Running cluster adding its first signal      | Push a missing hash early. Then tenant, topology and writer files together | Push of writer files                |
 | New cluster                                  | Everything once after Machines                                             | Starting its own Flux               |
 
-**During the wait**, retry a 401. On any other unsuccessful response or no answer, warn and go on. If the deadline expires, the wait fails with its reason and the run exits 1.
+**During the wait**, retry until sign-in succeeds, even after a lost connection. At the deadline the wait fails, reports the last response or lack of one, and the run exits 1.
 
 Steps waiting only for the test to end still run, even if a refused push held the test. Warn that telemetry is lost until the ingest accepts the password. [Alloy drops a 401](../../research/alloy.md). A new cluster still needs its files on `main` to start Flux.
 
