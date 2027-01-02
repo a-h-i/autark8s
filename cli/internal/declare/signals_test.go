@@ -56,7 +56,13 @@ func sending(t *testing.T, signals string, files map[string]string) string {
 }
 
 // plan is the plan of a change of ci's signals, and what its run has saved by then.
-func plan(t *testing.T, root string, change func(*model.Cluster) (model.SignalChange, error)) (syncplan.Plan, *model.Saved) {
+func plan(t *testing.T, root string, change func(*model.Cluster) (model.ListChange, error)) (syncplan.Plan, *model.Saved) {
+	t.Helper()
+	return planOf(t, root, Signals, change)
+}
+
+// planOf is the plan that state makes of a change of ci, and what its run has saved by then.
+func planOf[Change any](t *testing.T, root string, state func(*model.Cluster, Change, *model.Resolved, func(model.Saved)) syncplan.Part, change func(*model.Cluster) (Change, error)) (syncplan.Plan, *model.Saved) {
 	t.Helper()
 	c, err := model.Open(root).WholeCluster("ci")
 	if err != nil {
@@ -71,19 +77,19 @@ func plan(t *testing.T, root string, change func(*model.Cluster) (model.SignalCh
 		t.Fatal(err)
 	}
 	saved := &model.Saved{}
-	p, err := syncplan.New(Signals(c, done, used, func(s model.Saved) { *saved = s }))
+	p, err := syncplan.New(state(c, done, used, func(s model.Saved) { *saved = s }))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return p, saved
 }
 
-func add(names ...string) func(*model.Cluster) (model.SignalChange, error) {
-	return func(c *model.Cluster) (model.SignalChange, error) { return c.AddSignals(names...) }
+func add(names ...string) func(*model.Cluster) (model.ListChange, error) {
+	return func(c *model.Cluster) (model.ListChange, error) { return c.AddSignals(names...) }
 }
 
-func remove(names ...string) func(*model.Cluster) (model.SignalChange, error) {
-	return func(c *model.Cluster) (model.SignalChange, error) { return c.RemoveSignals(names...) }
+func remove(names ...string) func(*model.Cluster) (model.ListChange, error) {
+	return func(c *model.Cluster) (model.ListChange, error) { return c.RemoveSignals(names...) }
 }
 
 // contents are the texts of the project's files, by their path in it.
@@ -107,7 +113,7 @@ func contents(t *testing.T, root string) map[string]string {
 func TestAChangeOfSignalsIsOneStepThatWritesTheTopologyFileAlone(t *testing.T) {
 	for name, c := range map[string]struct {
 		was    string
-		change func(*model.Cluster) (model.SignalChange, error)
+		change func(*model.Cluster) (model.ListChange, error)
 		line   string
 	}{
 		"one more":  {"[metrics, logs, audit]", add("traces"), "metrics, logs, audit -> metrics, logs, audit, traces"},
@@ -147,7 +153,7 @@ func TestWhatIsSaidOfAChangeOfSignals(t *testing.T) {
 	const without = "repo: { url: \"ssh://git@git.example.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n"
 	for name, c := range map[string]struct {
 		settings string // empty states an ingest
-		change   func(*model.Cluster) (model.SignalChange, error)
+		change   func(*model.Cluster) (model.ListChange, error)
 		changes  int
 		says     []string
 	}{

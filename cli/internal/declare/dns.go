@@ -86,7 +86,7 @@ func Zone(c *model.Cluster, settings *model.Settings, zone model.ZoneChange, add
 		s.messages = append(s.messages, grantFirst(c.Name(), *writer.Change)...)
 	}
 	file, own := newZone(settings, c.Name(), zone, saved), clusterTopology(c, s, saved)
-	return syncplan.Part{Name: "zone", Parts: []syncplan.Part{file, own}, After: map[string][]string{own.Name: {file.Name}}}
+	return syncplan.Part{Name: "zone", Parts: []syncplan.Part{file, own}, After: map[string][]syncplan.Edge{own.Name: {{Part: file.Name}}}}
 }
 
 // keptWriter says that the writer's file stays, and what the sync does with the zone and the identity.

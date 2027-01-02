@@ -19,6 +19,7 @@ func FileNotes(cluster string, files entail.Plan, unstated []string) syncplan.Pa
 	said := slices.Concat(
 		warnings("", effects.Unwritten(cluster, files)),
 		information("", effects.Unstated(cluster, files, unstated)),
+		ingestIssuer(cluster, files),
 		stackNotes(files),
 		alloyNotes(cluster, files),
 		warnings("tenants: ", effects.Tenants(files.Tenants)))
@@ -27,6 +28,13 @@ func FileNotes(cluster string, files entail.Plan, unstated []string) syncplan.Pa
 		said = append(said, warnings("alloy: ", []string{effects.NotCompared(p)})...)
 	}
 	return notes(FilesStep, said)
+}
+
+func ingestIssuer(cluster string, files entail.Plan) []syncplan.Message {
+	if !files.SelfSignsIngest {
+		return nil
+	}
+	return warnings("", []string{effects.SelfSignedIngest(cluster)})
 }
 
 func stackNotes(files entail.Plan) []syncplan.Message {

@@ -65,7 +65,7 @@ const (
 )
 
 // platformDrivers are the drivers whose images the platform publishes.
-var platformDrivers = []string{"azure", "cloudflare", "google", "rfc2136", "route53"}
+var platformDrivers = []string{"azure", "cloudflare", "google", "hetzner", "rfc2136", "route53"}
 
 // PlatformDrivers are the names of the drivers that the platform publishes.
 func PlatformDrivers() []string { return slices.Clone(platformDrivers) }
@@ -342,10 +342,27 @@ func dns01Solvers(providers []DNSProvider) []DNS01Solver {
 	return solvers
 }
 
-// selectIssuers validates the cluster's certificates.issuers against autark8s.yaml and reserved selfsigned.
-func selectIssuers(cluster string, c topology.Cluster, all project.Certificates) (project.Certificates, bool, error) {
+// CheckIssuers refuses a cluster that lists an issuer which the project does not have. It reads no file.
+func CheckIssuers(c topology.Cluster, declared project.Certificates) error {
 	names, err := c.CertificateIssuers()
 	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := declared.CheckIssuer(name); err != nil {
+			return fmt.Errorf("topology/clusters/%s.yaml: certificates.issuers: %w", c.Name, err)
+		}
+	}
+	return nil
+}
+
+// selectIssuers are the cluster's issuers of those the project declares, and whether it lists selfsigned.
+func selectIssuers(c topology.Cluster, all project.Certificates) (project.Certificates, bool, error) {
+	names, err := c.CertificateIssuers()
+	if err != nil {
+		return project.Certificates{}, false, err
+	}
+	if err := CheckIssuers(c, all); err != nil {
 		return project.Certificates{}, false, err
 	}
 	selected := project.Certificates{Issuers: map[string]project.CertificateIssuer{}}
@@ -355,11 +372,7 @@ func selectIssuers(cluster string, c topology.Cluster, all project.Certificates)
 			selfSigned = true
 			continue
 		}
-		issuer, ok := all.Issuers[name]
-		if !ok {
-			return project.Certificates{}, false, fmt.Errorf("topology/clusters/%s.yaml: certificates.issuers names %q, which is neither %q nor declared under certificates.issuers in %s", cluster, name, project.ReservedIssuer, project.File)
-		}
-		selected.Issuers[name] = issuer
+		selected.Issuers[name] = all.Issuers[name]
 	}
 	return selected, selfSigned, nil
 }

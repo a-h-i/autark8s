@@ -72,6 +72,8 @@ type Plan struct {
 	HasACMEIssuers bool
 	// WaitingACMEIssuers lists opted-in ACME issuer names waiting because no DNS provider covers the cluster.
 	WaitingACMEIssuers []string
+	// SelfSignsIngest says the plan makes selfsigned the default issuer of the cluster that receives the telemetry.
+	SelfSignsIngest bool
 	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
 	TrustRoots Action
 	// Stack is what to say of the LGTM the cluster gets as the ingest.
@@ -237,10 +239,15 @@ func (p *Plan) planCluster(used *model.Resolved, dns []DNSProvider, list listOf)
 	if err := p.refuseSelfSignedComponent(cluster, ownConfigs); err != nil {
 		return err
 	}
-	selectedACME, selfSigned, err := selectIssuers(cluster, c, d.certs)
+	selectedACME, selfSigned, err := selectIssuers(c, d.certs)
 	if err != nil {
 		return err
 	}
+	issuer, err := p.writtenIssuer(path.Join(folder, "cluster-vars.yaml"))
+	if err != nil {
+		return err
+	}
+	p.SelfSignsIngest = SelfSignsIngest(cluster, ingest, issuer, d.issuer)
 	bridge, err := p.planDNS(controllers, configs, dns, used.Settings.DNS.Providers, selectedACME, selfSigned)
 	if err != nil {
 		return err

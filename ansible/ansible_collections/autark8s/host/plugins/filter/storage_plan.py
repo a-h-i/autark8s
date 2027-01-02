@@ -27,6 +27,7 @@ KEYS = {
     "pvs-segments": "pvs --devicesfile '' --segments --reportformat json --units b --nosuffix -o "
     "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name",
     "mdadm-examine": "mdadm --examine --scan --verbose",
+    "mdstat": "cat /proc/mdstat",
     "domains": "virsh list --all --name",
     "resolve:<id>": "readlink -e /dev/disk/by-id/<id>",
     "sfdisk:<id>": "sfdisk --json /dev/disk/by-id/<id>",
@@ -122,6 +123,24 @@ def ref_name(ref):
     if "number" in ref:
         return f"partition {ref['number']} of {ref['drive']}"
     return ref["drive"]
+
+
+def md_written(mdstat, array):
+    """Returns the devices an array writes to, from /proc/mdstat: its members but those marked (F), failed, or (S), spare. None when it isn't there."""
+    line = re.search(rf"(?m)^{re.escape(os.path.basename(array))} : (.*)$", mdstat)
+    if not line:
+        return None
+    members = re.findall(r"(\S+)\[\d+\]((?:\([A-Z]\))*)", line.group(1))
+    return {"/dev/" + name for name, marks in members if not {"(F)", "(S)"} & set(re.findall(r"\([A-Z]\)", marks))}
+
+
+def unwritten_warning(array, member):
+    """Says what can stay on a member that an array to remove doesn't write to, and what to do about it."""
+    return (
+        f"the array {array} doesn't write to {member}: any copy of the array's data there isn't erased, and can still be read, "
+        "with the old key or passphrase if it was encrypted. A new volume on that space can hold it too. Before the drive leaves the host, and only once nothing on the host uses any of it, wipe it whole or destroy it: "
+        "docs/troubleshooting/host-storage.md"
+    )
 
 
 class Observation:
@@ -543,6 +562,10 @@ class Observation:
                 if not f.get("MD_UUID") or deg is None or not deg.strip().isdigit():
                     self.errors.append(f"can't read mdadm --detail or the degraded count of {name}")
                     continue
+                written = md_written(self.cmds["mdstat"].get("stdout") or "", name)
+                if not written:
+                    self.errors.append(f"can't read in /proc/mdstat which members {name} writes to")
+                    continue
                 self.md[name] = {
                     "uuid": f["MD_UUID"],
                     "name": f.get("MD_NAME", ""),
@@ -551,6 +574,7 @@ class Observation:
                         self.canon(v) for k, v in f.items() if k.startswith("MD_DEVICE_") and k.endswith("_DEV")
                     ],
                     "degraded": int(deg.strip()),
+                    "written": written,
                 }
         self.member_sb = {}
         for did, info in self.drives.items():
@@ -896,6 +920,7 @@ class Planner:
         self.errors = list(obs.errors)
         self.notes = []
         self.actions = []
+        self.unwritten = set()
 
     def plan(self):
         if not self.errors:
@@ -1896,12 +1921,14 @@ class Planner:
                 )
                 continue
             md = [n for n, m in o.md.items() if m["uuid"] == e["uuid"]]
+            warnings = self._unwritten_members(e, md[0]) if md else {}
             self._act(
                 "stop_array",
                 md[0] if md else e["name"],
                 uuid=e["uuid"],
                 at=self._at(md[0], holds=False) if md else None,
                 members=[self._at(m) for m in e["devices"]],
+                warnings=warnings,
                 devs=(md[:1] + e["devices"]),
             )
             for x in md[:1] + e["devices"]:
@@ -1920,6 +1947,7 @@ class Planner:
                     drive=did,
                     number=p["n"],
                     at=partition_ref(did, p["n"], p["uuid"], p["start"]),
+                    keeps_data=pd in self.unwritten,
                     devs=[pd] if pd else [],
                 )
                 if pd:
@@ -1934,6 +1962,7 @@ class Planner:
                 drive=did,
                 at={"drive": did},
                 holds=held,
+                keeps_data=bool({dev, *parts} & self.unwritten),
                 # Last first: a logical partition of an MBR drive goes before the extended one that holds its entry.
                 partitions=[
                     partition_ref(did, p["n"], p["uuid"], p["start"])
@@ -1984,6 +2013,20 @@ class Planner:
                     f"first overwrites its volumes {', '.join(sorted(names))} with zeros: {gib(size)}, "
                     f"about {time} on a hard disk that writes 150 MB/s"
                 )
+
+    def _unwritten_members(self, array, md):
+        """Notes each member the array doesn't write to, and has the actions that erase through the array name it.
+        Returns the warning for each member, by its device, for one that fails while the run erases."""
+        o = self.o
+        above = {md} | set(o.descendants(md))
+        erasing = [a for a in self.actions if a["action"] in ("remove_vg", "erase_luks") and above & set(a["devs"])]
+        warnings = {m: unwritten_warning(array["suffix"], ref_name(ref)) for m in array["devices"] if (ref := o.ref(m))}
+        unwritten = [m for m in array["devices"] if m in warnings and m not in o.md[md]["written"]]
+        self.notes += [warnings[m] for m in unwritten]
+        self.unwritten |= set(unwritten)
+        for a in erasing:
+            a["misses"] = [ref_name(o.ref(m)) for m in unwritten]
+        return warnings
 
     def _never_destroyed(self, gone, headers):
         """Refuses a removal that reaches a kept or protected device, or a device other than an LV that a VM names."""
@@ -2794,9 +2837,15 @@ def storage_drive_commands(drives):
 def storage_describe(action):
     """Returns one line saying what an action does, for the shown plan."""
     a = action
+    not_on = f", but not on {', '.join(a['misses'])}" if a.get("misses") else ""
+    keeps = "keeps any copy of the array's data" if a.get("keeps_data") else ""
     extra = {
-        "remove_vg": lambda: a.get("overwrites"),
-        "wipe_drive": lambda: f"holds {', '.join(a.get('holds') or []) or 'nothing'}",
+        "remove_vg": lambda: a.get("overwrites") and a["overwrites"] + not_on,
+        "erase_luks": lambda: not_on.removeprefix(", "),
+        "delete_partition": lambda: keeps,
+        "wipe_drive": lambda: (
+            f"holds {', '.join(a.get('holds') or []) or 'nothing'}{', and ' + keeps if keeps else ''}"
+        ),
         "create_partition": lambda: (
             f"partition {a['number']} on {a['drive']}, sectors {a['start']}-{a['end']}{', new GPT' if a.get('new_table') else ''}"
         ),
@@ -2821,6 +2870,16 @@ ERASING = ("retire_pool", "remove_vg", "erase_luks", "stop_array", "delete_parti
 def storage_erases(actions):
     """Returns the line of each action that loses data: removing a pool, a volume group, LUKS, a partition or a drive's contents, or replacing them."""
     return [storage_describe(a) for a in actions or [] if a["action"] in ERASING or a.get("replaces")]
+
+
+def storage_unwritten(mdstat, array, warnings):
+    """Returns those of a stop_array action's warnings whose member the array doesn't write to, from /proc/mdstat."""
+    written = md_written(mdstat, array)
+    if not written:
+        raise ValueError(
+            f"/proc/mdstat doesn't say which members {array} writes to, but: {mdstat.strip() or 'nothing'}"
+        )
+    return [warning for member, warning in sorted((warnings or {}).items()) if member not in written]
 
 
 def storage_allocated(text):
@@ -3086,6 +3145,7 @@ class FilterModule:
             "storage_drive_commands": storage_drive_commands,
             "storage_describe": storage_describe,
             "storage_erases": storage_erases,
+            "storage_unwritten": storage_unwritten,
             "storage_preflight": storage_preflight,
             "storage_resolve": storage_resolve,
             "storage_resolve_commands": storage_resolve_commands,

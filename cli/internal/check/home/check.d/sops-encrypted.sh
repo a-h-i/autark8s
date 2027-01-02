@@ -11,7 +11,7 @@
 # What SOPS encrypts follows the file's own metadata: encrypted_regex or
 # encrypted_suffix say what is encrypted; otherwise unencrypted_regex or
 # unencrypted_suffix say what isn't. The creation rules file, .sops.yaml, is not
-# an encrypted file, so gitleaks scans it instead.
+# an encrypted file, so gitleaks scans it instead. SOPS encrypts no null.
 
 # Prints the path of every leaf that SOPS should have encrypted but isn't ENC[...], with a tab and "empty" after
 # one whose value is empty.
@@ -20,7 +20,7 @@ SOPS_PLAINTEXT_LEAVES='
   (.sops.encrypted_suffix // "") as $es |
   (.sops.unencrypted_regex // "") as $ur |
   (.sops.unencrypted_suffix // "") as $us |
-  .. | select(tag != "!!map" and tag != "!!seq") | select(path[0] != "sops") |
+  .. | select(tag != "!!map" and tag != "!!seq") | select(tag != "!!null" or (to_string | test("^(~|null|Null|NULL)?$") | not)) | select(path[0] != "sops") |
   ([path[] | select(tag == "!!str")]) as $keys |
   select(
     ($er != "" and ([$keys[] | select(test($er))] | length > 0)) or

@@ -32,6 +32,11 @@ if [[ $2 == kind:one || $2 == kind:two ]]; then
   ((i < 100)) || echo "$2 ran by itself" >>"$LOG"
 fi
 echo "end $2" >>"$LOG"
+if [[ -n ${MISE_TASK_REPORT_FILE:-} ]]; then
+  result=passed
+  [[ $2 != "${REPLAY:-}" ]] || result=cached
+  printf '{"tasks":[{"name":"%s","status":"%s"}]}\n' "$2" "$result" >"$MISE_TASK_REPORT_FILE"
+fi
 [[ " $FAIL " != *" $2 "* ]]
 SH
   chmod +x "$BATS_TEST_TMPDIR/bin/mise"
@@ -57,4 +62,14 @@ end kind:huge" ]
   [ "$status" -eq 1 ]
   [ "$output" = "kind tests that failed: kind:big kind:two" ]
   [ "$(grep -c '^end ' "$LOG")" -eq 4 ]
+}
+
+@test "keeps mise's explicit cached status in the CI log directory" {
+  export KIND_TEST_LOG_DIR=$BATS_TEST_TMPDIR/artifact REPLAY=kind:two
+  run "$repo/scripts/kind-tests"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.tasks[] | [.name, .status] | join(" ")' "$KIND_TEST_LOG_DIR"/tasks/*.json)" = "kind:big passed
+kind:huge passed
+kind:one passed
+kind:two cached" ]
 }

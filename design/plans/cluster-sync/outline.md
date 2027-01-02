@@ -10,4 +10,4 @@ Status: approved 2026-12-31
 - **Not doing:**
   - A state of sync's own. Each run reads the project, the cluster and the providers again.
   - Replacing OpenTofu. It becomes one step, which could be replaced later.
-- **Costly choices:** the dependency graph and declared branches from the start, and the core before the Talos command, so v0.3 waits for it. The reasons are in [decisions.md](decisions.md).
+- **Costly choices:** the dependency graph from the start, the branches a plan declares only with the Talos upgrade (the maintainer, 2027-01-02), and the core before the Talos command, so v0.3 waits for it. The reasons are in [decisions.md](decisions.md).

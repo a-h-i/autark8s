@@ -4,6 +4,7 @@
 #MISE   "scripts/traced",
 #MISE   "mise.lock",
 #MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/save-logs",
 #MISE   "tests/kind/flux-policy.yaml",
 #MISE   "tests/kind/requests-policy.yaml",
 #MISE   "tests/kind/receiver.py",
