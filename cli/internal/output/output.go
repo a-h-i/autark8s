@@ -46,6 +46,8 @@ const (
 const (
 	File    = "file"
 	Setting = "setting"
+	// Each unnamed field of a List is a member, with only Is when it joins and only Was when it goes.
+	List = "list"
 )
 
 // Change describes one affected object and its changed fields.

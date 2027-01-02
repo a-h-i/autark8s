@@ -105,3 +105,17 @@ func noChange(cluster string, change model.ListChange) []syncplan.Message {
 	}
 	return []syncplan.Message{{Text: text}}
 }
+
+func listChange(key string, change model.ListChange) output.Change {
+	list := output.Change{Action: output.Update, Kind: output.List, Name: key}
+	for _, name := range change.Changed {
+		member := output.Field{}
+		if slices.Contains(change.Is, name) {
+			member.Is = output.Known(name)
+		} else {
+			member.Was = output.Known(name)
+		}
+		list.Fields = append(list.Fields, member)
+	}
+	return list
+}

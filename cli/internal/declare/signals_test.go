@@ -8,11 +8,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
@@ -112,21 +114,19 @@ func contents(t *testing.T, root string) map[string]string {
 
 func TestAChangeOfSignalsIsOneStepThatWritesTheTopologyFileAlone(t *testing.T) {
 	for name, c := range map[string]struct {
-		was    string
-		change func(*model.Cluster) (model.ListChange, error)
-		line   string
+		was     string
+		change  func(*model.Cluster) (model.ListChange, error)
+		members []output.Field
 	}{
-		"one more":  {"[metrics, logs, audit]", add("traces"), "metrics, logs, audit -> metrics, logs, audit, traces"},
-		"the first": {"[]", add("logs"), "none -> logs"},
-		"the last":  {"[logs]", remove("logs"), "logs -> none"},
+		"one more":  {"[metrics, logs, audit]", add("logs", "traces"), []output.Field{{Is: output.Known("traces")}}},
+		"the first": {"[]", add("logs", "metrics"), []output.Field{{Is: output.Known("logs")}, {Is: output.Known("metrics")}}},
+		"the last":  {"[logs]", remove("logs"), []output.Field{{Was: output.Known("logs")}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := sending(t, c.was, nil)
 			before := contents(t, root)
 			p, saved := plan(t, root, c.change)
-			if got, want := p.List(), []string{" 1. Topology: what ci sends, in " + ciFile, "      " + c.line}; !slices.Equal(got, want) {
-				t.Errorf("lists %q, want %q", got, want)
-			}
+			wantChanges(t, p, topologyUpdate, output.Change{Action: output.Update, Kind: output.List, Name: "telemetry.signals", Fields: c.members})
 			if err := p.Preview(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -237,5 +237,14 @@ func TestATopologyFileThatChangedSinceItWasReadIsNotOverwritten(t *testing.T) {
 	}
 	if contents(t, root)[ciFile] != edited {
 		t.Error("the edit is gone")
+	}
+}
+
+var topologyUpdate = output.Change{Action: output.Update, Kind: output.File, Name: ciFile}
+
+func wantChanges(t *testing.T, p syncplan.Plan, want ...output.Change) {
+	t.Helper()
+	if steps := p.Steps(); len(steps) != 1 || !reflect.DeepEqual(steps[0].Changes, want) {
+		t.Errorf("got steps %+v, want one with changes %+v", steps, want)
 	}
 }

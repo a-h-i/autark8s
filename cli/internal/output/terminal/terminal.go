@@ -125,12 +125,12 @@ func (v *View) step(s output.Step, width int) {
 }
 
 func together(a, b output.Change) bool {
-	return a.Kind != output.Setting && !a.Loses && !b.Loses && a.Action == b.Action && a.Kind == b.Kind && slices.Equal(a.Fields, b.Fields)
+	return a.Kind != output.Setting && a.Kind != output.List && !a.Loses && !b.Loses && a.Action == b.Action && a.Kind == b.Kind && slices.Equal(a.Fields, b.Fields)
 }
 
 func named(kind, name string) string {
 	switch kind {
-	case output.File, output.Setting, "":
+	case output.File, output.Setting, output.List, "":
 		return name
 	default:
 		return kind + " " + name
@@ -144,8 +144,27 @@ func (v *View) change(c output.Change, name string) {
 	if c.Kind == output.File && c.Action == output.Add {
 		verb = "create"
 	}
+	prefix := ""
 	if c.Loses {
-		verb = "LOSES DATA: " + verb
+		prefix = "LOSES DATA: "
+		verb = prefix + verb
+	}
+	if c.Kind == output.List {
+		var added, removed []string
+		for _, field := range c.Fields {
+			if field.Is.Kind() == output.Absent {
+				removed = append(removed, value(field.Was))
+			} else {
+				added = append(added, value(field.Is))
+			}
+		}
+		if len(added) > 0 {
+			v.detail(prefix + "add " + printable.Enumerate(added) + " to " + name)
+		}
+		if len(removed) > 0 {
+			v.detail(prefix + "remove " + printable.Enumerate(removed) + " from " + name)
+		}
+		return
 	}
 	if c.Kind == output.Setting {
 		if c.Action != output.Update || c.Loses || len(c.Fields) == 0 {
