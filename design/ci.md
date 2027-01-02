@@ -151,7 +151,7 @@ The runner pods and BuildKit run with `hostUsers: false`, so every user ID in th
 - **Keep only a few series of a runner pod.** Each job runs in a new pod, so each of its other per-pod series is a new series every job and counts against the tenant's series limit. The example's Alloy keeps CPU and memory from cAdvisor, and a pod's info, creation and start times, phase and resource requests from kube-state-metrics, and drops the rest of the `arc-runners` namespace (`examples/reference/kubernetes/ci/controllers/alloy-metrics-drop/metrics-drop.alloy`).
 - **Three platform alerts change for runners** (`examples/reference/kubernetes/ci/configs/platform-monitoring/`, [alerting.md](observability/alerting.md#2-where-alerts-are-defined)):
   - `PodNotScheduled` and `VolumeFillingUp` leave out the `arc-runners` namespace. A runner pod can wait for room or a volume without being broken, and a job that fills its volume fails on its own.
-  - `AlloyLogsStopped` also needs Alloy to be retrying. The runners' node sends no log line between jobs, so silence alone isn't a fault.
+  - `AlloyLogsStopped` also needs that writer (`component_id`) to be retrying. The runners' node sends no log line between jobs, so silence alone isn't a fault.
 - **The dashboard** shows busy and waiting runners, time to a runner, run time per node and job, and the runner node's CPU. [The troubleshooting page](../docs/troubleshooting/ci-jobs-slow-or-queued.md) says how to read it.
 
 ## 8. How jobs use it
