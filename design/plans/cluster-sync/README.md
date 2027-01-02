@@ -12,3 +12,4 @@ A plan, not a description of the repo: it holds what is not built yet.
 | [design.md](design.md)                                                                   | The parts, what the operator sees, and the iterations |
 | [decisions.md](decisions.md)                                                             | What was decided, why, and what was rejected          |
 | [iterations/3-steps-that-go-on-scenarios.md](iterations/3-steps-that-go-on-scenarios.md) | The scenarios of iteration 3                          |
+| [iterations/3-sync-output.md](iterations/3-sync-output.md)                               | The shared parts of the sync plan, run and trace      |
