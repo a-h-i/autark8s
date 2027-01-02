@@ -276,4 +276,5 @@ A command that declares changes what the project states, including the topology,
 - **No `--verbose` and no `--trace`** where the change is a line of one file.
 - **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync. [The DNS commands](dns.md#5-what-the-cluster-runs) have theirs.
 - **`cluster component add` states by the files that Flux applies,** so the push carries it out, and no sync. It closes with the secrets to add, the values to change and then the push. A layer whose secret is missing does not build, and `autark8s check` fails on it.
+- **`cluster add` saves with tools,** which make its keys and secrets, and takes back what it wrote when one fails. It closes with `cluster sync --files-only`, since the adopter first adds the workers to the topology file.
 - **`autark8s check` finds a sync that was forgotten:** the files then don't follow from the topology.

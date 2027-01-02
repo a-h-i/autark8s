@@ -250,5 +250,5 @@ func projectTree(t *testing.T, root string) map[string]string {
 // clusterArgs are cluster add's arguments for the cluster name on host-1 with a state bucket, then extra.
 func clusterArgs(name string, extra ...string) []string {
 	return append([]string{"cluster", "add", name, "--host", "host-1", "--api-hostname", "k8s." + name + ".infra.example.com",
-		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1"}, extra...)
+		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1", "--apply"}, extra...)
 }

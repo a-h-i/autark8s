@@ -22,7 +22,7 @@ func Component(root string, c *model.Cluster, name string, saved func(model.Save
 		title:   "Component " + name,
 		changes: filechange.Of(root, c.Files().Changes(), StarterFolders(c.Name(), name)...),
 	}
-	return s.part(c.Name(), c.Files().Dirty(), c, saved)
+	return s.part(c.Name(), c.Files().Dirty(), texts{c}, saved)
 }
 
 // StarterFolders are the folders of starter files the component gives the cluster, from the project's root.

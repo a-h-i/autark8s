@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -25,7 +26,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
@@ -138,16 +138,6 @@ func tree(t *testing.T, root string) map[string]string {
 	return files
 }
 
-// stubEntailed is an Entailed that writes what write does to paths.
-type stubEntailed struct {
-	paths []string
-	write func() error
-}
-
-func (s stubEntailed) Paths() []string { return s.paths }
-
-func (s stubEntailed) Write(context.Context, tool.Env) error { return s.write() }
-
 // noVerifier is for artifacts that need no verification.
 type noVerifier struct{}
 
@@ -155,22 +145,18 @@ func (noVerifier) Artifact(string, string) (string, error) {
 	return "", errors.New("nothing to verify")
 }
 
-func entailsNothing(*Resolved) (Entailed, error) {
-	return stubEntailed{write: func() error { return nil }}, nil
-}
-
 func addCluster(t *testing.T, root string, c project.NewCluster) (ClusterAdded, error) {
 	t.Helper()
-	return addWith(t, root, c, noVerifier{}, entailsNothing)
+	return addWith(t, root, c, noVerifier{})
 }
 
-func addWith(t *testing.T, root string, c project.NewCluster, verify project.ArtifactVerifier, entail func(*Resolved) (Entailed, error)) (ClusterAdded, error) {
+func addWith(t *testing.T, root string, c project.NewCluster, verify project.ArtifactVerifier) (ClusterAdded, error) {
 	t.Helper()
 	planned, err := Open(root).AddCluster(c, verify)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	return planned.Save(context.Background(), tooltest.Env(t, root), entail)
+	return planned.Save(context.Background(), tooltest.Env(t, root))
 }
 
 // sopsRecipientsOf returns the age recipients the encrypted file is encrypted to, failing when it is not encrypted.
@@ -196,6 +182,22 @@ func sopsRecipientsOf(t *testing.T, path string) []string {
 		all = append(all, a.Recipient)
 	}
 	return all
+}
+
+func TestANewClusterSavesWhatItsChangesSayAndItsSecrets(t *testing.T) {
+	root := addable(t)
+	planned, err := Open(root).AddCluster(newCluster("ci", bucketA), noVerifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := planned.Changes()
+	for _, secret := range []string{"talos/ci/bootstrap.sops.yaml", "talos/ci/secrets.sops.yaml", "tofu/clusters/ci/state.sops.yaml", "tofu/clusters/ci/backend.sops.yaml", "talos/ci/kubernetes-ca.crt"} {
+		want.Created = append(want.Created, filepath.Join(root, secret))
+	}
+	added, err := planned.Save(context.Background(), tooltest.Env(t, root))
+	if err != nil || !reflect.DeepEqual(added.Saved, want) {
+		t.Errorf("%v, saved %+v, want %+v", err, added.Saved, want)
+	}
 }
 
 func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T) {
@@ -234,8 +236,8 @@ func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T
 		t.Fatal(err)
 	}
 	recipient := settings.Clusters["ci"].AgeKey
-	if !strings.HasPrefix(recipient, "age1") || !added.StateDefault || settings.State.Default == nil || *settings.State.Default.S3 != *bucketA {
-		t.Errorf("project file: cluster key %q, state %+v (set: %v)", recipient, settings.State, added.StateDefault)
+	if !strings.HasPrefix(recipient, "age1") || settings.State.Default == nil || *settings.State.Default.S3 != *bucketA {
+		t.Errorf("project file: cluster key %q, state %+v", recipient, settings.State)
 	}
 	if current, err := project.SOPSIsCurrent(root, settings.Keys); err != nil || !current {
 		t.Errorf(".sops.yaml is not current: %v", err)
@@ -255,8 +257,7 @@ func TestASecondClusterTakesTheProjectDefaultAndOneWithItsOwnLeavesIt(t *testing
 	if _, err := addCluster(t, root, newCluster("ci", bucketA)); err != nil {
 		t.Fatal(err)
 	}
-	second, err := addCluster(t, root, newCluster("second", nil))
-	if err != nil {
+	if _, err := addCluster(t, root, newCluster("second", nil)); err != nil {
 		t.Fatal(err)
 	}
 	own := &project.S3State{Bucket: "bucket-b", Endpoint: "https://s3.example.org", Region: "region-2"}
@@ -267,8 +268,8 @@ func TestASecondClusterTakesTheProjectDefaultAndOneWithItsOwnLeavesIt(t *testing
 		raw, _ := os.ReadFile(filepath.Join(root, "tofu/clusters", c, "versions.tf"))
 		return string(raw)
 	}
-	if second.StateDefault || !strings.Contains(versions("second"), `"bucket-a"`) || !strings.Contains(versions("third"), `"bucket-b"`) {
-		t.Errorf("second: default set %v, versions.tf:\n%s", second.StateDefault, versions("second"))
+	if !strings.Contains(versions("second"), `"bucket-a"`) || !strings.Contains(versions("third"), `"bucket-b"`) {
+		t.Errorf("second: versions.tf:\n%s", versions("second"))
 	}
 	if s, _ := project.ReadSettings(root); *s.State.Default.S3 != *bucketA {
 		t.Errorf("the default became %+v", *s.State.Default.S3)
@@ -364,47 +365,6 @@ func TestAddClusterThatFailsOnItsLastStepPutsBothProjectFilesBack(t *testing.T) 
 	}
 }
 
-func TestAddClusterThatFailsToWriteWhatItEntailsPutsBackEveryFileThatChanged(t *testing.T) {
-	root := addable(t)
-	changed, removed := "kubernetes/settings/dns-vars.yaml", "kubernetes/settings/repo-vars.yaml"
-	created := "kubernetes/new/folder/vars.yaml"
-	if err := os.WriteFile(filepath.Join(root, removed), []byte("data: {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	before := tree(t, root)
-	broken := errors.New("broken halfway")
-	_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(*Resolved) (Entailed, error) {
-		return stubEntailed{[]string{changed, removed, created}, func() error {
-			return errors.Join(os.WriteFile(filepath.Join(root, changed), []byte("changed\n"), 0o644),
-				os.Remove(filepath.Join(root, removed)), project.WriteNew(filepath.Join(root, created), []byte("new\n")), broken)
-		}}, nil
-	})
-	if !errors.Is(err, broken) || strings.Contains(err.Error(), "undo:") {
-		t.Fatalf("got %v", err)
-	}
-	if !maps.Equal(before, tree(t, root)) {
-		t.Error("the project changed")
-	}
-}
-
-func TestAddClusterThatFailsAfterWhatItEntailsChangedAFileOfTheClusterLeavesNothing(t *testing.T) {
-	root := addable(t)
-	before := tree(t, root)
-	const own = "kubernetes/ci/kustomization.yaml"
-	broken := errors.New("broken halfway")
-	_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(*Resolved) (Entailed, error) {
-		return stubEntailed{[]string{own}, func() error {
-			return errors.Join(os.WriteFile(filepath.Join(root, own), []byte("changed\n"), 0o644), broken)
-		}}, nil
-	})
-	if !errors.Is(err, broken) || strings.Contains(err.Error(), "undo:") {
-		t.Fatalf("got %v", err)
-	}
-	if !maps.Equal(before, tree(t, root)) {
-		t.Error("the project changed")
-	}
-}
-
 func TestAddClusterThatCannotUndoNamesWhatIsLeft(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes to a read-only folder")
@@ -412,15 +372,25 @@ func TestAddClusterThatCannotUndoNamesWhatIsLeft(t *testing.T) {
 	root := addable(t)
 	talos := filepath.Join(root, "talos")
 	t.Cleanup(func() { _ = os.Chmod(talos, 0o755) })
-	broken := errors.New("broken")
-	added, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(*Resolved) (Entailed, error) {
-		if err := os.Chmod(talos, 0o555); err != nil {
-			return nil, err
-		}
-		return nil, broken
+	planned, err := Open(root).AddCluster(newCluster("ci", bucketA), noVerifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Save reads the host before it makes the secrets and again before it writes, and .sops.yaml just before it writes the settings.
+	settings, host := textOf(t, root, project.File), filepath.Join(root, "topology/hosts/host-1.yaml")
+	whenRead(t, host, func() {
+		whenRead(t, host, func() {
+			whenRead(t, filepath.Join(root, project.SOPSFile), func() {
+				if err := os.Chmod(talos, 0o555); err != nil {
+					t.Error(err)
+				}
+				writeFile(t, root, project.File, settings+"# saved meanwhile\n")
+			})
+		})
 	})
+	added, err := planned.Save(context.Background(), tooltest.Env(t, root))
 	left := filepath.Join(talos, "ci")
-	if !errors.Is(err, broken) || !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "undo: ") || !strings.Contains(err.Error(), left) {
+	if err == nil || !strings.Contains(err.Error(), "autark8s.yaml changed while this ran") || !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "undo: ") || !strings.Contains(err.Error(), left) {
 		t.Fatalf("got %v, want the cause and %s as left", err, left)
 	}
 	if len(added.Created) != 0 {
@@ -563,7 +533,7 @@ func TestAddClusterRefusesSettingsItDidNotPlanFromBeforeItMakesASecret(t *testin
 	edited := want[settings] + "# saved meanwhile\n"
 	c := newCluster("ci", bucketA)
 	c.Kubernetes.Digest = ""
-	_, err := addWith(t, root, c, editingVerifier{settings, edited}, entailsNothing)
+	_, err := addWith(t, root, c, editingVerifier{settings, edited})
 	if refusal := "autark8s.yaml changed while this ran, and is kept as it is now: run this again"; err == nil || err.Error() != refusal {
 		t.Errorf("got %v, want %s", err, refusal)
 	}
@@ -614,11 +584,55 @@ func TestAddClusterKeepsAnEditOfTheSettingsMadeJustBeforeItWritesThem(t *testing
 			whenRead(t, filepath.Join(root, project.SOPSFile), func() { writeFile(t, root, project.File, edited) })
 		})
 	})
-	_, err = planned.Save(context.Background(), tooltest.Env(t, root), entailsNothing)
+	_, err = planned.Save(context.Background(), tooltest.Env(t, root))
 	refused(t, err, "autark8s.yaml changed while this ran, and is kept as it is now: run this again")
 	want[settings] = edited
 	if got := tree(t, root); !maps.Equal(want, got) {
 		t.Errorf("the project is not the one before plus the edit: %d entries, want %d; the edit is kept: %t", len(got), len(want), got[settings] == edited)
+	}
+}
+
+// cancelledLate is a context whose end no tool is told of, as when it ends after the last one.
+type cancelledLate struct{ context.Context }
+
+func (cancelledLate) Err() error { return context.Canceled }
+
+func TestANewClusterIsNotWrittenUnderAnEditedEncryptionRuleOrOnceCancelled(t *testing.T) {
+	loose := "creation_rules: [{ unencrypted_regex: '.*', age: " + ada(t) + " }]"
+	sops, err := exec.LookPath("sops")
+	if err != nil {
+		t.Skip("sops is not installed")
+	}
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		edit func(t *testing.T, root string)
+		says string
+	}{
+		"edited while the command asked": {context.Background(), func(t *testing.T, root string) { writeFile(t, root, project.SOPSFile, loose) }, "autark8s secret sync"},
+		"edited while the secrets are made": {context.Background(), func(t *testing.T, root string) {
+			tooltest.Stub(t, "sops", "echo \""+loose+"\" >'"+filepath.Join(root, project.SOPSFile)+"'\nexec '"+sops+"' \"$@\"")
+		}, "autark8s secret sync"},
+		"cancelled after the last tool": {cancelledLate{context.Background()}, func(*testing.T, string) {}, context.Canceled.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := addable(t)
+			planned, err := Open(root).AddCluster(newCluster("ci", bucketA), noVerifier{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tree(t, root)
+			c.edit(t, root)
+			if _, err := planned.Save(c.ctx, tooltest.Env(t, root)); err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("got %v, want %q", err, c.says)
+			}
+			got := tree(t, root)
+			for _, files := range []map[string]string{want, got} {
+				delete(files, filepath.Join(root, project.SOPSFile))
+			}
+			if !maps.Equal(want, got) {
+				t.Errorf("the project changed: %d entries, want %d", len(got), len(want))
+			}
+		})
 	}
 }
 
@@ -642,7 +656,7 @@ func TestAddClusterRefusesAWrongVSwitchFileBeforeItVerifiesTheModules(t *testing
 	before := tree(t, root)
 	c := newCluster("ci", bucketA)
 	c.Tofu.Modules = release.ModuleArtifact + "?tag=v0.1.0"
-	_, err := addWith(t, root, c, noVerifier{}, entailsNothing)
+	_, err := addWith(t, root, c, noVerifier{})
 	if want := "topology/vswitches/old.yaml: name is other, but the file is old.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}
@@ -744,30 +758,6 @@ func TestABadNameUnderClustersDoesNotStopAddCluster(t *testing.T) {
 	}
 }
 
-func TestWhatAnAddedClusterEntailsIsPlannedFromAllClustersAndItsWrittenFiles(t *testing.T) {
-	root := addable(t)
-	beside(t, root)
-	const file = "kubernetes/ci/kustomization.yaml"
-	var planned *Resolved
-	_, err := addWith(t, root, newCluster("ci", bucketA), noVerifier{}, func(used *Resolved) (Entailed, error) {
-		planned = used
-		if text, err := used.Files().Text(filepath.Join(root, file)); err != nil || string(text) != textOf(t, root, file) {
-			t.Errorf("%s is %q, %v", file, text, err)
-		}
-		return entailsNothing(used)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, c := range planned.Clusters {
-		names = append(names, c.Name)
-	}
-	if planned.Cluster.ID != 2 || !slices.Equal(names, []string{"ci", "prod"}) || planned.Hosts["host-1"].Name != "host-1" {
-		t.Errorf("the cluster is %+v, among %v, on %+v", planned.Cluster, names, planned.Hosts)
-	}
-}
-
 func TestAddClusterRefusesAFileItPlannedFromThatChangedBeforeItMakesASecret(t *testing.T) {
 	root := addable(t)
 	t.Setenv("PATH", "")
@@ -776,7 +766,7 @@ func TestAddClusterRefusesAFileItPlannedFromThatChangedBeforeItMakesASecret(t *t
 	want[host] += "# saved meanwhile\n"
 	spec := newCluster("ci", bucketA)
 	spec.Kubernetes.Digest = ""
-	_, err := addWith(t, root, spec, editingVerifier{host, want[host]}, entailsNothing)
+	_, err := addWith(t, root, spec, editingVerifier{host, want[host]})
 	refused(t, err, host+" changed during operation")
 	if !maps.Equal(want, tree(t, root)) {
 		t.Error("the project is not the one before plus the edit")

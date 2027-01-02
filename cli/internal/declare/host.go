@@ -31,7 +31,7 @@ func Host(root string, h project.Host, added *model.Files, saved func(model.Save
 		title:   "Host " + h.Name,
 		changes: filechange.Of(root, added.Changes()).With(filepath.ToSlash(topology.HostFile("", h.Name)), facts...),
 	}
-	return s.part(h.Name, added.Dirty(), added, saved)
+	return s.part(h.Name, added.Dirty(), texts{added}, saved)
 }
 
 // NextForHost is what to do once the host is stated.

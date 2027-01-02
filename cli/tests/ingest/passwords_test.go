@@ -84,6 +84,7 @@ func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
 	p.fillsIn(t, "mon")
 	asks(t, "a sync before any writer", p.syncs(t, "mon"), theList)
 	p.must(t, ingestClusterArgs("ci")...)
+	p.syncs(t, "ci")
 	names(t, p.syncs(t, "mon"), `(?m)^created `+regexp.QuoteMeta(ingestList)+`$`)
 	p.hasLines(t, "mon", 1, 1)
 	p.accepts(t, map[string]string{"ci": p.passwordOf(t, "ci")})
@@ -210,10 +211,12 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 	users := map[string]string{strangersUser: strangersPassword}
 	project.hasReceiver(t, users)
 
-	t.Run("cluster add", func(t *testing.T) {
+	t.Run("the sync after cluster add", func(t *testing.T) {
 		t.Parallel()
 		p := project.copied(t)
-		out := p.must(t, ingestClusterArgs("ci")...)
+		p.must(t, ingestClusterArgs("ci")...)
+		p.accepts(t, users)
+		out := p.syncs(t, "ci")
 		password := p.passwordOf(t, "ci")
 		isMade(t, "ci", password, out)
 		names(t, out, `(?m)^created `+regexp.QuoteMeta(p.credential("ci"))+`$`, `(?m)^changed `+regexp.QuoteMeta(ingestList)+`$`)
@@ -221,10 +224,11 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 		p.runs(t, "ci", remoteAlloy)
 	})
 
-	t.Run("cluster add, without a key", func(t *testing.T) {
+	t.Run("the sync after cluster add, without a key", func(t *testing.T) {
 		p := project.copied(t)
+		p.must(t, ingestClusterArgs("ci")...)
 		admin := keyless(t)
-		names(t, p.must(t, ingestClusterArgs("ci")...), "autark8s cluster sync mon")
+		names(t, p.syncs(t, "ci"), "autark8s cluster sync mon")
 		admin()
 		isMade(t, "ci", p.passwordOf(t, "ci"), "")
 		p.accepts(t, users)
@@ -235,9 +239,6 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 		p := project.copied(t)
 		p.must(t, ingestClusterArgs("ci")...)
 		p.sendsNothing(t, "ci")
-		if err := os.Remove(p.path(p.credential("ci"))); err != nil {
-			t.Fatal(err)
-		}
 		p.must(t, "cluster", "sync", "ci", "--files-only")
 		p.runs(t, "ci", noAlloy)
 		p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply")
@@ -292,8 +293,9 @@ func TestAMissingListIsMadeWholeOrNotAtAll(t *testing.T) {
 	})
 	t.Run("without a key", func(t *testing.T) {
 		p := project.copied(t)
+		p.must(t, ingestClusterArgs("prod")...)
 		keyless(t)
-		names(t, p.must(t, ingestClusterArgs("prod")...), "autark8s cluster sync mon")
+		names(t, p.syncs(t, "prod"), "autark8s cluster sync mon")
 		if _, err := os.Stat(p.path(ingestList)); err == nil {
 			t.Error("made a list that lacks ci and the hosts")
 		}

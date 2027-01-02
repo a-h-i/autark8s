@@ -273,11 +273,11 @@ Add a cluster: its files, its keys and its secrets
 
 **Synopsis**
 
-Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; `tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release, with the files `autark8s cluster sync` renders from the topology. It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.
+Writes every part of a new cluster that is made once: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; `tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release. It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.
 
 Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.
 
-In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it.
+`autark8s cluster sync <name> --files-only` then writes the files that follow from the topology, and until it has, `autark8s check` fails and names it. Run it once the topology file says what you want, such as its workers.
 
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 
@@ -289,7 +289,7 @@ The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API 
 
 Without `--api-hostname` the API's name is `k8s.<name>.<dns.infra.zone>`.
 
-In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing.
+In a terminal, what is missing is asked for, and a blank answer to the API's name takes that one. Elsewhere the API's name takes it, and the command fails and names everything else that is missing. In a terminal it also asks before it writes; elsewhere it writes nothing without `--apply`.
 
 ```text
 autark8s cluster add <name> [flags]
@@ -300,13 +300,14 @@ autark8s cluster add <name> [flags]
 ```text
   autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com
   autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com \
-    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1
+    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1 --apply
 ```
 
 **Options**
 
 ```text
       --api-hostname string         the DNS name of the cluster's API (default: k8s.<name>.<dns.infra.zone>)
+      --apply                       make the change without asking; outside a terminal the change is made only with it
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
       --digest string               the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release

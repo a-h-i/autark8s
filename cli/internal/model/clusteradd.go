@@ -19,28 +19,23 @@ type NewCluster struct {
 	spec    project.NewCluster
 	cluster *Cluster
 	used    *Resolved
+	// keys are the project's without the cluster's, which .sops.yaml says while the secrets are made.
+	keys project.Keys
 	// stateDefault says the cluster's state backend becomes the project's default.
 	stateDefault bool
 }
 
 // ClusterAdded is what saving a new cluster wrote.
 type ClusterAdded struct {
-	// Created lists every file of the cluster written, in order.
-	Created []string
+	Saved
 	// DeployKey is the public half of Flux's deploy key, for the Git host.
 	DeployKey string
 	// Skeletons lists the secrets files written with empty values, for a person to fill in.
 	Skeletons []string
-	// StateDefault says the cluster's state backend became the project's default.
-	StateDefault bool
 }
 
-// Entailed is the files that follow from a cluster's topology, planned and not yet written.
-type Entailed interface {
-	// Paths are the files Write creates, changes or removes, relative to the project's root.
-	Paths() []string
-	Write(ctx context.Context, env tool.Env) error
-}
+// StateDefault says the cluster's state backend becomes the project's default.
+func (n *NewCluster) StateDefault() bool { return n.stateDefault }
 
 // AddCluster plans a new cluster, and refuses what Resolve refuses of one that is there. A state backend that the spec leaves empty
 // is the project's default. An artifact is verified only once everything else has passed.
@@ -57,7 +52,7 @@ func (p *Project) AddCluster(spec project.NewCluster, verify project.ArtifactVer
 		return nil, err
 	}
 	name := spec.Topology.Name
-	n := &NewCluster{cluster: p.newCluster(name)}
+	n := &NewCluster{cluster: p.newCluster(name), keys: keys}
 	used, err := settings.forClusters(n.cluster.files.Text)
 	if err != nil {
 		return nil, err
@@ -68,10 +63,8 @@ func (p *Project) AddCluster(spec project.NewCluster, verify project.ArtifactVer
 	if err := used.DNS.CheckInfraName(name, spec.Topology.APIHostname); err != nil {
 		return nil, err
 	}
-	if current, err := project.SOPSIsCurrent(p.root, keys); err != nil {
+	if err := n.checkEncryption(); err != nil {
 		return nil, err
-	} else if !current {
-		return nil, fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", project.SOPSFile, project.File)
 	}
 	spec.Topology.Issuers = used.Certificates.Names()
 	// The cluster's age key is made with its secrets, which nothing is refused after.
@@ -148,19 +141,51 @@ func (n *NewCluster) put(files []project.FileText) {
 	}
 }
 
-// Save makes the cluster's secrets and writes all of it: its files, its age key in the project file, .sops.yaml, and then what entail
-// plans from the cluster. It writes all of it or nothing.
-func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *Resolved) (Entailed, error)) (added ClusterAdded, err error) {
+// Changes are the paths of what a Save would do, but for the secrets, which it makes in the cluster's folders under talos/ and tofu/.
+func (n *NewCluster) Changes() Saved { return n.withKeys(n.cluster.files.Changes()) }
+
+// withKeys adds the two files that the cluster's age key changes, in the order they are written.
+func (n *NewCluster) withKeys(s Saved) Saved {
+	root := n.cluster.project.root
+	s.Changed = append(s.Changed, filepath.Join(root, project.File), filepath.Join(root, project.SOPSFile))
+	return s
+}
+
+// checkEncryption refuses a .sops.yaml that does not say what autark8s.yaml does, since it decides what of a secret is encrypted.
+func (n *NewCluster) checkEncryption() error {
+	current, err := project.SOPSIsCurrent(n.cluster.project.root, n.keys)
+	if err == nil && !current {
+		err = fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", project.SOPSFile, project.File)
+	}
+	return err
+}
+
+// Check is what Save refuses, without writing: a file that appeared, or changed since the cluster was planned from it.
+func (n *NewCluster) Check() error {
+	settings, err := n.cluster.project.Settings()
+	if err != nil {
+		return err
+	}
+	return errors.Join(settings.checkUnchanged(), n.checkEncryption(), n.cluster.files.Check())
+}
+
+// Save makes the cluster's secrets and writes all of it: its files, its age key in the project file, and .sops.yaml. It writes all of
+// it or nothing.
+func (n *NewCluster) Save(ctx context.Context, env tool.Env) (added ClusterAdded, err error) {
+	if err := n.Check(); err != nil {
+		return added, err
+	}
 	root, files := n.cluster.project.root, n.cluster.files
 	settings, err := n.cluster.project.Settings()
 	if err != nil {
 		return added, err
 	}
-	if err := errors.Join(settings.checkUnchanged(), files.Check()); err != nil {
-		return added, err
-	}
 	made, err := n.spec.Secrets(ctx, env)
 	if err != nil {
+		return added, err
+	}
+	// The secrets were encrypted by the .sops.yaml there was then.
+	if err := errors.Join(ctx.Err(), n.checkEncryption()); err != nil {
 		return added, err
 	}
 	n.put(made.Files)
@@ -204,7 +229,6 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *R
 	if err != nil {
 		return added, err
 	}
-	files.hold(settings.path, settings.raw)
 	keys, err := settings.Keys()
 	if err != nil {
 		return added, err
@@ -212,17 +236,5 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *R
 	if _, err := project.RenderSOPS(root, keys); err != nil {
 		return added, err
 	}
-	entailed, err := entail(n.used)
-	if err != nil {
-		return added, err
-	}
-	var paths []string
-	for _, rel := range entailed.Paths() {
-		paths = append(paths, filepath.Join(root, rel))
-	}
-	if err := hold(paths...); err != nil {
-		return added, err
-	}
-	added = ClusterAdded{Created: saved.Created, DeployKey: made.DeployKey, Skeletons: made.Skeletons, StateDefault: n.stateDefault}
-	return added, entailed.Write(ctx, env)
+	return ClusterAdded{Saved: n.withKeys(saved), DeployKey: made.DeployKey, Skeletons: made.Skeletons}, nil
 }

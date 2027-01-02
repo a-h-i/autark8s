@@ -91,8 +91,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **A topology file that fails its schema is not written,** and no secret is made for it.
 - **`host add` makes no secret.** `host install` makes the host's passphrase anew on every real run, and the hosts' password where there is none.
 - **`cluster add` checks what it uses before it verifies an artifact or makes a secret.** It takes the new cluster from the facade as `cluster sync` takes one that is there, with [`Cluster.Resolve`](#how-a-clusters-commands-read-and-write-its-files), while its topology file is still in memory. In `autark8s.yaml` it uses `admins`, `clusters` and `state` too: an unknown field at the top, or a fault in a section it uses, stops it. A bad name under `clusters` does not.
-- **`cluster add` plans the files that follow from the topology after it has made its secrets and written.** A refusal there, such as a list of the ingest's users that no key here opens, is taken back by the undo, and the secrets are never used.
-  - **Rejected:** planning them first, which needs a temporary copy of the project, or a change to every function that reads it.
+- **`cluster add` writes all of it or nothing.** A failure is taken back by the undo, and the secrets are never used. The files that follow from the topology are the sync's: they depend on what the adopter writes next, such as the workers.
 - **The settings are replaced only if they are still the text the command planned from.** It compares right before it replaces them, so an edit saved after that is not noticed, and a failure later in the run can still undo it. A file under `topology/` that it planned from and that changed since stops it too.
 
 ## How the settings are changed

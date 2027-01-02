@@ -104,6 +104,9 @@ func TestScenarioTheDomainOfANewProject(t *testing.T) {
 	if out, err := run(t, args...); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	if out, err := run(t, "--project", root, "cluster", "sync", "ci", "--files-only"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
 	vars, err := os.ReadFile(filepath.Join(root, "kubernetes", "ci", "cluster-vars.yaml"))
 	if err != nil {
 		t.Fatal(err)

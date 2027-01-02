@@ -61,11 +61,11 @@ fill() {
 @test "a cluster written with flags only passes the checks once its credentials are filled in" {
   run autark8s cluster add web --host ryzen-8700 --api-hostname k8s.web.infra.example.com \
     --state-s3-bucket tofu-state --state-s3-endpoint https://s3.example.com --state-s3-region region-1 \
-    --modules "$repo/tofu/modules" --digest "sha256:$(printf "ab%.0s" {1..32})"
+    --modules "$repo/tofu/modules" --digest "sha256:$(printf "ab%.0s" {1..32})" --apply
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [[ "$output" == *"    sops edit tofu/clusters/web/backend.sops.yaml"* ]]
+  [[ "$output" == *'`sops edit tofu/clusters/web/backend.sops.yaml`'* ]]
   run autark8s check --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"tofu/clusters/web/backend.sops.yaml: access_key_id is empty: fill it in with sops edit tofu/clusters/web/backend.sops.yaml"* ]]

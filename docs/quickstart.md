@@ -73,16 +73,16 @@ storage:
 
 ## 3. Describe the cluster
 
-1. Create the cluster's files, keys and secrets:
+1. Create the cluster's files, keys and secrets. It shows them and asks:
 
    ```sh
    autark8s cluster add demo --host host-1 --api-hostname k8s.demo.example.com \
      --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
    ```
 
-   It prints a public key, the deploy key. Add it to your Git repository as read-only (on GitHub: Settings, Deploy keys).
+   It ends with numbered steps, which the rest of this page follows. The first has a public key, the deploy key. Add it to your Git repository as read-only (on GitHub: Settings, Deploy keys).
 
-2. Give it the bucket's access key:
+2. Give it the bucket's access key, as `access_key_id` and `secret_access_key`:
 
    ```sh
    sops edit tofu/clusters/demo/backend.sops.yaml
@@ -109,9 +109,10 @@ storage:
 
 4. At your DNS provider, add an `A` record for `k8s.demo.example.com` with the server's IPv4 address. Make it a plain record, not a proxied one.
 
-5. Check everything, and push it. Every check should say `PASS`:
+5. Make the files that follow from what you described, check everything, and push it. Every check should say `PASS`:
 
    ```sh
+   autark8s cluster sync demo --files-only
    mise run check
    git add -A && git commit -m "Describe the server and the cluster" && git push -u origin main
    ```

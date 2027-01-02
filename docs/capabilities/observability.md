@@ -171,7 +171,7 @@ The ingest accepts one user per tenant, with the password that tenant's Alloy se
 
 ### The clusters
 
-Every other cluster sends with a credential, `controllers/alloy/alloy-ingest.sops.yaml` in its folder. `autark8s observability set`, `cluster add` and `cluster sync` make it when it is missing or empty:
+Every other cluster sends with a credential, `controllers/alloy/alloy-ingest.sops.yaml` in its folder. `autark8s observability set` and `cluster sync` make it when it is missing or empty:
 
 ```sh
 autark8s cluster sync <cluster>

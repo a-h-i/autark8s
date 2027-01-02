@@ -637,7 +637,8 @@ e2e_judge_full_tenants() {
 
   e2e_adopter autark8s cluster add "$F_LATE" --host "$E2E_HOST_NAME" --api-hostname "api.$F_LATE.$(e2e_init_suffix)" \
     --state-s3-bucket "$E2E_BUCKET" --state-s3-endpoint "$(e2e_s3 .endpoint)" --state-s3-region us-east-1 \
-    --modules "$E2E_ROOT/tofu/modules" --tag "$E2E_RELEASE"
+    --modules "$E2E_ROOT/tofu/modules" --tag "$E2E_RELEASE" --apply
+  e2e_adopter autark8s cluster sync "$F_LATE" --files-only
   hand=$(git -C "$p" status --porcelain --untracked-files=all -- "$F_LGTM" | rg -v "$F_LGTM/(generated/|ingest-htpasswd\.sops\.yaml)" || true)
   [[ -z $hand ]] || e2e_fail tenants "adding a cluster changed more at the ingest than what is derived: $hand"
   git -C "$p" status --short -- "$F_LGTM"

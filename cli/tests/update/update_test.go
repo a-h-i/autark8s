@@ -229,7 +229,7 @@ func buildProject(t *testing.T, root, tools string, clusters ...string) {
 		modules = "../../../platform/tofu/modules"
 	}
 	for i, c := range clusters {
-		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".infra.example.com", "--modules", modules, "--artifact", artifact, "--tag", projectTag}
+		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".infra.example.com", "--modules", modules, "--artifact", artifact, "--tag", projectTag, "--apply"}
 		if i == 0 {
 			k = append(k, "--digest", digestOf(projectTag), "--state-s3-bucket", "state", "--state-s3-region", "region-1", "--state-s3-endpoint", "https://s3.example.com")
 		}
@@ -241,6 +241,7 @@ func buildProject(t *testing.T, root, tools string, clusters ...string) {
 			entry := "kubernetes/" + c + "/" + c + ".autark8s.yaml"
 			write(t, root, entry, strings.Replace(read(t, root, entry), "    digest: "+digestOf(projectTag)+"\n", "", 1))
 		}
+		autark8s(t, "--project", root, "cluster", "sync", c, "--files-only")
 	}
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "init")

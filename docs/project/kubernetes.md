@@ -35,7 +35,7 @@ kubernetes/
 
 ## Making a cluster's folder
 
-`autark8s cluster add` writes the folder with the rest of the cluster. After a change to the topology, write the generated files again:
+`autark8s cluster add` writes the folder with the rest of the cluster, without the files that follow from the topology. Write those once the topology says what you want, and again after each change to it:
 
 ```sh
 autark8s cluster sync <cluster> --files-only

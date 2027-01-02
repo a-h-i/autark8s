@@ -95,6 +95,9 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 			c["telemetry"] = map[string]any{"signals": []any{"metrics", "logs", "audit"}}
 		})
 	}
+	for _, cluster := range clusters {
+		p.syncs(t, cluster)
+	}
 	for _, cluster := range withCredential {
 		p.must(t, "secret", "new", "--k8s-secret", "alloy/alloy-ingest", p.credential(cluster), "username", "password")
 		p.fill(t, p.credential(cluster), `["stringData"]["username"]`, `["stringData"]["password"]`)

@@ -78,6 +78,6 @@ func TestAddClusterRefusesATrustRootThatChangedSinceItWasRead(t *testing.T) {
 	changeSettings(t, root, func(settings *yamledit.Node) { settings.Set([]string{file}, "trust", "roots") })
 	spec := newCluster("ci", bucketA)
 	spec.Kubernetes.Digest = ""
-	_, err := addWith(t, root, spec, editingVerifier{root + "/" + file, "changed"}, entailsNothing)
+	_, err := addWith(t, root, spec, editingVerifier{root + "/" + file, "changed"})
 	refused(t, err, file+" changed during operation")
 }
