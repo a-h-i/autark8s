@@ -145,9 +145,15 @@ func versionPolicy(f Facts) error {
 	return errors.Join(broken...)
 }
 
-// refuseNewerKubelet refuses a made node whose kubelet would be a minor newer than an API server.
+// A returning node also gets the file's kubelet when the plan changes its machine config.
 func (f Facts) refuseNewerKubelet() string {
-	return f.refuseJoin(f.Machines.Made, func(behind int) bool { return behind < 0 }, "A kubelet must not be a minor newer than an API server.",
+	joining := slices.Clone(f.Machines.Made)
+	for _, name := range f.Machines.Lost {
+		if slices.Contains(f.Machines.Changed, name) {
+			joining = append(joining, name)
+		}
+	}
+	return f.refuseJoin(joining, func(behind int) bool { return behind < 0 }, "A kubelet must not be a minor newer than an API server.",
 		fmt.Sprintf("Run `autark8s cluster upgrade %s` first, then sync again.", f.Cluster))
 }
 

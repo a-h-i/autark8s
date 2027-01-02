@@ -201,8 +201,12 @@ func (p skewProject) plans(t *testing.T, changes ...planned) {
 		if c.unknownConfig {
 			unknown["machine_configuration_hash"] = true
 		}
-		resources = append(resources, map[string]any{"address": c.address, "type": c.typ, "name": c.name, "index": c.index,
-			"change": map[string]any{"actions": c.actions, "after_unknown": unknown}})
+		change := map[string]any{"actions": c.actions, "after_unknown": unknown}
+		if c.typ == "libvirt_domain" && slices.Equal(c.actions, []string{"update"}) {
+			change["before"] = map[string]bool{"running": false}
+			change["after"] = map[string]bool{"running": true}
+		}
+		resources = append(resources, map[string]any{"address": c.address, "type": c.typ, "name": c.name, "index": c.index, "change": change})
 	}
 	raw, err := json.Marshal(map[string]any{"format_version": "1.2", "resource_changes": resources})
 	if err != nil {
@@ -418,7 +422,7 @@ func halfway(t *testing.T, changes ...planned) skewProject {
 func TestSyncLetsALostNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
 	p := halfway(t, remade(cp3)...)
 	p.silence(cp3)
-	out := p.passes(t, notBrought("small-cp-1, small-cp-2 and small-worker-1", "v1.37.4"))
+	out := p.passes(t, "this sync brings back small-cp-3 first. To upgrade small-cp-1, small-cp-2 and small-worker-1 to Kubernetes v1.37.4, run `autark8s cluster sync ci` again once all nodes are ready.")
 	if strings.Contains(out, "one component and one node at a time") || slices.Contains(p.calls(t), "upgrade:dry") {
 		t.Errorf("it upgraded:\n%s", out)
 	}

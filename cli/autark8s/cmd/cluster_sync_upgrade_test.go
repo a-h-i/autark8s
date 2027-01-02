@@ -367,10 +367,38 @@ func TestSyncStartsALostNodeWhoseDiskIsThereOnAnyVersion(t *testing.T) {
 	vm := planned{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"create"}, false}
 	p := on(t, "v1.37.4", "v1.36.8", vm)
 	p.silence(wk1)
-	p.passes(t, worker1Unread, notBrought(everyCP, "v1.37.4"))
+	p.passes(t, worker1Unread, "this sync brings back small-worker-1 first. To upgrade "+everyCP+" to Kubernetes v1.37.4, run `autark8s cluster sync ci` again once all nodes are ready.")
 	if slices.Contains(p.calls(t), "upgrade:dry") {
 		t.Error("it started a dry run")
 	}
+}
+
+func TestSyncStartsAStoppedVMAndUpgradesOnTheNextRun(t *testing.T) {
+	start := planned{`module.host["h6"].module.vm["small-cp-3"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"update"}, false}
+	p := on(t, "v1.37.4", "v1.37.3", start, bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
+	p.silence(cp3)
+	trace, out, err := p.traced(t, "--apply")
+	if calls := p.calls(t); err != nil || !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "tofu:show", "tofu:apply"}) {
+		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
+	}
+	contains(t, out, "START small-cp-3 on h6, which is not running", "this sync brings back small-cp-3 first",
+		"run `autark8s cluster sync ci` again once all nodes are ready")
+	contains(t, trace, "OpenTofu brings back small-cp-3")
+
+	p.runs(t, "v1.37.3", cp3)
+	p.answer(t, "plan", "0")
+	out, err = p.sync(t, noTerminal(), "--apply")
+	if calls := p.calls(t); err != nil || !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "upgrade:run"}) {
+		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
+	}
+	contains(t, out, "Kubernetes v1.37.3 -> v1.37.4")
+}
+
+func TestSyncRefusesToStartAWorkerWithAConfigNewerThanTheAPIServers(t *testing.T) {
+	start := planned{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"update"}, false}
+	p := on(t, "v1.37.4", "v1.36.8", start, patched(wk1))
+	p.silence(wk1)
+	p.refused(t, joinRefused(wk1, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, without(wk1, "v1.36.8")))
 }
 
 func TestSyncOffersNoWayBackBesideALostNode(t *testing.T) {

@@ -53,7 +53,8 @@ It shows the dry run and asks its own question. Its last line is ``upgraded <clu
 
 It says what it does before it asks, or refuses the plan:
 
-- **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. With its disk kept, sync says it could not read that node's version. With its disk gone too, sync names it only when it refuses the plan; otherwise it names the nodes left behind. A node made again on a newer minor than an API server can't join it, so follow [When it stops](#when-it-stops).
+- **A VM is stopped.** The upgrade's dry run needs to reach it. Sync lists `START` under `Machines` and leaves the upgrade for the next sync. For a control plane, [check that it is safe to start](../troubleshooting/control-plane-vm-stopped.md) before applying the plan. Run `autark8s cluster sync <cluster>` again once all nodes are ready.
+- **A VM or its system disk is missing.** Sync leaves the upgrade out while it brings the node back. If a new system disk or a machine config change would put the node's kubelet a minor ahead of an API server, sync refuses. Follow [When it stops](#when-it-stops).
 - **Etcd has lost its quorum:** recover it first.
 - **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, upgrade, and go on from there.
 - **A node is newer than the file:** sync runs no upgrade to an older version. A plan that makes and changes no node is refused, in a dry run too: so is one of only DNS, files or host changes, and one that only starts a lost VM on its old disk. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, with no node lost, run `autark8s cluster upgrade <cluster>`.

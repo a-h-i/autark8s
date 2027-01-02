@@ -131,6 +131,9 @@ func (f Facts) Lines() []string {
 			list(names(moved)), list(versions(moved, f.File)), f.File, together, f.Cluster))
 	}
 	switch left := f.left(); {
+	case f.due() && len(f.Machines.Lost) > 0:
+		lines = append(lines, fmt.Sprintf("this sync brings back %s first. To upgrade %s to Kubernetes %s, run `autark8s cluster sync %s` again once all nodes are ready.",
+			list(f.Machines.Lost), list(names(left)), f.File, f.Cluster))
 	case f.due() && f.NoQuorum:
 		lines = append(lines, fmt.Sprintf("etcd of %s has no quorum, so this sync does not upgrade: run `autark8s cluster upgrade %s` once etcd is recovered", f.Cluster, f.Cluster))
 	case len(left) > 0:
