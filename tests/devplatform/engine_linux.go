@@ -80,7 +80,7 @@ func (e *Engine) Keep(ctx context.Context) error {
 	e.logs = append(e.logs, filepath.Join(child.Log, "stderr"))
 	ready, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return child.Ready(ready, 100*time.Millisecond, func(string) harness.Answer {
+	err = child.Ready(ready, 100*time.Millisecond, func(string) harness.Answer {
 		info, err := os.Lstat(e.socket)
 		if os.IsNotExist(err) {
 			return harness.No("engine socket absent")
@@ -90,6 +90,10 @@ func (e *Engine) Keep(ctx context.Context) error {
 		}
 		return harness.Yes()
 	})
+	if err != nil {
+		return errors.Join(err, e.Stop())
+	}
+	return nil
 }
 
 func (e *Engine) Stop() error {

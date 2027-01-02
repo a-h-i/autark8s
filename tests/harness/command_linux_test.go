@@ -124,3 +124,16 @@ func TestStopAReadyChildAndDistinguishEarlyExit(t *testing.T) {
 		t.Fatalf("exited child counted as ready: %v", err)
 	}
 }
+
+func TestSensitiveChildCannotReportReadiness(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	child, err := (Runner{Logs: t.TempDir()}).Start(ctx, Command{Args: []string{"sleep", "10"}, Sensitive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Stop()
+	if err := child.Ready(ctx, time.Millisecond, func(string) Answer { return Yes() }); err == nil || !strings.Contains(err.Error(), "sensitive") {
+		t.Fatalf("want explicit rejection of sensitive child, got %v", err)
+	}
+}

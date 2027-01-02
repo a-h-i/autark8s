@@ -62,10 +62,11 @@ func (r Runner) Run(ctx context.Context, c Command) Result {
 }
 
 type Child struct {
-	Log    string
-	done   chan struct{}
-	stop   chan struct{}
-	result Result
+	Log       string
+	sensitive bool
+	done      chan struct{}
+	stop      chan struct{}
+	result    Result
 }
 
 func (p *Child) Wait() Result {
@@ -92,6 +93,9 @@ func (p *Child) Running() bool {
 
 // Ready reads the child's private stdout while it runs, or asks about its socket.
 func (p *Child) Ready(ctx context.Context, interval time.Duration, ask func(string) Answer) error {
+	if p.sensitive {
+		return errors.New("readiness unavailable for a sensitive command")
+	}
 	return Wait(ctx, interval, func(context.Context) Answer {
 		if !p.Running() {
 			return Permanent("command exited before ready")
@@ -159,7 +163,7 @@ func (r Runner) Start(ctx context.Context, c Command) (*Child, error) {
 		}
 		return nil, errors.New("command could not start")
 	}
-	p := &Child{Log: dir, done: make(chan struct{}), stop: make(chan struct{})}
+	p := &Child{Log: dir, sensitive: c.Sensitive, done: make(chan struct{}), stop: make(chan struct{})}
 	go func() {
 		defer close(p.done)
 		p.result = p.supervise(ctx, cmd)

@@ -29,6 +29,8 @@ Bash owns VMs and runs ordinary page commands verbatim. One helper in `tests/e2e
 
 Go never repeats a change to judge it. **Go owns a command it interrupts.** It starts it, observes progress, makes the fault, verifies the intended interruption and checks the resulting state. A harness timeout always fails.
 
+The Talos trial will add a signal to the CLI alone on `Child`, since `Stop` signals the whole group and would hide a surviving `talosctl`.
+
 Prefer JSON. Read `talosctl etcd members` and `status` with one strict reader per table and 1.14 and 1.15 recordings. Unknown headers or columns are permanent errors. Ask each control plane separately. Require agreement on voters and leader and unchanged member IDs. No Talos client needed.
 
 **One node at a time.** Record one host's HAProxy journal from before the step through its end. Require one process, no reload or suppressed entries, and only the `kubernetes_<cluster>` backend for the evidence. Each control plane must go DOWN at least once and recover before another goes down. Include the worker by timestamped ping from its host. Allow for detection delays on both paths by requiring a gap larger than the measured margin. Check boot IDs separately.

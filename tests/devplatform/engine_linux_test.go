@@ -64,3 +64,19 @@ func TestEngineCannotReplaceAnOrdinaryFile(t *testing.T) {
 		t.Fatal("file lost")
 	}
 }
+
+func TestUnreadyEngineIsStoppedBeforeRetry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "engine.sock")
+	e := Engine{runner: harness.Runner{Logs: dir}, socket: socket, command: []string{"sh", "-c", `touch "$1"; exec sleep 10`, "_", socket}}
+	defer e.Stop()
+	err := e.Keep(ctx)
+	if err == nil || !strings.Contains(err.Error(), "cannot open engine socket") || !strings.Contains(err.Error(), "socket path holds another file") {
+		t.Errorf("want readiness and cleanup errors, got %v", err)
+	}
+	if err := e.Keep(ctx); err == nil || err.Error() != "engine socket path holds another file" {
+		t.Fatalf("retry reused unready engine: %v", err)
+	}
+}
