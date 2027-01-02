@@ -34,8 +34,8 @@ func (p *proof) signingKey(ns string) string {
 }
 
 func (p *proof) observer(folder string, args ...string) harness.Command {
-	command := []string{"podman", "run", "--rm", "--name", os.Getenv("observer"), p.cgroup, "--network=host", "--pid=host", "--user=4242:4242", "--cap-drop=all", "--pull=never", "--security-opt=label=disable",
-		"--volume=" + p.work + "/s3helper:/s3helper:ro", "--volume=" + folder + ":/seen:ro", "--entrypoint=/s3helper", os.Getenv("dns_image")}
+	command := []string{"podman", "run", "--rm", "--name", p.observerName, p.cgroup, "--network=host", "--pid=host", "--user=4242:4242", "--cap-drop=all", "--pull=never", "--security-opt=label=disable",
+		"--volume=" + p.work + "/s3helper:/s3helper:ro", "--volume=" + folder + ":/seen:ro", "--entrypoint=/s3helper", p.dnsImage}
 	return harness.Command{Args: append(command, args...)}
 }
 
@@ -47,7 +47,7 @@ func (p *proof) ports() []string {
 func (p *proof) otherUser(before []string) {
 	check("only ACME and OIDC added ports", gatewayPorts(before, p.ports()))
 	pid := p.pid()
-	raw := expect("read listening sockets", p.command(inside("ss", "-H", "-l", "-n", "-t", "-u", "-p")), 0, "")
+	raw := expect("read listening sockets", p.command(p.inside("ss", "-H", "-l", "-n", "-t", "-u", "-p")), 0, "")
 	var listeners []string
 	for line := range strings.SplitSeq(raw, "\n") {
 		if strings.Contains(line, "pid="+pid+",") {
@@ -121,7 +121,7 @@ func (p *proof) noSecrets(etc, pid string) {
 		scan(args[0]+" "+args[1], p.cliCommand(args...))
 		scan(args[0]+" "+args[1]+" JSON", p.cliCommand(append(args, "--json")...))
 	}
-	scan("journal", harness.Command{Args: []string{"journalctl", "--user", "--no-pager", "-o", "cat", "--since", os.Getenv("began")}})
+	scan("journal", harness.Command{Args: []string{"journalctl", "--user", "--no-pager", "-o", "cat", "--since", p.began}})
 	scan("container", harness.Command{Args: []string{"podman", "container", "inspect", "autark8s-dev-oidc-" + a}})
 	scan("unit", harness.Command{Args: []string{"systemctl", "--user", "show", "autark8s-dev-oidc-" + a + ".service"}})
 	paths, err := filepath.Glob("/proc/[0-9]*/cmdline")

@@ -148,3 +148,32 @@ func TestEmptyOrInvalidSelectionsCannotTouchAnEngine(t *testing.T) {
 		t.Error("missing live entry point")
 	}
 }
+
+func TestMissingProofInputNamesTheVariable(t *testing.T) {
+	for _, name := range []string{"engine_socket", "state", "engined", "group", "activate", "module", "logs", "cli_bin", "image", "server_description", "anchor", "dns_image", "observer", "began"} {
+		t.Run(name, func(t *testing.T) {
+			_, err := readConfig(func(k string) (string, bool) {
+				if k == name {
+					return "", false
+				}
+				if k == "activate" {
+					return "--now", true
+				}
+				return "available", true
+			})
+			checkReason(t, err, "missing "+name)
+		})
+	}
+}
+
+func TestActivationMayWaitForFirstRequest(t *testing.T) {
+	_, err := readConfig(func(k string) (string, bool) {
+		if k == "activate" {
+			return "", true
+		}
+		return "available", true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

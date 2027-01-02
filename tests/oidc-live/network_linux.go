@@ -30,12 +30,12 @@ func (p *proof) answers() {
 	p.wait("issuer answers", 90*time.Second, 500*time.Millisecond, harness.Command{Args: []string{"curl", "-sSf", "--max-time", "2", "-o", "/dev/null", issuer(a) + "/jwks"}})
 }
 
-func inside(args ...string) harness.Command {
-	return harness.Command{Args: append([]string{"bash", "-c", `source "$module/tests/lib/inside.sh" && inside "$@"`, "_", a}, args...)}
+func (p *proof) inside(args ...string) harness.Command {
+	return harness.Command{Args: append([]string{"bash", "-c", `source "$0/tests/lib/inside.sh" && inside "$@"`, p.module, a}, args...)}
 }
 
 func (p *proof) endNetwork() {
-	p.output("network holder killed and link removed", "bash", "-c", `source "$module/tests/lib/inside.sh" && end_network "$1"`, "_", a)
+	p.output("network holder killed and link removed", "bash", "-c", `source "$0/tests/lib/inside.sh" && end_network "$1"`, p.module, a)
 }
 
 func (p *proof) unit(kind string, up bool) {
@@ -45,7 +45,7 @@ func (p *proof) unit(kind string, up bool) {
 }
 
 func (p *proof) noListener() {
-	raw := expect("read OIDC listeners", p.command(inside("ss", "-H", "-l", "-n", "-t", "src "+at)), 0, "")
+	raw := expect("read OIDC listeners", p.command(p.inside("ss", "-H", "-l", "-n", "-t", "src "+at)), 0, "")
 	check("OIDC listener removed", strings.TrimSpace(raw) == "")
 }
 
@@ -146,17 +146,17 @@ func (p *proof) blocked(ports string, args ...string) (harness.Result, time.Dura
 	child, err := p.runner.Start(ctx, command)
 	require("start request", err)
 	defer child.Stop()
-	p.wait("replacement network present", 20*time.Second, 50*time.Millisecond, inside("true"))
+	p.wait("replacement network present", 20*time.Second, 50*time.Millisecond, p.inside("true"))
 	rule := "add table ip silence; add chain ip silence input { type filter hook input priority -300; }; add rule ip silence input tcp dport { " + ports + " } drop"
-	expect("drop service connections", p.command(inside("nft", rule)), 0, "")
-	rules := expect("read fault", p.command(inside("nft", "list", "table", "ip", "silence")), 0, "")
+	expect("drop service connections", p.command(p.inside("nft", rule)), 0, "")
+	rules := expect("read fault", p.command(p.inside("nft", "list", "table", "ip", "silence")), 0, "")
 	check("drop active during request", child.Running() && strings.Contains(rules, "drop"))
 	result := child.Wait()
 	return result, time.Since(start)
 }
 
 func (p *proof) unsilence() {
-	expect("remove port block", p.command(inside("nft", "delete", "table", "ip", "silence")), 0, "")
+	expect("remove port block", p.command(p.inside("nft", "delete", "table", "ip", "silence")), 0, "")
 }
 
 func (p *proof) timeouts() {
@@ -189,7 +189,7 @@ func (p *proof) timeouts() {
 
 func (p *proof) serverReads() {
 	key := p.work + "/id_ed25519"
-	raw := p.cli("server", "create", "--namespace", a, "--name", "oidc-live", "--image", os.Getenv("image"), "--description", os.Getenv("server_description"), "--address", server, "--ssh-key", key+".pub", "--json")
+	raw := p.cli("server", "create", "--namespace", a, "--name", "oidc-live", "--image", p.image, "--description", p.description, "--address", server, "--ssh-key", key+".pub", "--json")
 	var vm struct{ ID string }
 	check("server created", json.Unmarshal([]byte(raw), &vm) == nil && vm.ID != "")
 	require("record server for cleanup", os.WriteFile(p.work+"/server", []byte(vm.ID), 0600))

@@ -24,10 +24,22 @@ type Engine struct {
 	logs    []string
 }
 
-// The live shell supplies the installed paths and stops the user's socket under the live lock.
-func NewEngine(r harness.Runner) *Engine {
-	command := `umask 077; exec systemd-socket-activate $activate --listen="$engine_socket" --setenv=HOME --setenv=PATH --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$engined"`
-	return &Engine{runner: r, socket: os.Getenv("engine_socket"), command: []string{"sg", os.Getenv("group"), "-c", command}}
+type EngineConfig struct {
+	Socket, Group, StateHome, Executable string
+	ActivateNow                          bool
+}
+
+// sg takes a single shell command. Quote every supplied path as one literal argument.
+func NewEngine(r harness.Runner, c EngineConfig) *Engine {
+	args := []string{"systemd-socket-activate"}
+	if c.ActivateNow {
+		args = append(args, "--now")
+	}
+	args = append(args, "--listen="+c.Socket, "--setenv=HOME", "--setenv=PATH", "--setenv=XDG_RUNTIME_DIR", "--setenv=XDG_STATE_HOME="+c.StateHome, c.Executable)
+	for i, arg := range args {
+		args[i] = "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
+	}
+	return &Engine{runner: r, socket: c.Socket, command: []string{"sg", c.Group, "-c", "umask 077; exec " + strings.Join(args, " ")}}
 }
 
 func (e *Engine) removeSocket() error {

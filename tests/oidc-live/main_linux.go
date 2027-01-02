@@ -30,11 +30,46 @@ const (
 	server  = "198.51.100.10"
 )
 
+type config struct {
+	engineConfig                                              devplatform.EngineConfig
+	logs, work, record, cliBin, module                        string
+	observerName, dnsImage, began, anchor, image, description string
+}
+
+func readConfig(lookup func(string) (string, bool)) (config, error) {
+	var c config
+	var state, activate string
+	for _, field := range []struct {
+		name string
+		dest *string
+	}{
+		{"engine_socket", &c.engineConfig.Socket}, {"engined", &c.engineConfig.Executable}, {"group", &c.engineConfig.Group},
+		{"activate", &activate}, {"state", &state}, {"logs", &c.logs}, {"module", &c.module}, {"cli_bin", &c.cliBin},
+		{"observer", &c.observerName}, {"dns_image", &c.dnsImage}, {"began", &c.began}, {"anchor", &c.anchor},
+		{"image", &c.image}, {"server_description", &c.description},
+	} {
+		v, ok := lookup(field.name)
+		if !ok || (v == "" && field.name != "activate") {
+			return config{}, errors.New("missing " + field.name)
+		}
+		*field.dest = v
+	}
+	if activate != "" && activate != "--now" {
+		return config{}, errors.New("activate must be --now or empty")
+	}
+	c.engineConfig.ActivateNow = activate == "--now"
+	c.engineConfig.StateHome = filepath.Join(state, "state")
+	c.work = filepath.Join(state, "work")
+	c.record = filepath.Join(c.engineConfig.StateHome, "autark8s-dev")
+	return c, nil
+}
+
 type proof struct {
-	ctx                          context.Context
-	runner                       harness.Runner
-	engine                       *devplatform.Engine
-	work, record, cliBin, cgroup string
+	ctx    context.Context
+	runner harness.Runner
+	engine *devplatform.Engine
+	config
+	cgroup string
 }
 
 func issuer(ns string) string { return "https://" + host(ns) + ":8444/default" }
@@ -43,17 +78,22 @@ func host(ns string) string {
 }
 
 func main() {
-	if len(os.Args) != 2 || !validMode(os.Args[1]) || os.Geteuid() == 0 || os.Getenv("state") == "" || os.Getenv("engine_socket") == "" || os.Getenv("logs") == "" {
+	if len(os.Args) != 2 || !validMode(os.Args[1]) || os.Geteuid() == 0 {
 		fmt.Fprintln(os.Stderr, "use dev-platform/tests/oidc-live/run under the live lock")
 		os.Exit(2)
 	}
-	if err := run(os.Args[1]); err != nil {
+	cfg, err := readConfig(os.LookupEnv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if err := run(os.Args[1], cfg); err != nil {
 		fmt.Println("FAIL", err)
 		os.Exit(1)
 	}
 }
 
-func run(mode string) (err error) {
+func run(mode string, cfg config) (err error) {
 	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	limit := time.Hour
@@ -62,9 +102,8 @@ func run(mode string) (err error) {
 	}
 	ctx, cancel := context.WithTimeout(signals, limit)
 	defer cancel()
-	state := os.Getenv("state")
-	runner := harness.Runner{Logs: os.Getenv("logs")}
-	p := proof{ctx: ctx, runner: runner, engine: devplatform.NewEngine(runner), work: filepath.Join(state, "work"), record: filepath.Join(state, "state", "autark8s-dev"), cliBin: os.Getenv("cli_bin")}
+	runner := harness.Runner{Logs: cfg.logs}
+	p := proof{config: cfg, ctx: ctx, runner: runner, engine: devplatform.NewEngine(runner, cfg.engineConfig)}
 	defer func() {
 		if v := recover(); v != nil {
 			f, ok := v.(failure)
@@ -117,7 +156,7 @@ func (p *proof) cleanup() error {
 	} else if !os.IsNotExist(err) {
 		failures = append(failures, err)
 	}
-	if _, err := os.Stat(os.Getenv("anchor")); err == nil {
+	if _, err := os.Stat(p.anchor); err == nil {
 		remove("ca", "rm")
 	} else if !os.IsNotExist(err) {
 		failures = append(failures, err)
@@ -212,7 +251,7 @@ func (p *proof) sameAfter(label string) {
 }
 
 func (p *proof) prove() {
-	p.cgroup = strings.TrimSpace(p.output("read observer scope flag", filepath.Join(os.Getenv("module"), "..", "scripts", "test-slice"), "--container", "podman"))
+	p.cgroup = strings.TrimSpace(p.output("read observer scope flag", filepath.Join(p.module, "..", "scripts", "test-slice"), "--container", "podman"))
 	check("observer stays in scope", p.cgroup != "")
 	p.cli("namespace", "create", a, "--gateway", gateway+"/24")
 	p.cli("namespace", "create", b, "--gateway", "203.0.113.1/24")
