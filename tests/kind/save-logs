@@ -9,11 +9,15 @@ name=$1 work=$2 logs=$3
 shift 3
 status=0
 export KUBECONFIG=$work/kubeconfig
-started=$SECONDS
 mkdir -p "$logs/nodes" "$logs/sidecars" || exit 1
+shopt -s nullglob
+for file in "$work"/{forward-*.log,quiet.log}; do
+  [[ -f $file ]] || continue
+  cp -- "$file" "$logs/" || status=1
+done
+if [[ -s $work/last ]]; then cp -- "$work/last" "$logs/last-attempt.log" || status=1; fi
 exported=$(mktemp -d "$work/exported.XXXXXX") || exit 1
 timeout -k 2s 40s kind export logs --name "$name" "$exported" >"$logs/export.log" 2>&1 || status=1
-shopt -s nullglob
 for node in "$exported"/"$name"-*/; do
   node=${node%/}
   target=$logs/nodes/${node##*/}
@@ -31,10 +35,4 @@ fi
 for container; do
   timeout -k 1s 5s docker logs "$container" >"$logs/sidecars/$container.log" 2>&1 || status=1
 done
-for file in "$work"/{forward-*.log,quiet.log}; do
-  [[ -f $file ]] || continue
-  cp -- "$file" "$logs/" || status=1
-done
-if [[ -s $work/last ]]; then cp -- "$work/last" "$logs/last-attempt.log" || status=1; fi
-printf 'Collection took %ss\n' "$((SECONDS - started))"
 exit "$status"

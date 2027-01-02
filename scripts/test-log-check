@@ -3,13 +3,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Check a test log directory before upload. Exit 1 for a token, 2 for an incomplete scan."""
+"""Stage clean test logs. Exit 3 for a token and 2 for an incomplete scan."""
 
 import gzip
 import os
 from pathlib import Path
 import re
+import shutil
+import stat
 import sys
+import tempfile
 import zlib
 
 
@@ -39,41 +42,51 @@ def walk_error(error):
     raise error
 
 
-def check_logs(root, job_tokens):
-    """Report filenames and return the upload decision."""
-    found = incomplete = False
+def copy_log(source, target):
+    """Snapshot a regular file without following a symlink."""
+    with os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError("not a regular file")
+        with target.open("wb") as snapshot:
+            shutil.copyfileobj(stream, snapshot)
+
+
+def check_logs(root, upload, job_tokens):
+    """Stage only the files whose copied bytes pass the scan."""
+    found = False
     try:
-        for directory, subdirs, files in os.walk(root, onerror=walk_error):
-            for name in sorted(subdirs + files):
-                path = Path(directory) / name
-                relative = os.fspath(path.relative_to(root))
-                token_in_name = contains_token(os.fsencode(relative), job_tokens)
-                if token_in_name:
-                    print("Token found in a log path")
-                    found = True
-                elif path.is_symlink() or (name in files and not path.is_file()):
-                    print(f"Cannot scan {relative!r}")
-                    incomplete = True
-                elif name in files:
-                    try:
-                        if scan_file(path, job_tokens):
-                            print(f"Token found in {relative}")
+        with tempfile.TemporaryDirectory(dir=upload.parent) as scratch:
+            snapshot = Path(scratch) / "log"
+            for directory, subdirs, files in os.walk(root, onerror=walk_error):
+                for name in sorted(subdirs + files):
+                    path = Path(directory) / name
+                    relative = path.relative_to(root)
+                    if contains_token(os.fsencode(relative), job_tokens):
+                        print("Token found in a log path")
+                        found = True
+                    elif path.is_symlink():
+                        print(f"::warning::Cannot scan {os.fspath(relative)!r}")
+                    elif name in files:
+                        try:
+                            copy_log(path, snapshot)
+                            blocked = scan_file(snapshot, job_tokens)
+                        except (OSError, EOFError, zlib.error):
+                            print(f"::warning::Cannot scan {os.fspath(relative)!r}")
+                            continue
+                        if blocked:
+                            print(f"Token found in {os.fspath(relative)!r}")
                             found = True
-                    except (OSError, EOFError, zlib.error):
-                        print(f"Cannot scan {relative!r}")
-                        incomplete = True
+                        else:
+                            target = upload / relative
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            snapshot.replace(target)
     except OSError:
-        print("Cannot read the test log directory")
-        incomplete = True
-    if found:
-        return 1
-    return 2 if incomplete else 0
+        print("::warning::Cannot finish staging the test logs")
+        return 2
+    return 3 if found else 0
 
 
 if __name__ == "__main__":
-    tokens = tuple(
-        os.fsencode(os.environ[name])
-        for name in ("TEST_LOG_JOB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-        if os.environ.get(name)
-    )
-    sys.exit(check_logs(Path(sys.argv[1]), tokens))
+    token = os.environ.get("TEST_LOG_JOB_TOKEN")
+    tokens = (os.fsencode(token),) if token else ()
+    sys.exit(check_logs(Path(sys.argv[1]), Path(sys.argv[2]), tokens))

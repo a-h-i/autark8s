@@ -393,7 +393,7 @@ open_kind_logs() {
     local dir=${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kind/$component
     kind_logs=$(
       umask 077
-      mkdir -p -- "$dir" && mktemp -d "$dir/.running-$name.XXXXXX"
+      mkdir -p -- "$dir" && mktemp -d "$dir/failure-$(date -u +%Y%m%dT%H%M%SZ)-$name.XXXXXX"
     ) || kind_logs=
   fi
   if [[ -z $kind_logs ]]; then
@@ -403,7 +403,7 @@ open_kind_logs() {
   exec {kind_stdout}>&1 {kind_stderr}>&2
   exec > >(
     trap '' INT TERM HUP
-    exec tee --output-error=warn -a -- "$kind_logs/steps.log"
+    exec tee -i --output-error=warn -a -- "$kind_logs/steps.log"
   ) 2>&1
   kind_tee_pid=$!
 }
@@ -453,20 +453,11 @@ finish_kind_logs() {
   exec 1>&"$kind_stdout" 2>&"$kind_stderr" {kind_stdout}>&- {kind_stderr}>&-
   wait "$kind_tee_pid" || echo "Could not write all kind test output for $component" >&2
   [[ -z ${KIND_TEST_LOG_DIR:-} ]] || return 0
-  local dir=${kind_logs%/*} final
-  if (($1)); then
-    final=$dir/failure-$(date -u +%Y%m%dT%H%M%SZ)-$name
-  else
+  if (($1 == 0)); then
     rm -rf -- "$kind_logs" || echo "Could not remove kind logs at $kind_logs" >&2
-    return 0
   fi
-  if mv -- "$kind_logs" "$final"; then
-    kind_logs=$final
-    prune_kind_failures "$dir"
-  else
-    echo "Could not move kind logs to $final" >&2
-  fi
-  echo "Kind logs: $kind_logs"
+  prune_kind_failures "${kind_logs%/*}"
+  if (($1)); then echo "Kind logs: $kind_logs"; fi
 }
 
 # Removes what the run made and nothing else, also after a failure or an interrupt.

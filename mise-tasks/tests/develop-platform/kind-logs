@@ -28,6 +28,7 @@ case "${0##*/}:$1 $2" in
     ;;
   'kind:delete cluster') printf '%s\n' "${KUBECONFIG:-}" >"$CALLS.kubeconfig" ;;
   'docker:network inspect') exit 1 ;;
+  'docker:run --detach') exit "${DOCKER_RUN_STATUS:-0}" ;;
   docker:logs*) echo 'full sidecar log' ;;
   kubectl:*) echo '{"items":[]}' ;;
 esac
@@ -55,6 +56,9 @@ report() { echo "existing failure report for $current"; }
 open_kind_logs
 if [[ ${UNWRITABLE_LOG:-} == 1 ]]; then
   mkdir "$work/quiet.log"
+fi
+if [[ ${UNWRITABLE_LOG:-} == 1 || -n ${DOCKER_RUN_STATUS:-} ]]; then
+  step "the outside container starts"
   container auxiliary some-image
 fi
 attempt() {
@@ -67,9 +71,9 @@ attempt() {
 }
 sleep() { :; }
 eventually 6 "fixture retries" attempt
-if [[ ${INTERRUPT:-} == 1 ]]; then
-  trap 'interrupted=true; exit 130' TERM
-  python3 -I -c 'import os, signal; os.killpg(os.getpgrp(), signal.SIGTERM)'
+if [[ -n ${INTERRUPT:-} ]]; then
+  trap 'interrupted=true; exit 130' "$INTERRUPT"
+  python3 -I -c 'import os, signal, sys; os.killpg(os.getpgrp(), signal.Signals["SIG" + sys.argv[1]])' "$INTERRUPT"
 fi
 exit "$2"
 SH
@@ -106,8 +110,8 @@ docker network inspect kt-fixture-123-456" ]
   [ "$status" -eq 0 ]
   [[ $output == *"Could not save all kind logs for kt-fixture-123-456"* ]]
   grep -qx 'kind delete cluster --name kt-fixture-123-456' "$CALLS"
-  shopt -s nullglob
-  local leftovers=("$log_root"/* "$log_root"/.running-*)
+  shopt -s nullglob dotglob
+  local leftovers=("$log_root"/*)
   [ "${#leftovers[@]}" -eq 0 ]
 }
 
@@ -119,8 +123,8 @@ docker network inspect kt-fixture-123-456" ]
   local newest=${lines[-1]#Kind logs: }
   run bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 0
   [ "$status" -eq 0 ]
-  shopt -s nullglob
-  local folders=("$log_root"/* "$log_root"/.running-*)
+  shopt -s nullglob dotglob
+  local folders=("$log_root"/*)
   [ "${folders[*]}" = "$log_root/failure-20200101T000003Z-old $log_root/failure-20200101T000004Z-old $newest" ]
 }
 
@@ -141,13 +145,30 @@ docker network inspect kt-fixture-123-456" ]
   [ "$(cat "$CALLS.kubeconfig")" = "$work/kubeconfig" ]
 }
 
-@test "saves local logs and removes the cluster when the test process group is interrupted" {
-  export INTERRUPT=1
+interrupt_test() {
   run python3 -I -c 'import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:], start_new_session=True, timeout=10).returncode)' \
     bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 0
   [ "$status" -eq 130 ]
   [[ ${lines[-1]} == "Kind logs: $log_root/failure-"* ]]
   grep -qx 'kind delete cluster --name kt-fixture-123-456' "$CALLS"
+}
+
+@test "saves local logs and removes the cluster on SIGINT" {
+  export INTERRUPT=INT
+  interrupt_test
+}
+
+@test "saves local logs and removes the cluster on SIGTERM" {
+  export INTERRUPT=TERM
+  interrupt_test
+}
+
+@test "a failed quiet command ends the test with its status" {
+  export DOCKER_RUN_STATUS=17
+  run bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 0
+  [ "$status" -eq 17 ]
+  [[ $output == *"existing failure report for the outside container starts"* ]]
+  [[ $output != *"fixture retries"* ]]
 }
 
 @test "runs an outside container even when its command output cannot be saved" {

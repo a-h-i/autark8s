@@ -277,20 +277,24 @@ jobs:
           if [[ -f $RUNNER_TEMP/run.log ]]; then
             cp "$RUNNER_TEMP/run.log" "$KIND_TEST_LOG_DIR/job.log" || echo "::warning::Could not copy the kind job output"
           fi
+          if ! upload=$(mktemp -d "$RUNNER_TEMP/kind-upload.XXXXXX"); then
+            echo "::warning::Could not stage kind logs for upload"
+            exit 0
+          fi
           status=0
-          timeout -k 2s 90s scripts/test-log-check "$KIND_TEST_LOG_DIR" || status=$?
+          timeout -k 2s 90s scripts/test-log-check "$KIND_TEST_LOG_DIR" "$upload" || status=$?
           case $status in
-            0) echo "upload=true" >>"$GITHUB_OUTPUT" ;;
-            1) exit 1 ;;
+            0|3) printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT" ;;
             *) echo "::warning::Kind log scan did not complete. Upload skipped." ;;
           esac
+          if [[ $status == 3 ]]; then exit 1; fi
       - name: Keep the kind logs
-        if: always() && steps.kind-logs.outputs.upload == 'true'
+        if: always() && steps.kind-logs.outputs.upload != ''
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kind-logs
-          path: ${{ env.KIND_TEST_LOG_DIR }}
+          name: kind-logs-${{ github.run_attempt }}
+          path: ${{ steps.kind-logs.outputs.upload }}
           retention-days: 30
       - name: Every pass is stored
         if: always() && env.UNCACHED != 'true'

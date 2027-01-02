@@ -12,24 +12,39 @@
 setup() {
   check=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)/scripts/test-log-check
   cd "$BATS_TEST_TMPDIR"
-  mkdir logs
+  mkdir logs upload
 }
 
 @test "recognizes the job token by value, even without a known prefix" {
   export TEST_LOG_JOB_TOKEN=an-opaque-job-credential
   printf 'startup argument: %s\n' "$TEST_LOG_JOB_TOKEN" >logs/step.log
-  run "$check" logs
-  [ "$status:$output" = "1:Token found in step.log" ]
+  run "$check" logs upload
+  [ "$status:$output" = "3:Token found in 'step.log'" ]
 }
 
 @test "blocks a GitHub token in a rotated compressed pod log without printing the value" {
   printf 'credential=ghp_%036d\n' 0 | gzip >logs/container.log.gz
-  run "$check" logs
-  [ "$status:$output" = "1:Token found in container.log.gz" ]
+  printf 'ordinary output\n' >logs/clean.log
+  run "$check" logs upload
+  [ "$status:$output" = "3:Token found in 'container.log.gz'" ]
+  [ ! -e upload/container.log.gz ]
+  printf 'changed output\n' >logs/clean.log
+  printf 'new output\n' >logs/late.log
+  [ "$(cat upload/clean.log)" = "ordinary output" ]
+  [ ! -e upload/late.log ]
 }
 
 @test "allows generated fixture credentials without provider token prefixes" {
   printf 'AWS_ACCESS_KEY_ID=kind-test\nAWS_SECRET_ACCESS_KEY=%040d\n' 1 >logs/step.log
-  run "$check" logs
+  run "$check" logs upload
   [ "$status:$output" = "0:" ]
+}
+
+@test "drops an unscannable log with a warning and stages the clean file" {
+  printf '\037\213' >logs/broken.log.gz
+  printf 'ordinary output\n' >logs/clean.log
+  run "$check" logs upload
+  [ "$status:$output" = "0:::warning::Cannot scan 'broken.log.gz'" ]
+  [ ! -e upload/broken.log.gz ]
+  [ "$(cat upload/clean.log)" = "ordinary output" ]
 }
