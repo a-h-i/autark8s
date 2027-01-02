@@ -5,11 +5,15 @@
 package hetzner
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/openssh/opensshtest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -26,5 +30,30 @@ func TestStatusRefusesANameThatIsNotOnePathElement(t *testing.T) {
 		if err := Status(t.Context(), root, name, true, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "is not a host's name") {
 			t.Errorf("%q: got %v", name, err)
 		}
+	}
+}
+
+func TestSystemRecognisesRescueWithALingeringProxy(t *testing.T) {
+	opensshtest.Proxy(t, "echo rescue")
+	got, err := system(t.Context(), t.TempDir(), "192.0.2.7")
+	if err != nil || got != "rescue" {
+		t.Errorf("got %q, %v, want rescue", got, err)
+	}
+}
+
+func TestSystemDoesNotIdentifyAStoppedSSHAsInstalled(t *testing.T) {
+	for _, stop := range []error{context.Canceled, context.DeadlineExceeded} {
+		t.Run(stop.Error(), func(t *testing.T) {
+			opensshtest.Proxy(t, "trap 'exit 0' TERM\nwhile :; do sleep 0.05; done")
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			if stop == context.Canceled {
+				defer time.AfterFunc(250*time.Millisecond, cancel).Stop()
+			}
+			defer cancel()
+			got, err := system(ctx, t.TempDir(), "192.0.2.7")
+			if got != "" || !errors.Is(err, stop) {
+				t.Errorf("got %q, %v, want no system and %v", got, err, stop)
+			}
+		})
 	}
 }

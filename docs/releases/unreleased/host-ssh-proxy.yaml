@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  When only a jump host could reach the server, `host remove` could treat a working host as switched off and forget VMs still running there. It now refuses the removal when ssh answers and the host has VMs. `host pull` and the Hetzner host commands also finish when ssh answers, even if its proxy stays open.
+custom:
+  Title: |-
+    `host remove` recognises a host that answers through an SSH proxy.
