@@ -1582,7 +1582,7 @@ Before the dry run it requires a healthy majority of etcd voters, an admin age k
 
 After the dry run it checks that every node is `Ready` and that etcd is healthy on every control plane, and names what is not: an upgrade can stop halfway while that lasts. The check refuses nothing: the question still follows, and `--apply` still upgrades. It checks again after a dry run or an upgrade that failed or took too long.
 
-After a yes or `--apply` it saves a fresh etcd snapshot as `<cluster>-<time>.snap.zst.age` in the current folder, encrypted to the admins. If that fails, fix the cause and run this command again. Outside a terminal it stops at the list unless given `--apply`. The upgrade goes one component and one node at a time, and its progress is shown as it happens. When it succeeds, run `autark8s cluster sync <cluster>`.
+After a yes or `--apply` it saves a fresh etcd snapshot as `<cluster>-<time>.snap.zst.age` in the current folder, encrypted to the admins. If that fails, fix the cause and run this command again. Outside a terminal it stops after the dry run unless given `--apply`. The upgrade goes one component and one node at a time, and its progress is shown as it happens. When it succeeds, run `autark8s cluster sync <cluster>`.
 
 After an upgrade that succeeded it checks once more, with the version each node's kubelet reports, and says whether every node is `Ready` on the file's version. A node on another version is named, and the command then fails instead of saying `upgraded`. A node that is not `Ready`, an etcd that is not healthy and a read that failed are named and fail nothing.
 
