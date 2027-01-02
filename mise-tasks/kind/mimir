@@ -4,6 +4,7 @@
 #MISE   "scripts/traced",
 #MISE   "mise.lock",
 #MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/save-logs",
 #MISE   "tests/kind/flux-policy.yaml",
 #MISE   "tests/kind/requests-policy.yaml",
 #MISE   "tests/kind/receiver.py",
@@ -53,9 +54,9 @@ for config in "$sample"/generated/alertmanager/*.yaml; do
 done
 slack=()
 for tenant in "${tenants[@]}"; do slack+=("--from-literal=$tenant=http://hooks.slack.com:443/services/$tenant"); done
-kubectl -n lgtm create secret generic alertmanager-slack "${slack[@]}" >/dev/null
+kubectl -n lgtm create secret generic alertmanager-slack "${slack[@]}" >>"$work/quiet.log"
 kubectl -n lgtm create secret generic alertmanager-dead-mans-switch \
-  --from-literal=url=http://deadman.example.com:443/ping >/dev/null
+  --from-literal=url=http://deadman.example.com:443/ping >>"$work/quiet.log"
 # v0.2 had the periods in the release's own values.
 had_values mimir '.spec.values.mimir.structuredConfig.limits = {"compactor_blocks_retention_period": "30d"}
   | .spec.values.runtimeConfig.overrides = {"hosts": {"compactor_blocks_retention_period": "8760h"}}'

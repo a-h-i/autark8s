@@ -20,16 +20,25 @@ start() {
   shift
   namespaces=("$@" flux-system)
   name=kt-$component-$$-$RANDOM
-  work=$(mktemp -d)
+  if [[ -n ${KIND_TEST_WORK_DIR:-} ]]; then
+    work=$KIND_TEST_WORK_DIR/$name
+    (
+      umask 077
+      mkdir -p -- "$work"
+    )
+  else
+    work=$(mktemp -d)
+  fi
   containers=()
   forwards=()
   interrupted=false
   export KUBECONFIG=$work/kubeconfig KIND_EXPERIMENTAL_DOCKER_NETWORK=$name
   trap cleanup EXIT
   trap 'interrupted=true; exit 130' INT TERM HUP
+  open_kind_logs
 
   step "the cluster is made"
-  docker network create "$name" >/dev/null
+  docker network create "$name" >>"$work/quiet.log"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=kind-test-root \
     -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
   {
@@ -40,10 +49,13 @@ start() {
     printf 'nodes:\n  - role: control-plane\n'
     if ${worker:-false}; then printf '  - role: worker\n'; fi
   } >"$work/kind.yaml"
-  kind create cluster --quiet --name "$name" --image "$node_image" --config "$work/kind.yaml"
+  if ! kind create cluster --retain --name "$name" --image "$node_image" --config "$work/kind.yaml" >"$work/create.log" 2>&1; then
+    cat "$work/create.log" >&2
+    return 1
+  fi
 
   step "pods reserve next to nothing"
-  kubectl apply -f tests/kind/requests-policy.yaml >/dev/null
+  kubectl apply -f tests/kind/requests-policy.yaml >>"$work/quiet.log"
   # The API server takes a moment to enforce a new policy.
   eventually 60 "a new pod's reservation is lowered" reservation_is_lowered
 
@@ -53,22 +65,22 @@ start() {
     --version "$(yq --expression .spec.chart.spec.version kubernetes/controllers/cilium/helmrelease.yaml)" \
     --values kubernetes/controllers/cilium/values.yaml \
     --set "k8sServiceHost=$name-control-plane" --set k8sServicePort=6443 \
-    --set devices=eth0 --set bpf.hostLegacyRouting=true >/dev/null
+    --set devices=eth0 --set bpf.hostLegacyRouting=true >>"$work/quiet.log"
 
   step "Flux's controllers are installed"
   # A release looks at its dependencies again after 30 seconds unless told otherwise. flux reads files where it runs.
   (cd "$work" && flux install --components=source-controller,helm-controller --network-policy=false --export) \
     | sed 's/^\( *\)- --watch-all-namespaces.*/&\n\1- --requeue-dependency=5s/' \
-    | kubectl apply --server-side -f - >/dev/null
+    | kubectl apply --server-side -f - >>"$work/quiet.log"
 
   local crd
   for crd in ciliumnetworkpolicies ciliumclusterwidenetworkpolicies; do
     eventually 300 "Cilium's CRD $crd exists" kubectl get crd "$crd.cilium.io"
   done
-  kubectl apply -f tests/kind/flux-policy.yaml >/dev/null
+  kubectl apply -f tests/kind/flux-policy.yaml >>"$work/quiet.log"
   apply 120 kubernetes/configs/security kubernetes/controllers/cilium/policies
   # The volumes' provisioner calls the API server.
-  kubectl label namespace local-path-storage autark8s.org/api-server-access=true >/dev/null
+  kubectl label namespace local-path-storage autark8s.org/api-server-access=true >>"$work/quiet.log"
 }
 
 reservation_is_lowered() {
@@ -87,13 +99,17 @@ eventually() {
   local deadline=$((SECONDS + $1))
   step "$2"
   shift 2
+  local attempt=1
   until "$@" >"$work/last" 2>&1; do
+    save_attempt "$attempt"
     if ((SECONDS >= deadline)); then
       echo "not in time: $current" >&2
       exit 1
     fi
+    attempt=$((attempt + 1))
     sleep 2
   done
+  save_attempt "$attempt"
   rm -f -- "$work/last"
 }
 
@@ -132,18 +148,22 @@ container() {
   local container=$name-$1
   shift
   containers+=("$container")
-  docker run --detach --name "$container" --network "$name" "$@" >/dev/null
+  if [[ -n ${KIND_TEST_WORK_DIR:-} ]]; then
+    printf '%s\n' "$container" >>"$work/containers" || echo "Could not record $container for cleanup" >&2
+  fi
+  docker run --detach --name "$container" --network "$name" "$@" >>"$work/quiet.log"
 }
 
 address_of() { docker inspect "$name-$1" | jq -r --arg network "$name" '.[0].NetworkSettings.Networks[$network].IPAddress'; }
 
 # forward <namespace> <workload> <port>: a port-forward, whose local address it puts in `forwarded`.
 forward() {
-  kubectl -n "$1" port-forward "$2" ":$3" >"$work/forward" 2>&1 &
+  local log=$work/forward-${#forwards[@]}.log
+  kubectl -n "$1" port-forward "$2" ":$3" >"$log" 2>&1 &
   forwards+=($!)
-  eventually 60 "the port-forward to $2 listens" grep -q '^Forwarding from 127.0.0.1:' "$work/forward"
+  eventually 60 "the port-forward to $2 listens" grep -q '^Forwarding from 127.0.0.1:' "$log"
   # shellcheck disable=SC2034
-  forwarded=http://127.0.0.1:$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$work/forward" | head -n 1)
+  forwarded=http://127.0.0.1:$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$log" | head -n 1)
 }
 
 # project_root: trust-manager, with the run's own root as the sample project's.
@@ -153,7 +173,7 @@ project_root() {
   released cert-manager cert-manager
   step "trust-manager gets the project's root"
   kubectl create namespace trust-manager >/dev/null
-  kubectl -n trust-manager create configmap project-roots --from-file=roots.pem="$work/ca.crt" >/dev/null
+  kubectl -n trust-manager create configmap project-roots --from-file=roots.pem="$work/ca.crt" >>"$work/quiet.log"
   apply 300 kubernetes/controllers/trust-roots
   released trust-manager trust-manager
 }
@@ -212,8 +232,8 @@ ${entry%%=*}:53 {
 }"
   done
   kubectl -n kube-system get configmap coredns -o json \
-    | jq --arg zones "$zones" '.data.Corefile += $zones + "\n"' | kubectl apply -f - >/dev/null 2>&1
-  kubectl -n kube-system rollout restart deployment/coredns >/dev/null
+    | jq --arg zones "$zones" '.data.Corefile += $zones + "\n"' | kubectl apply -f - >>"$work/quiet.log" 2>&1
+  kubectl -n kube-system rollout restart deployment/coredns >>"$work/quiet.log"
   eventually 120 "CoreDNS is back" kubectl -n kube-system rollout status deployment/coredns --timeout=2s
 }
 
@@ -253,7 +273,7 @@ mimir_stand_ins() {
   step "a stand-in for Mimir runs"
   kubectl -n lgtm create configmap receiver --from-file=tests/kind/receiver.py >/dev/null
   for each in "$@"; do stand_in "${each%:*}" "${each#*:}"; done >"$work/stand-in.yaml"
-  apply_file "$work/stand-in.yaml" >/dev/null
+  apply_file "$work/stand-in.yaml" >>"$work/quiet.log"
 }
 
 # copy_project: the sample project's kubernetes/ folder, with the platform's in place, as `autark8s cluster sync` leaves it.
@@ -294,9 +314,9 @@ build_store() {
   yq --expression 'select(.kind == "ResourceSetInputProvider" and .metadata.name == "retention")' "$work/all.yaml" >"$work/inputs.yaml"
   (cd "$work" && flux-operator build rset -f rset.yaml --inputs-from-provider inputs.yaml) >"$work/retention.yaml"
   kubectl create namespace lgtm >/dev/null
-  kubectl -n lgtm apply -f "$work/retention.yaml" >/dev/null
+  kubectl -n lgtm apply -f "$work/retention.yaml" >>"$work/quiet.log"
   kubectl -n lgtm create secret generic observability-s3 \
-    --from-literal=AWS_ACCESS_KEY_ID=kind-test --from-file=AWS_SECRET_ACCESS_KEY="$work/s3/secret-key" >/dev/null
+    --from-literal=AWS_ACCESS_KEY_ID=kind-test --from-file=AWS_SECRET_ACCESS_KEY="$work/s3/secret-key" >>"$work/quiet.log"
 }
 
 # install_store <store>: what build_store built, until every pod is ready.
@@ -358,23 +378,107 @@ report() {
   done
 }
 
-# Removes what the run made and nothing else, also after a failure or an interrupt.
-cleanup() {
-  local status=$? left=0 pid
-  trap '' INT TERM HUP
-  set +e
-  if ((status)) && ! $interrupted; then report >&2; fi
-  for pid in ${forwards[@]+"${forwards[@]}"}; do kill "$pid" 2>/dev/null; done
-  step "what the run made is removed"
+open_kind_logs() {
+  kind_logs=
+  if [[ -n ${KIND_TEST_LOG_DIR:-} ]]; then
+    kind_logs=$KIND_TEST_LOG_DIR/$component/$name
+    if ! (
+      umask 077
+      mkdir -p -- "$kind_logs"
+    ); then kind_logs=; fi
+  else
+    local dir=${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kind/$component
+    kind_logs=$(
+      umask 077
+      mkdir -p -- "$dir" && mktemp -d "$dir/.running-$name.XXXXXX"
+    ) || kind_logs=
+  fi
+  if [[ -z $kind_logs ]]; then
+    echo "Could not open the kind logs for $component" >&2
+    return 0
+  fi
+  exec {kind_stdout}>&1 {kind_stderr}>&2
+  exec > >(tee -a -- "$kind_logs/steps.log") 2>&1
+  kind_tee_pid=$!
+}
+
+save_attempt() {
+  [[ -n $kind_logs ]] || return 0
+  {
+    printf '\n== %s (attempt %s)\n' "$current" "$1"
+    cat "$work/last"
+  } >>"$kind_logs/retries.log" || echo "Could not save an attempt for $component" >&2
+}
+
+collect_kind_logs() {
+  [[ -n $kind_logs ]] || return 0
+  local started=$SECONDS
+  if ! timeout -k 2s 60s tests/kind/save-logs "$name" "$work" "$kind_logs" "${containers[@]}"; then
+    echo "Could not save all kind logs for $name" >&2
+  fi
+  echo "Kind log collection for $name took $((SECONDS - started))s"
+}
+
+remove_kind_resources() {
+  local container left=0
   kind delete cluster --name "$name" >"$work/removal" 2>&1 || left=1
-  for pid in ${containers[@]+"${containers[@]}"}; do docker rm --force --volumes "$pid" >>"$work/removal" 2>&1 || left=1; done
-  if docker network inspect "$name" >/dev/null 2>&1; then docker network rm "$name" >>"$work/removal" 2>&1 || left=1; fi
+  for container in "${containers[@]}"; do
+    docker rm --force --volumes "$container" >>"$work/removal" 2>&1 || left=1
+  done
+  if docker network inspect "$name" >/dev/null 2>&1; then
+    docker network rm "$name" >>"$work/removal" 2>&1 || left=1
+  fi
   if ((left)); then
     echo "not all of $name is removed:" >&2
     cat "$work/removal" >&2
-    status=1
   fi
-  rm -rf -- "$work"
+  return "$left"
+}
+
+prune_kind_failures() (
+  shopt -s nullglob
+  local failures=("$1"/failure-*)
+  local older=$(("${#failures[@]}" - 3))
+  if ((older > 0)); then rm -rf -- "${failures[@]:0:older}"; fi
+)
+
+finish_kind_logs() {
+  [[ -n $kind_logs ]] || return 0
+  exec 1>&"$kind_stdout" 2>&"$kind_stderr" {kind_stdout}>&- {kind_stderr}>&-
+  wait "$kind_tee_pid" || echo "Could not write all kind test output for $component" >&2
+  [[ -z ${KIND_TEST_LOG_DIR:-} ]] || return 0
+  local dir=${kind_logs%/*} final
+  if (($1)); then
+    final=$dir/failure-$(date -u +%Y%m%dT%H%M%SZ)-$name
+  else
+    rm -rf -- "$kind_logs" || echo "Could not remove kind logs at $kind_logs" >&2
+    return 0
+  fi
+  if mv -- "$kind_logs" "$final"; then
+    kind_logs=$final
+    prune_kind_failures "$dir"
+  else
+    echo "Could not move kind logs to $final" >&2
+  fi
+  echo "Kind logs: $kind_logs"
+}
+
+# Removes what the run made and nothing else, also after a failure or an interrupt.
+cleanup() {
+  local status=$? pid
+  trap '' INT TERM HUP
+  set +e
+  if ((status)) && ! $interrupted; then report >&2; fi
+  collect_kind_logs
+  for pid in "${forwards[@]}"; do kill "$pid" 2>/dev/null; done
+  step "what the run made is removed"
+  if remove_kind_resources; then
+    rm -rf -- "$work"
+  else
+    status=1
+    if [[ -z ${KIND_TEST_WORK_DIR:-} ]]; then rm -rf -- "$work"; fi
+  fi
   echo "$component: $([[ $status == 0 ]] && echo passed || echo failed) after ${SECONDS}s"
+  finish_kind_logs "$status"
   exit "$status"
 }

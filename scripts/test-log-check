@@ -1,0 +1,79 @@
+#!/usr/bin/env -S python3 -I
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Check a test log directory before upload. Exit 1 for a token, 2 for an incomplete scan."""
+
+import gzip
+import os
+from pathlib import Path
+import re
+import sys
+import zlib
+
+
+TOKEN = re.compile(
+    rb"gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
+    rb"|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}"
+    rb"|xox[baprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}"
+    rb"|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{10,}"
+)
+
+
+def contains_token(line, job_tokens):
+    """Match literal job credentials and recognizable provider tokens."""
+    return any(token in line for token in job_tokens) or TOKEN.search(line) is not None
+
+
+def scan_file(path, job_tokens):
+    """Look in plain or gzip-compressed log output."""
+    with path.open("rb") as raw:
+        if raw.peek(2).startswith(b"\x1f\x8b"):
+            with gzip.GzipFile(fileobj=raw) as stream:
+                return any(contains_token(line, job_tokens) for line in stream)
+        return any(contains_token(line, job_tokens) for line in raw)
+
+
+def walk_error(error):
+    raise error
+
+
+def check_logs(root, job_tokens):
+    """Report filenames and return the upload decision."""
+    found = incomplete = False
+    try:
+        for directory, subdirs, files in os.walk(root, onerror=walk_error):
+            for name in sorted(subdirs + files):
+                path = Path(directory) / name
+                relative = os.fspath(path.relative_to(root))
+                token_in_name = contains_token(os.fsencode(relative), job_tokens)
+                if token_in_name:
+                    print("Token found in a log path")
+                    found = True
+                elif path.is_symlink() or (name in files and not path.is_file()):
+                    print(f"Cannot scan {relative!r}")
+                    incomplete = True
+                elif name in files:
+                    try:
+                        if scan_file(path, job_tokens):
+                            print(f"Token found in {relative}")
+                            found = True
+                    except (OSError, EOFError, zlib.error):
+                        print(f"Cannot scan {relative!r}")
+                        incomplete = True
+    except OSError:
+        print("Cannot read the test log directory")
+        incomplete = True
+    if found:
+        return 1
+    return 2 if incomplete else 0
+
+
+if __name__ == "__main__":
+    tokens = tuple(
+        os.fsencode(os.environ[name])
+        for name in ("TEST_LOG_JOB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        if os.environ.get(name)
+    )
+    sys.exit(check_logs(Path(sys.argv[1]), tokens))

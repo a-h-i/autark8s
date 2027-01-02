@@ -257,7 +257,41 @@ jobs:
           TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
         run: |
           set -o pipefail
+          export KIND_TEST_LOG_DIR=$RUNNER_TEMP/kind-logs KIND_TEST_WORK_DIR=$RUNNER_TEMP/kind-work
+          printf 'KIND_TEST_LOG_DIR=%s\nKIND_TEST_WORK_DIR=%s\n' "$KIND_TEST_LOG_DIR" "$KIND_TEST_WORK_DIR" >>"$GITHUB_ENV"
           scripts/kind-tests 2>&1 | tee "$RUNNER_TEMP/run.log"
+      - name: Save logs and remove clusters left by an interrupted test
+        if: always()
+        continue-on-error: true
+        run: scripts/kind-tests --finish
+      - name: Check kind logs for tokens
+        id: kind-logs
+        if: always()
+        env:
+          TEST_LOG_JOB_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -d $KIND_TEST_LOG_DIR ]]; then
+            echo "::warning::No kind test logs were collected"
+            exit 0
+          fi
+          if [[ -f $RUNNER_TEMP/run.log ]]; then
+            cp "$RUNNER_TEMP/run.log" "$KIND_TEST_LOG_DIR/job.log" || echo "::warning::Could not copy the kind job output"
+          fi
+          status=0
+          timeout -k 2s 90s scripts/test-log-check "$KIND_TEST_LOG_DIR" || status=$?
+          case $status in
+            0) echo "upload=true" >>"$GITHUB_OUTPUT" ;;
+            1) exit 1 ;;
+            *) echo "::warning::Kind log scan did not complete. Upload skipped." ;;
+          esac
+      - name: Keep the kind logs
+        if: always() && steps.kind-logs.outputs.upload == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-logs
+          path: ${{ env.KIND_TEST_LOG_DIR }}
+          retention-days: 30
       - name: Every pass is stored
         if: always() && env.UNCACHED != 'true'
         run: scripts/check-stored "$RUNNER_TEMP/run.log"

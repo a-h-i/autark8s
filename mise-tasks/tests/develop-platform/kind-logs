@@ -1,0 +1,132 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the kind log collector and retention with fake cluster tools"
+#MISE sources=["scripts/kind-tests", "scripts/traced", "tests/kind/lib.sh", "tests/kind/save-logs"]
+#MISE outputs=[".cache/test-notes/develop-platform-kind-logs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  export XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache CALLS=$BATS_TEST_TMPDIR/calls
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/cluster-tool" <<'SH'
+#!/usr/bin/env bash
+echo "${0##*/} $*" >>"$CALLS"
+case "${0##*/}:$1 $2" in
+  'kind:export logs')
+    [[ ${EXPORT_FAIL:-} != 1 ]] || exit 1
+    mkdir -p "$5/$4-control-plane/pods/example"
+    echo previous >"$5/$4-control-plane/pods/example/0.log"
+    echo current >"$5/$4-control-plane/pods/example/1.log"
+    echo node >"$5/$4-control-plane/journal.log"
+    echo excluded >"$5/$4-control-plane/kubeconfig"
+    ;;
+  'docker:network inspect') exit 1 ;;
+  docker:logs*) echo 'full sidecar log' ;;
+  kubectl:*) echo '{"items":[]}' ;;
+esac
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/cluster-tool"
+  for tool in kind docker kubectl; do ln -s cluster-tool "$BATS_TEST_TMPDIR/bin/$tool"; done
+  local fake
+  for tool in kind docker kubectl; do
+    fake=$(command -v "$tool")
+    [[ $fake == "$BATS_TEST_TMPDIR/bin/$tool" ]]
+  done
+  cd "$repo"
+  cat >"$BATS_TEST_TMPDIR/run-test" <<'SH'
+set -euo pipefail
+source tests/kind/lib.sh
+component=fixture name=kt-fixture-123-456 current=setup interrupted=false
+work=$1
+mkdir "$work"
+export KUBECONFIG=$work/kubeconfig
+echo throwaway >"$KUBECONFIG"
+containers=(test-sidecar)
+forwards=()
+trap cleanup EXIT
+report() { echo "existing failure report for $current"; }
+open_kind_logs
+attempt() {
+  if [[ ! -e $work/attempted ]]; then
+    touch "$work/attempted"
+    echo "first try"
+    return 1
+  fi
+  echo "second try"
+}
+sleep() { :; }
+eventually 6 "fixture retries" attempt
+exit "$2"
+SH
+  log_root=$XDG_CACHE_HOME/autark8s/kind/fixture
+}
+
+@test "keeps full retries, current and previous pod logs, node logs, state and sidecar logs before removal" {
+  run bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 7
+  [ "$status" -eq 7 ]
+  [[ ${lines[-1]} == "Kind logs: $log_root/failure-"* ]]
+  local folder=${lines[-1]#Kind logs: }
+  local node=$folder/nodes/kt-fixture-123-456-control-plane
+  [ "$(cat "$node/pods/example/0.log")" = previous ]
+  [ "$(cat "$node/pods/example/1.log")" = current ]
+  [ "$(cat "$node/journal.log")" = node ]
+  [ ! -e "$node/kubeconfig" ]
+  [ "$(cat "$folder/pods.json" "$folder/events.json")" = '{"items":[]}
+{"items":[]}' ]
+  [ "$(cat "$folder/sidecars/test-sidecar.log")" = "full sidecar log" ]
+  [ "$(sed '/^$/d; /^==/d' "$folder/retries.log")" = "first try
+second try" ]
+  [ "$(sed -E 's#(/[^ ]+)+/exported\.[^ ]+#<work>#g' "$CALLS")" = "kind export logs --name kt-fixture-123-456 <work>
+kubectl --request-timeout=8s get pods -A -o json
+kubectl --request-timeout=8s get events -A -o json
+docker logs test-sidecar
+kind delete cluster --name kt-fixture-123-456
+docker rm --force --volumes test-sidecar
+docker network inspect kt-fixture-123-456" ]
+}
+
+@test "reports a failed collection and still deletes the cluster and returns a pass" {
+  export EXPORT_FAIL=1
+  run bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 0
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not save all kind logs for kt-fixture-123-456"* ]]
+  grep -qx 'kind delete cluster --name kt-fixture-123-456' "$CALLS"
+  shopt -s nullglob
+  local leftovers=("$log_root"/* "$log_root"/.running-*)
+  [ "${#leftovers[@]}" -eq 0 ]
+}
+
+@test "keeps the newest three local failures and a local pass creates no retained folder" {
+  mkdir -p "$log_root"/failure-20200101T00000{1,2,3,4}Z-old
+  run bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 7
+  [ "$status" -eq 7 ]
+  [[ ${lines[-1]} == "Kind logs: $log_root/failure-"* ]]
+  local newest=${lines[-1]#Kind logs: }
+  run bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 0
+  [ "$status" -eq 0 ]
+  shopt -s nullglob
+  local folders=("$log_root"/* "$log_root"/.running-*)
+  [ "${folders[*]}" = "$log_root/failure-20200101T000003Z-old $log_root/failure-20200101T000004Z-old $newest" ]
+}
+
+@test "finishes collecting and removing a CI cluster whose test process stopped before cleanup" {
+  export KIND_TEST_LOG_DIR=$BATS_TEST_TMPDIR/artifact KIND_TEST_WORK_DIR=$BATS_TEST_TMPDIR/work
+  local name=kt-fixture-123-456 work=$KIND_TEST_WORK_DIR/kt-fixture-123-456
+  mkdir -p "$work"
+  printf '%s\n' fake >"$work/kubeconfig"
+  printf '%s\n' test-sidecar >"$work/containers"
+  printf '#!/bin/sh\necho "CI finalizer did not run" >&2\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/mise"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  run "$repo/scripts/kind-tests" --finish
+  [ "$status" -eq 0 ]
+  [ ! -e "$work" ]
+  [ "$(cat "$KIND_TEST_LOG_DIR/fixture/$name/nodes/$name-control-plane/pods/example/0.log")" = previous ]
+  [ "$(cat "$KIND_TEST_LOG_DIR/fixture/$name/sidecars/test-sidecar.log")" = "full sidecar log" ]
+  grep -qx "kind delete cluster --name $name" "$CALLS"
+}
