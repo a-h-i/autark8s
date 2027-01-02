@@ -483,6 +483,11 @@ func TestPruneRemovesTheValueAndEmptyMapsAlongItsPath(t *testing.T) {
 			"base: &b {x: 1}\na: {<<: *b}\n",
 			func(d *Node) { d.Prune("a", "own") },
 		},
+		"without keys removes node": {
+			"keep: 1\ngone: 2\n",
+			"keep: 1\n",
+			func(d *Node) { d.Get("gone").Prune() },
+		},
 	} {
 		f := parse(t, c.was)
 		c.change(f.Docs()[0])

@@ -382,10 +382,6 @@ func (n *Node) Remove() {
 
 // Prune takes the value at the path of keys out, and then each map along the path inside n that it leaves empty.
 func (n *Node) Prune(keys ...string) {
-	if len(keys) == 0 {
-		n.Remove()
-		return
-	}
 	at := n.Get(keys...)
 	if !at.Exists() {
 		return
@@ -393,7 +389,7 @@ func (n *Node) Prune(keys ...string) {
 	at.Remove()
 	for end := len(keys) - 1; end > 0; end-- {
 		m := n.Get(keys[:end]...)
-		if !m.Exists() || deref(m.raw).Kind != yaml.MappingNode || len(deref(m.raw).Content) > 0 {
+		if len(deref(m.raw).Content) > 0 {
 			return
 		}
 		m.Remove()
