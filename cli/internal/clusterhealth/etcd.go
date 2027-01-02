@@ -40,7 +40,7 @@ func EtcdHealth(ctx context.Context, env tool.Env, talosconfig string, addresses
 	return answers
 }
 
-// Statuses asks for each local member's status and returns the answers in address order.
+// Statuses returns local member statuses in address order. A failed read wraps the tool's error.
 func Statuses(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []Status {
 	answers := make([]Status, len(addresses))
 	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, err error) {
@@ -68,6 +68,14 @@ func memberships(ctx context.Context, env tool.Env, talosconfig string, addresse
 	return answers
 }
 
+// readError keeps the tool's error out of the message.
+type readError struct {
+	error
+	cause error
+}
+
+func (e readError) Unwrap() error { return e.cause }
+
 // askAll calls record once per address, concurrently, with its index and answer.
 func askAll(ctx context.Context, env tool.Env, talosconfig string, addresses []string, record func(int, []byte, error), args ...string) {
 	var wait sync.WaitGroup
@@ -77,7 +85,7 @@ func askAll(ctx context.Context, env tool.Env, talosconfig string, addresses []s
 			defer cancel()
 			raw, err := env.Output(limited, nil, "talosctl", append([]string{"--talosconfig", talosconfig, "--nodes", address}, args...)...)
 			if err != nil {
-				err = Unread(limited, "talosctl failed")
+				err = readError{Unread(limited, "talosctl failed"), err}
 			}
 			record(i, raw, err)
 		})

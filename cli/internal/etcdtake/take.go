@@ -67,6 +67,9 @@ func Take(ctx context.Context, env tool.Env, cluster topology.Cluster, node, fol
 	statuses := clusterhealth.Statuses(ctx, env, talosconfig, addresses)
 	answers := make([]answer, len(planes))
 	for i, status := range statuses {
+		if cause := errors.Unwrap(status.Err); cause != nil {
+			status.Err = cause
+		}
 		answers[i] = answer{node: planes[i], leader: status.Leader != "", leads: status.Leader != "" && status.Leader == status.Member, err: status.Err}
 	}
 	if ctx.Err() != nil {
