@@ -68,6 +68,10 @@
       "rc": 0,
       "stdout": "ARRAY /dev/md/0  level=raid1 metadata=1.0 num-devices=2 UUID=c0c0000f:00004000:80000000:0000000f\n   devices=/dev/sdb1,/dev/sda1\nARRAY /dev/md/1  level=raid1 metadata=1.2 num-devices=2 UUID=c0c00010:00004000:80000000:00000010\n   devices=/dev/sdb2,/dev/sda2\nARRAY /dev/md/2  level=raid1 metadata=1.2 num-devices=2 UUID=c0c00011:00004000:80000000:00000011\n   devices=/dev/sdb3,/dev/sda3"
     },
+    "mdstat": {
+      "rc": 0,
+      "stdout": "Personalities : [raid1]\nmd0 : active raid1 sdb1[1] sda1[0]\nmd1 : active raid1 sdb2[1] sda2[0]\nmd2 : active raid1 sdb3[1] sda3[0]\nunused devices: <none>"
+    },
     "pvs": {
       "rc": 0,
       "stdout": "  {\n      \"report\": [\n          {\n              \"pv\": [\n                  {\"pv_name\":\"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\", \"vg_name\":\"system\", \"pv_uuid\":\"cccc02-0000-0000-0000-0000-0000-cccc02\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"dev_size\":\"42898292736\", \"pv_size\":\"42895147008\", \"pe_start\":\"1048576\", \"pv_pe_count\":\"10227\", \"pv_pe_alloc_count\":\"10227\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"

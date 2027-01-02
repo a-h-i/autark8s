@@ -45,3 +45,9 @@
     - host_updates
     - selinux
     - alloy
+  post_tasks:
+    - name: Warn again at the end about the drives that keep their data
+      ansible.builtin.include_role:
+        name: storage
+        tasks_from: data_left
+      when: not ansible_check_mode

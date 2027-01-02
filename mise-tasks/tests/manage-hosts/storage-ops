@@ -229,6 +229,8 @@ case "$1" in
   *) echo "stub cryptsetup: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
+  # The mirrors of this machine are not the host's.
+  printf '#!/usr/bin/env bash\n[[ $* != /proc/mdstat ]] || set -- "$STUB/mdstat"\nexec "$STUB/basics/cat" "$@"\n' >"$stub/bin/cat"
   chmod +x "$stub/bin/"*
   mkdir "$stub/basics"
   for t in "${basics[@]}"; do ln -s "$(command -v "$t")" "$stub/basics/$t"; done
@@ -327,8 +329,10 @@ stop_array() {
   local sb="\"holds\": {\"type\": \"linux_raid_member\", \"uuid\": \"${uuid//:/}\"}"
   host_has "$(with_child 5 2048 "$raid")" "$(with_child 6 4196352 "$raid")"
   changes_after "mdadm --stop /dev/md127" "$part5" "$part6"
+  echo "md127 : active raid1 nvme0n1p6[1]${2:-} nvme0n1p5[0]" >"$stub/mdstat"
   op ops/stop_array "{\"action\": \"stop_array\", \"target\": \"/dev/md127\", \"uuid\": \"$uuid\",
-    \"at\": {\"array\": \"$uuid\", \"members\": [{$at5, $sb}, {$at6, $sb}]}, \"members\": [{$at5, $sb}, {$at6, $sb}]}"
+    \"at\": {\"array\": \"$uuid\", \"members\": [{$at5, $sb}, {$at6, $sb}]}, \"members\": [{$at5, $sb}, {$at6, $sb}],
+    \"warnings\": {\"/dev/nvme0n1p5\": \"partition 5 keeps its data\", \"/dev/nvme0n1p6\": \"partition 6 keeps its data\"}}"
 }
 
 @test "stopping an array scrubs each member's device, not the offset" {
@@ -343,6 +347,15 @@ stop_array() {
   scrubbed /dev/nvme0n1p6
   only_devices_scrubbed 4
   only_the_drive_written
+  [[ $output != *WARNING* ]]
+}
+
+@test "a member that failed since the plan is named once its array is stopped" {
+  holds /dev/nvme0n1p5 linux_raid_member "$uuid"
+  holds /dev/nvme0n1p6 linux_raid_member "$uuid"
+  stop_array '' '(F)'
+  passes
+  [[ $output == *"WARNING: partition 6 keeps its data"* && $output != *"partition 5 keeps its data"* ]]
 }
 
 @test "an array with a member that holds another array's superblock is not stopped" {

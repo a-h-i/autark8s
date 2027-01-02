@@ -32,6 +32,7 @@ from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     storage_resolve,
     storage_resolve_commands,
     storage_vm_probes,
+    storage_unwritten,
     storage_wiring,
     systemd_escape_path,
 )
@@ -222,6 +223,7 @@ class Render:
 
     def arrays(self):
         lines = []
+        mdstat = "Personalities : [raid1]\n"
         for key, a in self.sc.get("arrays", {}).items():
             members = self.md_members.get(key, [])
             mu, name, meta = a.get("uuid", md_uid(key, "md")), a.get("name", "host:" + key), a.get("metadata", "1.2")
@@ -246,12 +248,16 @@ class Render:
             exp += [f"MD_UUID={mu}", f"MD_DEVNAME={name.split(':')[-1]}", f"MD_NAME={name}"]
             for i, m in enumerate(inside):
                 tag = m.replace("/", "_")[1:]
-                role = "spare" if m in a.get("rebuilding", []) else str(i)
-                exp += [f"MD_DEVICE_{tag}_ROLE={role}", f"MD_DEVICE_{tag}_DEV={a.get('detail_paths', {}).get(m, m)}"]
+                exp += [f"MD_DEVICE_{tag}_ROLE={i}", f"MD_DEVICE_{tag}_DEV={a.get('detail_paths', {}).get(m, m)}"]
             self.out["mdadm-detail:" + os.path.basename(dev)] = dict(rc=0, stdout="\n".join(exp) + "\n")
+            marked = [
+                f"{os.path.basename(m)}[{i}]{'(F)' if m in a.get('failed', []) else ''}" for i, m in enumerate(inside)
+            ]
+            mdstat += f"{os.path.basename(dev)} : active {a.get('level', 'raid1')} {' '.join(marked)}\n"
             self.out["md-degraded:" + os.path.basename(dev)] = dict(rc=0, stdout=f"{a.get('degraded', 0)}\n")
             self.content(dev, size, a.get("content"), "md:" + key)
         self.out["mdadm-examine"] = dict(rc=0, stdout="".join(line + "\n" for line in lines))
+        self.out["mdstat"] = dict(rc=0, stdout=mdstat)
 
     def probes(self):
         for did, dev in self.drive_devs.items():
@@ -2528,7 +2534,7 @@ def test_outside_check_mode_an_array_still_not_assembled_after_prepare_is_refuse
 
 def test_a_degraded_array_holds_what_is_on_it_and_the_rest_of_the_host_is_still_planned():
     sc = hdd_built()
-    sc["arrays"]["hdd"].update(degraded=1, rebuilding=[DEV_D])
+    sc["arrays"]["hdd"].update(degraded=1)
     result = plan(sc, hdd_declared(vms={"on": A, "size_gib": 100, "encrypted": True}))
     assert result["errors"] == []
     assert result["notes"] == [
@@ -2596,6 +2602,11 @@ def test_an_array_member_that_holds_something_else_is_wiped_and_another_array_on
             "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
         },
         "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
+        "warnings": {
+            DEV_C: f"the array old no longer writes to {C}: what the array held isn't overwritten there, and can still be "
+            "read. Wipe the whole drive or destroy it before it is used again or leaves the host: "
+            "docs/troubleshooting/host-storage.md"
+        },
         "devs": ["/dev/md5", DEV_C],
     }
     assert [line.split()[:2] for line in storage_erases(result["actions"])][0] == ["stop_array", "/dev/md5"]
@@ -2627,6 +2638,99 @@ def test_an_undeclared_array_is_stopped_after_its_volume_group_and_luks_volume_a
         f"wipe_drive {D}",
     ]
     assert next(a for a in result["actions"] if a["action"] == "erase_luks")["at"]["holds"]["uuid"] == HDD_LUKS
+
+
+NO_HDD = {"decl": declared(hardware_drives=[A, B, C, D])}
+WIPE_IT = "Wipe the whole drive or destroy it before it is used again or leaves the host: docs/troubleshooting/host-storage.md"
+STILL_OPENS = (
+    f"the array hdd no longer writes to {D}: its LUKS keys aren't erased there, and it still opens with the old key or "
+    f"passphrase. {WIPE_IT}"
+)
+STILL_READABLE = f"the array hdd no longer writes to {D}: what the array held isn't overwritten there, and can still be read. {WIPE_IT}"
+
+
+def hdd_lines(result):
+    """The lines of the plan's erases that are about the hdd array and what is on it."""
+    return [x for x in storage_erases(result["actions"]) if "hdd" in x or HDD_MD in x or C in x or D in x]
+
+
+def test_removing_an_encrypted_mirror_with_a_failed_member_says_which_drive_still_opens():
+    sc = hdd_built()
+    sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D])
+    result = plan(sc, **NO_HDD)
+    assert (result["errors"], result["notes"]) == ([], [STILL_OPENS])
+    assert hdd_lines(result) == [
+        "retire_pool hdd",
+        "remove_vg hdd",
+        f"erase_luks {HDD_MD} (but not on {D})",
+        f"stop_array {HDD_MD}",
+        f"wipe_drive {C} (holds linux_raid_member)",
+        f"wipe_drive {D} (holds linux_raid_member, and keeps what the array held)",
+    ]
+
+
+def test_removing_an_unencrypted_mirror_with_a_failed_member_says_which_drive_it_does_not_overwrite():
+    sc = hdd_plain()
+    sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D])
+    sc["arrays"]["hdd"]["content"]["pv"]["lvs"] = [{"name": "disk", "extents": 256}]
+    result = plan(sc, **NO_HDD)
+    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE])
+    assert hdd_lines(result)[1] == (
+        "remove_vg hdd (first overwrites its volumes disk with zeros: 1.00 GiB, about a minute on a hard disk that "
+        f"writes 150 MB/s, but not on {D})"
+    )
+
+
+@pytest.mark.parametrize("degraded", [0, 1], ids=["whole", "being rebuilt"])
+def test_removing_a_mirror_that_writes_to_both_drives_warns_of_nothing(degraded):
+    sc = hdd_built()
+    sc["arrays"]["hdd"].update(degraded=degraded)
+    result = plan(sc, **NO_HDD)
+    assert (result["errors"], result["notes"]) == ([], [])
+    assert hdd_lines(result)[2:] == [
+        f"erase_luks {HDD_MD}",
+        f"stop_array {HDD_MD}",
+        f"wipe_drive {C} (holds linux_raid_member)",
+        f"wipe_drive {D} (holds linux_raid_member)",
+    ]
+
+
+def test_a_mirror_whose_group_a_stopped_run_already_erased_still_says_which_drive_keeps_its_data():
+    sc = hdd_built()
+    sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D], content={})
+    result = plan(sc, **NO_HDD)
+    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE])
+
+
+# The line of a mirror in /proc/mdstat on AlmaLinux 10, recorded with its second member in each state.
+MDSTAT = {
+    "whole": "md127 : active raid1 nvme2n1[1] nvme1n1[0]",
+    "failed": "md127 : active raid1 nvme2n1[1](F) nvme1n1[0]",
+    "removed": "md127 : active raid1 nvme1n1[0]",
+    "being rebuilt": "md127 : active raid1 nvme2n1[2] nvme1n1[0]",
+}
+
+
+@pytest.mark.parametrize(
+    "state, left", [("whole", []), ("being rebuilt", []), ("failed", ["second"]), ("removed", ["second"])]
+)
+def test_a_run_warns_of_the_members_the_array_did_not_write_to_when_it_was_stopped(state, left):
+    mdstat = (
+        f"Personalities : [raid1]\nmd1 : active raid1 nvme2n1[0]\n{MDSTAT[state]}\n      3142656 blocks super 1.2\n"
+    )
+    warnings = {"/dev/nvme1n1": "first", "/dev/nvme2n1": "second"}
+    assert storage_unwritten(mdstat, "/dev/md127", warnings) == left
+
+
+@pytest.mark.parametrize("mdstat", ["", "Personalities : [raid1]\nunused devices: <none>\n"], ids=["empty", "no array"])
+def test_an_array_that_mdstat_does_not_list_is_refused_and_not_taken_for_whole(mdstat):
+    with pytest.raises(ValueError, match="doesn't say which members /dev/md127 writes to"):
+        storage_unwritten(mdstat, "/dev/md127", {"/dev/nvme1n1": "first"})
+    obs = render(hdd_built())
+    obs["commands"]["mdstat"] = {"rc": 0, "stdout": mdstat}
+    assert errors(observation=obs, decl=hdd_declared()) == [
+        f"can't read in /proc/mdstat which members {HDD_MD} writes to"
+    ]
 
 
 def test_an_array_not_assembled_and_not_declared_is_stopped_by_its_name():
@@ -4139,6 +4243,7 @@ def first_round(observation):
         "lvs",
         "pvs-segments",
         "mdadm-examine",
+        "mdstat",
         "domains",
     )
     return {

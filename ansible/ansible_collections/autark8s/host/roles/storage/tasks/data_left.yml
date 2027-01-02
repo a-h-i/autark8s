@@ -1,0 +1,6 @@
+---
+# Names each drive that the run took out of use with what it held still on it.
+- name: Warn about a drive that keeps its data
+  ansible.builtin.debug:
+    msg: "WARNING: {{ item }}"
+  loop: "{{ storage_data_left | default([]) }}"
