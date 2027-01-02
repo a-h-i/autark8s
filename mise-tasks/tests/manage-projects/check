@@ -394,8 +394,9 @@ topology() {
   cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
 }
 
-@test "topology-schema passes for the real topology files" {
+@test "topology-schema passes for the real topology and settings files" {
   topology
+  cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/autark8s.yaml"
   run autark8s check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
 }

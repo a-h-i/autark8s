@@ -134,12 +134,6 @@ func TestTopologySchemas(t *testing.T) {
 		text: "{}\n",
 	}
 
-	for _, base := range []baseDoc{hostDoc, hostStorageDoc, clusterDoc, vswitchDoc, projectDoc} {
-		if _, err := Validate(base.path, []byte(base.text)); err != nil {
-			t.Fatalf("base document %s is invalid: %v", base.path, err)
-		}
-	}
-
 	const vmAt = "/node_pools/cp/nodes/cp-1"
 	const acmeAt = "/certificates/issuers/a/acme"
 	s3Backend := map[string]any{"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}
@@ -151,6 +145,14 @@ func TestTopologySchemas(t *testing.T) {
 		want []string
 	}{
 		// Host schema
+		{
+			name: "host base document",
+			doc:  hostDoc,
+		},
+		{
+			name: "host storage base document",
+			doc:  hostStorageDoc,
+		},
 		{
 			name: "host removed storage_pools key",
 			doc:  hostDoc,
@@ -212,6 +214,10 @@ func TestTopologySchemas(t *testing.T) {
 		},
 
 		// Cluster schema
+		{
+			name: "cluster base document",
+			doc:  clusterDoc,
+		},
 		{
 			name: "cluster id at minimum",
 			doc:  clusterDoc,
@@ -340,6 +346,10 @@ func TestTopologySchemas(t *testing.T) {
 
 		// vSwitch schema
 		{
+			name: "vSwitch base document",
+			doc:  vswitchDoc,
+		},
+		{
 			name: "vSwitch unknown field",
 			doc:  vswitchDoc,
 			edit: set(map[string]any{}, "cluster"),
@@ -415,6 +425,10 @@ func TestTopologySchemas(t *testing.T) {
 		},
 
 		// Project schema: dns
+		{
+			name: "project base document",
+			doc:  projectDoc,
+		},
 		{
 			name: "project with default dns",
 			doc:  projectDoc,
