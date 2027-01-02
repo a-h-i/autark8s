@@ -18,24 +18,15 @@ A refusal requires its expected status and reason. **To prove absence over time*
 
 ## Talos upgrade
 
-Bash owns VMs and runs ordinary page commands verbatim. One helper in `tests/e2e/lib.sh` hands Go each step.
+Bash owns the lock, three host VMs, project and cleanup. Go observes one executable from before it starts until it finishes. Today that executable runs the page's commands, including the waits between machines. Later it can be `autark8s cluster sync`. The observer never waits between nodes on sync's behalf, repeats an apply or uses the command's own trace as evidence.
 
-| Input                     | What Bash supplies                                                          |
-| ------------------------- | --------------------------------------------------------------------------- |
-| Step                      | Exact name and deadline from `E2E_STEP_SECONDS`, reserving time for checks  |
-| Expectations              | Values or paths to earlier facts and records the run saves under `E2E_WORK` |
-| Completed command, if any | Private `stdout`, `stderr`, `status` and optional sync trace                |
-| Project access            | `E2E_ADOPTER` executable, `KUBECONFIG` and `TALOSCONFIG` paths              |
+**All four nodes.** Start with a complete list of Ready, schedulable nodes on the old version. Watch from its resource version through a marker written to the worker after the command. Request bookmarks and resume at the last event or bookmark after disconnects. Expiry or a replaced node fails the run. Each node must leave Ready and recover within 20 minutes, with no overlap and exactly one observed boot ID change. Finish Ready, schedulable and on the target version. A boot that never registers is invisible.
 
-Go never repeats a change to judge it. **Go owns a command it interrupts.** It starts it, observes progress, makes the fault, verifies the intended interruption and checks the resulting state. A harness timeout always fails.
+**Control planes.** Put one on each host. Bracket one host's HAProxy journal with Kubernetes requests. Require one worker, no reload or suppression. Count each transition once on the exact `kubernetes_<cluster>` backend. Each server must go DOWN at least once and come back. Require more than eight seconds from each UP to the next DOWN. With the recorded [HAProxy 3.0.5](https://www.haproxy.org/download/3.0/src/haproxy-3.0.5.tar.gz) settings, each of two failed checks allows two seconds to wait and two to respond. This margin cannot bound scheduler or logging stalls.
 
-The Talos trial will add a signal to the CLI alone on `Child`, since `Stop` signals the whole group and would hide a surviving `talosctl`.
+**Known gap.** The node watch and journal use separate clocks. A worker can go down after a control plane reports Ready but before its API answers. Record when each node's pods became Ready alongside the next outage as an observation. Neither record proves that sync waited for pods or disruption budgets.
 
-Prefer JSON. Read `talosctl etcd members` and `status` with one strict reader per table and 1.14 and 1.15 recordings. Unknown headers or columns are permanent errors. Ask each control plane separately. Require agreement on voters and leader and unchanged member IDs. No Talos client needed.
-
-**One node at a time.** Record one host's HAProxy journal from before the step through its end. Require one process, no reload or suppressed entries, and only the `kubernetes_<cluster>` backend for the evidence. Each control plane must go DOWN at least once and recover before another goes down. Include the worker by timestamped ping from its host. Allow for detection delays on both paths by requiring a gap larger than the measured margin. Check boot IDs separately.
-
-Collect the first recording and measure those delays before writing the reader. Observe pod readiness times in that run. This evidence alone cannot show that sync waited for pods and disruption budgets.
+**Recovery.** Ask each control plane separately with `talosctl etcd members` and `status`. Unknown columns fail. Require the original voters and IDs, agreement on a leader among them and no reported errors.
 
 ## OIDC
 
