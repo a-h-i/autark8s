@@ -114,7 +114,7 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 - **The subject** heads the list. It need not be a cluster.
 - **The question,** and what a no leaves.
 - **The closing parts** say what was done and what to do next, from how the steps ended. They come after the run, well or not.
-- **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the preview or question stops the run, even with `--apply`.
+- **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the preview or question stops the run, even with `--apply`. Once the steps run, their outcome stands even if a reader closes its pipe. A write failure on one stream leaves the other available.
 - **A trace,** or none.
 
 `cluster upgrade` asks without a list, so it previews and runs its plan itself.

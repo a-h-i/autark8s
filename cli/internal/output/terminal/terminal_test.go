@@ -6,6 +6,8 @@ package terminal_test
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/output"
@@ -60,5 +62,17 @@ func TestOnlyMatchingChangesWithoutLossShareALine(t *testing.T) {
 		"      LOSES DATA: remove volume c\n\n"
 	if out.String() != want {
 		t.Fatalf("got %q, want %q", out.String(), want)
+	}
+}
+
+func TestAClosedOutputDoesNotSilenceWarnings(t *testing.T) {
+	reader, writer := io.Pipe()
+	reader.Close()
+	var diagnostics bytes.Buffer
+	view := terminal.New(writer, &diagnostics)
+	view.Result(output.Result{Action: output.Update, Kind: output.File, Name: "settings"})
+	view.Message(output.Message{Text: "run again", Stderr: true, Warning: true})
+	if diagnostics.String() != "warning: run again\n" || !errors.Is(view.Err(), io.ErrClosedPipe) {
+		t.Fatalf("diagnostics %q, error %v", diagnostics.String(), view.Err())
 	}
 }

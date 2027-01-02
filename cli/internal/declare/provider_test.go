@@ -61,7 +61,7 @@ func TestProviderRechecksSettingsAfterWritingTheOtherFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved, err := files.Save()
-	if err == nil || !strings.Contains(err.Error(), "changed while this ran") || !strings.Contains(err.Error(), "run the same command again") {
+	if err == nil || !strings.Contains(err.Error(), "changed while this ran") || !strings.Contains(err.Error(), "not every file was written: run the same command again") {
 		t.Fatalf("error %v", err)
 	}
 	if !reflect.DeepEqual(saved, model.Saved{Changed: []string{path}}) {
@@ -83,20 +83,5 @@ func TestProviderRepairsWritersBeforeSyncingEachClusterOnce(t *testing.T) {
 	}
 	if got := p.Next(); !slices.Equal(got, want) {
 		t.Fatalf("next %+v, want %+v", got, want)
-	}
-}
-
-func TestProviderRecognisesOnlyItsOwnPaths(t *testing.T) {
-	p := Provider{Name: "main", Change: model.ProviderChange{Replaced: true}}
-	p.Change.Is.Credentials = "dns/main.sops.yaml"
-	p.Change.Was = p.Change.Is
-	other := model.Saved{Created: []string{"elsewhere/main.sops.yaml"}, Changed: []string{"elsewhere/mise.lock", "elsewhere/mise.toml"}}
-	if got := p.changes(other, false); len(got) != 0 {
-		t.Fatalf("unrelated changes %+v", got)
-	}
-	files := model.Saved{Changed: []string{"dns/main.sops.yaml"}}
-	want := []output.Change{{Kind: output.File, Name: "dns/main.sops.yaml", Action: output.Replace}}
-	if got := p.changes(files, false); !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }

@@ -181,7 +181,7 @@ func TestProviderAddTakesADriverOfOnesOwnThatIsOnlyOnThePath(t *testing.T) {
 	p.script(t, pipedCredentials, "main", "--driver", "acme", "--image", "registry.example.com/acme", "--setting", "account=one", "--credentials", "-", "--apply")
 }
 
-func TestProviderAddListsThePlanBeforeReadingABufferedYes(t *testing.T) {
+func TestProviderAddReadsABufferedYes(t *testing.T) {
 	p := newProviderProject(t)
 	file := filepath.Join(t.TempDir(), "admin.yaml")
 	writeFile(t, file, pipedCredentials)

@@ -154,3 +154,19 @@ func TestABrokenPreviewStopsEvenApply(t *testing.T) {
 type brokenOutput struct{}
 
 func (brokenOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestBrokenClosingOutputKeepsTheStepOutcome(t *testing.T) {
+	for _, outcome := range []error{nil, errors.New("step failed")} {
+		cmd, _, _ := command(t)
+		cmd.SetErr(brokenOutput{})
+		err := Run{
+			Plan: plan(t, syncplan.Step{Title: "test", Run: func(context.Context) error { return outcome }}),
+			Closing: func(syncplan.Results) []output.Part {
+				return []output.Part{output.Message{Text: "finished", Stderr: true}}
+			},
+		}.Do(cmd)
+		if err != outcome {
+			t.Fatalf("got %v, want %v", err, outcome)
+		}
+	}
+}

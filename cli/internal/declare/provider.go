@@ -68,7 +68,7 @@ func (f providerFiles) Save() (model.Saved, error) {
 	if saved.Empty() {
 		return saved, fmt.Errorf("%w\nnothing changed", err)
 	}
-	return saved, fmt.Errorf("%w\n%s does not state the provider yet: run the same command again", err, project.File)
+	return saved, fmt.Errorf("%w\nnot every file was written: run the same command again", err)
 }
 
 func (p Provider) changes(files model.Saved, settingsChanged bool) []output.Change {

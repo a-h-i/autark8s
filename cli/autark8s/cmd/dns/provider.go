@@ -420,7 +420,8 @@ func (a *providerAdd) plan(env tool.Env, installed dns.Installed, driver *dns.Dr
 		}
 	}
 	return planrun.Run{
-		Plan: plan, Session: a.session, Subject: "the project", Question: "make these changes?", Unchanged: "nothing changed",
+		Plan: plan, Session: a.session, Subject: "the project", Nothing: "nothing changed",
+		Question: "make these changes?", Unchanged: "nothing changed",
 		Closing: func(ended syncplan.Results) []output.Part {
 			parts := report.Results(a.root, saved)
 			if ended.Err() != nil {

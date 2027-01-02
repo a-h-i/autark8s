@@ -6,6 +6,7 @@
 package terminal
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -18,33 +19,44 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
+// View remembers the first write failure on each stream independently.
 type View struct {
-	out, diagnostics io.Writer
-	err              error
+	out, diagnostics stream
 }
 
-func New(out, diagnostics io.Writer) *View { return &View{out: out, diagnostics: diagnostics} }
-func (v *View) Err() error                 { return v.err }
+type stream struct {
+	writer io.Writer
+	err    error
+}
 
-func (v *View) print(w io.Writer, format string, args ...any) {
-	if v.err == nil {
-		_, v.err = fmt.Fprintf(w, format, args...)
+func (s *stream) Write(p []byte) (int, error) {
+	if s.err != nil {
+		return 0, s.err
 	}
+	n, err := s.writer.Write(p)
+	s.err = err
+	return n, err
 }
+
+func New(out, diagnostics io.Writer) *View {
+	return &View{out: stream{writer: out}, diagnostics: stream{writer: diagnostics}}
+}
+
+func (v *View) Err() error { return errors.Join(v.out.err, v.diagnostics.err) }
 
 func (v *View) Message(m output.Message) {
-	w := v.out
+	w := &v.out
 	if m.Stderr {
-		w = v.diagnostics
+		w = &v.diagnostics
 	}
 	if m.Warning {
 		m.Text = "warning: " + m.Text
 	}
-	v.print(w, "%s\n", printable.Text(m.Text))
+	fmt.Fprintf(w, "%s\n", printable.Text(m.Text))
 }
 
 func (v *View) Question(q output.Question) {
-	v.print(v.diagnostics, "%s [y/N] ", printable.Text(q.Text))
+	fmt.Fprintf(&v.diagnostics, "%s [y/N] ", printable.Text(q.Text))
 }
 
 var verbs = map[output.Action]struct{ plan, done string }{
@@ -56,7 +68,7 @@ var verbs = map[output.Action]struct{ plan, done string }{
 }
 
 func (v *View) Result(r output.Result) {
-	v.print(v.out, "%s %s\n", verbs[r.Action].done, printable.Text(named(r.Kind, r.Name)))
+	fmt.Fprintf(&v.out, "%s %s\n", verbs[r.Action].done, printable.Text(named(r.Kind, r.Name)))
 }
 
 func (v *View) Next(next output.Next) {
@@ -68,15 +80,15 @@ func (v *View) Next(next output.Next) {
 		if step.Condition != "" {
 			text = step.Condition + ": " + text
 		}
-		v.print(v.out, "next: %s\n", printable.Text(text))
+		fmt.Fprintf(&v.out, "next: %s\n", printable.Text(text))
 	}
 }
 
 func (v *View) Table(table output.Table) {
-	if v.err != nil {
+	if v.out.err != nil {
 		return
 	}
-	t := tabwriter.NewWriter(v.out, 0, 0, 2, ' ', 0)
+	t := tabwriter.NewWriter(&v.out, 0, 0, 2, ' ', 0)
 	for _, row := range append([][]string{table.Header}, table.Rows...) {
 		cells := make([]string, len(row))
 		for i, cell := range row {
@@ -85,11 +97,9 @@ func (v *View) Table(table output.Table) {
 				cells[i] = printable.Text(cell)
 			}
 		}
-		v.print(t, "%s\n", strings.Join(cells, "\t"))
+		fmt.Fprintln(t, strings.Join(cells, "\t"))
 	}
-	if v.err == nil {
-		v.err = t.Flush()
-	}
+	_ = t.Flush()
 }
 
 func (v *View) step(s output.Step, width int) {
@@ -101,7 +111,7 @@ func (v *View) step(s output.Step, width int) {
 	if len(after) > 0 {
 		title += strings.Repeat(" ", width-utf8.RuneCountInString(title)+4) + "after " + strings.Join(after, ", ")
 	}
-	v.print(v.out, "%2d. %s\n", s.Number, title)
+	fmt.Fprintf(&v.out, "%2d. %s\n", s.Number, title)
 	for changes := s.Changes; len(changes) > 0; {
 		c := changes[0]
 		names := []string{c.Name}
@@ -127,7 +137,7 @@ func named(kind, name string) string {
 	}
 }
 
-func (v *View) detail(text string) { v.print(v.out, "      %s\n", printable.Text(text)) }
+func (v *View) detail(text string) { fmt.Fprintf(&v.out, "      %s\n", printable.Text(text)) }
 
 func (v *View) change(c output.Change, name string) {
 	verb := verbs[c.Action].plan
@@ -203,19 +213,19 @@ func (v *View) heading(subject string, count int) {
 	if count != 1 {
 		noun = "changes"
 	}
-	v.print(v.out, "\n%s: %d %s\n\n", printable.Text(subject), count, noun)
+	fmt.Fprintf(&v.out, "\n%s: %d %s\n\n", printable.Text(subject), count, noun)
 }
 
 // LegacyList shows a plan whose steps still use lines.
 func (v *View) LegacyList(subject string, count int, lines []string) {
 	v.heading(subject, count)
-	v.print(v.out, "%s\n", strings.Join(lines, "\n"))
+	fmt.Fprintf(&v.out, "%s\n", strings.Join(lines, "\n"))
 	v.endList(count)
 }
 
 func (v *View) endList(count int) {
-	v.print(v.out, "\n")
+	fmt.Fprintf(&v.out, "\n")
 	if count > 1 {
-		v.print(v.out, "What needs a step that fails is held, and the rest goes on.\n\n")
+		fmt.Fprintf(&v.out, "What needs a step that fails is held, and the rest goes on.\n\n")
 	}
 }

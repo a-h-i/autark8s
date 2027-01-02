@@ -6,7 +6,6 @@
 package planrun
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -96,9 +95,6 @@ func (r Run) Do(cmd *cobra.Command) error {
 	}
 	if r.Closing != nil {
 		output.Show(view, r.Closing(ended))
-	}
-	if view.Err() != nil {
-		return errors.Join(err, view.Err())
 	}
 	return err
 }
