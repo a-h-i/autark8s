@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  `autark8s cluster component add` now shows the folder of starter files it would make and the files that would list the component, and asks before it writes. Outside a terminal it writes only with `--apply`. It writes the same files as before, and says which secrets to add and which values to change before you push.
+custom:
+  Title: |-
+    `autark8s cluster component add` asks before it writes.
+  Action: |-
+    in a script that runs `autark8s cluster component add`, pass `--apply`.

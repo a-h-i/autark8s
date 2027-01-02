@@ -410,7 +410,9 @@ Add an optional part of the platform to a cluster
 
 Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.
 
-Secrets are not written: the command says which files to add and which values to change. LGTM is not added here: it comes with the project's ingest, which `autark8s observability set --cluster <cluster>` states.
+Secrets are not written: the command says which files to add and which values to change before you push. LGTM is not added here: it comes with the project's ingest, which `autark8s observability set --cluster <cluster>` states.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
 
 Components:
 
@@ -434,13 +436,14 @@ autark8s cluster component add <cluster> <component> [flags]
 
 ```text
   autark8s cluster component add production infra:envoy-gateway
-  autark8s cluster component add production app:zot
+  autark8s cluster component add production app:zot --apply
 ```
 
 **Options**
 
 ```text
-  -h, --help   help for add
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for add
 ```
 
 **Options inherited from parent commands**

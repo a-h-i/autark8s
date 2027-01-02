@@ -9,8 +9,9 @@ args:
   - add
   - production
   - app:zot
+  - --apply
 sentences:
-  command: Run one command to add Zot to production. It prints the files it created and the next steps to fill in.
+  command: Run one command to add Zot to production. It lists what it will add, creates the files and prints what to fill in.
   diff: Your repository gets one line in the apps kustomization and Zot's starter patch files—no vendored chart.
   push: Once you fill in the credentials secret and registry list, commit and push to main.
   cluster: Flux reconciles the platform base and your starter files into these Kubernetes resources on production.

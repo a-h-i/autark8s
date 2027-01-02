@@ -86,11 +86,11 @@ Each layer is a `kustomization.yaml` that lists parts of the platform, then the 
 autark8s cluster component add <cluster> <component>
 ```
 
-It adds the part's lines to the cluster's layers, keeping what is there. `autark8s cluster component add --help` lists the parts.
+It shows what it would add and asks. Then it adds the part's lines to the cluster's layers, keeping what is there. `autark8s cluster component add --help` lists the parts.
 
 - **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Certificate issuers (`selfsigned` and ACME issuers) are not components: `autark8s cluster issuer add` changes [`certificates.issuers`](topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`.
 - **`app:<name>`** is an app of the platform, such as `app:radar`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
-- The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
+- The command prints the secrets the part needs and the values to change, all before you push. Make each secret's file with `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
 - **Storage** isn't a part you add: a cluster whose nodes have data disks runs TopoLVM, and `autark8s cluster sync` lists it and writes its storage classes. When the last data disk goes, so does TopoLVM. The command names that, and lists the TopoLVM volumes the cluster still holds when it can read them: make sure no valuable data is left on them before Flux applies the change from `main`.
 - **Alloy** isn't one either: it follows the project's ingest and the cluster's signals ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)).
 - **LGTM** comes with the project's ingest: the cluster that `autark8s observability set --cluster` names gets it, with a folder of starter files under `apps/lgtm/` ([Observability](../capabilities/observability.md#1-name-the-cluster-that-holds-the-stack)). It also gets alerts under `configs/platform-monitoring/lgtm/`: [change one of those with a patch](#an-alert).

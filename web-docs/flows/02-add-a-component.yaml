@@ -9,6 +9,7 @@ args:
   - add
   - ci
   - infra:cloudnative-pg
+  - --apply
 sentences:
   command: Enable CloudNativePG on ci with one command. No starter secrets are needed for the operator.
   diff: Two lines change in your repository, pointing at the versioned platform base for the controller and its alerts.

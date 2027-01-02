@@ -156,7 +156,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 		{"host", "add", "host-2", "--address", "198.51.100.11", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply"},
 		clusterArgs("ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1", "--tag", "v0.0.1"),
 		{"vswitch", "add", "ingress", "--cluster", "ci"},
-		{"cluster", "component", "add", "ci", "app:zot"},
+		{"cluster", "component", "add", "ci", "app:zot", "--apply"},
 	} {
 		out, err := run(t, append([]string{"--project", inside}, args...)...)
 		if err != nil {
