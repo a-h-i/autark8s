@@ -65,15 +65,16 @@ flowchart TB
       n3["Look for autark8s-host, which requires every package a host needs"]:::step
       n5["Read what autark8s-host requires"]:::step
       n6["Look for each package it requires"]:::step
-      n7[/"Say that a run would install only autark8s-host"/]:::inform
-      n8[/"Say which packages a run would install"/]:::inform
-      n9(["End the dry run of a host without a package its roles use"]):::stop
+      n7["Record what packages a dry run would install"]:::step
+      n8[/"Say that a run would install only autark8s-host"/]:::inform
+      n9[/"Say which packages a run would install"/]:::inform
+      n10(["End the dry run of a host without a package its roles use"]):::stop
     end
   end
-  n10["Install the autark8s package signing key"]:::step
-  n11["Add the autark8s package repository"]:::step
-  n12["Enable EPEL, which has some of a host's packages"]:::step
-  n13["Install every package a host needs"]:::step
+  n11["Install the autark8s package signing key"]:::step
+  n12["Add the autark8s package repository"]:::step
+  n13["Enable EPEL, which has some of a host's packages"]:::step
+  n14["Install every package a host needs"]:::step
   s4(("Start")):::step
   s4 -->|"dry run"| n3
   n3 --> n5
@@ -85,6 +86,7 @@ flowchart TB
   n10 --> n11
   n11 --> n12
   n12 --> n13
+  n13 --> n14
 ```
 
 ## storage

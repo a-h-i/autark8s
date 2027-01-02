@@ -12,6 +12,10 @@
 - name: Check the host
   ansible.builtin.set_fact:
     network_preflight: "{{ network_observed | autark8s.host.network_preflight(network_declared) }}"
+  vars:
+    autark8s_host_report:
+      part: network_preflight
+      fact: network_preflight
 
 - name: Refuse before any change
   ansible.builtin.assert:

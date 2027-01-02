@@ -17,6 +17,10 @@
 - name: Say what a dry run can't show before Grafana's repository is added
   ansible.builtin.debug:
     msg: A dry run installs nothing, so the rest of this role is not shown until Grafana's repository is added.
+  vars:
+    autark8s_host_report:
+      part: alloy
+      incomplete: Grafana's repository is not added yet; installing and configuring Alloy were not previewed
   when: ansible_check_mode and alloy_repository is changed
 
 - name: End the role in a dry run before Grafana's repository is added
@@ -35,6 +39,10 @@
 - name: Say what a dry run can't show before Alloy is installed
   ansible.builtin.debug:
     msg: "Would install: alloy-{{ alloy_version }}. A dry run installs nothing, so the rest of this role is not shown until Alloy is installed."
+  vars:
+    autark8s_host_report:
+      part: alloy
+      incomplete: Alloy is not installed yet; configuring and starting it were not previewed
   when: ansible_check_mode and alloy_install is changed
 
 - name: End the role in a dry run before Alloy is installed

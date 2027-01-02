@@ -236,7 +236,13 @@ def test_observe_reads_checkpoints_the_default_route_and_the_files():
 
 def test_preflight_finds_the_uplink_by_its_permanent_mac():
     result = network_preflight(healthy(), declared(bridge()))
-    assert result == {"uplink": "eno1", "uplink_uuid": "uuid-Wired", "kept": [], "problems": []}
+    assert result == {
+        "uplink": "eno1",
+        "uplink_uuid": "uuid-Wired",
+        "kept": [],
+        "problems": [],
+        "report": {"changes": [], "incomplete": [], "warnings": [], "errors": []},
+    }
 
 
 def test_preflight_matches_the_mac_in_any_case():
@@ -796,6 +802,7 @@ UNTOUCHED = {
     "lines": [],
     "notes": [],
     "problems": [],
+    "report": {"changes": [], "incomplete": [], "warnings": [], "errors": []},
 }
 
 
@@ -824,6 +831,14 @@ def test_unlock_takes_the_cards_name_out_and_adds_its_mac():
         "args": NEW,
         "change": True,
         "lines": [f"{LUKS} ro rd.neednet=1 psi=1 {NEW}"],
+        "report": {
+            "changes": [
+                {"action": "update", "kind": "kernel_args", "name": "unlock", "fields": [{"name": "args", "is": NEW}]}
+            ],
+            "incomplete": [],
+            "warnings": [],
+            "errors": [],
+        },
     }
 
 
@@ -917,7 +932,7 @@ def test_unlock_leaves_an_unencrypted_host_with_a_static_address_alone():
 @pytest.mark.parametrize("line", ["ip=dhcp", "ip=eno1:dhcp", "ip=[2001:db8::2]::[2001:db8::1]:64::eno1:none"])
 def test_unlock_leaves_a_line_of_another_form_alone_and_says_so(line):
     got = unlock(everywhere(line))
-    assert {**got, "notes": []} == UNTOUCHED
+    assert {**got, "notes": [], "report": {**got["report"], "warnings": []}} == UNTOUCHED
     assert len(got["notes"]) == 1
     assert line in got["notes"][0]
 

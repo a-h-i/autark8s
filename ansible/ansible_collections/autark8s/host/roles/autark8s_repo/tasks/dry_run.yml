@@ -27,6 +27,29 @@
       check_mode: false
       when: autark8s_repo_required | length > 0
 
+    - name: Record what packages a dry run would install
+      ansible.builtin.set_fact:
+        autark8s_repo_dry_run_report:
+          report:
+            changes: >-
+              {{ ([{'action': 'install', 'kind': 'package', 'name': 'autark8s-host'}]
+              + (autark8s_repo_missing | map('community.general.dict_kv', 'name')
+              | map('combine', {'action': 'install', 'kind': 'package'}) | list))
+              if autark8s_repo_host.rc != 0 else [] }}
+            incomplete: >-
+              {{ ['autark8s-host and its required packages are not installed yet; roles that depend on them were not previewed']
+              if (autark8s_repo_dry_run_ends | bool and autark8s_repo_host.rc != 0
+              and (autark8s_repo_required | length == 0 or autark8s_repo_missing | length > 0)) else [] }}
+            warnings: []
+            errors: []
+            ends_host: >-
+              {{ autark8s_repo_dry_run_ends | bool and autark8s_repo_host.rc != 0
+              and (autark8s_repo_required | length == 0 or autark8s_repo_missing | length > 0) }}
+      vars:
+        autark8s_host_report:
+          part: autark8s_repo
+          fact: autark8s_repo_dry_run_report
+
     - name: Say that a run would install only autark8s-host
       ansible.builtin.debug:
         msg: >-

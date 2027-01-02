@@ -25,6 +25,9 @@
   ansible.builtin.set_fact:
     network_unlock: "{{ network_unlock_read | autark8s.host.network_unlock_line(network_uplink_mac, ansible_host) }}"
   vars:
+    autark8s_host_report:
+      part: network_unlock
+      fact: network_unlock
     network_unlock_read:
       entries: "{{ network_unlock_entries.stdout }}"
       default_grub: "{{ network_unlock_texts.results[0].content | default('') | b64decode }}"

@@ -29,6 +29,10 @@
     network_switch: >-
       {{ network_observed | autark8s.host.network_uplink_switch(network_declared, network_preflight,
       network_saved.results | map(attribute='stdout') | list, network_running_kernel.content | b64decode) }}
+  vars:
+    autark8s_host_report:
+      part: network_uplink
+      fact: network_switch
 
 - name: Refuse a host without one saved profile that can take the uplink over
   ansible.builtin.assert:

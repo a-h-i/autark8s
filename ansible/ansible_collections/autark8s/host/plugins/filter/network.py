@@ -242,7 +242,13 @@ def network_preflight(observed, declared):
         if c["device"] and c["device"] not in devices:
             problems.append(f"the profile {c['name']} is active on {c['device']}, which ip doesn't list")
     kept = _leftovers(observed, declared)[0]
-    return {"uplink": uplink, "uplink_uuid": uplink_uuid, "kept": kept, "problems": problems}
+    return {
+        "uplink": uplink,
+        "uplink_uuid": uplink_uuid,
+        "kept": kept,
+        "problems": problems,
+        "report": {"changes": [], "incomplete": [], "warnings": [], "errors": list(problems)},
+    }
 
 
 def network_saved_cards(observed):
@@ -266,18 +272,21 @@ def _has_address(profile, address):
 def network_uplink_switch(observed, declared, preflight, saved, cmdline):
     """Whether the uplink has to change to its saved profile, which one that is, and whether it needs the card's MAC first."""
     result = {"needed": False, "modify": False, "uuid": preflight["uplink_uuid"], "changes": [], "problems": []}
+    report_changes = []
     uplink, address = preflight["uplink"], declared["ansible_host"]
     mac = observed["devices"][uplink]["perm_mac"]
     profiles = [_saved_profile(printed) for printed in saved]
     active = _active_on(observed, uplink)[0]
     on_runtime_profile = active["filename"].startswith(RUNTIME_DIR)
     if on_runtime_profile and REPLACED_CARD_ARG not in cmdline.split():
+        result["report"] = {"changes": [], "incomplete": [], "warnings": [], "errors": []}
         return result
     if on_runtime_profile:
         found = [p for p in profiles if _has_address(p, address)]
     else:
         found = [p for p in profiles if p["connection.uuid"] == active["uuid"]]
         if not found:
+            result["report"] = {"changes": [], "incomplete": [], "warnings": [], "errors": []}
             return result
     if len(found) != 1:
         names = ", ".join(f"{p['connection.id']} ({p['connection.uuid']})" for p in found or profiles) or "none"
@@ -294,16 +303,19 @@ def network_uplink_switch(observed, declared, preflight, saved, cmdline):
             f"the uplink {uplink} runs on {active['name']}, a profile that is gone after a reboot, and {what}. "
             f"What to do: on the host, {todo}, then run this again"
         )
+        result["report"] = {"changes": [], "incomplete": [], "warnings": [], "errors": list(result["problems"])}
         return result
     profile = found[0]
     named = profile.get("802-3-ethernet.mac-address", "").lower()
     if not on_runtime_profile and named in ("", mac):
+        result["report"] = {"changes": [], "incomplete": [], "warnings": [], "errors": []}
         return result
     if profile["connection.autoconnect"] != "yes":
         result["problems"].append(
             f"the uplink's saved profile {profile['connection.id']} doesn't come up by itself at a boot. What to do: on the host, "
             f"`nmcli connection modify uuid {profile['connection.uuid']} connection.autoconnect yes`, then run this again"
         )
+        result["report"] = {"changes": [], "incomplete": [], "warnings": [], "errors": list(result["problems"])}
         return result
     result["needed"] = True
     result["uuid"] = profile["connection.uuid"]
@@ -312,9 +324,26 @@ def network_uplink_switch(observed, declared, preflight, saved, cmdline):
         result["changes"].append(
             f"puts the uplink's MAC {mac} in the profile {profile['connection.id']}, which names {named or 'no MAC'}"
         )
+        report_changes.append(
+            {
+                "action": "update",
+                "kind": "network_profile",
+                "name": profile["connection.id"],
+                "fields": [{"name": "mac", "was": named or "none", "is": mac}],
+            }
+        )
     result["changes"].append(
         f"switches the uplink {uplink} from the profile {active['name']} to {profile['connection.id']}"
     )
+    report_changes.append(
+        {
+            "action": "switch",
+            "kind": "uplink",
+            "name": uplink,
+            "fields": [{"name": "profile", "was": active["name"], "is": profile["connection.id"]}],
+        }
+    )
+    result["report"] = {"changes": report_changes, "incomplete": [], "warnings": [], "errors": []}
     return result
 
 
@@ -425,6 +454,7 @@ def network_plan(observed, declared, preflight, changed=None):
         f"{k['name']} is kept, stripped of its addresses, because ports are still attached: {', '.join(k['ports'])}"
         for k in kept
     ]
+    vlan_ports = {b["port"] for b in declared["bridges"] if b["port"]}
     return {
         "needed": bool(steps),
         "steps": steps,
@@ -432,7 +462,49 @@ def network_plan(observed, declared, preflight, changed=None):
         "differences": differences,
         "warnings": warnings,
         "timeout": 60 + 20 * len(steps),
+        "report": {
+            "changes": network_plan_changes(steps, vlan_ports),
+            "incomplete": [],
+            "warnings": list(warnings),
+            "errors": [],
+        },
     }
+
+
+def network_plan_changes(steps, vlan_ports=()):
+    """Returns normalized report changes for network_plan steps."""
+    ports_set = set(vlan_ports)
+    out = []
+    for step in steps or []:
+        action = step["action"]
+        target = step["target"]
+        if action == "strip":
+            fields = [{"name": "ports", "is": ", ".join(step["ports"])}] if step.get("ports") else []
+            entry = {"action": "strip", "kind": "bridge", "name": target}
+            if fields:
+                entry["fields"] = fields
+            out.append(entry)
+        elif action == "delete":
+            out.append({"action": "remove", "kind": "network_profile", "name": target})
+        elif action == "reapply":
+            fields = []
+            if step.get("port"):
+                fields.append({"name": "port", "is": step["port"]})
+            if step.get("ports"):
+                fields.append({"name": "ports", "is": ", ".join(step["ports"])})
+            entry = {"action": "reapply", "kind": "bridge", "name": target}
+            if fields:
+                entry["fields"] = fields
+            out.append(entry)
+        elif action == "up":
+            kind = "vlan" if target in ports_set else "bridge"
+            entry = {"action": "activate", "kind": kind, "name": target}
+            if step.get("profile"):
+                entry["fields"] = [{"name": "profile", "is": step["profile"]}]
+            out.append(entry)
+        else:
+            raise ValueError(f"unknown network step action: {action!r}")
+    return out
 
 
 def network_verify(observed, declared, preflight):
@@ -488,6 +560,7 @@ def network_unlock_line(read, mac, address):
     entry_args = [arg for line in entries for arg in line.split()]
     unlocks = any(_OPENS_A_VOLUME.fullmatch(arg) for arg in entry_args)
     if not unlocks or not any(arg.startswith("ip=") for arg in entry_args):
+        result["report"] = {"changes": [], "incomplete": [], "warnings": [], "errors": []}
         return result
     cmdline = read["cmdline"]
     places = entries + _default_args(read["default_grub"]) + ([cmdline] if cmdline is not None else [])
@@ -499,6 +572,7 @@ def network_unlock_line(read, mac, address):
             f"The kernels' command lines hold {' '.join(old)}, which this role doesn't change. "
             "If that names a network card, a change of hardware can end the remote unlock."
         )
+        result["report"] = {"changes": [], "incomplete": [], "warnings": list(result["notes"]), "errors": []}
         return result
 
     bootif = f"BOOTIF=01-{mac.lower().replace(':', '-')}"
@@ -517,6 +591,7 @@ def network_unlock_line(read, mac, address):
             f"if the gateway and the netmask are right, run {commands} on the host, then run this again"
         )
     if result["problems"]:
+        result["report"] = {"changes": [], "incomplete": [], "warnings": [], "errors": list(result["problems"])}
         return result
 
     wanted = [new[0], bootif]
@@ -535,6 +610,18 @@ def network_unlock_line(read, mac, address):
     result["lines"] = sorted(
         {" ".join([arg for arg in line.split() if not _is_network(arg)] + wanted) for line in entries}
     )
+    report_changes = []
+    if result["change"]:
+        fields = [{"name": "args", "is": result["args"]}]
+        if result["remove"]:
+            fields.append({"name": "remove", "was": " ".join(result["remove"])})
+        report_changes.append({"action": "update", "kind": "kernel_args", "name": "unlock", "fields": fields})
+    result["report"] = {
+        "changes": report_changes,
+        "incomplete": [],
+        "warnings": list(result["notes"]),
+        "errors": [],
+    }
     return result
 
 

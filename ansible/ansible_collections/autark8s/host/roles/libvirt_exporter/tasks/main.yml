@@ -33,6 +33,10 @@
 - name: Say what a dry run can't show before the libvirt exporter's unit is written
   ansible.builtin.debug:
     msg: A dry run writes nothing, so the rest of this role is not shown until the libvirt exporter's unit is written.
+  vars:
+    autark8s_host_report:
+      part: libvirt_exporter
+      incomplete: the libvirt exporter unit is not written yet; enabling and starting it were not previewed
   when: ansible_check_mode and libvirt_exporter_unit is changed
 
 - name: End the role in a dry run before the libvirt exporter's unit is written

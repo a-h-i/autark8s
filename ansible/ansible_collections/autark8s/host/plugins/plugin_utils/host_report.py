@@ -351,6 +351,8 @@ class HostReportBuilder:
                 state.warnings.append(str(item))
             for item in report.get("errors") or []:
                 state.errors.append(str(item))
+            if report.get("ends_host"):
+                state.ended_early = True
         if "incomplete" in marker and marker["incomplete"]:
             state.incomplete.append(str(marker["incomplete"]))
         if marker.get("ends_host"):
