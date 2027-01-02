@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/etcdsnapshot"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -166,32 +166,20 @@ func (t talosctl) askAll(ctx context.Context, cluster topology.Cluster, planes [
 		wait.Go(func() {
 			limited, cancel := context.WithTimeout(ctx, answerLimit)
 			defer cancel()
-			out, err := t.run(limited, cluster.Address(node), "etcd", "status")
+			address := cluster.Address(node)
+			out, err := t.run(limited, address, "etcd", "status")
 			answers[i] = answer{node: node, err: err}
 			if err == nil {
-				answers[i].leader, answers[i].leads, answers[i].err = readStatus(string(out))
+				status, err := clusterhealth.ReadStatus(address, string(out))
+				answers[i].err = err
+				answers[i].leader = status.Leader != ""
+				answers[i].leads = status.Leader != "" && status.Leader == status.Member
 			}
 		})
 	}
 	wait.Wait()
 	return answers
 }
-
-var memberID = regexp.MustCompile(`(?:^|\s)([0-9a-f]{16})(?:\s|$)`)
-
-const noLeader = "0000000000000000"
-
-// readStatus reads the table `talosctl etcd status` prints for one node, whose two IDs are the member's and its leader's.
-func readStatus(table string) (leader, leads bool, err error) {
-	header, row, _ := strings.Cut(strings.TrimSpace(table), "\n")
-	ids := memberID.FindAllStringSubmatch(row, -1)
-	if strings.Contains(row, "\n") || len(ids) != 2 || !leaderAfterMember.MatchString(header) {
-		return false, false, errors.New("talosctl's answer is not the status of one etcd member")
-	}
-	return ids[1][1] != noLeader, ids[1][1] == ids[0][1], nil
-}
-
-var leaderAfterMember = regexp.MustCompile(`\bMEMBER\b.*\bLEADER\b`)
 
 var errStalled = errors.New("the control plane did not answer: no more of the snapshot came")
 
