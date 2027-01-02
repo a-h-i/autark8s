@@ -208,7 +208,7 @@ func TestSelfSignedAsTheDefaultOfTheIngestsClusterIsWarnedOf(t *testing.T) {
 			}
 			p, _ := planOf(t, root, c.state, c.change)
 			warned := slices.ContainsFunc(p.Messages(), func(m syncplan.Message) bool {
-				return m.Warning && m.Text == effects.SelfSignedIngest("ci")
+				return m.Warning && m.Text == effects.SelfSignedIngest("ci", false)
 			})
 			if warned != c.warns {
 				t.Errorf("warns: %v, want %v: %+v", warned, c.warns, p.Messages())

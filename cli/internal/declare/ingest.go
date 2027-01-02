@@ -23,6 +23,8 @@ type IngestUse struct {
 	Root string
 	// Ingest is the ingest as it is changed.
 	Ingest project.Ingest
+	// Issuer is the default certificate issuer that the topology file of the ingest's cluster states, or "".
+	Issuer string
 	// Clusters are the clusters that a sync can take, by name.
 	Clusters []topology.Cluster
 	// Hosts are the names of the hosts.
@@ -55,10 +57,14 @@ func ingestMessages(changed bool, change model.IngestChange, use IngestUse, rese
 		}
 		return []syncplan.Message{{Text: text, Warning: true}}
 	}
+	var messages []syncplan.Message
 	if line := effects.Resent(resent); line != "" {
-		return []syncplan.Message{{Text: line, Warning: true}}
+		messages = append(messages, syncplan.Message{Text: line, Warning: true})
 	}
-	return nil
+	if use.Ingest.Cluster != change.From.Cluster && use.Issuer == project.ReservedIssuer {
+		messages = append(messages, syncplan.Message{Text: effects.SelfSignedIngest(use.Ingest.Cluster, true), Warning: true})
+	}
+	return messages
 }
 
 // describeIngest is the ingest for a person: its address and its cluster.

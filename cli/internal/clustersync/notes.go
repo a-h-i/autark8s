@@ -34,7 +34,7 @@ func ingestIssuer(cluster string, files entail.Plan) []syncplan.Message {
 	if !files.SelfSignsIngest {
 		return nil
 	}
-	return warnings("", []string{effects.SelfSignedIngest(cluster)})
+	return warnings("", []string{effects.SelfSignedIngest(cluster, false)})
 }
 
 func stackNotes(files entail.Plan) []syncplan.Message {

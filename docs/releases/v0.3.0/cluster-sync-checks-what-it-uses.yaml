@@ -18,7 +18,7 @@ body: |-
 
   Before, `cluster sync` passed over most of these. A misspelt `data_disks` read as no data disk, and took the cluster's storage classes out.
 
-  `observability set` and `unset` check `autark8s.yaml` and what each cluster's file says of `telemetry`, and list every fault they find. The rest waits for the sync, such as a fault in `dns` where the ingest's address needs none.
+  `observability set` and `unset` check `autark8s.yaml` and what each cluster's file says of `telemetry`, and list every fault they find. `set` also checks `certificates` of the cluster that it makes the ingest. The rest waits for the sync, such as a fault in `dns` where the ingest's address needs none.
 custom:
   Title: |-
     `cluster sync` refuses a fault in any file it uses.

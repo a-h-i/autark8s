@@ -92,6 +92,53 @@ func TestWhatIsLeftOnceTheIngestIsStated(t *testing.T) {
 	}
 }
 
+func TestAClusterMadeTheIngestIsWarnedOfWhenSelfSignedIsItsDefault(t *testing.T) {
+	own := project.Ingest{Cluster: "ci", URL: "https://own.example.com"}
+	for name, c := range map[string]struct {
+		was, to project.Ingest
+		issuer  string
+		warns   bool
+	}{
+		"made the ingest":               {outside, inCI, "selfsigned", true},
+		"made it, with another default": {outside, inCI, "company-ca", false},
+		"the ingest already":            {inCI, inCI, "selfsigned", false},
+		"a new address of the ingest":   {inCI, own, "selfsigned", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := sending(t, "[logs]", nil)
+			settings, err := model.Open(root).Settings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := settings.SetIngest(c.was); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := settings.SaveFile(); err != nil {
+				t.Fatal(err)
+			}
+			if settings, err = model.Open(root).Settings(); err != nil {
+				t.Fatal(err)
+			}
+			change, err := settings.SetIngest(c.to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			use := usedBy(t, root, c.to)
+			use.Issuer = c.issuer
+			plan, err := syncplan.New(Ingest(settings, change, use, model.Resent{}, func(model.Saved) {}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			warned := slices.ContainsFunc(plan.Messages(), func(m syncplan.Message) bool {
+				return m.Warning && strings.HasPrefix(m.Text, "selfsigned is the default issuer of ci, which receives the telemetry: ")
+			})
+			if warned != c.warns {
+				t.Errorf("warns: %v, want %v: %+v", warned, c.warns, plan.Messages())
+			}
+		})
+	}
+}
+
 func TestAnIngestThatTakesWhatAClusterNeedsIsRefusedAndWritesNothing(t *testing.T) {
 	root := sending(t, "[logs]", map[string]string{appsOfCI: platformLGTM, entryOfCI: "kind: Kustomization\n"})
 	settings, err := model.Open(root).Settings()

@@ -7,6 +7,7 @@ package observability
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -40,7 +41,7 @@ func setCommand() *cobra.Command {
 			"`--cluster` names the cluster of the project that is the ingest; it need not exist yet. Its address is `https://<cluster>.<dns.infra.zone>`, unless `--url` gives another. `--url` alone is an ingest outside the project, or an LGTM that is not the platform's. " +
 			"The command states the whole ingest: a `--url` you leave out is taken out.\n\n" +
 			"`autark8s cluster sync <cluster>` of the ingest's cluster then adds LGTM to it, or names what LGTM waits for, and makes the password of the hosts when they have none. The sync of every other cluster that states signals adds its Alloy and makes its password. With `--url` alone you make the passwords, and a cluster runs no Alloy until then.\n\n" +
-			"When the address is new, the command names every password the project has before it asks: the new address will be sent them. It names each cluster that states no signals, and so sends nothing.\n\n" +
+			"When the address is new, the command names every password the project has before it asks: the new address will be sent them. It warns when `selfsigned` is the default issuer of the cluster that becomes the ingest. It names each cluster that states no signals, and so sends nothing.\n\n" +
 			"It changes nothing when a cluster would lose an Alloy that its own kustomization adds to. " +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example: "  autark8s observability set --cluster observability\n" +
@@ -104,6 +105,9 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if use.Clusters, err = clustersToSync(p); err != nil {
 		return err
 	}
+	if use.Issuer, err = defaultIssuer(p, to.Cluster); err != nil {
+		return err
+	}
 	if use.Hosts, err = p.Hosts(); err != nil {
 		return err
 	}
@@ -138,6 +142,23 @@ func clustersToSync(p *model.Project) ([]topology.Cluster, error) {
 		clusters = append(clusters, stated)
 	}
 	return clusters, errors.Join(refused...)
+}
+
+// defaultIssuer is the default certificate issuer that the cluster's topology file states, or "" for a cluster without a file.
+func defaultIssuer(p *model.Project, cluster string) (string, error) {
+	names, err := p.Clusters()
+	if err != nil || !slices.Contains(names, cluster) {
+		return "", err
+	}
+	c, err := p.Cluster(cluster)
+	if err != nil {
+		return "", err
+	}
+	stated, err := c.Read("certificates")
+	if err != nil {
+		return "", err
+	}
+	return stated.ClusterIssuer()
 }
 
 func sends(p *model.Project, cluster string) (topology.Cluster, error) {

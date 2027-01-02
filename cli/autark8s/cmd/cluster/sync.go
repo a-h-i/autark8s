@@ -205,7 +205,7 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	printLines(cmd, effects.StoppedDNS(cluster, files))
 	nameUnwritten(cmd, cluster, files)
 	if files.SelfSignsIngest {
-		fmt.Fprintln(cmd.OutOrStdout(), effects.SelfSignedIngest(cluster))
+		fmt.Fprintln(cmd.OutOrStdout(), effects.SelfSignedIngest(cluster, false))
 	}
 	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
