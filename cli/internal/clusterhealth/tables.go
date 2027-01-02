@@ -11,10 +11,11 @@ import (
 	"strings"
 )
 
-// Status identifies the local etcd member and its leader, empty during an election.
+// Status identifies the local etcd member and its leader, or why the read failed.
 type Status struct {
 	Member, Leader string
 	Learner        bool
+	Err            error
 }
 
 const noID = "0000000000000000"
@@ -25,19 +26,43 @@ var (
 	errMembers = errors.New("talosctl's answer is not a list of etcd members")
 )
 
-// ReadStatus reads one row of talosctl etcd status from the address asked.
-func ReadStatus(address, table string) (Status, error) {
-	header, row, _ := strings.Cut(strings.TrimSpace(table), "\n")
-	if strings.Join(strings.Fields(header), " ") != "NODE MEMBER DB SIZE IN USE LEADER RAFT INDEX RAFT TERM RAFT APPLIED INDEX LEARNER PROTOCOL STORAGE ERRORS" || strings.Contains(row, "\n") {
+var title = regexp.MustCompile(`\S+(?: \S+)*`)
+
+// tableRows cuts each row inside the three spaces of padding before the next column.
+func tableRows(table string) []map[string]string {
+	header, body, _ := strings.Cut(strings.TrimSpace(table), "\n")
+	titles := title.FindAllStringIndex(header, -1)
+	var rows []map[string]string
+	for row := range strings.SplitSeq(body, "\n") {
+		cells := make(map[string]string, len(titles))
+		for i, span := range titles {
+			name := header[span[0]:span[1]]
+			if _, duplicate := cells[name]; duplicate {
+				return nil
+			}
+			start, end := max(0, span[0]-1), len(row)
+			if i+1 < len(titles) {
+				end = min(end, titles[i+1][0]-1)
+			}
+			cells[name] = strings.TrimSpace(row[min(start, end):end])
+		}
+		rows = append(rows, cells)
+	}
+	return rows
+}
+
+// readStatus reads one row of talosctl etcd status.
+func readStatus(table string) (Status, error) {
+	rows := tableRows(table)
+	if len(rows) != 1 {
 		return Status{}, errStatus
 	}
-	// The two sizes take two words each and the percentage takes one.
-	fields := strings.Fields(row)
-	if len(fields) < 14 || fields[0] != address || !memberID.MatchString(fields[1]) || fields[1] == noID ||
-		!memberID.MatchString(fields[7]) || (fields[11] != "true" && fields[11] != "false") {
+	row := rows[0]
+	status := Status{Member: row["MEMBER"], Leader: row["LEADER"], Learner: row["LEARNER"] == "true"}
+	if !memberID.MatchString(status.Member) || status.Member == noID || !memberID.MatchString(status.Leader) ||
+		(row["LEARNER"] != "true" && row["LEARNER"] != "false") {
 		return Status{}, errStatus
 	}
-	status := Status{Member: fields[1], Leader: fields[7], Learner: fields[11] == "true"}
 	if status.Leader == noID {
 		status.Leader = ""
 	}
@@ -45,23 +70,18 @@ func ReadStatus(address, table string) (Status, error) {
 }
 
 // readVoters returns the sorted IDs of all voters in one talosctl etcd members answer.
-func readVoters(address, table string) ([]string, error) {
-	header, rows, _ := strings.Cut(strings.TrimSpace(table), "\n")
-	if strings.Join(strings.Fields(header), " ") != "NODE ID HOSTNAME PEER URLS CLIENT URLS LEARNER" {
-		return nil, errMembers
-	}
+func readVoters(table string) ([]string, error) {
 	seen := map[string]bool{}
 	var voters []string
-	for row := range strings.SplitSeq(rows, "\n") {
-		fields := strings.Fields(row)
-		// An unstarted member can lack both the hostname and the client URLs.
-		if len(fields) < 4 || len(fields) > 6 || fields[0] != address || !memberID.MatchString(fields[1]) || fields[1] == noID || seen[fields[1]] {
+	for _, row := range tableRows(table) {
+		id := row["ID"]
+		if !memberID.MatchString(id) || id == noID || seen[id] {
 			return nil, errMembers
 		}
-		seen[fields[1]] = true
-		switch fields[len(fields)-1] {
+		seen[id] = true
+		switch row["LEARNER"] {
 		case "false":
-			voters = append(voters, fields[1])
+			voters = append(voters, id)
 		case "true":
 		default:
 			return nil, errMembers

@@ -33,7 +33,7 @@ func TestOnlyAClearAnswerSaysThatEtcdHasALeader(t *testing.T) {
 		"no leader's ID":      {header + strings.Replace(leads, "a784cee9de3b196f   11215", "11215", 1), false, false, true},
 		"other columns first": {strings.Replace(strings.Replace(header, "MEMBER", "X", 1), "LEADER", "MEMBER", 1) + leads, false, false, true},
 	} {
-		status, err := ReadStatus("10.32.1.12", c.table)
+		status, err := readStatus(c.table)
 		leader, leads := status.Leader != "", status.Leader != "" && status.Leader == status.Member
 		if leader != c.leader || leads != c.leads || (err != nil) != c.fault {
 			t.Errorf("%s: %v, %v, %v", name, leader, leads, err)
@@ -42,18 +42,20 @@ func TestOnlyAClearAnswerSaysThatEtcdHasALeader(t *testing.T) {
 }
 
 func TestStatusIdentifiesTheLocalMember(t *testing.T) {
-	const row = "10.32.1.12   6bc3afb201090fb6   40 MB   40 MB (100.00%)   ebdf4a9814402e31   5489   3   5489   true   3.7.4   3.7.0"
+	const row = "10.32.1.12   6bc3afb201090fb6   40 MB     40 MB (100.00%)   ebdf4a9814402e31   5489         3           5489                 true      3.7.4      3.7.0"
 	want := Status{Member: "6bc3afb201090fb6", Leader: "ebdf4a9814402e31", Learner: true}
-	if got, err := ReadStatus("10.32.1.12", header+row); err != nil || got != want {
+	if got, err := readStatus(header + row); err != nil || got != want {
 		t.Fatalf("got %+v, %v, want %+v", got, err, want)
 	}
+	if got, err := readStatus("NEW   " + header + "abc   " + row); err != nil || got != want {
+		t.Errorf("extra column gave %+v, %v", got, err)
+	}
 	for name, broken := range map[string]string{
-		"another node":     strings.Replace(row, ".12", ".13", 1),
 		"zero member":      strings.Replace(row, want.Member, "0000000000000000", 1),
 		"unknown role":     strings.Replace(row, "true", "?", 1),
 		"ID in error text": strings.Replace(row, want.Leader, "missing", 1) + "   " + want.Leader,
 	} {
-		if _, err := ReadStatus("10.32.1.12", header+broken); err == nil {
+		if _, err := readStatus(header + broken); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}
@@ -67,20 +69,19 @@ func TestVotersIncludeAnUnstartedMemberAndNeverALearner(t *testing.T) {
 		learner  = "10.32.1.12   ebdf4a9814402e31   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   true\n"
 	)
 	want := []string{"5d0d12a43b2d2c28", "6bc3afb201090fb6"}
-	if got, err := readVoters("10.32.1.12", columns+voter+learner+starting); err != nil || !slices.Equal(got, want) {
+	if got, err := readVoters(columns + voter + learner + starting); err != nil || !slices.Equal(got, want) {
 		t.Fatalf("got %v, %v, want %v", got, err, want)
 	}
 	for name, broken := range map[string]string{
-		"no header":        voter,
-		"no rows":          columns,
-		"no voters":        columns + learner,
-		"duplicate ID":     columns + voter + voter,
-		"different source": columns + voter + strings.Replace(learner, ".12", ".13", 1),
-		"truncated":        columns + voter + strings.TrimSuffix(starting, "false\n"),
-		"bad ID":           columns + voter + strings.Replace(learner, "ebdf", "xxxx", 1),
-		"wrong header":     strings.Replace(columns, "LEARNER", "VOTER", 1) + voter,
+		"no header":    voter,
+		"no rows":      columns,
+		"no voters":    columns + learner,
+		"duplicate ID": columns + voter + voter,
+		"truncated":    columns + voter + strings.TrimSuffix(starting, "false\n"),
+		"bad ID":       columns + voter + strings.Replace(learner, "ebdf", "xxxx", 1),
+		"wrong header": strings.Replace(columns, "LEARNER", "VOTER", 1) + voter,
 	} {
-		if got, err := readVoters("10.32.1.12", broken); err == nil || got != nil {
+		if got, err := readVoters(broken); err == nil || got != nil {
 			t.Errorf("%s gave %v, %v", name, got, err)
 		}
 	}
