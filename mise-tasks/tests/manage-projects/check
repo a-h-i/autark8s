@@ -3668,14 +3668,16 @@ stand_in() {
   [[ "$output" == *"DL3007"* ]]
 }
 
-# environment_of <check> [<name>...]: which of the names the tools of such a check see, and their two fixture paths.
+# environment_of <check> [<name>...]: which of the names the tools of such a check see, and the fixture path its test sets.
 environment_of() {
+  local path=ANSIBLE_COLLECTIONS_PATH
+  [[ $1 != probe ]] || path=TF_PLUGIN_CACHE_DIR
   cat >probe <<EOF
 source "\$1/scripts/lib/check-task.sh"
 check_${1//-/_}() {
   local name value
   for name in ${*:2}; do printenv "\$name" >/dev/null && echo "\$name="; done
-  for name in TF_PLUGIN_CACHE_DIR ANSIBLE_COLLECTIONS_PATH; do value=\$(printenv "\$name") && echo "\$name=\$value"; done
+  value=\$(printenv $path) && echo "$path=\$value"
   true
 }
 run_check $1 "\$2"
