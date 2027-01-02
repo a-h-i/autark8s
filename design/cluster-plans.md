@@ -70,7 +70,7 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 - **A preview that fails ends the command before the question.**
 - **A preview changes no version, and is not read-only:** `talosctl`'s dry run pulls the images and applies each control plane's machine config again.
 - **Only a command that ended well can make a step done.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check alone can't tell. `Verify` can still fail the step, and is not asked after a failure.
-- **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed`, `held` or `not started`. It is held, and its command never starts, when a guard refuses or when a step it needs is not done. After Ctrl-C no step starts, and each that was still to come is `not started`.
+- **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed`, `held` or `not started`. It is held, and its command never starts, when a guard refuses or when a step it needs is not done. After Ctrl-C no command starts, and each step whose command was still to come is `not started`, whatever its guard answered.
 - **After a step that failed, the run waits a moment for Ctrl-C.** It ends the tool at once and can reach autark8s a little later, and the next step would start in between.
 - **Steps run one at a time, in the order given wherever their needs allow it.** Steps come in the order of their parts.
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
@@ -118,7 +118,8 @@ ci: 2 of 4 changes done
 To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.
 ```
 
-- **All of it goes to standard error, the reasons too,** so a script that keeps only that learns why. The line on committing the files goes to standard output, as what a run that is done says.
+- **All of it goes to standard error, the reasons too,** so a script that keeps only that learns why. The line on the files goes to standard output.
+- **While machines of the plan are not done, the files wait to be pushed:** "Commit the files, and push them once the machines are made". Flux would apply them before the nodes they need exist.
 - **A reason is said once.** The run returns it as a `planrun.Shown`, which `main.go` does not print again. It still exits 1, or 130 after Ctrl-C.
 - **A plan of one change ends with its reason as the command's error,** without a count and a list. Changes are counted, not the lines of the list.
 - **`syncplan.Plan.Ended` draws it,** a pure function of the results and of what held each step. One function says what holds a step, for the run and for the end, so the end knows nothing of how the order is declared. A step that its own guard held has its reason instead.

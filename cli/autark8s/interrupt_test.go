@@ -336,7 +336,7 @@ func TestAFailedSyncOfSeveralChangesGivesItsReasonOnceAndOnStandardError(t *test
 	if !strings.HasSuffix(stderr.String(), want) {
 		t.Errorf("stderr:\n%s\nwant it to end:\n%s", &stderr, want)
 	}
-	if out := stdout.String(); !strings.HasSuffix(out, "\ncommit and push these files: Flux applies them\n") || strings.Contains(out, "FAILED") {
+	if out := stdout.String(); !strings.HasSuffix(out, "\nCommit the files, and push them once the machines are made: Flux applies what is pushed.\n") || strings.Contains(out, "FAILED") {
 		t.Errorf("stdout:\n%s", out)
 	}
 }

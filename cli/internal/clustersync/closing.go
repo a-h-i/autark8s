@@ -6,6 +6,7 @@ package clustersync
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
@@ -14,12 +15,20 @@ import (
 func Closing(cluster string, ended syncplan.Results, interrupted bool) []syncplan.Message {
 	var left []syncplan.Message
 	if ended.Done(FilesStep) {
-		left = append(left, syncplan.Message{Text: "commit and push these files: Flux applies them"})
+		commit := "commit and push these files: Flux applies them"
+		if has(ended, VMsStep) && !ended.Done(VMsStep) {
+			commit = "Commit the files, and push them once the machines are made: Flux applies what is pushed."
+		}
+		left = append(left, syncplan.Message{Text: commit})
 	}
 	if ended.Err() != nil && len(ended) > 1 {
 		left = append(left, syncplan.Message{Stderr: true, Text: "To go on: " + wayOn(cluster, ended, interrupted)})
 	}
 	return left
+}
+
+func has(ended syncplan.Results, step string) bool {
+	return slices.ContainsFunc(ended, func(r syncplan.Result) bool { return r.ID == step })
 }
 
 func wayOn(cluster string, ended syncplan.Results, interrupted bool) string {

@@ -288,7 +288,7 @@ func TestSyncWritesTheFilesWhenTheApplyFails(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "tofu apply") {
 		t.Errorf("the failed apply: %v", err)
 	}
-	contains(t, out, "created "+syncedFolder+"storage-classes.yaml", "commit and push")
+	contains(t, out, "created "+syncedFolder+"storage-classes.yaml", "Commit the files, and push them once the machines are made: Flux applies what is pushed.\n")
 	if _, err := p.sync(t, noTerminal(), "--check"); err != nil {
 		t.Error(err)
 	}

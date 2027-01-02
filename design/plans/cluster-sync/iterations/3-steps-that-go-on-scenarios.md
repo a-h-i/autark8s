@@ -96,7 +96,7 @@ Given a record with the cluster's marker that someone turned into an alias at th
   - `TestAPlanThatCannotBeAppliedAfterTheUpgradeIsNotMadeAgain`: the end says that the upgrade is done and the machines failed, and names the next sync. OpenTofu still plans once.
   - `TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS`: the end says that the upgrade is done only where it was, and always names the next sync. Nothing else is changed, as before.
   - The step `cutoff` of the `upgrade` stage: its trace says that the machines were not started.
-- **What is said of the push after a failed apply:** `TestSyncWritesTheFilesWhenTheApplyFails`.
+- **What is said of the push after a failed apply:** `TestSyncWritesTheFilesWhenTheApplyFails`. The files are written, and the line says to commit them and to push once the machines are made.
 - **The list, and the line under it:** the transcripts of `TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream`, the tests of `cluster_sync_list_test.go`, and the `upgrade` stage.
 
 ## Live proof
