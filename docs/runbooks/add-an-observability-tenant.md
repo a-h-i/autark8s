@@ -102,7 +102,7 @@ autark8s check --only sops-encrypted
 
 Commit and push: Flux reads the secrets and the configs from git.
 
-**The ingest has to know the writer before the writer starts.** What a writer sends before the observability cluster has applied its password is refused and not sent again: its first logs, the audit log among them, are lost.
+**The ingest has to know the writer before the writer starts.** What a writer sends before the observability cluster has applied its password is refused and not sent again: its first logs (the audit log among them), metrics and traces are lost.
 
 - **A new cluster:** push before you bootstrap it, and wait until Flux in the observability cluster has applied the commit: `flux get kustomizations` there shows the commit as the applied revision.
 - **A cluster that already runs,** with its first signal: both clusters take the change from the same push, each at its own time. What its Alloy sends before the observability cluster has caught up is lost, usually a few minutes.
