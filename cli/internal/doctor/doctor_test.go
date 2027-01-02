@@ -224,7 +224,7 @@ func TestTheAdminRoleNamesTheKeyAndWhatInstallsAMissingTool(t *testing.T) {
 	}
 	got := lines(groups)
 	key := filepath.Join(os.Getenv("HOME"), ".config", "sops", "age", "keys.txt")
-	if l := got["admin age key at "+key]; l.OK || !strings.Contains(l.Fix, "https://autark8s.org/docs/latest/runbooks/set-up-a-workstation/") {
+	if l := got["admin age key at "+key]; l.OK || !strings.Contains(l.Fix, "https://autark8s.org/docs/latest/guides/set-up-a-workstation/") {
 		t.Errorf("key: %+v", got)
 	}
 	if l := got["xorriso is installed (OpenTofu builds config ISOs with it)"]; l.OK || l.Fix != "sudo apt install -y xorriso" {
@@ -251,7 +251,7 @@ func TestTheAdminRoleLooksForTheKeyWhereSopsDoes(t *testing.T) {
 		"Linux":                           {goos: "linux", key: inConfig, want: inConfig, ok: true},
 		"macOS":                           {goos: "darwin", key: inLibrary, want: inLibrary, ok: true},
 		"macOS, the key in ~/.config":     {goos: "darwin", key: inConfig, want: inLibrary, fix: "export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt"},
-		"macOS, no key":                   {goos: "darwin", want: inLibrary, fix: "make it as https://autark8s.org/docs/latest/runbooks/set-up-a-workstation/ says"},
+		"macOS, no key":                   {goos: "darwin", want: inLibrary, fix: "make it as https://autark8s.org/docs/latest/guides/set-up-a-workstation/ says"},
 		"macOS with XDG_CONFIG_HOME":      {goos: "darwin", key: "xdg/sops/age/keys.txt", xdg: "xdg", want: "xdg/sops/age/keys.txt", ok: true},
 		"macOS with SOPS_AGE_KEY_FILE":    {goos: "darwin", key: inConfig, file: inConfig, want: inConfig, ok: true},
 		"SOPS_AGE_KEY_FILE names no file": {goos: "linux", key: inConfig, file: "none.txt", want: "none.txt", fix: "correct or unset SOPS_AGE_KEY_FILE"},
