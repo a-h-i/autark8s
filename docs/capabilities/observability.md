@@ -98,11 +98,11 @@ Commit and push, and Flux brings it up.
 - the shared Gateway;
 - every file that `apps/lgtm/kustomization.yaml` and `configs/platform-monitoring/lgtm/kustomization.yaml` name. A line you take out is not waited for, such as the dead man's switch's or Grafana's client secret;
 - a value for every key of the Secrets among them;
-- your object store in place of the starter's example: the endpoint and buckets (not `S3_REGION`) in `object-storage.yaml`, and the endpoint in `object-storage-egress.yaml`;
+- your object store in place of the starter's example: the endpoint and buckets in `object-storage.yaml`, and the endpoint in `object-storage-egress.yaml`. `S3_REGION` is not checked: set it yourself;
 - the list of the ingest's users, which sync makes (step 5);
 - another cluster of the project to stop listing an LGTM. A project runs one at a time, and nothing takes the old one out for you.
 
-While it waits, the cluster's other apps are untouched, and `autark8s check` prints the same lines and does not fail for waiting once the starter folders exist and match what sync writes. Before the first sync (such as after updating from an older release or hand-editing `autark8s.yaml`), `cluster-files` fails on the files sync would create. It fails on an empty value in a Secret, as always. A file you wrote is never written over. A line `lgtm` you take out comes back at the next sync: to run no stack there, state another ingest or none.
+While it waits, the cluster's other apps are untouched, and `autark8s check` prints the same lines and does not fail for waiting once the starter folders exist, also after you edit them. Before the first sync (such as after updating from an older release or hand-editing `autark8s.yaml`), `cluster-files` fails on the files sync would create. `autark8s check` fails on an empty value in a Secret, as always. A file you wrote is never written over. A line `lgtm` you take out comes back at the next sync: to run no stack there, state another ingest or none.
 
 **What the project's files can't show is not waited for,** and the stack's pods then wait or fail in the cluster: that the buckets exist, that the cluster has a default StorageClass and room on its data disk, and that sign-in works.
 
