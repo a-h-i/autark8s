@@ -73,6 +73,10 @@
 
 ### When to run the playbook
 
+- **Decided (the maintainer, 2027-01-02):** a control plane entering or leaving a host calls for `host configure` on that host and the hosts that add or drop it as a backup.
+- **Decided (Ebbe, 2027-01-02):** plan those runs and the bridge and VLAN changes for the first and last VM from the [machine changes](design.md#hosts).
+- **Rejected:** relying on the dry run alone. Before the question the departing control plane is still defined, so the preview keeps its proxy and can show no change.
+
 - **Decided (Ebbe and Rowan, 2027-01-02):** limit the [host list](design.md#hosts) to the cluster's topology and the hosts where OpenTofu's state still places its machines.
 - **Rejected:** checking every host in the project. One cluster's sync could reconfigure a host unrelated to it and erase data there.
 - **Accepted:** an interrupted sync can leave a proxy entry or an open API port with nothing behind it, or an unused bridge.

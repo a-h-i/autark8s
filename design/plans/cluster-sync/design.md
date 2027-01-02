@@ -166,12 +166,21 @@ sequenceDiagram
 
 **Which hosts does sync check?** Before the question, sync fixes the list of hosts named in the cluster's topology or still holding its machines according to OpenTofu's state. If sync stops after deleting the last machine on a host the cluster has left, the next sync omits that host. What it kept stays until `host configure` runs there directly or as part of another cluster's sync.
 
-**Which hosts need work?** Sync compares one SHA-256 checksum with the one in a file on the host that only root can read. A missing or different checksum calls for a dry run. No answer means unknown and holds what needs that host. A match still misses manual changes and a new autark8s release. Running `host configure` directly finds both.
+**Which runs do machine changes require?** Plan these `host configure` steps from the changes to the machines even if the dry run shows no change. A control plane move takes two syncs, one for each half.
+
+| Change on a host               | When to configure                                        | Which hosts                                                                               |
+| ------------------------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A control plane arrives        | Before Machines                                          | Its host and every other host with a control plane of this cluster, to add the new backup |
+| A control plane leaves         | After Machines and the API record's five-minute lifetime | Its former host and every host that had it as a backup                                    |
+| The cluster's first VM arrives | Before Machines                                          | Its host needs the bridge and VLAN port                                                   |
+| The cluster's last VM leaves   | After Machines                                           | Its former host can drop the bridge and VLAN port                                         |
+
+**What else needs work?** Sync compares one SHA-256 checksum with the one in a file on the host that only root can read. A missing or different checksum calls for a dry run. No answer means unknown and holds what needs that host. A match still misses manual changes and a new autark8s release. Running `host configure` directly finds both.
 
 - Hash everything the playbook receives for that host, including its inventory entry, shared variables, host variables and secrets. This covers the ingest address, resolvers, SSH keys, trusted roots, telemetry password and disk passphrase.
 - Take the checksum from the inputs before the run starts. Remove the old checksum at the start. On success write the value taken at the start so an edit during the run still shows up next time.
 - Write none if the run kept anything due for removal or used the operator's own `ANSIBLE_INVENTORY`.
-- If the dry run shows no change, plan a step only if it can write the checksum. Say that it only records the checksum.
+- Where machine changes require no work on this host and the dry run shows no change, plan a step only if it can write the checksum. Say that it only records the checksum.
 
 **Hosts' password.** In any sync that configures hosts, Hosts waits for Files to succeed and only reads the password. With the operator's own `ANSIBLE_INVENTORY`, make no password and ask for none. The following applies to the project inventory.
 
@@ -183,7 +192,7 @@ sequenceDiagram
 
 - Run the full `host configure` on one host at a time. A failure stops the next host. Only when the dry run changes networking, ask each cluster whether it can [spare its nodes on that host](#before-a-node-or-host-goes-down).
 - Show storage first, including every erase, resize and creation. An erase missing from the preview stops the step.
-- Add the bridge, firewall rules and proxy entries, including the new control plane as a backup on other hosts. A new proxy can forward to those hosts before its own control plane runs.
+- Add the bridge, firewall rules and proxy entries. A new proxy can forward to those hosts before its own control plane runs.
 - Keep a cluster's bridge and VLAN port while any of its VMs is defined on the host, even stopped.
 - Keep its proxy entry, API firewall ports and SELinux labels while a control plane is defined there or a VM's role is unknown. A worker alone needs no proxy.
 - Apply both rules to every cluster, including the one being synced. If the host cannot list its machines, keep everything. Say what stayed.
