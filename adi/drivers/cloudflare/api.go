@@ -143,7 +143,7 @@ func (a api) list(ctx context.Context, z zone) ([]record, error) {
 	}
 }
 
-// about is what Cloudflare says of a page. It also gives a total, which lags behind the records by minutes.
+// about is what Cloudflare says of a page. It also gives a total, which lags behind the records by seconds.
 type about struct {
 	Count   *int `json:"count"`
 	PerPage int  `json:"per_page"`
