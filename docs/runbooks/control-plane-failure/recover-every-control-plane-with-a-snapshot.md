@@ -10,7 +10,7 @@
 
 Run every command from the project's root, in one shell.
 
-**If a result is not what a step says, stop there.** Change nothing more, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
+**If a result is not what a step says, stop there.** Change nothing more, and keep every VM, disk and snapshot. Stay logged in if you have a snapshot in the runtime folder: a logout can delete it. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 
 ## 1. Before
 
