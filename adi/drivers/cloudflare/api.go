@@ -20,7 +20,7 @@ import (
 
 const baseURL = "https://api.cloudflare.com/client/v4"
 
-// pageSize is how many records one call lists: more than a zone holds on any plan but Enterprise.
+// pageSize is the page the driver lists: more than a zone holds on any plan but Enterprise.
 const pageSize = 5000
 
 // api calls Cloudflare's API with a token.
@@ -28,6 +28,8 @@ type api struct {
 	http  *http.Client
 	token string
 	agent string
+	// page is how many records one call lists.
+	page int
 }
 
 // zone is a zone as Cloudflare lists it.
@@ -105,9 +107,9 @@ func (b batch) size() int { return len(b.Deletes) + len(b.Patches) + len(b.Posts
 // find gives the zone of a name.
 func (a api) find(ctx context.Context, name string) (zone, error) {
 	var zones []zone
-	total, err := a.call(ctx, http.MethodGet, "/zones?"+url.Values{"name": {name}}.Encode(), nil, &zones)
+	about, err := a.call(ctx, http.MethodGet, "/zones?"+url.Values{"name": {name}}.Encode(), nil, &zones)
 	if err == nil {
-		err = whole(len(zones), total)
+		err = about.whole(len(zones))
 	}
 	if err != nil {
 		return zone{}, failed(err, "finding the zone %s", name)
@@ -125,30 +127,35 @@ func (a api) find(ctx context.Context, name string) (zone, error) {
 func (a api) list(ctx context.Context, z zone) ([]record, error) {
 	var records []record
 	for page := 1; ; page++ {
-		query := url.Values{"per_page": {strconv.Itoa(pageSize)}, "page": {strconv.Itoa(page)}}
+		query := url.Values{"per_page": {strconv.Itoa(a.page)}, "page": {strconv.Itoa(page)}}
 		var listed []record
-		total, err := a.call(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?"+query.Encode(), nil, &listed)
-		records = append(records, listed...)
-		if err == nil && len(listed) > 0 && total != nil && len(records) < *total {
-			continue
-		}
+		about, err := a.call(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?"+query.Encode(), nil, &listed)
 		if err == nil {
-			err = whole(len(records), total)
+			err = about.whole(len(listed))
 		}
 		if err != nil {
 			return nil, failed(err, "listing the records of %s", z.Name)
 		}
-		return records, nil
+		records = append(records, listed...)
+		if len(listed) < about.PerPage {
+			return records, nil
+		}
 	}
 }
 
-// whole fails unless a list has as many items as Cloudflare counts.
-func whole(listed int, total *int) error {
+// about is what Cloudflare says of a page. It also gives a total, which lags behind the records by minutes.
+type about struct {
+	Count   *int `json:"count"`
+	PerPage int  `json:"per_page"`
+}
+
+// whole fails unless a page has as many items as Cloudflare says.
+func (a about) whole(listed int) error {
 	switch {
-	case total == nil:
+	case a.Count == nil || a.PerPage < 1:
 		return errors.New("the answer lacks the count of what it lists")
-	case listed != *total:
-		return lost{fmt.Errorf("the answer lists %d of %d", listed, *total)}
+	case listed != *a.Count:
+		return lost{fmt.Errorf("the answer lists %d of %d", listed, *a.Count)}
 	}
 	return nil
 }
@@ -158,19 +165,19 @@ func (a api) send(ctx context.Context, z zone, b batch) error {
 	return err
 }
 
-// call makes one request, and gives how many items Cloudflare counts for a list. Its error is a *refusal when Cloudflare answered.
-func (a api) call(ctx context.Context, method, path string, body, result any) (total *int, err error) {
+// call makes one request, and gives what Cloudflare says of the page a list is. Its error is a *refusal when Cloudflare answered.
+func (a api) call(ctx context.Context, method, path string, body, result any) (page about, err error) {
 	var sent io.Reader
 	if body != nil {
 		text, err := json.Marshal(body)
 		if err != nil {
-			return nil, err
+			return about{}, err
 		}
 		sent = bytes.NewReader(text)
 	}
 	request, err := http.NewRequestWithContext(ctx, method, baseURL+path, sent)
 	if err != nil {
-		return nil, err
+		return about{}, err
 	}
 	request.Header.Set("Authorization", "Bearer "+a.token)
 	request.Header.Set("User-Agent", a.agent)
@@ -179,7 +186,7 @@ func (a api) call(ctx context.Context, method, path string, body, result any) (t
 	}
 	response, err := a.http.Do(request)
 	if err != nil {
-		return nil, lost{err}
+		return about{}, lost{err}
 	}
 	defer func() { _ = response.Body.Close() }()
 	text, cut := io.ReadAll(response.Body)
@@ -187,17 +194,15 @@ func (a api) call(ctx context.Context, method, path string, body, result any) (t
 		Success bool            `json:"success"`
 		Errors  []reason        `json:"errors"`
 		Result  json.RawMessage `json:"result"`
-		Info    struct {
-			Total *int `json:"total_count"`
-		} `json:"result_info"`
+		Info    about           `json:"result_info"`
 	}
 	malformed := json.Unmarshal(text, &answer)
 	if response.StatusCode != http.StatusOK || len(answer.Errors) > 0 {
-		return nil, &refusal{status: response.StatusCode, reasons: answer.Errors, wait: response.Header.Get("Retry-After")}
+		return about{}, &refusal{status: response.StatusCode, reasons: answer.Errors, wait: response.Header.Get("Retry-After")}
 	}
 	switch {
 	case cut != nil:
-		return nil, lost{cut}
+		return about{}, lost{cut}
 	case malformed == nil && !answer.Success:
 		malformed = errors.New("it does not say success")
 	case malformed == nil && result != nil && (answer.Result == nil || string(answer.Result) == "null"):
@@ -206,12 +211,12 @@ func (a api) call(ctx context.Context, method, path string, body, result any) (t
 		malformed = json.Unmarshal(answer.Result, result)
 	}
 	if malformed == nil {
-		return answer.Info.Total, nil
+		return answer.Info, nil
 	}
 	malformed = fmt.Errorf("the answer is not Cloudflare's: %w", malformed)
 	if method != http.MethodGet {
 		// The change may have been made.
-		return nil, lost{malformed}
+		return about{}, lost{malformed}
 	}
-	return nil, malformed
+	return about{}, malformed
 }

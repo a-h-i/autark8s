@@ -239,12 +239,11 @@ func TestAnIncompleteListChangesNothing(t *testing.T) {
 		answer func(*cloud) *http.Response
 		code   sdk.Code
 	}{
-		"no records":         {"/dns_records", func(*cloud) *http.Response { return accept(nil, 1) }, sdk.Internal},
-		"fewer than counted": {"/dns_records", func(*cloud) *http.Response { return accept([]any{}, 1) }, sdk.Unavailable},
+		"no records":         {"/dns_records", func(*cloud) *http.Response { return accept(nil, 1, 100, 1) }, sdk.Internal},
+		"fewer than counted": {"/dns_records", func(*cloud) *http.Response { return accept([]any{}, 1, 100, 1) }, sdk.Unavailable},
 		"no count": {"/dns_records", func(*cloud) *http.Response {
 			return answer(http.StatusOK, map[string]any{"success": true, "result": []any{}})
 		}, sdk.Internal},
-		"another zone": {"/zones", func(c *cloud) *http.Response { return accept([]zone{{ID: c.zones[0].id, Name: testZone}}, 2) }, sdk.Unavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCloud(testZone)

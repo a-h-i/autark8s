@@ -14,6 +14,7 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -256,12 +257,64 @@ func probe(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[s
 	if err := p.api.send(t.Context(), z, batch{Posts: many("fill", quota-50)}); err != nil {
 		t.Errorf("filling the zone: %v", err)
 	}
-	answers["a full zone"] = answerOf(p.api.send(t.Context(), z, batch{Posts: many("full", 51)}))
+	answers["a full zone"] = answerOf(overfill(t, p, z, many("full", 51), many("more", 20)))
+	pages(t, p, z)
 
 	unknown := strings.Repeat("a", 40)
 	_, err = openProvider(t, driver("live", transport), unknown).api.call(t.Context(), http.MethodGet, "/zones?name="+z.Name, nil, nil)
 	answers["an unknown token"] = answerOf(err)
 	return answers
+}
+
+// overfill takes a zone over its quota, then adds a record at a time until Cloudflare refuses one, as it counts late.
+func overfill(t *testing.T, p *provider, z zone, over, more []post) error {
+	t.Helper()
+	err := p.api.send(t.Context(), z, batch{Posts: over})
+	start := time.Now()
+	for _, one := range more {
+		if err != nil {
+			break
+		}
+		time.Sleep(5 * time.Second)
+		err = p.api.send(t.Context(), z, batch{Posts: []post{one}})
+	}
+	var usage struct {
+		Quota *int `json:"record_quota"`
+		Usage int  `json:"record_usage"`
+	}
+	if _, err := p.api.call(t.Context(), http.MethodGet, "/zones/"+z.ID+"/dns_records/usage", nil, &usage); err != nil {
+		t.Errorf("reading the usage: %v", err)
+	}
+	quota := "none"
+	if usage.Quota != nil {
+		quota = strconv.Itoa(*usage.Quota)
+	}
+	t.Logf("%s after the zone went over: Cloudflare counts %d records, and its quota is %s", time.Since(start).Round(time.Second), usage.Usage, quota)
+	return err
+}
+
+// pages compares a list read in small pages with the same list in one.
+func pages(t *testing.T, p *provider, z zone) {
+	t.Helper()
+	small := *p
+	small.api.page = 50
+	ids := func(p *provider) []string {
+		records, err := p.api.list(t.Context(), z)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range records {
+			ids = append(ids, r.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	whole, paged := ids(p), ids(&small)
+	t.Logf("the zone holds %d records, and %d in pages of 50", len(whole), len(paged))
+	if !slices.Equal(whole, paged) {
+		t.Error("the pages don't hold the same records")
+	}
 }
 
 // texts writes TXT values that need an escape or a split, and one that replaces another.

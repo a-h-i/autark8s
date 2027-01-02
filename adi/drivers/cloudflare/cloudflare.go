@@ -46,7 +46,7 @@ func driver(version string, transport http.RoundTripper) sdk.Driver {
 			if strings.ContainsFunc(c.Token, func(r rune) bool { return r <= ' ' || r > '~' }) {
 				return nil, sdk.Errorf(sdk.InvalidArgument, "the credential api_token holds a space, a line break or another character no token has")
 			}
-			return &provider{api: api{http: &http.Client{Transport: transport}, token: c.Token, agent: "autark8s-dns-cloudflare/" + version}}, nil
+			return &provider{api: api{http: &http.Client{Transport: transport}, token: c.Token, agent: "autark8s-dns-cloudflare/" + version, page: pageSize}}, nil
 		},
 	}
 }

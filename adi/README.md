@@ -111,7 +111,7 @@ It writes and deletes records in the zone it is given: use a zone nothing else d
 ### Cloudflare
 
 - **It finds a zone by its name,** which takes `Zone Read`, and refuses two with the same one, in two accounts.
-- **Each operation finds the zone and reads the whole of it.** It fails when Cloudflare lists fewer records than it counts.
+- **Each operation finds the zone and reads the whole of it.** It fails when a page has fewer records than Cloudflare says.
 - **A batch is one call,** made as a whole or not at all. Cloudflare's name servers get its records one by one.
 - **Cloudflare has no conditional write.** The driver reads the zone and then writes, so a change by someone else between the two can be overwritten. When Cloudflare refuses the batch because of it, the driver fails with a conflict that may be tried again.
 - **It changes a record rather than replacing it,** so the record keeps its proxy status, comment, tags and settings. Cloudflare treats the A and AAAA records of a name as proxied when one of them is, so a record that joins them is proxied too. Any other new record is not.
