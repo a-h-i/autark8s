@@ -71,7 +71,9 @@ SH
 }
 
 teardown_file() {
-  [ -z "$shell_host" ] || podman rm -f -t 0 "$shell_host" >/dev/null 2>&1 || true
+  [ -n "$shell_host" ] || return 0
+  save_container_logs "$shell_host" shell-host
+  podman rm -f -t 0 "$shell_host" >/dev/null 2>&1 || true
 }
 
 inside_shell_host() {

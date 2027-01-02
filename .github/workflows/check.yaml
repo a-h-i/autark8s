@@ -102,6 +102,12 @@ jobs:
           MISE_TASK_SKIP: unit:cli-race${{ env.UNCACHED != 'true' && ',tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo' || '' }}
         run: |
           set -o pipefail
+          if [[ $PART == hosts || $PART == others ]]; then
+            export TEST_LOG_DIR=$RUNNER_TEMP/test-logs
+            mkdir -p "$TEST_LOG_DIR"
+            export MISE_TASK_REPORT_FILE=$TEST_LOG_DIR/tasks.json
+            printf 'TEST_LOG_DIR=%s\n' "$TEST_LOG_DIR" >>"$GITHUB_ENV"
+          fi
           scripts/check-part "$PART" 2>&1 | tee "$RUNNER_TEMP/run.log"
       # A step of its own: no other task gets the token, which its downloads need for GitHub's rate limit.
       - name: The adopter's update journey
@@ -144,6 +150,38 @@ jobs:
           include-hidden-files: true
           overwrite: true
           retention-days: 1
+      - name: Check test logs for tokens
+        id: test-logs
+        if: always() && (matrix.part == 'hosts' || matrix.part == 'others')
+        env:
+          TEST_LOG_JOB_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -d ${TEST_LOG_DIR:-} ]]; then
+            echo "::warning::No test logs were collected"
+            exit 0
+          fi
+          if [[ -f $RUNNER_TEMP/run.log ]]; then
+            cp "$RUNNER_TEMP/run.log" "$TEST_LOG_DIR/job.log" || echo "::warning::Could not copy the job output"
+          fi
+          if ! upload=$(mktemp -d "$RUNNER_TEMP/test-upload.XXXXXX"); then
+            echo "::warning::Could not stage test logs for upload"
+            exit 0
+          fi
+          status=0
+          timeout -k 2s 90s scripts/test-log-check "$TEST_LOG_DIR" "$upload" || status=$?
+          case $status in
+            0|3) printf 'upload=%s\n' "$upload" >>"$GITHUB_OUTPUT" ;;
+            *) echo "::warning::Test log scan did not complete. Upload skipped." ;;
+          esac
+          if [[ $status == 3 ]]; then exit 1; fi
+      - name: Keep the test logs
+        if: always() && steps.test-logs.outputs.upload != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-${{ matrix.part }}-logs-${{ github.run_attempt }}
+          path: ${{ steps.test-logs.outputs.upload }}
+          retention-days: 30
       - name: Skipped tests
         if: always()
         run: scripts/list-skips

@@ -45,6 +45,11 @@ setup() {
 
 teardown() {
   [ -n "$name" ] || return 0
+  save_container_logs "$name" openbao
+  local fake
+  for fake in idp peers kubernetes; do
+    save_container_logs "$name-$fake" "$fake"
+  done
   podman rm -f -i -v -t 0 "$name" "$name"-{idp,peers,kubernetes} >/dev/null 2>&1 || true
   podman volume rm -f "$name" >/dev/null 2>&1 || true
   podman network rm -f "$name" >/dev/null 2>&1 || true
@@ -112,6 +117,7 @@ start_fake() {
 
 # start_openbao: starts openbao-0 as the chart does, on the volume it had, and waits until it is active. Prints its log when it is not.
 start_openbao() {
+  save_container_logs "$name" openbao
   podman rm -f -i -t 5 "$name" >/dev/null
   podman run -d --name "$name" --network "$name" --hostname openbao-0 --timeout 300 -v "$name:/openbao/data:U" \
     -v "$BATS_TEST_TMPDIR/config:/openbao/config:ro,z" -v "$BATS_TEST_TMPDIR/initialize:/openbao/userconfig/openbao-initialize:ro,z" \

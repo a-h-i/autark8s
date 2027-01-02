@@ -1066,3 +1066,14 @@ touch '$BATS_TEST_TMPDIR/up'
   [ "$status" -ne 0 ]
   [[ $output == *"traced-$UID is not a folder of this user alone"* ]]
 }
+
+@test "writing to TEST_TASK_LOG_DIR neither fails strace nor changes the cache key" {
+  task '"data/one"' 'cat data/one >/dev/null; printf "logged\n" >"$TEST_TASK_LOG_DIR/container.log"'
+  TEST_LOG_DIR=$BATS_TEST_TMPDIR/ci-logs one
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/ci-logs/tests-a-one/container.log")" = logged ]
+  TEST_LOG_DIR=$BATS_TEST_TMPDIR/ci-logs-other one
+  [ "$status" -eq 0 ]
+  replayed
+  [ ! -e "$BATS_TEST_TMPDIR/ci-logs-other/tests-a-one" ]
+}

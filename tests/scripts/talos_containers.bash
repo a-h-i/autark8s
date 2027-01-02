@@ -143,3 +143,22 @@ fetch_kubeconfig() {
   line=$(there timeout 30 autark8s cluster kubeconfig small) || return
   kubeconfig=${line#export KUBECONFIG=}
 }
+
+# remove_talos_container <suffix>: saves the container's logs and removes it.
+remove_talos_container() {
+  [ -n "${name:-}" ] || return 0
+  save_container_logs "$name-$1" "$1"
+  podman rm -f -i -v -t 0 "$name-$1" >/dev/null 2>&1 || true
+}
+
+# stop_talos_containers <suffix...>: saves each container's logs, removes the containers, and removes the network.
+stop_talos_containers() {
+  [ -n "${name:-}" ] || return 0
+  local suffix containers=()
+  for suffix in "$@"; do
+    save_container_logs "$name-$suffix" "$suffix"
+    containers+=("$name-$suffix")
+  done
+  podman rm -f -i -v -t 0 "${containers[@]}" >/dev/null 2>&1 || true
+  podman network rm -f "$name" >/dev/null 2>&1 || true
+}

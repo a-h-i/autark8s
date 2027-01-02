@@ -92,7 +92,49 @@ start_again_after() {
   { podman wait "$host_id" && new_boot_id && sleep "$1" && podman start "$host_id"; } >/dev/null 2>&1 3>&- 4>&- &
 }
 
-# stop_test_host: removes the host. For a test's teardown.
+# save_container_logs [--systemd] <container> [label]: saves podman logs (and systemd journal with --systemd)
+# into $TEST_TASK_LOG_DIR/containers before removal. Never fails its caller; reports problems to stderr.
+save_container_logs() {
+  local with_systemd=false
+  if [ "${1:-}" = --systemd ]; then
+    with_systemd=true
+    shift
+  fi
+  local container=${1:-} label=${2:-${1:-}}
+  [ -n "${TEST_TASK_LOG_DIR:-}" ] && [ -n "$container" ] || return 0
+  podman container exists "$container" >/dev/null 2>&1 3>&- || return 0
+  (
+    trap '' INT TERM HUP
+    local dir=$TEST_TASK_LOG_DIR/containers base target n=1 limit=${CONTAINER_LOG_TIMEOUT:-15} started=$SECONDS
+    mkdir -p "$dir" || {
+      echo "Could not prepare container log folder $dir" >&2
+      exit 0
+    }
+    base=${BATS_TEST_NUMBER:+test-${BATS_TEST_NUMBER}-}$label
+    target=$dir/$base
+    while ! mkdir "$target" 2>/dev/null; do
+      n=$((n + 1))
+      target=$dir/$base-$n
+    done
+    if ! timeout -k 2s "${limit}s" podman logs "$container" >"$target/podman.log" 2>&1 3>&-; then
+      echo "Could not save podman logs for $label" >&2
+    fi
+    if $with_systemd; then
+      local running
+      running=$(podman inspect -f '{{.State.Running}}' "$container" 2>/dev/null 3>&-) || running=
+      if [ "$running" = true ]; then
+        if ! timeout -k 2s "${limit}s" podman exec "$container" journalctl --no-pager --output=short-iso >"$target/journal.log" 2>&1 3>&-; then
+          echo "Could not save systemd journal for $label" >&2
+        fi
+      fi
+    fi
+    printf '%s %ds\n' "${target##*/}" "$((SECONDS - started))" >>"$dir/timing.log" 2>/dev/null || true
+  ) || true
+}
+
+# stop_test_host: saves the host's logs and journal, then removes it. For a test's teardown.
 stop_test_host() {
-  [ -z "${host_id:-}" ] || podman rm -f -t 0 "$host_id" >/dev/null
+  [ -n "${host_id:-}" ] || return 0
+  save_container_logs --systemd "$host_id" test-host
+  podman rm -f -t 0 "$host_id" >/dev/null
 }

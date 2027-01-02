@@ -39,17 +39,20 @@ when TMPDIR is too long.
 import array
 import collections
 import contextlib
+from datetime import datetime, timezone
 import fcntl
 import glob
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 SYSCALLS = "%file,getdents,getdents64,fchdir,clone,clone3,?fork,?vfork"
 CLONES = {"clone", "clone3", "fork", "vfork"}
@@ -586,18 +589,47 @@ def stop_overdue(process, limit):
             process.wait(wait)
 
 
+def wait_descendants(read_fd, timeout=20):
+    """Waits until every child holding the sentinel pipe closes it, up to timeout seconds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        ready, _, _ = select.select([read_fd], [], [], remaining)
+        if not ready:
+            break
+        if not os.read(read_fd, 64):
+            break
+
+
 def run_command(command, env):
     """Runs a command to its end, and stops this process after it when a signal came meanwhile."""
     limit = float(os.environ.get("TRACED_LIMIT") or 3600)
     overdue = False
+    read_fd, write_fd = os.pipe()
+    # Keep the sentinel off fd 3, which bats uses and container helpers close.
+    if write_fd == 3:
+        new_fd = os.dup(write_fd)
+        os.close(write_fd)
+        write_fd = new_fd
     RUNNING.append(command)
-    process = subprocess.Popen(command, env=env)
     try:
-        process.wait(limit)
-    except subprocess.TimeoutExpired:
-        overdue = True
-        stop_overdue(process, limit)
-    RUNNING.clear()
+        process = subprocess.Popen(command, env=env, pass_fds=(write_fd,))
+        os.close(write_fd)
+        write_fd = -1
+        try:
+            process.wait(limit)
+        except subprocess.TimeoutExpired:
+            overdue = True
+            stop_overdue(process, limit)
+        if SIGNALS:
+            wait_descendants(read_fd)
+    finally:
+        if write_fd >= 0:
+            os.close(write_fd)
+        os.close(read_fd)
+        RUNNING.clear()
     if SIGNALS:
         sys.exit(128 + SIGNALS[0])
     if overdue:
@@ -605,7 +637,7 @@ def run_command(command, env):
     return exit_status(process)
 
 
-def task_environment(root, depends, masks, work):
+def task_environment(root, depends, masks, work, log_dir=None):
     """The command's environment: no project, git checkout or Go setting of the caller's, and only the checkout's own CLI."""
     cleared = GO_SETTINGS | {"AUTARK8S_PROJECT"}
     env = {k: v for k, v in os.environ.items() if k not in cleared and not k.startswith("GIT_")}
@@ -613,6 +645,10 @@ def task_environment(root, depends, masks, work):
     env["GOENV"] = "off"
     env["TMPDIR"] = os.path.join(work, "t")
     os.mkdir(env["TMPDIR"])
+    if log_dir:
+        env["TEST_TASK_LOG_DIR"] = log_dir
+    else:
+        env.pop("TEST_TASK_LOG_DIR", None)
     with open(os.path.join(masks, "autark8s"), "w", encoding="utf-8") as handle:
         handle.write('#!/bin/sh\necho "this task has no CLI: add depends=[\\"build:cli\\"] to it" >&2\nexit 127\n')
     os.chmod(os.path.join(masks, "autark8s"), 0o755)
@@ -707,13 +743,70 @@ def list_source_files(root, task, path):
     return path
 
 
-def run_checked(root, task, task_file, info, command, work, source_files):
+def task_log_name(task):
+    """The folder name of a task's logs under TEST_LOG_DIR or the local cache."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", task).strip("-") or "task"
+
+
+def prepare_task_logs(task, work):
+    """Creates the task's log folder and returns (path, in_ci). Never fails the task."""
+    ci_root = os.environ.get("TEST_LOG_DIR")
+    if ci_root:
+        path = os.path.join(ci_root, task_log_name(task))
+        try:
+            os.makedirs(path, mode=0o700, exist_ok=True)
+        except OSError as error:
+            notice(f"could not prepare log folder {path}: {error}")
+            return None, True
+        return path, True
+    path = os.path.join(work, "logs")
+    try:
+        os.mkdir(path, 0o700)
+    except OSError as error:
+        notice(f"could not prepare log folder {path}: {error}")
+        return None, False
+    return path, False
+
+
+def finish_task_logs(task, log_dir, in_ci, failed):
+    """Keeps local failure logs (newest three) and prints their folder; in CI removes an empty folder."""
+    if not log_dir:
+        return
+    if in_ci:
+        with contextlib.suppress(OSError):
+            if not os.listdir(log_dir):
+                os.rmdir(log_dir)
+        return
+    if not failed:
+        return
+    try:
+        if not os.listdir(log_dir):
+            return
+        cache_home = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+        dest_root = os.path.join(cache_home, "autark8s", "test-logs", task_log_name(task))
+        os.makedirs(dest_root, mode=0o700, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        dest = tempfile.mkdtemp(prefix=f"failure-{stamp}-", dir=dest_root)
+        shutil.copytree(log_dir, dest, dirs_exist_ok=True)
+        failures = sorted(
+            entry.path
+            for entry in os.scandir(dest_root)
+            if entry.name.startswith("failure-") and entry.is_dir(follow_symlinks=False)
+        )
+        for old in failures[:-3]:
+            remove_folder(old)
+        print(f"Test logs: {dest}", flush=True)
+    except OSError as error:
+        print(f"traced: could not save logs for {task}: {error}", file=sys.stderr)
+
+
+def run_checked(root, task, task_file, info, command, work, source_files, log_dir=None):
     """Runs the command, traced where strace is, and returns the task's exit status."""
     sources = info["sources"]
     depends = [dep if isinstance(dep, str) else dep.get("task", "") for dep in info["depends"]]
     require_outputs(root, task, [dep for dep in depends if dep not in skipped_tasks()])
     with tempfile.TemporaryDirectory(prefix="traced-", dir=work) as masks:
-        env = task_environment(root, depends, masks, work)
+        env = task_environment(root, depends, masks, work, log_dir)
         if source_files:
             env["TRACED_SOURCE_FILES"] = list_source_files(root, task, os.path.join(masks, "source-files"))
         named = task in os.environ.get("TRACED_TASKS", "").split()
@@ -786,18 +879,20 @@ def main(command):
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, on_signal)
     with work_folder() as work:
+        log_dir, in_ci = prepare_task_logs(task, work)
         notes = None
         if os.path.basename(command[0]) == "bats":
             notes = notes_file(root, task, info)
             command = [*command, "--print-output-on-failure", "--report-formatter", "tap", "--output", work]
         try:
             with interruptible():
-                status = run_checked(root, task, task_file, info, command, work, source_files)
+                status = run_checked(root, task, task_file, info, command, work, source_files, log_dir)
         finally:
             if status:
                 remove_outputs(root, info)
             if notes:
                 write_notes(notes, task, work)
+            finish_task_logs(task, log_dir, in_ci, bool(status or SIGNALS))
     # A signal that came during the cleanup fails the run too: mise stops at SIGTERM only for a task that failed.
     return 128 + SIGNALS[0] if SIGNALS else status
 

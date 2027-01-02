@@ -1,0 +1,281 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for container log saving and traced task log retention"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/test-capabilities",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/talos_containers.bash",
+#MISE   "tests/scripts/test_host.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-container-logs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for save_container_logs, stop_test_host, talos_containers teardown helpers, and scripts/traced log retention.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export CALLS=$BATS_TEST_TMPDIR/calls
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/podman" <<'SH'
+#!/usr/bin/env bash
+echo "podman $*" >>"$CALLS"
+case "$1" in
+  container)
+    [[ $2 == exists ]] || exit 1
+    [[ " ${MISSING_CONTAINERS:-} " != *" $3 "* ]]
+    ;;
+  logs)
+    [[ ${PODMAN_LOGS_SLEEP:-0} == 0 ]] || sleep "$PODMAN_LOGS_SLEEP"
+    [[ ${PODMAN_LOGS_FAIL:-} != 1 ]] || { echo "podman logs failed" >&2; exit 1; }
+    echo "stdout of $2"
+    echo "stderr of $2" >&2
+    ;;
+  inspect)
+    echo "${CONTAINER_RUNNING:-true}"
+    ;;
+  exec)
+    [[ ${JOURNAL_SLEEP:-0} == 0 ]] || sleep "$JOURNAL_SLEEP"
+    [[ ${JOURNAL_FAIL:-} != 1 ]] || { echo "journalctl failed" >&2; exit 1; }
+    echo "journal of $2"
+    ;;
+  rm|network)
+    exit 0
+    ;;
+esac
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/podman"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  # shellcheck source=tests/scripts/test_host.bash
+  source "$repo/tests/scripts/test_host.bash"
+  # shellcheck source=tests/scripts/talos_containers.bash
+  source "$repo/tests/scripts/talos_containers.bash"
+}
+
+@test "stop_test_host saves podman logs and systemd journal before removing the container" {
+  export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs
+  mkdir -p "$TEST_TASK_LOG_DIR"
+  host_id=cid-host-1
+  BATS_TEST_NUMBER=1 stop_test_host
+  local saved=$TEST_TASK_LOG_DIR/containers/test-1-test-host
+  [ "$(cat "$saved/podman.log")" = "stdout of cid-host-1
+stderr of cid-host-1" ]
+  [ "$(cat "$saved/journal.log")" = "journal of cid-host-1" ]
+  [ "$(cat "$CALLS")" = "podman container exists cid-host-1
+podman logs cid-host-1
+podman inspect -f {{.State.Running}} cid-host-1
+podman exec cid-host-1 journalctl --no-pager --output=short-iso
+podman rm -f -t 0 cid-host-1" ]
+}
+
+@test "stop_test_host skips journalctl when the container is already stopped" {
+  export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs CONTAINER_RUNNING=false
+  mkdir -p "$TEST_TASK_LOG_DIR"
+  host_id=cid-stopped
+  BATS_TEST_NUMBER=2 stop_test_host
+  local saved=$TEST_TASK_LOG_DIR/containers/test-2-test-host
+  [ "$(cat "$saved/podman.log")" = "stdout of cid-stopped
+stderr of cid-stopped" ]
+  [ ! -e "$saved/journal.log" ]
+  run grep '^podman exec ' "$CALLS"
+  [ "$status" -ne 0 ]
+  grep -qx 'podman rm -f -t 0 cid-stopped' "$CALLS"
+}
+
+@test "stop_talos_containers and remove_talos_container save logs before removal without overwriting restarts" {
+  export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs
+  mkdir -p "$TEST_TASK_LOG_DIR"
+  name=autark8s-snap-1
+  BATS_TEST_NUMBER=1 remove_talos_container small-cp-1
+  BATS_TEST_NUMBER=1 stop_talos_containers proxy small-cp-1
+  [ "$(cat "$TEST_TASK_LOG_DIR/containers/test-1-small-cp-1/podman.log")" = "stdout of autark8s-snap-1-small-cp-1
+stderr of autark8s-snap-1-small-cp-1" ]
+  [ "$(cat "$TEST_TASK_LOG_DIR/containers/test-1-small-cp-1-2/podman.log")" = "stdout of autark8s-snap-1-small-cp-1
+stderr of autark8s-snap-1-small-cp-1" ]
+  [ "$(cat "$TEST_TASK_LOG_DIR/containers/test-1-proxy/podman.log")" = "stdout of autark8s-snap-1-proxy
+stderr of autark8s-snap-1-proxy" ]
+  grep -qx 'podman rm -f -i -v -t 0 autark8s-snap-1-small-cp-1' "$CALLS"
+  grep -qx 'podman rm -f -i -v -t 0 autark8s-snap-1-proxy autark8s-snap-1-small-cp-1' "$CALLS"
+  grep -qx 'podman network rm -f autark8s-snap-1' "$CALLS"
+}
+
+@test "a failed or timed-out log save is reported, does not fail the caller, and still removes the container" {
+  export TEST_TASK_LOG_DIR=$BATS_TEST_TMPDIR/logs PODMAN_LOGS_FAIL=1 JOURNAL_SLEEP=5 CONTAINER_LOG_TIMEOUT=1
+  mkdir -p "$TEST_TASK_LOG_DIR"
+  host_id=cid-slow
+  run stop_test_host
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not save podman logs for test-host"* ]]
+  [[ $output == *"Could not save systemd journal for test-host"* ]]
+  grep -qx 'podman rm -f -t 0 cid-slow' "$CALLS"
+}
+
+setup_traced_project() {
+  command -v mise >/dev/null || skip "mise is not installed"
+  unset CI TEST_LOG_DIR TEST_TASK_LOG_DIR MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
+  mkdir -p "$co/scripts" "$co/mise-tasks/tests/a" "$co/tests/scripts"
+  cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$co/scripts/"
+  cp "$repo/tests/scripts/test_host.bash" "$co/tests/scripts/"
+  cd "$co" || return
+  export MISE_TRUSTED_CONFIG_PATHS=$co MISE_TASK_CACHE_DIR=$BATS_TEST_TMPDIR/cache
+  export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1 MISE_SELF_UPDATE_AUTO=false
+  export XDG_CACHE_HOME=$BATS_TEST_TMPDIR/xdg-cache
+  cat >mise.toml <<'EOF'
+[settings]
+experimental = true
+EOF
+  echo '.cache/' >.gitignore
+  git init -q -b work
+}
+
+write_bats_task() {
+  sed 's/^@MISE/#MISE/' >"$co/mise-tasks/tests/a/sample" <<EOF
+#!/usr/bin/env -S scripts/traced $BATS_ROOT/bin/bats
+@MISE sources=["scripts/traced", "tests/scripts/test_host.bash"]
+@MISE outputs=[".cache/test-notes/a-sample"]
+@MISE output="summary"
+@MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+load ../../../tests/scripts/test_host
+$1
+EOF
+  chmod +x "$co/mise-tasks/tests/a/sample"
+}
+
+@test "locally a failing task keeps the newest three failure folders and names the folder on its last line, while a pass leaves nothing" {
+  setup_traced_project
+  write_bats_task '
+teardown() {
+  host_id=cid-local
+  stop_test_host
+}
+@test "runs" {
+  [ "${SHOULD_FAIL:-0}" = 0 ]
+}
+'
+  local log_root=$XDG_CACHE_HOME/autark8s/test-logs/tests-a-sample
+  mkdir -p "$log_root"/failure-20200101T00000{1,2,3,4}Z-old
+
+  SHOULD_FAIL=1 run mise run -f tests:a:sample
+  [ "$status" -ne 0 ]
+  local last_line
+  last_line=$(printf '%s\n' "$output" | sed -nE 's/^(\[tests:a:sample\] )?(Test logs: .*)/\2/p' | tail -n 1)
+  [[ $last_line == "Test logs: $log_root/failure-"* ]]
+  local newest=${last_line#Test logs: }
+  [ "$(cat "$newest/containers/test-1-test-host/podman.log")" = "stdout of cid-local
+stderr of cid-local" ]
+  [ "$(cat "$newest/containers/test-1-test-host/journal.log")" = "journal of cid-local" ]
+
+  shopt -s nullglob dotglob
+  local folders=("$log_root"/*)
+  [ "${folders[*]}" = "$log_root/failure-20200101T000003Z-old $log_root/failure-20200101T000004Z-old $newest" ]
+
+  rm -rf "$log_root"
+  SHOULD_FAIL=0 run mise run -f tests:a:sample
+  [ "$status" -eq 0 ]
+  [ ! -e "$log_root" ]
+}
+
+@test "in CI TEST_LOG_DIR keeps logs on pass without changing the cache key" {
+  setup_traced_project
+  write_bats_task '
+teardown() {
+  host_id=cid-ci
+  stop_test_host
+}
+@test "passes" {
+  true
+}
+'
+  export TEST_LOG_DIR=$BATS_TEST_TMPDIR/ci-logs
+  run mise run tests:a:sample
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_LOG_DIR/tests-a-sample/containers/test-1-test-host/podman.log")" = "stdout of cid-ci
+stderr of cid-ci" ]
+  [ "$(cat "$TEST_LOG_DIR/tests-a-sample/containers/test-1-test-host/journal.log")" = "journal of cid-ci" ]
+
+  # Changing TEST_LOG_DIR does not change the cache key: the second run is replayed.
+  export TEST_LOG_DIR=$BATS_TEST_TMPDIR/ci-logs-2
+  run mise run tests:a:sample
+  [ "$status" -eq 0 ]
+  [[ $output == *"skipping"* || $output == *"restored"* ]]
+  [ ! -e "$TEST_LOG_DIR/tests-a-sample" ]
+}
+
+@test "an unwritable TEST_LOG_DIR reports a warning and does not turn a pass into a failure" {
+  setup_traced_project
+  write_bats_task '
+teardown() {
+  host_id=cid-unwritable
+  stop_test_host
+}
+@test "passes" {
+  true
+}
+'
+  touch "$BATS_TEST_TMPDIR/not-a-dir"
+  export TEST_LOG_DIR=$BATS_TEST_TMPDIR/not-a-dir
+  run mise run -f tests:a:sample
+  [ "$status" -eq 0 ]
+  grep -q 'could not prepare log folder' "$co/.cache/test-notes/a-sample"
+  grep -qx 'podman rm -f -t 0 cid-unwritable' "$CALLS"
+}
+
+interrupt_traced_test() {
+  local sig=$1
+  setup_traced_project
+  local started=$BATS_TEST_TMPDIR/started
+  write_bats_task "$(printf 'teardown() {\n  host_id=cid-%s\n  stop_test_host\n}\n@test "waits" {\n  touch "%s"\n  sleep 15\n}\n' "$sig" "$started")"
+  local log_root=$XDG_CACHE_HOME/autark8s/test-logs/tests-a-sample
+  run python3 -I - "$started" "$sig" "$co" <<'PY'
+import os, signal, subprocess, sys, time
+
+started, sig_name, co = sys.argv[1:4]
+sig = signal.Signals["SIG" + sig_name]
+env = {k: v for k, v in os.environ.items() if not k.startswith("BATS_")}
+bats = os.path.join(os.environ["BATS_ROOT"], "bin/bats")
+env.update(
+    MISE_PROJECT_ROOT=co,
+    MISE_TASK_NAME="tests:a:sample",
+    MISE_TASK_FILE=os.path.join(co, "mise-tasks/tests/a/sample"),
+)
+p = subprocess.Popen(
+    [os.path.join(co, "scripts/traced"), bats, env["MISE_TASK_FILE"]],
+    cwd=co,
+    env=env,
+    start_new_session=True,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+)
+for _ in range(100):
+    if os.path.exists(started):
+        break
+    time.sleep(0.05)
+os.killpg(p.pid, sig)
+out, _ = p.communicate(timeout=15)
+print(out, end="")
+sys.exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
+PY
+  [ "$status" -ne 0 ]
+  [[ ${lines[-1]} == "Test logs: $log_root/failure-"* ]]
+  local saved=${lines[-1]#Test logs: }
+  [ "$(cat "$saved/containers/test-1-test-host/podman.log")" = "stdout of cid-$sig
+stderr of cid-$sig" ]
+  grep -qx "podman rm -f -t 0 cid-$sig" "$CALLS"
+}
+
+@test "saves container logs and removes the container on SIGINT" {
+  interrupt_traced_test INT
+}
+
+@test "saves container logs and removes the container on SIGTERM" {
+  interrupt_traced_test TERM
+}
