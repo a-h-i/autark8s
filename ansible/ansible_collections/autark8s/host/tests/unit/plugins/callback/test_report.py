@@ -16,7 +16,6 @@ import pytest
 from ansible_collections.autark8s.host.plugins.callback.report import CallbackModule
 from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
     ALLOWED_MODULE_ARGS,
-    ALLOWED_TASK_VARS,
     FORMAT_VERSION,
     MARKER_VAR,
     HostReportBuilder,
@@ -49,7 +48,6 @@ def _mark_storage_and_network(builder, host="host-1"):
 
 
 def test_allowlist_and_secret_redaction_across_every_classified_module():
-    assert frozenset({MARKER_VAR}) == ALLOWED_TASK_VARS
     cases = [
         ("ansible.builtin.copy", {"dest": "/etc/a.conf", "content": SECRET}, ("write", "file", "/etc/a.conf")),
         ("ansible.builtin.template", {"dest": "/etc/b.conf", "src": SECRET}, ("write", "file", "/etc/b.conf")),
@@ -167,17 +165,10 @@ def test_no_log_task_hides_args_result_loop_item_and_task_name():
         changed=True,
         result=censored,
     )
-    builder.on_skipped(
-        host="host-1",
-        task_name=f"storage : add {SECRET}",
-        role="storage",
-        task_no_log=True,
-        result={"_ansible_no_log": True, "msg": "Command would have run if not in check mode"},
-    )
     report = builder.build("host-1", stats_changed=1)
     assert report["ok"] is True
     assert report["changes"] == [{"action": "change", "kind": "hidden", "name": "alloy"}]
-    assert report["incomplete"] == ["skipped in check mode: hidden task in storage"]
+    assert report["incomplete"] == []
     assert SECRET not in json.dumps(report)
 
 
@@ -348,20 +339,94 @@ def test_role_report_errors_fail_report():
     assert report["errors"] == ["cannot read drive ata-1"]
 
 
+def test_required_part_marker_without_fact_or_with_empty_report_marks_broken():
+    def with_network():
+        b = HostReportBuilder()
+        b.on_ok(
+            host="host-1",
+            task_id="net",
+            module="ansible.builtin.set_fact",
+            task_name="network : plan",
+            role="network",
+            task_args={},
+            task_vars={MARKER_VAR: {"part": "network", "fact": "network_activation"}},
+            task_no_log=False,
+            changed=False,
+            result={
+                "ansible_facts": {
+                    "network_activation": {"report": {"changes": [], "incomplete": [], "warnings": [], "errors": []}}
+                }
+            },
+        )
+        return b
+
+    no_fact = with_network()
+    no_fact.on_ok(
+        host="host-1",
+        task_id="storage",
+        module="ansible.builtin.set_fact",
+        task_name="storage : plan",
+        role="storage",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "storage"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {}},
+    )
+    rep_no_fact = no_fact.build("host-1")
+    assert rep_no_fact["ok"] is False
+    assert "required part storage marker missing fact" in rep_no_fact["broken"]
+    assert "missing required part: storage" in rep_no_fact["broken"]
+
+    empty_report = with_network()
+    empty_report.on_ok(
+        host="host-1",
+        task_id="storage",
+        module="ansible.builtin.set_fact",
+        task_name="storage : plan",
+        role="storage",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "storage", "fact": "storage_plan_result"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {"storage_plan_result": {"report": {}}}},
+    )
+    rep_empty = empty_report.build("host-1")
+    assert rep_empty["ok"] is False
+    assert "marked fact storage_plan_result has invalid report in storage" in rep_empty["broken"]
+    assert "missing required part: storage" in rep_empty["broken"]
+
+    info = HostReportBuilder()
+    _mark_storage_and_network(info)
+    info.on_ok(
+        host="host-1",
+        task_id="boot",
+        module="ansible.builtin.debug",
+        task_name="boot_loaders : Say what a dry run can't show",
+        role="boot_loaders",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "boot_loaders", "incomplete": "boot loader unit not installed yet"}},
+        task_no_log=False,
+        changed=False,
+        result={"changed": False},
+    )
+    rep_info = info.build("host-1")
+    assert rep_info["ok"] is True
+    assert rep_info["incomplete"] == ["boot loader unit not installed yet"]
+
+
 def test_check_mode_skip_vs_conditional_skip():
     builder = HostReportBuilder()
     _mark_storage_and_network(builder)
     builder.on_skipped(
         host="host-1",
         task_name="base : Turn on pressure stall information",
-        role="base",
         task_no_log=False,
         result={"msg": "Command would have run if not in check mode"},
     )
     builder.on_skipped(
         host="host-1",
         task_name="base : Not needed",
-        role="base",
         task_no_log=False,
         result={"skip_reason": "Conditional result was False"},
     )
@@ -491,6 +556,24 @@ def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp
     - name: Command skipped by check mode
       ansible.builtin.command: echo hi
       changed_when: true
+
+    - name: Hidden command skipped by check mode {SECRET}
+      ansible.builtin.command: echo {SECRET}
+      no_log: true
+
+    - name: Hidden command skipped by when {SECRET}
+      ansible.builtin.command: echo {SECRET}
+      no_log: true
+      when: false
+
+    - name: Marker for hidden step not previewed
+      ansible.builtin.debug:
+        msg: hidden step skipped in dry run
+      vars:
+        autark8s_host_report:
+          part: hidden_step
+          incomplete: hidden step was not previewed
+      when: ansible_check_mode
 """,
         encoding="utf-8",
     )
@@ -533,4 +616,7 @@ def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp
         {"action": "create", "kind": "directory", "name": f"{tmp_path}/dir-two"},
         {"action": "change", "kind": "hidden", "name": "hidden"},
     ]
-    assert data["incomplete"] == ["skipped in check mode: Command skipped by check mode"]
+    assert data["incomplete"] == [
+        "skipped in check mode: Command skipped by check mode",
+        "hidden step was not previewed",
+    ]

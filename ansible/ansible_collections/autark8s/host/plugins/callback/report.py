@@ -119,7 +119,6 @@ class CallbackModule(CallbackBase):
             lambda host: self._builder.on_item_skipped(
                 host=host,
                 task_name=result.task.get_name(),
-                role=_role_name(result.task),
                 task_no_log=bool(result.task.no_log),
                 result=result.result,
             ),
@@ -132,7 +131,6 @@ class CallbackModule(CallbackBase):
             lambda host: self._builder.on_skipped(
                 host=host,
                 task_name=result.task.get_name(),
-                role=_role_name(result.task),
                 task_no_log=bool(result.task.no_log),
                 result=result.result,
             ),

@@ -13,7 +13,8 @@ FORMAT_VERSION = 1
 
 # The single task-vars key the callback reads from roles.
 MARKER_VAR = "autark8s_host_report"
-ALLOWED_TASK_VARS = frozenset({MARKER_VAR})
+REQUIRED_PARTS = ("storage", "network")
+REPORT_LIST_KEYS = ("changes", "incomplete", "warnings", "errors")
 
 # The only task.args keys read per module when classifying a changed task.
 # Everything else (content, line, block, key, stdin, diff, stdout, stderr, msg, loop items,
@@ -279,10 +280,7 @@ def _dedupe_changes(changes):
 def _extract_marker(task_vars):
     if not isinstance(task_vars, Mapping):
         return None
-    for key in ALLOWED_TASK_VARS:
-        if key in task_vars:
-            return task_vars[key]
-    return None
+    return task_vars.get(MARKER_VAR)
 
 
 def _validate_change(raw):
@@ -319,7 +317,7 @@ class _HostState:
 class HostReportBuilder:
     """Accumulates per-host report events across plays and builds the final JSON dict for each host."""
 
-    def __init__(self, required_parts=("storage", "network")):
+    def __init__(self, required_parts=REQUIRED_PARTS):
         self.required_parts = tuple(p for p in required_parts if p)
         self._hosts = {}
         self._global_broken = []
@@ -342,29 +340,45 @@ class HostReportBuilder:
             state.broken.append(f"{MARKER_VAR} marker must be a mapping")
             return
         part = marker.get("part")
-        if part is not None and not isinstance(part, str):
+        if part is not None and (not isinstance(part, str) or not part):
             state.broken.append(f"{MARKER_VAR}.part must be a string")
+            return
+        if part in self.required_parts and not (isinstance(marker.get("fact"), str) and marker["fact"]):
+            state.broken.append(f"required part {part} marker missing fact")
             return
         if "fact" in marker:
             fact_name = marker["fact"]
+            if not isinstance(fact_name, str) or not fact_name:
+                state.broken.append(f"{MARKER_VAR}.fact must be a string")
+                return
             facts = result.get("ansible_facts") if isinstance(result, Mapping) else None
             fact_val = facts.get(fact_name) if isinstance(facts, Mapping) else None
             report = fact_val.get("report") if isinstance(fact_val, Mapping) else None
             if not isinstance(report, Mapping):
                 state.broken.append(f"marked fact {fact_name} missing report" + (f" in {part}" if part else ""))
                 return
-            for raw_change in report.get("changes") or []:
+            if any(not isinstance(report.get(key), list) for key in REPORT_LIST_KEYS):
+                state.broken.append(f"marked fact {fact_name} has invalid report" + (f" in {part}" if part else ""))
+                return
+            invalid = False
+            parsed_changes = []
+            for raw_change in report["changes"]:
                 change = _validate_change(raw_change)
                 if change is None:
                     state.broken.append(f"invalid change entry in {fact_name}")
+                    invalid = True
                 else:
-                    state.changes.append(change)
-            for item in report.get("incomplete") or []:
-                state.incomplete.append(str(item))
-            for item in report.get("warnings") or []:
-                state.warnings.append(str(item))
-            for item in report.get("errors") or []:
-                state.errors.append(str(item))
+                    parsed_changes.append(change)
+            for key in ("incomplete", "warnings", "errors"):
+                if any(not isinstance(item, str) for item in report[key]):
+                    state.broken.append(f"invalid {key} entry in {fact_name}")
+                    invalid = True
+            if invalid:
+                return
+            state.changes.extend(parsed_changes)
+            state.incomplete.extend(report["incomplete"])
+            state.warnings.extend(report["warnings"])
+            state.errors.extend(report["errors"])
         if "incomplete" in marker and marker["incomplete"]:
             state.incomplete.append(str(marker["incomplete"]))
         if marker.get("ends_host"):
@@ -395,20 +409,17 @@ class HostReportBuilder:
             return
         state.changes.extend(classify_changed_task(module, task_name, role, task_args, task_no_log, result))
 
-    def on_item_skipped(self, host, task_name, role, task_no_log, result):
-        state = self._host(host)
-        if not _is_check_mode_skip(result):
+    def on_item_skipped(self, host, task_name, task_no_log, result):
+        if _is_no_log(task_no_log, result) or not _is_check_mode_skip(result):
             return
-        if _is_no_log(task_no_log, result):
-            label = f"hidden task in {role}" if role else "hidden task"
-        else:
-            label = task_name or "unknown task"
+        state = self._host(host)
+        label = task_name or "unknown task"
         state.incomplete.append(f"skipped in check mode: {label}")
 
-    def on_skipped(self, host, task_name, role, task_no_log, result):
+    def on_skipped(self, host, task_name, task_no_log, result):
         if isinstance(result, Mapping) and "results" in result:
             return
-        self.on_item_skipped(host, task_name, role, task_no_log, result)
+        self.on_item_skipped(host, task_name, task_no_log, result)
 
     def on_failed(self, host, task_name, role, task_no_log, result, ignore_errors=False):
         if ignore_errors:
