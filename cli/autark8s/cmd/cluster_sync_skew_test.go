@@ -75,8 +75,14 @@ case " $* " in
 	echo "$4" >>`+p.answers+`/asked
 	[ -e `+p.answers+`/node-$4 ] || { echo "rpc error: connection refused" >&2; exit 1; }
 	. `+p.answers+`/node-$4 ;;
-*" etcd status "*) cat `+p.answers+`/status-$4 ;;
-*" etcd members "*) cat `+p.answers+`/members-$4 ;;
+*" etcd status "*)
+	[ -s `+p.answers+`/status-$4 ] || { echo "status unavailable" >&2; exit 1; }
+	cat `+p.answers+`/status-$4 ;;
+*" etcd members "*)
+	case "$(cat `+p.answers+`/status-$4)" in
+	""|*0000000000000000*|*"   true "*) echo "member list unavailable" >&2; exit 1 ;;
+	esac
+	cat `+p.answers+`/members-$4 ;;
 *" get services "*) . `+p.answers+`/services-$4 ;;
 *" kubeconfig "*) . `+p.answers+`/kubeconfig ;;
 *" upgrade-k8s "*)

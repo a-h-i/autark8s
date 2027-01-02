@@ -18,9 +18,7 @@ func (p skewProject) members(t *testing.T, voters ...string) {
 	t.Helper()
 	for _, node := range []string{cp1, cp2, cp3} {
 		address := addresses[node]
-		status := "NODE         MEMBER             DB SIZE   IN USE            LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS\n"
-		status += fmt.Sprintf("%s   %s   40 MB     40 MB (100.00%%)   %s   5489         3           5489                 %-5t     3.7.4      3.7.0\n", address, memberIDs[node], memberIDs[voters[0]], !slices.Contains(voters, node))
-		p.answer(t, "status-"+address, status)
+		p.status(t, node, memberIDs[voters[0]], !slices.Contains(voters, node))
 		table := "NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER\n"
 		for _, member := range []string{cp1, cp2, cp3} {
 			table += fmt.Sprintf("%s   %s   %s   https://%s:2380   https://%s:2379   %t\n", address, memberIDs[member], member, addresses[member], addresses[member], !slices.Contains(voters, member))
@@ -29,7 +27,21 @@ func (p skewProject) members(t *testing.T, voters ...string) {
 	}
 }
 
-func (p skewProject) omitsUpgrade(t *testing.T, want ...string) {
+func (p skewProject) status(t *testing.T, node, leader string, learner bool) {
+	t.Helper()
+	status := "NODE         MEMBER             DB SIZE   IN USE            LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS\n"
+	status += fmt.Sprintf("%s   %s   40 MB     40 MB (100.00%%)   %s   5489         3           5489                 %-5t     3.7.4      3.7.0\n", addresses[node], memberIDs[node], leader, learner)
+	p.answer(t, "status-"+addresses[node], status)
+}
+
+func (p skewProject) noLeader(t *testing.T, nodes ...string) {
+	t.Helper()
+	for _, node := range nodes {
+		p.status(t, node, "0000000000000000", false)
+	}
+}
+
+func (p skewProject) omitsUpgrade(t *testing.T, want ...string) string {
 	t.Helper()
 	p.staleFile(t)
 	out, err := p.sync(t, noTerminal(), "--apply")
@@ -41,6 +53,7 @@ func (p skewProject) omitsUpgrade(t *testing.T, want ...string) {
 	if strings.Contains(out, held) {
 		t.Fatal("the read echoed the tool's output")
 	}
+	return out
 }
 
 func TestSyncCountsOnlyEtcdVoters(t *testing.T) {
@@ -51,7 +64,10 @@ func TestSyncCountsOnlyEtcdVoters(t *testing.T) {
 		p := project(t)
 		p.members(t, cp1, cp2)
 		p.cluster().unhealthyEtcd(t, addresses[cp2])
-		p.omitsUpgrade(t, "etcd of ci has no quorum", "small-cp-2 (10.32.1.12)")
+		out := p.omitsUpgrade(t, "etcd of ci has no quorum", "small-cp-2 (10.32.1.12)")
+		if strings.Contains(out, "could not read etcd members") {
+			t.Fatalf("reported a learner's expected refusal:\n%s", out)
+		}
 	})
 	t.Run("two learners cannot block a healthy voter", func(t *testing.T) {
 		p := project(t)
@@ -82,6 +98,55 @@ func TestSyncCountsOnlyEtcdVoters(t *testing.T) {
 		p.answer(t, "status-"+addresses[cp2], p.stubbed(t, "status-"+addresses[cp1]))
 		p.cluster().unhealthyEtcd(t, addresses[cp3])
 		p.omitsUpgrade(t, "could not verify", memberIDs[cp2])
+	})
+	t.Run("two distinct healthy IDs suffice during a leader change", func(t *testing.T) {
+		p := project(t)
+		p.answer(t, "status-"+addresses[cp2], p.stubbed(t, "status-"+addresses[cp1]))
+		p.status(t, cp3, memberIDs[cp3], false)
+		p.upgrades(t)
+	})
+	t.Run("service health lags leader loss", func(t *testing.T) {
+		p := project(t)
+		p.noLeader(t, cp2)
+		p.cluster().unhealthyEtcd(t, addresses[cp3])
+		p.omitsUpgrade(t, "etcd of ci has no quorum", "small-cp-2 (10.32.1.12): etcd has no leader")
+	})
+	t.Run("a learner listed as a voter", func(t *testing.T) {
+		p := project(t)
+		p.status(t, cp2, memberIDs[cp1], true)
+		p.cluster().unhealthyEtcd(t, addresses[cp3])
+		p.omitsUpgrade(t, "could not verify", "etcd lists the local learner as a voter")
+	})
+	t.Run("the only status read names no leader", func(t *testing.T) {
+		p := project(t)
+		p.noLeader(t, cp1)
+		for _, node := range []string{cp2, cp3} {
+			p.answer(t, "status-"+addresses[node], "")
+			p.cluster().etcd(t, addresses[node], "exit 1")
+		}
+		trace, out, err := p.traced(t, "--apply")
+		if err != nil || strings.Contains(out+trace, "status unavailable") || strings.Contains(out+trace, "member list unavailable") {
+			t.Fatalf("%v:\n%s\n%s", err, out, trace)
+		}
+		contains(t, out, "etcd has no leader", "once etcd is recovered", "could not read the local etcd member")
+		contains(t, trace, "etcd has no quorum")
+	})
+	t.Run("all services are down and no status answers", func(t *testing.T) {
+		p := project(t)
+		for _, node := range []string{cp1, cp2, cp3} {
+			p.answer(t, "status-"+addresses[node], "")
+			p.cluster().unhealthyEtcd(t, addresses[node])
+		}
+		p.omitsUpgrade(t, "etcd of ci has no quorum", "etcd is not healthy")
+	})
+	t.Run("no status and one missing service answer", func(t *testing.T) {
+		p := project(t)
+		for _, node := range []string{cp1, cp2, cp3} {
+			p.answer(t, "status-"+addresses[node], "")
+			p.cluster().unhealthyEtcd(t, addresses[node])
+		}
+		p.cluster().etcd(t, addresses[cp3], "exit 1")
+		p.omitsUpgrade(t, "could not verify", "etcd is not healthy", "could not read the local etcd member")
 	})
 	t.Run("a healthy majority without the last answer", func(t *testing.T) {
 		p := project(t)

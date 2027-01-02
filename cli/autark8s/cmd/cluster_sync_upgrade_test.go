@@ -547,6 +547,7 @@ func TestTwoControlPlanesWithOneUnhealthyHaveNoQuorum(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(cp2), bumped(wk1))
 	p.topology(t, "v1.37.4", cp1, cp2, wk1)
 	p.members(t, cp1, cp2)
+	p.noLeader(t, cp1, cp2)
 	p.cluster().unhealthyEtcd(t, "10.32.1.12")
 	out, err := p.sync(t, noTerminal(), "--apply")
 	if calls := p.calls(t); err != nil || slices.Contains(calls, "upgrade:dry") {
@@ -566,6 +567,7 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 	noQuorum := func(t *testing.T, file string, changes ...planned) skewProject {
 		t.Helper()
 		p := on(t, file, "v1.36.8", changes...)
+		p.noLeader(t, cp1, cp2, cp3)
 		p.cluster().unhealthyEtcd(t, "10.32.1.12")
 		p.cluster().unhealthyEtcd(t, "10.32.1.13")
 		return p
@@ -596,6 +598,7 @@ func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 		p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(wk1))
 		p.topology(t, "v1.37.4", cp1, wk1)
 		p.members(t, cp1)
+		p.noLeader(t, cp1)
 		p.cluster().unhealthyEtcd(t, "10.32.1.10")
 		p.omitsUpgrade(t, "etcd of ci has no quorum", "small-cp-1 (10.32.1.10)")
 	})
