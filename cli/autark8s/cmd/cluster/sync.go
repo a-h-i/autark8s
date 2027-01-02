@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -185,7 +187,17 @@ func checkFiles(cluster string, files entail.Plan) error {
 	for _, c := range files.Changes {
 		fmt.Fprintf(&stale, "\n  would %s %s", c.Action, c.Path)
 	}
-	return fmt.Errorf("%s's files don't match its topology: run `autark8s cluster sync %s`%s", cluster, cluster, stale.String())
+	sync := "autark8s cluster sync " + cluster
+	if neverSynced(cluster, files) {
+		sync += " --files-only"
+	}
+	return fmt.Errorf("%s's files don't match its topology: run `%s`%s", cluster, sync, stale.String())
+}
+
+// neverSynced says the cluster lacks the file that every sync writes before it makes a machine, and that a bootstrap needs.
+func neverSynced(cluster string, files entail.Plan) bool {
+	vars := path.Join("kubernetes", cluster, "cluster-vars.yaml")
+	return slices.ContainsFunc(files.Changes, func(c entail.Change) bool { return c.Path == vars && c.Action == entail.Create })
 }
 
 func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan, unstated []string) error {
