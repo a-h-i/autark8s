@@ -74,7 +74,12 @@ func (r Run) Do(cmd *cobra.Command) error {
 		return err
 	}
 	trace.Planned(r.Plan)
-	r.list(view)
+	if steps := r.Plan.Steps(); steps != nil {
+		output.Plan{Subject: r.Subject, Steps: steps}.Accept(view)
+	} else {
+		view.LegacyList(r.Subject, r.Plan.Len(), r.Plan.List())
+	}
+	show(view, Messages(r.Plan.Messages()...))
 	if err := view.Err(); err != nil {
 		return err
 	}
@@ -100,19 +105,6 @@ func (r Run) Do(cmd *cobra.Command) error {
 // end says how each change ended.
 func (r Run) end(cmd *cobra.Command, ended syncplan.Results) {
 	fmt.Fprintf(cmd.ErrOrStderr(), "\n%s: %d of %d changes done\n\n%s\n\n", r.Subject, ended.Count(syncplan.Done), r.Plan.Len(), strings.Join(r.Plan.Ended(ended), "\n"))
-}
-
-func (r Run) list(view *terminal.View) {
-	view.Plan(r.Subject, r.Plan.Len())
-	if steps := r.Plan.Steps(); steps != nil {
-		for _, step := range steps {
-			step.Accept(view)
-		}
-	} else {
-		view.LegacyList(r.Plan.List())
-	}
-	view.EndList(r.Plan.Len())
-	show(view, Messages(r.Plan.Messages()...))
 }
 
 func (r Run) ask(cmd *cobra.Command, view *terminal.View, trace Trace) (bool, error) {

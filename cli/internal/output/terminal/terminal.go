@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
@@ -81,14 +82,14 @@ func (v *View) Table(table output.Table) {
 	}
 }
 
-func (v *View) Step(s output.Step) {
+func (v *View) step(s output.Step, width int) {
 	var after []string
 	for _, n := range s.After {
 		after = append(after, strconv.Itoa(n))
 	}
 	title := printable.Text(s.Name)
 	if len(after) > 0 {
-		title += "    after " + strings.Join(after, ", ")
+		title += strings.Repeat(" ", width-utf8.RuneCountInString(title)+4) + "after " + strings.Join(after, ", ")
 	}
 	v.print(v.out, "%2d. %s\n", s.Number, title)
 	for changes := s.Changes; len(changes) > 0; {
@@ -153,8 +154,21 @@ func value(x output.Value) string {
 	}
 }
 
-// Plan heads a list of changes.
-func (v *View) Plan(subject string, count int) {
+func (v *View) Plan(plan output.Plan) {
+	v.heading(plan.Subject, len(plan.Steps))
+	width := 0
+	for _, s := range plan.Steps {
+		if len(s.After) > 0 {
+			width = max(width, utf8.RuneCountInString(printable.Text(s.Name)))
+		}
+	}
+	for _, s := range plan.Steps {
+		v.step(s, width)
+	}
+	v.endList(len(plan.Steps))
+}
+
+func (v *View) heading(subject string, count int) {
 	noun := "change"
 	if count != 1 {
 		noun = "changes"
@@ -162,11 +176,14 @@ func (v *View) Plan(subject string, count int) {
 	v.print(v.out, "\n%s: %d %s\n\n", printable.Text(subject), count, noun)
 }
 
-func (v *View) LegacyList(lines []string) {
+// LegacyList shows a plan whose steps still use lines.
+func (v *View) LegacyList(subject string, count int, lines []string) {
+	v.heading(subject, count)
 	v.print(v.out, "%s\n", strings.Join(lines, "\n"))
+	v.endList(count)
 }
 
-func (v *View) EndList(count int) {
+func (v *View) endList(count int) {
 	v.print(v.out, "\n")
 	if count > 1 {
 		v.print(v.out, "If a step fails, those after it are not started.\n\n")

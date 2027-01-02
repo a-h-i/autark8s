@@ -8,7 +8,7 @@ package output
 type Part interface{ Accept(Visitor) }
 
 type Visitor interface {
-	Step(Step)
+	Plan(Plan)
 	Message(Message)
 	Question(Question)
 	Result(Result)
@@ -16,6 +16,13 @@ type Visitor interface {
 	Next(Next)
 }
 
+// Plan lists the changes to one subject in execution order.
+type Plan struct {
+	Subject string
+	Steps   []Step
+}
+
+// Step is one numbered operation and the numbers it waits for.
 type Step struct {
 	Name    string
 	Number  int
@@ -89,7 +96,7 @@ type Instruction struct {
 	Command, Action, Condition string
 }
 
-func (s Step) Accept(v Visitor)     { v.Step(s) }
+func (p Plan) Accept(v Visitor)     { v.Plan(p) }
 func (m Message) Accept(v Visitor)  { v.Message(m) }
 func (q Question) Accept(v Visitor) { v.Question(q) }
 func (r Result) Accept(v Visitor)   { v.Result(r) }
