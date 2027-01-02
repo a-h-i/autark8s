@@ -200,7 +200,7 @@ func (c *cloud) batch(z *fakeZone, text []byte) *http.Response {
 	for _, d := range sent.Deletes {
 		i := at(d.ID)
 		if i < 0 {
-			return refuseWith(http.StatusNotFound, missingRecord, "Record does not exist.")
+			return refuseWith(http.StatusNotFound, missingRecord, "Record ID "+d.ID+" does not exist.")
 		}
 		if next[i].Meta["read_only"] {
 			return refuseWith(http.StatusBadRequest, lockedRecord, "This record is managed by Email Routing. Disable Email Routing to modify or remove this record.")
@@ -210,7 +210,7 @@ func (c *cloud) batch(z *fakeZone, text []byte) *http.Response {
 	for i, p := range sent.Patches {
 		found := at(p.ID)
 		if found < 0 {
-			return refuseWith(http.StatusNotFound, missingRecord, "Record does not exist.")
+			return refuseWith(http.StatusNotFound, missingRecord, "Record ID "+p.ID+" does not exist.")
 		}
 		r := next[found]
 		if r.Meta["read_only"] {
@@ -253,11 +253,12 @@ func check(z *fakeZone, all []*fakeRecord, r *fakeRecord) *http.Response {
 	if (r.Type == "CAA" || r.Type == "SRV") && r.Data == nil {
 		return refuseWith(http.StatusBadRequest, 9101, r.Type+" records need data")
 	}
+	said := fmt.Sprintf("failed to POST record with name %s. and type %s. The error was: ", r.Name, r.Type)
 	switch {
 	case r.Proxied:
 		r.TTL = auto
 	case r.TTL != auto && (r.TTL < 60 || r.TTL > 86400):
-		return refuseWith(http.StatusBadRequest, 9021, "Invalid TTL. Must be between 60 and 86400 seconds, or 1 for Automatic.")
+		return refuseWith(http.StatusBadRequest, 9021, said+"TTL must be between 60 and 86400 seconds, or 1 for Automatic.")
 	}
 	switch r.Type {
 	case "CAA":
@@ -282,11 +283,11 @@ func check(z *fakeZone, all []*fakeRecord, r *fakeRecord) *http.Response {
 		}
 		switch {
 		case r.Type == "CNAME" && slices.Contains(addresses, other.Type):
-			return refuseWith(http.StatusBadRequest, besideAddress, "An A, AAAA, or CNAME record with that host already exists.")
+			return refuseWith(http.StatusBadRequest, besideAddress, said+"An A, AAAA, or CNAME record with that host already exists.")
 		case other.Type == "CNAME" && slices.Contains(addresses, r.Type):
-			return refuseWith(http.StatusBadRequest, besideCNAME, "A CNAME record with that host already exists.")
+			return refuseWith(http.StatusBadRequest, besideCNAME, said+"A CNAME record with that host already exists.")
 		case other.Type == r.Type && other.Content == r.Content && string(other.Data) == string(r.Data) && number(other.Priority) == number(r.Priority):
-			return refuseWith(http.StatusBadRequest, identicalRecord, "An identical record already exists.")
+			return refuseWith(http.StatusBadRequest, identicalRecord, said+"An identical record already exists.")
 		}
 	}
 	return nil
