@@ -3,16 +3,18 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: tests/host-vm/freed-space [--keep] [shrink] [cuts] [system] [mirror] [encrypted-mirror]
+# Usage: tests/host-vm/freed-space [--keep] [shrink] [cuts] [record] [system] [mirror] [encrypted-mirror]
 #
 # Shows what can still be read on the space that `host configure` gives up, on a throwaway VM with the storage and
 # libvirt roles alone. It measures and judges nothing: it ends well when every step ran, whatever was readable. Each
 # volume is filled with a word of its own, and `<n> MiB of <word>` is what a raw read of a device finds of it.
-# Without a case it runs all but cuts:
+# Without a case it runs all but cuts and record:
 #   shrink            an unencrypted and an encrypted group get smaller under a volume in use; the first also by a run that
 #                     is killed after the move; then a new volume in the group grown back, and in a new group on the space
 #   cuts              only when named, and with the overwrite of moved extents: a shrink cut in the move and in the overwrite,
 #                     an md member on the emptied extents, and the removal of a group after such a cut
+#   record            only when named: a shrink cut after it recorded the move and before it, for a volume of its own name and
+#                     for someone else's volume with the temporary one's name, which then gets another name
 #   system            a new group with a size takes its space from an unencrypted group that has the rest of the system drive
 #   mirror            what the plan says of a mirror to remove that lost a member in each of four ways; the removal
 #                     with a failed member still listed, the drives after it, and a new volume on the dropped one; the
@@ -31,7 +33,7 @@ keep=false cases=()
 for word in "$@"; do
   case $word in
     --keep) keep=true ;;
-    shrink | cuts | system | mirror | encrypted-mirror) cases+=("$word") ;;
+    shrink | cuts | record | system | mirror | encrypted-mirror) cases+=("$word") ;;
     *) vm_die "usage: tests/host-vm/freed-space [--keep] [shrink] [cuts] [system] [mirror] [encrypted-mirror]" ;;
   esac
 done
@@ -190,6 +192,43 @@ case_shrink() {
   apply "the group to 1 GiB again, and a new group on what it gives up" shrink-other
   new_vm_volume other
   found "a new VM's volume in another group on the freed space" /dev/other/later PLAIN-IN-USE
+}
+
+case_record() {
+  local stays moved
+  in_host_file '.storage.volume_groups.plain = {"on": strenv(D1), "encrypted": false, "size_gib": 12}'
+  apply "a group of 12 GiB" record-setup
+  volume plain stays 256 STAYS "$(by_id 1)-part1:1400-1463"
+  stays=$(sum plain/stays)
+  for name in SIX autark8s-overwrite; do
+    vm_say "CUT 5: after the record and before the move, with a closed volume named $name"
+    at_the_end "$name" 512
+    in_host_file '.storage.volume_groups.plain.size_gib = 6'
+    apply_until "to 6 GiB" "record-cut-$name" "Record which extents the move empties"
+    left plain
+    dry "the same again" "record-dry-$name"
+    if [[ $name == autark8s-overwrite ]]; then
+      vm_say "RUN: the same again, while that name is taken"
+      ! tree_play "$tree" host "$HOST_VM_STATE/record-taken.log" --apply || vm_die "the run went through"
+      show_plan "$HOST_VM_STATE/record-taken.log"
+      grep -o "Logical Volume .* already exists in volume group [^,]*" "$HOST_VM_STATE/record-taken.log" | head -1 >&2
+      left plain
+      unchanged "$name"
+      found "the drive, after the run that stopped" "$(by_id 1)" "$name"
+      vm_ssh "lvrename plain $name RENAMED" >&2
+      apply "the same again, once that volume has another name" "record-again-$name"
+      left plain
+      unchanged RENAMED
+    else
+      apply "the same again" "record-again-$name"
+      left plain
+      unchanged "$name"
+    fi
+    found "the drive, after" "$(by_id 1)" "$name"
+    vm_ssh "lvremove --yes --quiet plain/SIX 2>/dev/null; true" >&2
+    in_host_file '.storage.volume_groups.plain.size_gib = 12'
+    apply "back to 12 GiB" "record-back-$name"
+  done
 }
 
 case_system() {
