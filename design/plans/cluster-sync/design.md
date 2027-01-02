@@ -153,8 +153,8 @@ sequenceDiagram
 | Kubernetes                       | the snapshot, Talos                                                                                | Where the version needs the newer Talos, `talosctl`'s dry run can only pass after it. It then runs just before the step, and the preview says so                                             |
 | Files                            | Kubernetes ended                                                                                   | Local writes can go on after failure. They include external-dns, the bridge and issuers. Issuers need no graph of their own                                                                  |
 | DNS                              | Kubernetes ended, then [each action's needs](#dns)                                                 | A failed upgrade need not stop an independent zone                                                                                                                                           |
-| Early commit and push            | Files done and [the ingest needs the hash](#telemetry)                                             | Give the gateway time to accept the writer before it starts                                                                                                                                  |
-| Wait for Flux or sign-in         | The corresponding push done, if needed                                                             | A refused push holds the wait. Delivery alone does not prove the change is live                                                                                                              |
+| Early commit and push            | Files done and [an early push planned](#telemetry)                                                 | Give the gateway time to accept the writer before it starts                                                                                                                                  |
+| Wait for Flux or sign-in         | The corresponding push done, or the files already on `main`                                        | A refused push holds the wait. Delivery alone does not prove the change is live                                                                                                              |
 | Hosts, before                    | Planned upgrades and Files done, any hosts' sign-in wait ended                                     | A VM needs its bridge and firewall. The API record needs the [proxies](../../networking/api-proxy.md)                                                                                        |
 | Control plane leaves etcd        | Snapshot and change to the API record done                                                         | Stop directing clients there before the reset wipes the disk                                                                                                                                 |
 | Commit and push of cluster files | Files and Machines done, and for a running cluster any sign-in wait ended                          | Flux can now apply files that need the new nodes                                                                                                                                             |
@@ -215,14 +215,18 @@ OpenTofu connects to libvirt on each host when it plans, and `host configure` in
 
 ### Commit and push
 
-Any strategy can place this step wherever later work needs it. Compare each step's files, including edited topology, with the remote's [`main`](../../../kubernetes/cluster/flux-system/flux-instance.yaml). Include differences whichever run wrote them. An unpushed commit alone also calls for the step. Omit it only when nothing needs committing or pushing.
+Any strategy can place this step wherever later work needs it. On [`main`, the branch Flux follows](../../../kubernetes/cluster/flux-system/flux-instance.yaml), fetch before the question. On another branch or if the remote does not answer, say so and leave both commit and push to the operator. The run can exit 0.
+
+- Compare each step's files, including edited topology, with the remote's `main`. Count local changes from any run, committed or not. Ignore differences due only to the remote moving ahead.
+- Omit the step if none of its files needs pushing. Unrelated commits alone never trigger a push.
+- If there is something to push and the remote's `main` has commits this checkout lacks, stop before the question. Tell the operator to run `git pull --rebase --autostash`. With nothing to push, go on even if behind.
 
 Before the question, fix each file list. Show the files, message, remote, direct push to `main` and earlier unpushed commits it takes along. Yes or `--apply` covers every push, even when an admin can bypass a pull request rule.
 
 - On the plan's line for each commit an early push takes along, say that Flux will apply its files before the machines are made. That can start Alloy before the gateway accepts it. A committed signal declaration alone leaves `autark8s check` failing until the second push supplies the files.
 - Name unrelated edits and leave them alone. Refuse unencrypted secrets. Use the operator's Git identity, signing, hooks and credentials. Never force.
-- **Held**, for example while Machines is held, means files stay written and uncommitted. On another branch the preview leaves both operations to the operator. The run can exit 0.
-- **Push failed.** Keep the commit. Fetch to distinguish no answer, a remote ahead and server refusal. Report “left to you”, show how to put the commit on a branch for a pull request, hold steps requiring delivery and exit 1.
+- **Held**, for example while Machines is held, means files stay written and uncommitted.
+- **Push failed.** Keep the commit. Fetch again because `main` may have moved during the run. Distinguish no answer, a remote ahead and server refusal. Report “left to you”, show how to put the commit on a branch for a pull request, hold steps requiring delivery and exit 1.
 
 `cluster bootstrap` uses the step before starting Flux. [Commands that only declare](../declare-and-carry-out/outline.md), `sync --files-only` and `autark8s update` omit it.
 
@@ -235,19 +239,20 @@ A separate step waits for Flux to apply files when that is all the next step nee
 **Before the question**, check each writer that sends to the ingest, even on a repeat run. Try the writer's password. When Files still has to make it, send the GET without credentials. Only a 401 then shows the ingest answers.
 
 - **Accepted with the password.** No early push or sign-in wait.
-- **401 from the project's ingest.** Plan the sign-in wait. For hosts or a running cluster, push early only if the remote's `main` lacks the hash. If it already has the hash, wait without pushing again. A new cluster keeps its single push.
+- **401 from the project's ingest.** If `main` already has the hash, wait without pushing it again. If this run will push the hash, wait for sign-in after that push.
+- **No push planned for a missing or unconfirmed hash.** Omit the sign-in wait and warn that telemetry is lost until the hash reaches `main`. This omission does not change the exit code.
 - **External ingest.** There is no ingest push or wait. Warn on refusal and go on.
-- **No answer or any other response.** Warn and plan neither early push nor wait. Include pending ingest files in the later push.
+- **No answer or any other response.** Warn and plan neither early push nor wait. Include pending ingest files in the later push if planned.
 
 **Proposed by Iris, 2027-01-02.** Use [`GET /mimir/prometheus/config/v1/rules`](../../../kubernetes/apps/lgtm/ingest/httproute.yaml), a route Alloy uses. Writing would store test data. Only success with credentials proves acceptance. An unknown path could return 404 without checking credentials.
 
 **Untried.** Before building this, try the GET against a running ingest for a tenant with no rules. If it returns 404, choose another read that returns 200 for an empty tenant.
 
-| Writer to the project’s ingest after a 401 | Push order                                                             | Wait for sign-in before |
-| ------------------------------------------ | ---------------------------------------------------------------------- | ----------------------- |
-| Hosts                                      | If needed, ingest list first. Rest after Machines                      | `host configure`        |
-| Running cluster adding its first signal    | If needed, hash first. Then tenant, topology and writer files together | Push of writer files    |
-| New cluster                                | Everything once after Machines                                         | Starting its own Flux   |
+| Writer after a 401 from the project’s ingest | Order of planned pushes                                                    | If planned, wait for sign-in before |
+| -------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------- |
+| Hosts                                        | Push a missing hash early. Rest after Machines                             | `host configure`                    |
+| Running cluster adding its first signal      | Push a missing hash early. Then tenant, topology and writer files together | Push of writer files                |
+| New cluster                                  | Everything once after Machines                                             | Starting its own Flux               |
 
 **During the wait**, retry a 401. On any other unsuccessful response or no answer, warn and go on. If the deadline expires, the wait fails with its reason and the run exits 1.
 
@@ -272,9 +277,9 @@ A cluster whose machines were just made has an API server and nothing else. What
 
 - **The strategy plans the phases that are missing.** A phase whose objects Flux manages already is left alone, as today.
 - **The Secret `flux-system` is compared on a running cluster too,** since Flux does not manage it: it holds the deploy key and the Git host's keys. Where one differs from the project, the sync has a step that applies it, and the list names which key changes, never its value. So `repo set` and `repo host-keys` need no bootstrap after them.
-- **On a new cluster there is no API to ask before the question.** The plan then has all three phases, and each step's `Observe` looks again once the API answers.
+- **On a new cluster there is no API to ask before the question.** Each planned step's `Observe` looks again once the API answers.
 - **A cluster that exists and does not answer gets no bootstrap.** It is not a new one.
-- **Only Flux needs delivery to `main`.** Cilium and core policies can proceed from local files.
+- **Only Flux needs delivery to `main`.** If a new cluster's files are missing from `main` and this run will not push them, omit starting Flux. Run Cilium and core policies from local files. Show `autark8s cluster bootstrap <cluster> --only flux` to run after the push. Omitting Flux does not change the exit code.
 - **What it needs is checked before the question:** the age key, and the SSH keys of the Git host. That the deploy key is on the repository can't be seen from here before Flux tries it.
 - **`cluster bootstrap` stays,** on the same steps: `--only security` is the way back for a cluster that has cut itself off.
 
