@@ -22,6 +22,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/wait"
 )
 
 // checked holds whatever options follow it: ssh takes the first value it is given for an option.
@@ -146,26 +147,19 @@ func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) e
 func (u Unlocker) Back(ctx context.Context, address string) error {
 	waited, cancel := context.WithTimeout(ctx, u.BackWait)
 	defer cancel()
-	var last error
-	for {
+	err := wait.Until(waited, 2*time.Second, func() (bool, error) {
 		try, done := context.WithTimeout(waited, u.TryWait)
+		defer done()
 		_, err := u.ssh(try, address, installed)
-		done()
-		if err == nil {
-			return nil
-		}
-		// The try that the end of the wait cut short says nothing of the host.
-		if last == nil || waited.Err() == nil {
-			last = err
-		}
-		pause(waited, 2*time.Second)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if waited.Err() != nil {
-			return fmt.Errorf("%s accepted its passphrase, but its system did not answer over SSH within %.0f minutes: see %s\n  the last try: %s", address, u.BackWait.Minutes(), troubleshooting, why(last))
-		}
+		return err == nil, err
+	})
+	if err == nil {
+		return nil
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return fmt.Errorf("%s accepted its passphrase, but its system did not answer over SSH within %.0f minutes: see %s\n  the last try: %s", address, u.BackWait.Minutes(), troubleshooting, why(err))
 }
 
 // why says what a try to reach the installed system ended on, in one line.

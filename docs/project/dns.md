@@ -383,7 +383,7 @@ Use `autark8s dns provider add main --driver hetzner`. The driver declares no op
 2. **Create a primary zone** for your registered domain, such as `example.com`, and delegate it at the registrar to the assigned name servers. Set `dns.infra.zone` to that domain and leave out `dns.infra.parent`. [Hetzner](https://docs.hetzner.cloud/reference/cloud#tag/zones) does not host a subdomain as a zone. Cluster names go into the domain's zone.
 3. **Make a separate token for sync and for each cluster** so you can revoke them separately. Give no writer identity. Every token can change or delete every zone in the project, redirect traffic and answer DNS challenges for certificates. Separate unrelated domains into different projects.
 
-Give each record set a single writer. A concurrent edit can be overwritten. Changes run one at a time and a failure can leave earlier changes in place. Retry the same request to finish. Lift change protection at Hetzner only for sets you want the driver to manage.
+Give each record set a single writer. A concurrent edit can be overwritten. If a batch fails, some changes may already be in place. Retry the same request to finish the remaining changes. Lift change protection at Hetzner only for sets you want the driver to manage.
 
 **RFC 2136**
 

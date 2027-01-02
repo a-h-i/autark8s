@@ -41,16 +41,25 @@ A sync goes through them in this order:
 
 A strategy is a function from the facts to a `syncplan.Part`, which is data. A part holds steps, or other parts and the order among them, never both, to any depth. `Sync` and `Upgrade` are the strategies of the two commands, and a command gives its own to `syncplan.New`.
 
-- **The part that composes holds the order.** `After` names, for a part, the parts that all have to be done before it starts. A name can be a path further in, so a part can go between two parts of another:
+- **The part that composes holds the order.** `After` has, for a part, an edge to each part that it waits for. A name can be a path further in, so a part can go between two parts of another:
 
   ```go
-  After: map[string][]string{"vms": {"dns/cluster"}, "dns/deletes": {"vms"}}
+  After: map[string][]syncplan.Edge{
+    "dns/cluster": {{Part: "kubernetes", Once: syncplan.HasEnded}},
+    "vms":         {{Part: "kubernetes"}, {Part: "dns/cluster"}},
+    "dns/deletes": {{Part: "vms"}},
+  }
   ```
+
+- **An edge has a condition.** `IsDone`, the default, holds what waits where the first is not done. `HasEnded` gives only the order: the first may also have failed or been held. After Ctrl-C nothing starts, whatever the condition.
+  - **Along one way the loosest condition is left:** where C waits for B to have ended and B for A to be done, C waits for A to have ended. **Of two ways to one step the strictest counts.**
+  - **Rejected:** a second list of parts that only come first, beside `After`. Whatever reads the order would then read two.
+  - **Rejected:** the place in the list as the order. It breaks without a word once a part waits for one that is listed later.
 
 - **A leaf knows nothing of its neighbours.** A step's `Needs` name steps of the same part only. So another strategy can use the leaf in another order.
   - **Rejected:** that each strategy names the steps it waits for. The order is then spread over the parts, and none can be used without its neighbours.
-- **A part without a step keeps its place.** Each part has a beginning and an end in the graph. Where C waits for B and B for A, C waits for A when B has no step in this run.
-- **In the plan, a step needs only the nearest steps it reaches that way,** and none that another of them waits for. Its ID is the path of its part with its own ID after it. The only step of a part needs no ID: it has the path alone, such as `dns`. `Results.Done` takes such a path too, and is true once every step at it or below it is done.
+- **A part without a step keeps its place.** Each part has a beginning and an end in the graph. Where C waits for B and B for A, C waits for A when B has no step in this run, by the conditions of both edges.
+- **In the plan, a step needs only the nearest steps it reaches that way,** and none that another of them waits for as strictly. Its ID is the path of its part with its own ID after it. The only step of a part needs no ID: it has the path alone, such as `dns`. `Results.Done` takes such a path too, and is true once every step at it or below it is done.
 - **`syncplan.New` refuses** a circle, also one across levels or of parts without a step, a part with both steps and parts, a name that no part or step has, two parts of one name beside each other, and two steps of one ID. The error names the part that said it: `sync: "vms" waits for "dns/clster", which is no part of it`.
 - **What a leaf can't know, `Sync` tells it:** whether changes follow the upgrade, which its words depend on, and the check of the files before the upgrade and the DNS.
 - **Rejected:** choosing one strategy for a sync, and a fixed list of four or five plans. One sync can need DNS, files and an upgrade together, and a rollout over the nodes has dozens of steps.
@@ -58,7 +67,11 @@ A strategy is a function from the facts to a `syncplan.Part`, which is data. A p
 
 ## A step
 
-A step has an ID, the steps of its part that it needs, one command, and what comes before and after it:
+A step has an ID, the steps of its part that it needs, one command, and what comes before and after it.
+
+**The change belongs to the step that runs it.** A strategy gives `syncplan.Step` a title and `Changes`. Each change names the action, the kind of object and its name. Fields give the old and new values. The zero value means absent. A known value can be empty, an unknown one is pending, and `output.Secret()` accepts no text. Each object whose data the project cannot restore has its own change marked `Loses`. Replacing a credentials file does not carry that mark. Git keeps the committed versions.
+
+**One plan uses one form.** Sync and some declarations give the title and `Lines` instead. `syncplan.New` refuses both forms on one step or different forms on runnable steps of one plan. A step that only carries messages counts as neither.
 
 | Part      | When                            | For Kubernetes                                                                                                        |
 | --------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -80,6 +93,8 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 
 ## Messages
 
+`cli/internal/output` gives a visitor the whole plan, a message, a question, a result, a table or the next instructions in order. The plan carries the subject and all the numbered steps, so the terminal can align the dependencies. The terminal view groups matching neighbours, keeps losses and individual setting keys separate, labels warnings and cleans each value with `printable`. A warning can go to either stream. The bridge for plans with `Lines` keeps their own wording and numbered list.
+
 What the operator is told of a change belongs to the strategy that makes it, so every command that uses the strategy says the same. Such a command prints no message of its own about a change.
 
 - **A message is a line, with those below it that belong to it,** such as the volumes below the warning that they go. It is a warning, where the operator has something to do, to check or to lose, or else information.
@@ -98,7 +113,8 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 
 - **The subject** heads the list. It need not be a cluster.
 - **The question,** and what a no leaves.
-- **The closing lines,** from how the steps ended. They come after the run, well or not.
+- **The closing parts** say what was done and what to do next, from how the steps ended. They come after the run, well or not.
+- **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the preview or question stops the run, even with `--apply`. Once the steps run, their outcome stands even if a reader closes its pipe. A write failure on one stream leaves the other available.
 - **A trace,** or none.
 
 `cluster upgrade` asks without a list, so it previews and runs its plan itself.
@@ -111,10 +127,10 @@ Where a plan has more than one change and one of them is not done, the run ends 
 ci: 2 of 4 changes done
 
  1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
- 2. done     DNS: app zone shop.example.net made and delegated
- 3. FAILED   Files: 2 written
-               open kubernetes/ci/lb-pools.yaml: permission denied
- 4. held     Machines, by 3
+ 2. FAILED   DNS: change api.ci.infra.example.com A to 203.0.113.6, 203.0.113.7, from 203.0.113.6
+               main: the server refused the update
+ 3. done     Files: 2 written
+ 4. held     Machines, by 2
 
 To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.
 ```
@@ -135,7 +151,9 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 | `files`      | a file has a change                                                                                      | writes the files                                                  |
 | `vms`        | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
 
-- **Each part waits for the one before it,** so a step that fails or is held stops the rest.
+- **The DNS waits for the upgrade to have ended, and the files for the DNS,** done or not. So an upgrade comes first, and a failure stops neither.
+  - **The files come after the DNS because of [its guard](#the-files-of-a-sync),** which refuses where a file to create is there already. Written first, the sync's own files would hold the DNS and the machines. The order can go once that guard no longer covers the files of another step.
+- **The machines need the upgrade and the DNS.** A node made on the newer version can't join an older API server, and OpenTofu reaches the control planes through the API's name. They don't need the files, which Flux reads once they are pushed.
 - **`cluster sync` and `cluster upgrade` share the upgrade** and differ in what is around it.
 - **A lost node and etcd without its quorum are no refusal.** They leave the `kubernetes` step out, and sync says so and goes on: the `vms` step is what makes a lost node again.
 
@@ -147,19 +165,19 @@ Before the question a sync prints one numbered list of its steps, in the order t
 ci: 4 changes
 
  1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
- 2. DNS: app zone shop.example.net made and delegated    after 1
- 3. Files: 2 written                                     after 2
- 4. Machines                                             after 3
+ 2. DNS: app zone shop.example.net made and delegated
+ 3. Files: 2 written
+ 4. Machines                                             after 1, 2
       make worker-2 on host-4
       change the config of worker-1
       DELETE worker-1's data disk `fast` on host-1
 
-If a step fails, those after it are not started.
+What needs a step that fails is held, and the rest goes on.
 ```
 
 - **Rejected:** an ASCII graph. With hosts, DNS, machines and the bootstrap in it, most joins no longer fit the drawing.
 - **It is drawn from data by pure functions:** `syncplan.Plan.List` from the steps, `tofu.Plan.Lines` from OpenTofu's plan as JSON, and the titles and DNS lines in `clustersync` from `dns.Plan.Changes`. None reads what a tool prints for people.
-- **`after` names only the nearest steps,** and not those that they wait for.
+- **`after` names only what holds the step,** and of that the nearest. A step that waits for another only to have ended has no `after` for it: the numbers give the order.
 - **Files are counted.** `--verbose` names them, and so does a sync that ends before it has a plan, with `--files-only` as the way on.
 - **DNS:** what becomes of a zone is one line. Each record that is written or changed, and each that is deleted, has its own.
 - **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `START` a VM that is not running and would run again, whatever else changes on it, `BOOTSTRAP` a new etcd, `CUT OFF` a host whose VMs lose their way out until they restart, and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
@@ -223,7 +241,7 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 - **Nobody edits the project during a sync,** as with OpenTofu. Sync's help says so, and nothing guards against overwriting an edit. Sync writes what it showed, over an edit.
 - **Two things are refused before the upgrade and before the DNS:** a file to create that is there by then, and two paths to change that are one file.
 - **That holds for encrypted files too, as long as sync can read them.** Some are read again just before they are written: the ingest's list of users, so that two commands that add a user at once both keep their line, a file whose password is missing, and the TSIG file that a missing key is copied from.
-- **Such a file that can't be read by then stops sync at its files,** after the upgrade and the DNS, and so does a TSIG file that is gone. No file is written then, and the next sync goes on from there once the file is back.
+- **Such a file that can't be read by then fails the step of the files,** after the upgrade and the DNS, and so does a TSIG file that is gone. No file is written then, the machines are changed all the same, and the next sync writes the files once that one is back.
 - **Other commands refuse** a file that changed since they read it, `cluster sync --files-only` among them.
 - **Rejected:** a check of every file before each step. Sync does not guard against a full disk of the workstation either.
 
@@ -235,12 +253,12 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
+A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
-| `declare`, such as `Signals`          | The strategy: the title and the lines of the change, every message on a step, and what it refuses        |
+| `declare`, such as `Signals`          | The strategy gives the change, its messages and what it refuses                                          |
 | `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
 | `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |
@@ -250,7 +268,8 @@ A command that declares changes what the project states, `autark8s.yaml` or a fi
 - **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions` and `CheckIssuers`. A name that the file could not hold is refused as it is given, before the edit, and so is a removal that leaves several issuers without their default.
 - **Saving checks again:** a file that changed since it was read is refused, and stays.
 - **An error cleans what it quotes from a file** where it is made: only what a plan shows is cleaned for it.
-- **It closes with the sync to run,** then the commit and the push.
+- **A cluster declaration closes with the sync to run,** then the commit and the push.
+- **`dns provider add` gathers its inputs before the plan.** It holds the original files while it [installs the driver in a copy](dns.md#5-what-the-cluster-runs), reports its capabilities, asks for values and seals credentials. `declare.Provider` describes the staged changes in one step. The preview checks both the staged files and the project settings. After confirmation the new file comes first, the lock precedes the pin, and the settings are checked again and saved last. A partial failure lists the writes and gives retry advice. Only success brings the reminder to delete readable credentials and the next commands, with writer repairs before cluster syncs.
 - **No `--verbose` and no `--trace`** where the change is a line of one file.
 - **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync. [The DNS commands](dns.md#5-what-the-cluster-runs) have theirs.
 - **`autark8s check` finds a sync that was forgotten:** the files then don't follow from the topology.

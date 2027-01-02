@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  Removing a mirror from a host file erases what its volume group held, but not on a drive that had failed in the mirror, or was only a spare, and is still listed in it. Before, `autark8s host configure` said nothing of that drive, and its plan said that the volumes were overwritten. Now the plan and the end of the run name the drive. Any copy of the mirror's data there can still be read, with the old keyfile or the host's passphrase if it was encrypted.
+custom:
+  Title: |-
+    `host configure` warns when a mirror it removes can leave data on a failed or spare drive.
+  Action: |-
+    If you removed a mirror with a failed drive before, that drive may still hold its data. Once nothing on the host uses it, and before it leaves the host, wipe it whole or destroy it. [Reading the plan](https://autark8s.org/docs/latest/troubleshooting/host-storage/#reading-the-plan) has the command.

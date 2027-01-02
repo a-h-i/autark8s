@@ -1,0 +1,6 @@
+---
+# Names each drive that can still hold a copy of what a removed array held.
+- name: Warn about a drive that can still hold data
+  ansible.builtin.debug:
+    msg: "WARNING: {{ item }}"
+  loop: "{{ storage_data_left | default([]) }}"

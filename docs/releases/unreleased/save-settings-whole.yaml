@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  The CLI writes the new settings before replacing the old file, so an interrupted command or a failed write leaves a complete file.
+custom:
+  Title: |-
+    Saving `autark8s.yaml` leaves the file whole if the write is interrupted.

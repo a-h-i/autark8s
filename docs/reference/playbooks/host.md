@@ -47,7 +47,8 @@ flowchart TB
   r17["host_updates"]:::step
   r18["selinux"]:::step
   r19["alloy"]:::step
-  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17 --> r18 --> r19
+  r20["storage (not a dry run)"]:::step
+  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17 --> r18 --> r19 --> r20
 ```
 
 ## autark8s_repo
@@ -841,4 +842,17 @@ flowchart TB
   n23 --> n25
   n25 --> n26
   n26 --> n27
+```
+
+## storage
+
+Runs only when not a dry run.
+
+From `roles/storage/tasks/data_left.yml`.
+
+Names each drive that can still hold a copy of what a removed array held.
+
+```mermaid
+flowchart TB
+  n1[/"Warn about a drive that can still hold data"/]:::inform
 ```

@@ -23,7 +23,7 @@ func TestAStepWithMessagesAndNothingToRunIsNoChange(t *testing.T) {
 		{Name: "b", Steps: []Step{note}},
 		{Name: "c", Steps: []Step{files}},
 		{Name: "d", Steps: []Step{vms}},
-	}, After: map[string][]string{"b": {"a"}, "c": {"b"}, "d": {"b"}}})
+	}, After: map[string][]Edge{"b": {{"a", IsDone}}, "c": {{"b", IsDone}}, "d": {{"b", IsDone}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -137,10 +137,10 @@ func (p Plan) Lines() []string {
 	s.isos = slices.DeleteFunc(s.isos, func(node string) bool { return slices.Contains(s.configs, node) || slices.Contains(s.installed, node) })
 	lines := slices.Concat(s.made, s.changed)
 	if len(s.configs) > 0 {
-		lines = append(lines, "change the config of "+enumerate(s.configs))
+		lines = append(lines, "change the config of "+printable.Enumerate(s.configs))
 	}
 	if len(s.isos) > 0 {
-		lines = append(lines, "write the config ISO of "+enumerate(s.isos))
+		lines = append(lines, "write the config ISO of "+printable.Enumerate(s.isos))
 	}
 	lines = slices.Concat(lines, s.loud, s.deleted)
 	if len(lines) > 0 {
@@ -150,7 +150,7 @@ func (p Plan) Lines() []string {
 		lines = append(lines, "change "+address)
 	}
 	if len(p.Outputs) > 0 {
-		lines = append(lines, "save the outputs "+printable.Text(enumerate(p.Outputs)))
+		lines = append(lines, "save the outputs "+printable.Enumerate(p.Outputs))
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "a change that only OpenTofu's plan shows: see it with --verbose")
@@ -326,13 +326,4 @@ func (s *summary) byAddress(c Change) {
 	default:
 		s.changed = append(s.changed, printable.Text(strings.Join(c.Actions, " and "))+" "+address)
 	}
-}
-
-// enumerate names the items in a sentence: "a", "a and b", "a, b and c".
-func enumerate(items []string) string {
-	last := len(items) - 1
-	if last < 1 {
-		return strings.Join(items, "")
-	}
-	return strings.Join(items[:last], ", ") + " and " + items[last]
 }

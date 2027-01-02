@@ -16,6 +16,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/wait"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -250,23 +251,18 @@ func (c Cluster) kubectl(ctx context.Context, stdin []byte, args ...string) (str
 
 // until asks every pause until done says yes, and fails with what after the last try.
 func (c Cluster) until(ctx context.Context, what string, done func() (bool, error)) error {
-	for try := 1; ; try++ {
+	try := 0
+	return wait.Until(ctx, pause, func() (bool, error) {
+		try++
 		ok, err := done()
-		if ok {
-			return nil
+		if ok || try < tries {
+			return ok, nil
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return true, ctx.Err()
 		}
-		if try >= tries {
-			return errors.Join(fmt.Errorf("%s after %s", what, time.Duration(tries)*pause), err)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(pause):
-		}
-	}
+		return true, errors.Join(fmt.Errorf("%s after %s", what, time.Duration(tries)*pause), err)
+	})
 }
 
 func (c Cluster) say(phase Phase, what string) { fmt.Fprintf(c.log, "%s: %s\n", phase, what) }

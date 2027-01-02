@@ -5,6 +5,23 @@
     storage_ref: "{{ storage_action.at }}"
   when: storage_action.at is truthy
 
+- name: "Read which members the array writes to: {{ storage_action.target }}"
+  ansible.builtin.command: cat /proc/mdstat
+  register: storage_mdstat
+  when: storage_action.at is truthy
+  changed_when: false
+
+- name: Keep a warning for each member that what was erased didn't reach
+  ansible.builtin.set_fact:
+    storage_data_left: >-
+      {{ storage_mdstat.stdout | autark8s.host.storage_unwritten(storage_device, storage_action.warnings)
+      + storage_data_left | default([]) }}
+  when: storage_action.at is truthy
+
+- name: Warn about them now, in case the run ends early
+  ansible.builtin.include_tasks: data_left.yml
+  when: storage_action.at is truthy
+
 - name: Stop the array {{ storage_action.target }}
   ansible.builtin.command: mdadm --stop {{ storage_device }}
   when: storage_action.at is truthy
