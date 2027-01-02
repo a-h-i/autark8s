@@ -298,13 +298,26 @@ func (s *Session) CanConfirm() bool { return s.ApplyGiven() || s.terminal }
 
 // Ask says whether to make the change: yes on --apply, else the answer in a terminal, else no.
 func (s *Session) Ask(question string) (bool, error) {
+	return s.askYesNo(s.prompt(question))
+}
+
+func (s *Session) prompt(question string) func() error {
+	return func() error {
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "%s [y/N] ", question)
+		return nil
+	}
+}
+
+func (s *Session) askYesNo(prompt func() error) (bool, error) {
 	if s.ApplyGiven() {
 		return true, nil
 	}
 	if !s.terminal {
 		return false, nil
 	}
-	fmt.Fprintf(s.cmd.ErrOrStderr(), "%s [y/N] ", question)
+	if err := prompt(); err != nil {
+		return false, err
+	}
 	answer, err := s.line()
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
@@ -320,7 +333,12 @@ func (s *Session) Ask(question string) (bool, error) {
 
 // Confirm is Ask that says on a no that the change was not made: unchanged, or without a terminal how to make it.
 func (s *Session) Confirm(question, unchanged string) (bool, error) {
-	yes, err := s.Ask(question)
+	return s.ConfirmWith(s.prompt(question), unchanged)
+}
+
+// ConfirmWith is Confirm with a prompt supplied by the view.
+func (s *Session) ConfirmWith(prompt func() error, unchanged string) (bool, error) {
+	yes, err := s.askYesNo(prompt)
 	switch {
 	case yes || err != nil:
 	case s.terminal:

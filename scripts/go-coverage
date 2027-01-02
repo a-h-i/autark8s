@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder>... | --only <package folder>]
+# Usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder>... | --only <package folder> | --measure <package folder>...]
+# --measure runs every test, measuring only the named packages.
 # --race runs the tests under Go's race detector, which needs a C compiler, with no coverage and no minimum, and writes
 # each racing package and the detector's reports to .cache/coverage/<area>.races.md. --without leaves out the tests of the packages named, suites with a task of their own. --only runs that package's tests alone:
 # its coverage is of every package of the module that its test binary holds, so never of a program's own, and has no
@@ -16,7 +17,7 @@
 # Prints a line for each package; when it fails, also the output of each failed test and, last, their names.
 set -euo pipefail
 usage() {
-  echo "usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder>... | --only <package folder>]" >&2
+  echo "usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder>... | --only <package folder> | --measure <package folder>...]" >&2
   exit 2
 }
 (($# >= 2)) || usage
@@ -33,7 +34,7 @@ shift "$(($# > 0))"
 case $mode in
   '') ;;
   --only) (($# == 1)) || usage ;;
-  --without) (($# >= 1)) || usage ;;
+  --without | --measure) (($# >= 1)) || usage ;;
   *) usage ;;
 esac
 suites=("$@")
@@ -111,13 +112,19 @@ rm -f -- "$lcov" "$times_file" "$races_file"
 mkdir -p .cache/coverage
 module=$(cd "$dir" && go list -m)
 packages=$(cd "$dir" && go list ./...)
-if [[ $mode == --only ]]; then
+if [[ $mode == --measure ]]; then
+  mapfile -t run <<<"$packages"
+elif [[ $mode == --only ]]; then
   run=("./${suites[0]}")
 else
   mapfile -t run < <(grep -Fxvf <(printf "$module/%s\n" ${suites[@]+"${suites[@]}"}) <<<"$packages")
 fi
 if ((${#race[@]} == 0)); then
-  measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
+  if [[ $mode == --measure ]]; then
+    measured=$(printf "$module/%s\n" "${suites[@]}" | paste -sd, -)
+  else
+    measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
+  fi
   cover=(-coverpkg="$measured" -coverprofile="$work/profile")
 fi
 # -count=1: mise decides when the tests run, and a pass of go's own cache would hide from the trace what they read.

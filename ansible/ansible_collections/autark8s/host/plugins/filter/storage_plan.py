@@ -21,12 +21,13 @@ KEYS = {
     "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count",
     "pvs-all": "pvs --devicesfile '' --reportformat json --units b --nosuffix -o "
     "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count",
-    "vgs": "vgs --devicesfile '' --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count",
+    "vgs": "vgs --devicesfile '' --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count,vg_tags",
     "lvs": "lvs -a --devicesfile '' --reportformat json --units b --nosuffix -o "
-    "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size",
+    "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size,lv_tags",
     "pvs-segments": "pvs --devicesfile '' --segments --reportformat json --units b --nosuffix -o "
     "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name",
     "mdadm-examine": "mdadm --examine --scan --verbose",
+    "mdstat": "cat /proc/mdstat",
     "domains": "virsh list --all --name",
     "resolve:<id>": "readlink -e /dev/disk/by-id/<id>",
     "sfdisk:<id>": "sfdisk --json /dev/disk/by-id/<id>",
@@ -81,7 +82,20 @@ REMOVE_ORDER = [
     "delete_partition",
     "wipe_drive",
 ]
-RESIZE_ORDER = ["resume_pvmove", "pvmove", "resize_pv", "resize_luks", "resize_partition"]
+RESIZE_ORDER = [
+    "drop_overwrite",
+    "resume_pvmove",
+    "pvmove",
+    "overwrite_moved",
+    "resize_pv",
+    "resize_luks",
+    "resize_partition",
+]
+# The tag a volume group has for each range of extents that a move empties, until they are overwritten, and the volume that does it.
+MOVED_TAG = "autark8s.overwrite="
+OVERWRITE_VOLUME = "autark8s-overwrite"
+# The tag that lvcreate gives that volume. Only a volume with both the name and the tag is the run's.
+OVERWRITE_VOLUME_TAG = "autark8s.temporary"
 # The actions after which what a device held can't be had back, or has moved.
 LOSES = [a for a in REMOVE_ORDER if a not in ("add_to_devices_file", "retire_pool")] + RESIZE_ORDER
 CREATE_ORDER = ["create_partition", "create_array", "format_luks", "open_luks", "create_vg"]
@@ -93,6 +107,50 @@ def gib(n):
 
 def _int(v):
     return int(float(v)) if v not in (None, "") else 0
+
+
+def duration(size):
+    """Says how long a hard disk takes to write so many bytes."""
+    minutes = size / HARD_DISK_SPEED / 60
+    if minutes > 120:
+        return f"{minutes / 60:.0f} hours"
+    return f"{minutes:.0f} minutes" if minutes >= 2 else "a minute"
+
+
+def moved_ranges(tags):
+    """Returns the [first, last] extents that a volume group's tags, separated by commas, name as emptied by a move."""
+    ranges = []
+    for tag in tags.split(","):
+        if not tag.startswith(MOVED_TAG):
+            continue
+        named = re.fullmatch(r"([0-9]+)-([0-9]+)", tag.removeprefix(MOVED_TAG))
+        if not named or int(named[1]) > int(named[2]):
+            raise ValueError(f"the tag {tag} names no range of extents")
+        ranges.append([int(named[1]), int(named[2])])
+    return sorted(ranges)
+
+
+def as_range(text):
+    return [int(n) for n in text.split("-")]
+
+
+def as_text(ranges):
+    return ", ".join(f"{a}-{b}" for a, b in ranges)
+
+
+def within(ranges, first, last):
+    """Returns the parts of the ranges that lie from first to last, those that touch or overlap joined."""
+    parts = []
+    for a, b in sorted([max(a, first), min(b, last)] for a, b in ranges if max(a, first) <= min(b, last)):
+        if parts and a <= parts[-1][1] + 1:
+            parts[-1][1] = max(b, parts[-1][1])
+        else:
+            parts.append([a, b])
+    return parts
+
+
+def extents_in(ranges):
+    return sum(b - a + 1 for a, b in ranges)
 
 
 def reads_signatures(kind):
@@ -122,6 +180,24 @@ def ref_name(ref):
     if "number" in ref:
         return f"partition {ref['number']} of {ref['drive']}"
     return ref["drive"]
+
+
+def md_written(mdstat, array):
+    """Returns the devices an array writes to, from /proc/mdstat: its members but those marked (F), failed, or (S), spare. None when it isn't there."""
+    line = re.search(rf"(?m)^{re.escape(os.path.basename(array))} : (.*)$", mdstat)
+    if not line:
+        return None
+    members = re.findall(r"(\S+)\[\d+\]((?:\([A-Z]\))*)", line.group(1))
+    return {"/dev/" + name for name, marks in members if not {"(F)", "(S)"} & set(re.findall(r"\([A-Z]\)", marks))}
+
+
+def unwritten_warning(array, member):
+    """Says what can stay on a member that an array to remove doesn't write to, and what to do about it."""
+    return (
+        f"the array {array} doesn't write to {member}: any copy of the array's data there isn't erased, and can still be read, "
+        "with the old key or passphrase if it was encrypted. A new volume on that space can hold it too. Before the drive leaves the host, and only once nothing on the host uses any of it, wipe it whole or destroy it: "
+        "docs/troubleshooting/host-storage.md"
+    )
 
 
 class Observation:
@@ -449,6 +525,7 @@ class Observation:
                 )
             elif total != _int(p.get("pv_pe_count")):
                 self.errors.append(f"pvs-segments covers {total} of the {_int(p.get('pv_pe_count'))} extents of {name}")
+        self._moved()
         for lv in self.lvs:
             if len(lv.get("lv_attr") or "") < 6:
                 self.errors.append(
@@ -470,6 +547,44 @@ class Observation:
                 self.errors.append(f"wipefs finds an LVM signature on {name} that LVM doesn't report: check it by hand")
         for name in sorted(set(self.pvs) - set(self.devs)):
             self.errors.append(f"LVM reports {name} as a physical volume, which lsblk doesn't list")
+
+    def _moved(self):
+        """Reads the extents each volume group's tags name, and takes the volume a cut-off overwrite left for free space."""
+        self.moved = {}
+        self.overwriting = set()
+        for uuid, vg in sorted(self.vgs.items()):
+            try:
+                self.moved[uuid] = moved_ranges(vg.get("vg_tags") or "")
+            except ValueError as e:
+                self.errors.append(f"the volume group {vg['vg_name']}: {e}. Look at it with `vgs -o vg_tags`")
+                self.moved[uuid] = []
+            lvs = [x for x in self.lvs if x.get("vg_uuid") == uuid]
+            named = [lv for lv in lvs if lv["lv_name"] == OVERWRITE_VOLUME]
+            left = [lv for lv in named if OVERWRITE_VOLUME_TAG in (lv.get("lv_tags") or "").split(",")]
+            if not left:
+                continue
+            self.overwriting.add(uuid)
+            for x in [x for x in self.segments if x.get("vg_uuid") == uuid and x.get("lv_name") == OVERWRITE_VOLUME]:
+                p = self.pvs[x["pv_name"]]
+                p["pv_pe_alloc_count"] = str(_int(p["pv_pe_alloc_count"]) - _int(x["pvseg_size"]))
+                x["lv_name"] = ""
+            for lv in left:
+                self.lvs.remove(lv)
+                if lv["lv_attr"][5:6] == "o":
+                    self.errors.append(
+                        f"the volume group {vg['vg_name']} is still being overwritten where a run that was cut off moved its "
+                        "volumes from. Run again once `pgrep -x blkdiscard` on the host prints nothing"
+                    )
+
+    def moved_on(self, pv):
+        """Returns the extents of a physical volume that its group's tags name and no volume has."""
+        tagged = self.moved[self.pvs[pv]["vg_uuid"]]
+        empty = []
+        for x in self.segments:
+            if x["pv_name"] == pv and not x.get("lv_name"):
+                first = _int(x["pvseg_start"])
+                empty += within(tagged, first, first + _int(x["pvseg_size"]) - 1)
+        return empty
 
     def canon(self, name):
         """Returns lsblk's name for a device named by kernel name, by-id, by-partuuid, by-uuid or /dev/md/<name>."""
@@ -543,6 +658,10 @@ class Observation:
                 if not f.get("MD_UUID") or deg is None or not deg.strip().isdigit():
                     self.errors.append(f"can't read mdadm --detail or the degraded count of {name}")
                     continue
+                written = md_written(self.cmds["mdstat"].get("stdout") or "", name)
+                if not written:
+                    self.errors.append(f"can't read in /proc/mdstat which members {name} writes to")
+                    continue
                 self.md[name] = {
                     "uuid": f["MD_UUID"],
                     "name": f.get("MD_NAME", ""),
@@ -551,6 +670,7 @@ class Observation:
                         self.canon(v) for k, v in f.items() if k.startswith("MD_DEVICE_") and k.endswith("_DEV")
                     ],
                     "degraded": int(deg.strip()),
+                    "written": written,
                 }
         self.member_sb = {}
         for did, info in self.drives.items():
@@ -896,6 +1016,7 @@ class Planner:
         self.errors = list(obs.errors)
         self.notes = []
         self.actions = []
+        self.unwritten = set()
 
     def plan(self):
         if not self.errors:
@@ -1896,12 +2017,14 @@ class Planner:
                 )
                 continue
             md = [n for n, m in o.md.items() if m["uuid"] == e["uuid"]]
+            warnings = self._unwritten_members(e, md[0]) if md else {}
             self._act(
                 "stop_array",
                 md[0] if md else e["name"],
                 uuid=e["uuid"],
                 at=self._at(md[0], holds=False) if md else None,
                 members=[self._at(m) for m in e["devices"]],
+                warnings=warnings,
                 devs=(md[:1] + e["devices"]),
             )
             for x in md[:1] + e["devices"]:
@@ -1920,6 +2043,7 @@ class Planner:
                     drive=did,
                     number=p["n"],
                     at=partition_ref(did, p["n"], p["uuid"], p["start"]),
+                    keeps_data=pd in self.unwritten,
                     devs=[pd] if pd else [],
                 )
                 if pd:
@@ -1934,6 +2058,7 @@ class Planner:
                 drive=did,
                 at={"drive": did},
                 holds=held,
+                keeps_data=bool({dev, *parts} & self.unwritten),
                 # Last first: a logical partition of an MBR drive goes before the extended one that holds its entry.
                 partitions=[
                     partition_ref(did, p["n"], p["uuid"], p["start"])
@@ -1968,22 +2093,29 @@ class Planner:
                     continue
                 a["overwrite"].append(at)
                 extents = sum(_int(x["pvseg_size"]) for x in o.segments if x["pv_name"] == dev and x.get("lv_name"))
+                extents += extents_in(o.moved_on(dev))
                 size += extents * _int(o.vgs[a["vg_uuid"]]["vg_extent_size"])
             if size:
                 names = [lv["lv_name"] for lv in o.lvs if lv["vg_uuid"] == a["vg_uuid"]]
                 names = [n for n in names if n[0] != "["] or names
-                minutes = size / HARD_DISK_SPEED / 60
-                time = (
-                    f"{minutes / 60:.0f} hours"
-                    if minutes > 120
-                    else f"{minutes:.0f} minutes"
-                    if minutes >= 2
-                    else "a minute"
-                )
+                what = f"its volumes {', '.join(sorted(names))}" if names else "where its volumes were moved from"
                 a["overwrites"] = (
-                    f"first overwrites its volumes {', '.join(sorted(names))} with zeros: {gib(size)}, "
-                    f"about {time} on a hard disk that writes 150 MB/s"
+                    f"first overwrites {what} with zeros: {gib(size)}, about {duration(size)} on a hard disk that writes 150 MB/s"
                 )
+
+    def _unwritten_members(self, array, md):
+        """Notes each member the array doesn't write to, and has the actions that erase through the array name it.
+        Returns the warning for each member, by its device, for one that fails while the run erases."""
+        o = self.o
+        above = {md} | set(o.descendants(md))
+        erasing = [a for a in self.actions if a["action"] in ("remove_vg", "erase_luks") and above & set(a["devs"])]
+        warnings = {m: unwritten_warning(array["suffix"], ref_name(ref)) for m in array["devices"] if (ref := o.ref(m))}
+        unwritten = [m for m in array["devices"] if m in warnings and m not in o.md[md]["written"]]
+        self.notes += [warnings[m] for m in unwritten]
+        self.unwritten |= set(unwritten)
+        for a in erasing:
+            a["misses"] = [ref_name(o.ref(m)) for m in unwritten]
+        return warnings
 
     def _never_destroyed(self, gone, headers):
         """Refuses a removal that reaches a kept or protected device, or a device other than an LV that a VM names."""
@@ -2427,8 +2559,13 @@ class Planner:
             if st["skip"] or not st["base"] or st["base"] not in self.keep:
                 continue
             v, pv, mapper = st["vg"], st["pv"], st["mapper"]
+            if pv and pv["vg_uuid"] in o.overwriting:
+                resumes.append(("drop_overwrite", v, dict(vg=v, devs=[st["top"]])))
+            tagged = bool(pv and o.moved[pv["vg_uuid"]])
             if pv and any(l.get("vg_uuid") == pv["vg_uuid"] and l.get("lv_attr", "")[:1] == "p" for l in o.lvs):
                 resumes.append(("resume_pvmove", v, dict(vg=v, at=self._at(st["top"]), devs=[st["top"]])))
+                if tagged:
+                    resumes.append(self._overwrite(v, st["top"], o.moved[pv["vg_uuid"]]))
                 self.notes.append(f"{v}: a pvmove was interrupted; it is resumed, and the next run plans the rest")
                 continue
             if st["kind"] == "slice":
@@ -2478,7 +2615,10 @@ class Planner:
                             f"{v}: its logical volumes take {gib(alloc * ext)}, more than a {gib(p_t)} slice holds"
                         )
                         continue
-                    ops += self._moves(v, st["top"], n_t)
+                    moves = self._moves(v, st["top"], n_t, not st["enc"])
+                    ops += moves
+                    if tagged or (moves and not st["enc"]):
+                        ops.append(self._overwrite(v, st["top"], self._emptied(st["top"], moves), n_t))
                     if n_cur > n_t:
                         ops.append(
                             (
@@ -2506,6 +2646,8 @@ class Planner:
                 shrinks += ops
                 continue
             ops = []
+            if tagged:
+                ops.append(self._overwrite(v, st["top"], o.moved_on(st["top"]), _int(pv["pv_pe_count"])))
             p_av = p_cur
             if p_t > p_cur:
                 part.update(direction="grow", upper_bytes=0)
@@ -2531,7 +2673,31 @@ class Planner:
         for action, target, fields in resumes + shrinks + grows:
             self._act(action, target, **fields)
 
-    def _moves(self, v, pv, n_t):
+    def _emptied(self, pv, moves):
+        """Returns the extents to overwrite after the moves: those already empty, and where the moves are from, less where they go."""
+        end = _int(self.o.pvs[pv]["pv_pe_count"]) - 1
+        empty = self.o.moved_on(pv) + [as_range(fields["source"]) for _, _, fields in moves if fields["tag"]]
+        for first, last in [as_range(x) for _, _, fields in moves for x in fields["dest"]]:
+            empty = within(empty, 0, first - 1) + within(empty, last + 1, end)
+        return within(empty, 0, end)
+
+    def _overwrite(self, v, pv, ranges, kept=0):
+        """Returns the action that overwrites the extents a move emptied, and notes each volume that has some below the extent kept."""
+        o = self.o
+        uuid = o.pvs[pv]["vg_uuid"]
+        for s in [x for x in o.segments if x["pv_name"] == pv and x.get("lv_name")]:
+            first = _int(s["pvseg_start"])
+            taken = within(o.moved[uuid], first, min(first + _int(s["pvseg_size"]), kept) - 1)
+            if taken:
+                self.notes.append(
+                    f"{v}: a run that was cut off meant to overwrite the extents {as_text(taken)}, which the volume "
+                    f"{s['lv_name']} has now, so they stay as they are. If it was made after that run, it can read there what "
+                    "another volume held"
+                )
+        size = extents_in(ranges) * _int(o.vgs[uuid]["vg_extent_size"])
+        return ("overwrite_moved", v, dict(vg=v, at=self._at(pv), size=size, devs=[pv]))
+
+    def _moves(self, v, pv, n_t, record):
         segs = [
             (_int(s["pvseg_start"]), _int(s["pvseg_size"]), s.get("lv_name") or "")
             for s in self.o.segments
@@ -2557,7 +2723,15 @@ class Planner:
                 (
                     "pvmove",
                     v,
-                    dict(vg=v, at=self._at(pv), direction="shrink", source=f"{src}-{a + n - 1}", dest=dest, devs=[pv]),
+                    dict(
+                        vg=v,
+                        at=self._at(pv),
+                        direction="shrink",
+                        source=f"{src}-{a + n - 1}",
+                        dest=dest,
+                        tag=f"{MOVED_TAG}{src}-{a + n - 1}" if record else None,
+                        devs=[pv],
+                    ),
                 )
             )
         return moves
@@ -2794,15 +2968,28 @@ def storage_drive_commands(drives):
 def storage_describe(action):
     """Returns one line saying what an action does, for the shown plan."""
     a = action
+    not_on = f", but not on {', '.join(a['misses'])}" if a.get("misses") else ""
+    keeps = "keeps any copy of the array's data" if a.get("keeps_data") else ""
     extra = {
-        "remove_vg": lambda: a.get("overwrites"),
-        "wipe_drive": lambda: f"holds {', '.join(a.get('holds') or []) or 'nothing'}",
+        "remove_vg": lambda: a.get("overwrites") and a["overwrites"] + not_on,
+        "erase_luks": lambda: not_on.removeprefix(", "),
+        "delete_partition": lambda: keeps,
+        "wipe_drive": lambda: (
+            f"holds {', '.join(a.get('holds') or []) or 'nothing'}{', and ' + keeps if keeps else ''}"
+        ),
         "create_partition": lambda: (
             f"partition {a['number']} on {a['drive']}, sectors {a['start']}-{a['end']}{', new GPT' if a.get('new_table') else ''}"
         ),
         "resize_partition": lambda: f"{a['direction']} to sector {a['end']}",
         "resize_luks": lambda: f"{a['direction']} to {f'{a["size"]} sectors' if a.get('size') else 'fill'}",
         "resize_pv": lambda: f"{a['direction']} to {f'{a["size"]} bytes' if a.get('size') else 'fill'}",
+        "drop_overwrite": lambda: f"removes the volume {OVERWRITE_VOLUME}, which a run that was cut off left",
+        "overwrite_moved": lambda: (
+            f"where its volumes were moved from, with zeros: {gib(a['size'])}, about {duration(a['size'])} on a hard disk that "
+            "writes 150 MB/s"
+            if a.get("size")
+            else "nothing is left to overwrite, and the record of it goes"
+        ),
         "pvmove": lambda: f"extents {a['source']} to {', '.join(a['dest'])}",
         "format_luks": lambda: (
             f"on {ref_name(a['at'])}{'; replaces ' + ', '.join(a['replaces']) if a.get('replaces') else ''}"
@@ -2823,19 +3010,61 @@ def storage_erases(actions):
     return [storage_describe(a) for a in actions or [] if a["action"] in ERASING or a.get("replaces")]
 
 
-def storage_allocated(text):
-    """Returns the [offset, length] in bytes of each range of a physical volume that a logical volume has, hidden ones included.
+def storage_unwritten(mdstat, array, warnings):
+    """Returns those of a stop_array action's warnings whose member the array doesn't write to, from /proc/mdstat."""
+    written = md_written(mdstat, array)
+    if not written:
+        raise ValueError(
+            f"/proc/mdstat doesn't say which members {array} writes to, but: {mdstat.strip() or 'nothing'}"
+        )
+    return [warning for member, warning in sorted((warnings or {}).items()) if member not in written]
 
-    text is what `pvs --segments` prints of pe_start, vg_extent_size, pvseg_start, pvseg_size and lv_name, separated by commas."""
-    rows = [line.strip().split(",") for line in text.splitlines() if line.strip()]
-    if not rows or any(len(r) != 5 or not all(re.fullmatch(r"[0-9]+", n) for n in r[:4]) for r in rows):
+
+def pv_segments(text):
+    """Returns a physical volume's segments as [pe_start, extent size, first extent, count, volume], and its group's tags.
+
+    text is what `pvs --segments` prints of pe_start, vg_extent_size, pvseg_start, pvseg_size, lv_name and vg_tags, separated by commas."""
+    rows = [line.strip().split(",", 5) for line in text.splitlines() if line.strip()]
+    if not rows or any(len(r) != 6 or not all(re.fullmatch(r"[0-9]+", n) for n in r[:4]) for r in rows):
         raise ValueError(f"pvs doesn't say which extents are in use, but: {text.strip() or 'nothing'}")
+    return [[*map(int, r[:4]), r[4]] for r in rows], rows[0][5]
+
+
+def storage_allocated(text):
+    """Returns the [offset, length] in bytes of each range of a physical volume that a logical volume has, hidden ones included,
+    or had before a move."""
+    rows, tags = pv_segments(text)
+    moved = moved_ranges(tags)
     ranges = []
-    for *numbers, volume in rows:
-        pe_start, extent, first, count = map(int, numbers)
-        if volume:
-            ranges.append([pe_start + first * extent, count * extent])
+    for pe_start, extent, first, count, volume in rows:
+        last = first + count - 1
+        for a, b in [[first, last]] if volume else within(moved, first, last):
+            ranges.append([pe_start + a * extent, (b - a + 1) * extent])
     return ranges
+
+
+def joined(rows):
+    """Returns the ranges of extents of a physical volume's segments, those that touch joined."""
+    spans = [[first, first + count - 1] for _, _, first, count, _ in rows]
+    return within(spans, 0, max([b for _, b in spans], default=0))
+
+
+def storage_moved(text):
+    """Returns the extents that a move emptied and no logical volume has, hidden ones included: their ranges, count and tags."""
+    rows, tags = pv_segments(text)
+    moved = moved_ranges(tags)
+    empty = [part for a, b in joined([r for r in rows if not r[4]]) for part in within(moved, a, b)]
+    return {
+        "ranges": [as_text([part]) for part in empty],
+        "count": extents_in(empty),
+        "tags": [tag for tag in tags.split(",") if tag.startswith(MOVED_TAG)],
+    }
+
+
+def storage_overwriting(text):
+    """Returns the ranges of extents that the volume which overwrites has."""
+    rows, _ = pv_segments(text)
+    return [as_text([part]) for part in joined([r for r in rows if r[4] == OVERWRITE_VOLUME])]
 
 
 def storage_dump_safe(observed):
@@ -3086,11 +3315,14 @@ class FilterModule:
             "storage_drive_commands": storage_drive_commands,
             "storage_describe": storage_describe,
             "storage_erases": storage_erases,
+            "storage_unwritten": storage_unwritten,
             "storage_preflight": storage_preflight,
             "storage_resolve": storage_resolve,
             "storage_resolve_commands": storage_resolve_commands,
             "storage_vm_probes": storage_vm_probes,
             "storage_allocated": storage_allocated,
+            "storage_moved": storage_moved,
+            "storage_overwriting": storage_overwriting,
             "storage_dump_safe": storage_dump_safe,
             "storage_reprobe": storage_reprobe,
         }

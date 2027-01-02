@@ -13,11 +13,23 @@
 # did. tests/host-vm/run and tests/host-vm/install send it to the VM.
 set -uo pipefail
 bad=0
+if ! devices=$(lsblk -lnpo NAME,TYPE | awk '$2 ~ /^(disk|part|crypt|raid)/ && $1 !~ /zram/ { print $1 }' | sort -u); then
+  echo "not as expected: could not list the block devices"
+  exit 1
+fi
+if [[ -z $devices ]]; then
+  echo "not as expected: no block devices to check"
+  exit 1
+fi
 while read -r dev; do
-  shown=$(lsblk -dno FSTYPE "$dev")
-  held=$(wipefs --noheadings --output TYPE "$dev" | grep -vxE 'gpt|dos|PMBR' | sort -u | xargs)
+  if ! shown=$(lsblk -dno FSTYPE "$dev") \
+    || ! held=$(wipefs --noheadings --output TYPE "$dev" | awk '!/^(gpt|dos|PMBR)$/' | sort -u | xargs); then
+    echo "not as expected: could not read what $dev holds"
+    bad=1
+    continue
+  fi
   [[ $held == *" "* || $shown == "$held" ]] && continue
   echo "not as expected: lsblk shows ${shown:-nothing} on $dev, and wipefs reads ${held:-nothing}"
   bad=1
-done < <(lsblk -lnpo NAME,TYPE | awk '$2 ~ /^(disk|part|crypt|raid)/ && $1 !~ /zram/ { print $1 }' | sort -u)
+done <<<"$devices"
 exit "$bad"

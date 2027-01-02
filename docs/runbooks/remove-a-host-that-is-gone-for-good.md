@@ -148,6 +148,8 @@ When every cluster is back, go to step 6.
 
 `--verbose` shows OpenTofu's whole plan, then a short list and the question. **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
+**Answer no as well when the list has a `START` line:** an old VM would run again.
+
 Expected too: Talos and `terraform_data.vms` updated in place, and a change of the API's DNS records.
 
 If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.

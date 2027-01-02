@@ -101,15 +101,15 @@ out|
 out| ci: 4 changes
 out|
 out|  1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
-out|  2. DNS                 after 1
+out|  2. DNS
 out|       zone ci.infra.example.com made and delegated
 out|       write api.ci.infra.example.com A 203.0.113.6
-out|  3. Files: 1 written    after 2
-out|  4. Machines            after 3
+out|  3. Files: 1 written
+out|  4. Machines    after 1, 2
 out|       change the config of small-cp-1, small-cp-2, small-cp-3 and small-worker-1
 out|       DELETE small-worker-1's system disk on h6, and make an empty one
 out|
-out| If a step fails, those after it are not started.
+out| What needs a step that fails is held, and the rest goes on.
 out|
 out| this replaces volumes of ci:
 out|     small-worker-1's system disk on h6

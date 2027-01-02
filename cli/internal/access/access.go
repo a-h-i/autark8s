@@ -23,6 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/wait"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 	"github.com/siderolabs/crypto/x509"
 )
@@ -160,8 +161,29 @@ func (w Wait) try(ctx context.Context, ask func(context.Context) error) error {
 	return ask(ctx)
 }
 
+func (w Wait) fetch(ctx context.Context, cluster string, ask func(context.Context) error) error {
+	tries := 0
+	return wait.Until(ctx, w.Every, func() (bool, error) {
+		tries++
+		err := w.try(ctx, ask)
+		if err == nil {
+			return true, nil
+		}
+		if ctx.Err() != nil {
+			return true, ctx.Err()
+		}
+		if tries >= w.Tries {
+			return true, fmt.Errorf("no kubeconfig for %s from the API proxy, asked %d times: %w", cluster, tries, err)
+		}
+		if tries == 1 {
+			fmt.Fprintf(w.Log, "waiting for the API proxy of %s: %v\n", cluster, err)
+		}
+		return false, nil
+	})
+}
+
 // Kubeconfig fetches an admin kubeconfig from the cluster into dir, and returns its path.
-func Kubeconfig(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string, wait Wait) (string, error) {
+func Kubeconfig(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string, w Wait) (string, error) {
 	certificate, err := Mint(ctx, env, cluster.Name, AdminRole, 1)
 	if err != nil {
 		return "", err
@@ -177,28 +199,12 @@ func Kubeconfig(ctx context.Context, env tool.Env, cluster topology.Cluster, dir
 	}
 	fetched := filepath.Join(work, "kubeconfig")
 	// The control plane that takes the connection answers for itself, so no other one has to be up.
-	for try := 1; ; try++ {
-		err := wait.try(ctx, func(ctx context.Context) error {
-			_, err := env.Output(ctx, nil, "talosctl", "--talosconfig", talosconfig, "kubeconfig", "--nodes", "127.0.0.1", "--force", "--merge=false", fetched)
-			return err
-		})
-		if err == nil {
-			break
-		}
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		if try >= wait.Tries {
-			return "", fmt.Errorf("no kubeconfig for %s from the API proxy, asked %d times: %w", cluster.Name, try, err)
-		}
-		if try == 1 {
-			fmt.Fprintf(wait.Log, "waiting for the API proxy of %s: %v\n", cluster.Name, err)
-		}
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(wait.Every):
-		}
+	ask := func(ctx context.Context) error {
+		_, err := env.Output(ctx, nil, "talosctl", "--talosconfig", talosconfig, "kubeconfig", "--nodes", "127.0.0.1", "--force", "--merge=false", fetched)
+		return err
+	}
+	if err := w.fetch(ctx, cluster.Name, ask); err != nil {
+		return "", err
 	}
 	content, err := os.ReadFile(fetched)
 	if err != nil {

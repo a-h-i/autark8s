@@ -14,3 +14,8 @@
   ansible.builtin.command: pvmove {{ storage_device }}
   when: storage_moves.stdout is search('(?m)^\s*\S+\s+p')
   changed_when: true
+
+# pvmove returns while its copy can still be in the drive's write cache.
+- name: "Have the drive keep what was moved: {{ storage_action.vg }}"
+  ansible.builtin.command: sync {{ storage_device }}
+  changed_when: false

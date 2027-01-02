@@ -100,7 +100,7 @@ SSH
 }
 
 jump_from() {
-  local system=$1 log=$HOST_VM_STATE/install.log before started journal looked named=()
+  local system=$1 log=$HOST_VM_STATE/install.log before boot after started journal looked probe status=0 named=()
   # A file every initrd has stands in for a driver disk packed into it.
   local named_disk=/etc/os-release
   install_setup
@@ -120,7 +120,7 @@ jump_from() {
     named=("install_installer_args: console=ttyS0,115200 inst.dd=$named_disk")
     standin_ssh mkfs.ext4 -q -F -L OEMDRV "/dev/disk/by-id/$(vm_drive_id VMDATA0002)" || vm_fail "could not label a data drive"
   fi
-  before=$(standin_ssh cat /proc/sys/kernel/random/boot_id)
+  before=$(standin_ssh cat /proc/sys/kernel/random/boot_id) || vm_die "could not read the starting system's boot ID"
   vm_say "running the install playbook until the installer answers"
   started=$SECONDS
   # The play fails here by design: it is given no time to wait for the install.
@@ -136,19 +136,27 @@ jump_from() {
       || vm_fail "the play did not say that the server's gateway isn't the host file's ($log)"
   fi
   vm_say "the installer answered the play after $((SECONDS - started)) seconds"
-  [[ $(standin_ssh cat /proc/sys/kernel/random/boot_id) != "$before" ]] || vm_fail "the VM still runs the system it started in"
+  boot=$(standin_ssh cat /proc/sys/kernel/random/boot_id) || vm_die "could not read the installer's boot ID"
+  [[ -n $boot && $boot != "$before" ]] || vm_die "the VM still runs the system it started in"
   # Without this, an installer that lets anyone in would pass for one that takes the admin's key.
-  [[ $(empty_password_login) != *EMPTY-PASSWORD-LOGIN* ]] || vm_fail "the installer took a login as root with an empty password"
+  probe=$(empty_password_login) || status=$?
+  ((status != 0)) || vm_die "the installer took a login as root with an empty password"
+  ((status == 1)) || vm_die "$probe"
+  if ! after=$(standin_ssh cat /proc/sys/kernel/random/boot_id) || [[ -z $after ]]; then
+    vm_die "could not read the installer's boot ID after the empty-password probe"
+  fi
+  [[ $after == "$boot" ]] || vm_die "the installer's boot ID changed during the empty-password probe"
   expect "card" "$(standin_ssh cat /sys/class/net/inst0/address)" "$HOST_VM_MAC"
   expect "address" "$(standin_ssh ip -o -4 address show dev inst0)" '* inet 10.0.2.15/24 *'
   expect "default route" "$(standin_ssh ip -4 route show default)" 'default via 10.0.2.2 dev inst0 proto static*'
-  journal=$(standin_ssh journalctl -b --no-pager) || vm_fail "could not read the installer's journal"
-  looked=$(grep -F ' driver-updates[' <<<"$journal" || true)
   if [[ $system == alma ]]; then
-    grep -qF "Processing: $named_disk" <<<"$looked" || vm_fail "the installer did not read the driver disk the arguments name"
-    looked=$(grep -vF "$named_disk" <<<"$looked" | grep -E 'OEMDRV|Examining|mounting' || true)
+    journal=$(standin_ssh journalctl -b _COMM=driver-updates --output cat --no-pager) || vm_die "could not read the installer's driver journal"
+    [[ -n $journal ]] || vm_die "the installer's driver journal did not contain any driver-updates entries"
+    grep -qF "Processing: $named_disk" <<<"$journal" || vm_die "the installer did not read the driver disk the arguments name"
+    looked=$(awk -v named="$named_disk" '!index($0, named) && /OEMDRV|Examining|[Mm]ounting|Processing:/' <<<"$journal") \
+      || vm_die "could not check the installer's driver journal"
+    [[ -z $looked ]] || vm_die "the installer looked for driver updates on the server's drives"
   fi
-  [[ -z $looked ]] || vm_fail "the installer looked for driver updates on the server's drives: $(head -n 3 <<<"$looked")"
 }
 
 install_tree_info

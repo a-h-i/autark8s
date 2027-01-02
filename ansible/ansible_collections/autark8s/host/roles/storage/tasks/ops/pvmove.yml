@@ -4,9 +4,19 @@
   vars:
     storage_ref: "{{ storage_action.at }}"
 
+- name: Record which extents the move empties, until they are overwritten
+  ansible.builtin.command: vgchange --addtag {{ storage_action.tag }} {{ storage_action.vg }}
+  when: storage_action.tag is truthy
+  changed_when: true
+
 - name: Move extents off the end of the physical volume of {{ storage_action.vg }}
   ansible.builtin.command:
     argv: >-
       {{ ['pvmove', '--alloc', 'anywhere', storage_device ~ ':' ~ storage_action.source]
       + storage_action.dest | map('regex_replace', '^', storage_device ~ ':') | list }}
   changed_when: true
+
+# pvmove returns while its copy can still be in the drive's write cache.
+- name: "Have the drive keep what was moved: {{ storage_action.vg }}"
+  ansible.builtin.command: sync {{ storage_device }}
+  changed_when: false

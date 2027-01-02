@@ -10,7 +10,7 @@ The storage role's planner (`ansible/ansible_collections/autark8s/host/plugins/f
 ## Files
 
 - `host-c.declared.json`: the `storage` block of `host-c`, a host with its system on a mirror of two HDDs, as the role passes it.
-- `host-c-installed.capture.json`: an observation of `host-c` after its install in the tools' own output, as `-e storage_dump=<path>` saves it, with every drive id and UUID an example. Its `lsblk` and `wipefs` entries are rewritten from the capture's own values into what the commands below print: the capture was taken with other columns.
+- `host-c-installed.capture.json`: an observation of `host-c` after its install in the tools' own output, as `-e storage_dump=<path>` saves it, with every drive id and UUID an example. Its `lsblk` and `wipefs` entries are rewritten from the capture's own values into what the commands below print: the capture was taken with other columns. Its `mdstat` is written from its `mdadm-detail` entries, as the capture was taken without it.
 
 Real runs save observations with `-e storage_dump=<path>`; add them here as fixtures.
 
@@ -26,10 +26,11 @@ Real runs save observations with `-e storage_dump=<path>`; add them here as fixt
 | `crypttab`              | `cat /etc/crypttab`                                                                                                                       |
 | `pvs`                   | `pvs --reportformat json --units b --nosuffix -o pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count` |
 | `pvs-all`               | the same, with `--devicesfile ""`                                                                                                         |
-| `vgs`                   | `vgs --devicesfile "" --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count`                                |
-| `lvs`                   | `lvs -a --devicesfile "" --reportformat json --units b --nosuffix -o lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size`          |
+| `vgs`                   | `vgs --devicesfile "" --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count,vg_tags`                        |
+| `lvs`                   | `lvs -a --devicesfile "" --reportformat json --units b --nosuffix -o lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size,lv_tags`  |
 | `pvs-segments`          | `pvs --devicesfile "" --segments --reportformat json --units b --nosuffix -o pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name`              |
 | `mdadm-examine`         | `mdadm --examine --scan --verbose`                                                                                                        |
+| `mdstat`                | `cat /proc/mdstat`                                                                                                                        |
 | `domains`               | `virsh list --all --name`                                                                                                                 |
 | `resolve:<id>`          | `readlink -e /dev/disk/by-id/<id>`                                                                                                        |
 | `sfdisk:<id>`           | `sfdisk --json /dev/disk/by-id/<id>`                                                                                                      |
@@ -43,4 +44,4 @@ Real runs save observations with `-e storage_dump=<path>`; add them here as fixt
 | `wipefs:<dev>`          | `wipefs --json --output TYPE,UUID <the device's lsblk path>`                                                                              |
 | `vm-disk:<vm>:<target>` | `lsblk --nodeps --noheadings --paths --output NAME <the block disk's source path>`                                                        |
 
-The first eleven and the two per drive are observed first; the planner's `storage_probes` filter names the rest from the observation so far, in two rounds: `luks-dump` follows the `wipefs` reading that finds a LUKS header.
+The first twelve and the two per drive are observed first; the planner's `storage_probes` filter names the rest from the observation so far, in two rounds: `luks-dump` follows the `wipefs` reading that finds a LUKS header.

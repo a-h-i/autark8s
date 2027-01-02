@@ -48,8 +48,12 @@ func (k snapshot) restore() error {
 			failed = append(failed, os.RemoveAll(path), removeNewParents(k.root, filepath.Dir(path), k.folders))
 			continue
 		}
-		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, content) {
+		now, err := os.ReadFile(path)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
 			failed = append(failed, os.WriteFile(path, content, 0o644))
+		case err != nil || !bytes.Equal(now, content):
+			failed = append(failed, replace(path, content))
 		}
 	}
 	return errors.Join(failed...)

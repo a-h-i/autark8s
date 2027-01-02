@@ -330,3 +330,15 @@ refuses() {
   [ "$output" = 'minimum: 66
 ambient: scripts/coverage-minimums' ]
 }
+
+@test "--measure runs every test and holds only the named packages to the minimum" {
+  module
+  minimums 100
+  run scripts/go-coverage m m --measure b
+  [ "$status" -eq 0 ]
+  diff <(printf 'SF:m/b/b.go\nDA:3,1\nLF:1\nLH:1\nend_of_record\n') "$lcov"
+  suite
+  run scripts/go-coverage m m --measure b
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the suite ran"* ]]
+}
