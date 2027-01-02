@@ -134,15 +134,18 @@ def md_written(mdstat, array):
     return {"/dev/" + name for name, marks in members if "(F)" not in marks}
 
 
-def unwritten_warning(array, member, encrypted):
+# What stays on a member that an array to remove no longer writes to, by what the run erases on the array.
+STAYS = {
+    "erase_luks": "its LUKS keys aren't erased there, and it still opens with the old key or passphrase",
+    "remove_vg": "what the array held isn't overwritten there, and can still be read",
+    None: "what the array held isn't erased there, and can still be read, with the old key or passphrase if it was encrypted",
+}
+
+
+def unwritten_warning(array, member, erased):
     """Says what stays on a member that an array to remove no longer writes to, and what to do about it."""
-    stays = (
-        "its LUKS keys aren't erased there, and it still opens with the old key or passphrase"
-        if encrypted
-        else "what the array held isn't overwritten there, and can still be read"
-    )
     return (
-        f"the array {array} no longer writes to {member}: {stays}. Wipe the whole drive or destroy it before it is used "
+        f"the array {array} no longer writes to {member}: {STAYS[erased]}. Wipe the whole drive or destroy it before it is used "
         "again or leaves the host: docs/troubleshooting/host-storage.md"
     )
 
@@ -2023,11 +2026,9 @@ class Planner:
         o = self.o
         above = {md} | set(o.descendants(md))
         erasing = [a for a in self.actions if a["action"] in ("remove_vg", "erase_luks") and above & set(a["devs"])]
-        encrypted = any(a["action"] == "erase_luks" for a in erasing)
+        erased = next((kind for kind in STAYS if kind in [a["action"] for a in erasing]), None)
         warnings = {
-            m: unwritten_warning(array["suffix"], ref_name(ref), encrypted)
-            for m in array["devices"]
-            if (ref := o.ref(m))
+            m: unwritten_warning(array["suffix"], ref_name(ref), erased) for m in array["devices"] if (ref := o.ref(m))
         }
         unwritten = [m for m in array["devices"] if m in warnings and m not in o.md[md]["written"]]
         self.notes += [warnings[m] for m in unwritten]

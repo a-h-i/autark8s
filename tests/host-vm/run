@@ -589,7 +589,7 @@ elif [[ $scenario == in-use ]]; then
     || vm_die "the plan doesn't warn of the member that failed ($HOST_VM_STATE/stopped.log)"
   in_use_change "the rest: a partition and the mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \
     stop_array delete_partition wipe_drive resize_partition resize_luks resize_pv
-  sed '0,/Warn again at the end/d' "$HOST_VM_STATE/remove.log" | grep "WARNING: the array mirror no longer writes to $four:" >&2 \
+  sed '0,/Warn again at the end/d' "$HOST_VM_STATE/remove.log" | grep "WARNING: the array mirror no longer writes to $four:.* with the old key or passphrase if it was encrypted" >&2 \
     || vm_die "the run that removed the mirror doesn't warn at its end of the member that failed ($HOST_VM_STATE/remove.log)"
   check_groups 2 2
   nothing_left "$one-part2" "$three" "$four"

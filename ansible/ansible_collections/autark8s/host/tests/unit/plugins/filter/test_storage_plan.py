@@ -2603,8 +2603,8 @@ def test_an_array_member_that_holds_something_else_is_wiped_and_another_array_on
         },
         "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
         "warnings": {
-            DEV_C: f"the array old no longer writes to {C}: what the array held isn't overwritten there, and can still be "
-            "read. Wipe the whole drive or destroy it before it is used again or leaves the host: "
+            DEV_C: f"the array old no longer writes to {C}: what the array held isn't erased there, and can still be "
+            "read, with the old key or passphrase if it was encrypted. Wipe the whole drive or destroy it before it is used again or leaves the host: "
             "docs/troubleshooting/host-storage.md"
         },
         "devs": ["/dev/md5", DEV_C],
@@ -2647,6 +2647,10 @@ STILL_OPENS = (
     f"passphrase. {WIPE_IT}"
 )
 STILL_READABLE = f"the array hdd no longer writes to {D}: what the array held isn't overwritten there, and can still be read. {WIPE_IT}"
+STILL_THERE = (
+    f"the array hdd no longer writes to {D}: what the array held isn't erased there, and can still be read, with the old key "
+    f"or passphrase if it was encrypted. {WIPE_IT}"
+)
 
 
 def hdd_lines(result):
@@ -2699,7 +2703,7 @@ def test_a_mirror_whose_group_a_stopped_run_already_erased_still_says_which_driv
     sc = hdd_built()
     sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D], content={})
     result = plan(sc, **NO_HDD)
-    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE])
+    assert (result["errors"], result["notes"]) == ([], [STILL_THERE])
 
 
 # The line of a mirror in /proc/mdstat on AlmaLinux 10, recorded with its second member in each state.
