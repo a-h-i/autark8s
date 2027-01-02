@@ -69,8 +69,9 @@ func (p *proof) otherUser(before []string) {
 		expect("other user cannot read "+filepath.Base(dir), p.command(p.observer(dir, "read", "/seen")), 1, "permission denied")
 	}
 	for _, file := range []string{"environ", "maps", "root/etc"} {
-		path := "/seen/" + file
-		expect("other user cannot read process "+file, p.command(p.observer("/proc/"+pid, "read", path)), 1, path+": permission denied")
+		r := p.command(p.observer("/proc/"+pid, "read-process", "/seen", file))
+		check("observer sees issuer PID before reading "+file, strings.HasPrefix(r.Stdout, "pid "+pid+"\n"))
+		expect("other user cannot read process "+file, r, 1, "/seen/"+file+": permission denied")
 	}
 	p.noSecrets(etc, pid)
 }
