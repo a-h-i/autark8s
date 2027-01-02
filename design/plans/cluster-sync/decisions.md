@@ -74,6 +74,8 @@
 
 ### When to run the playbook
 
+- **Decided (the maintainer, 2027-01-02):** use one [host sequence](design.md#hosts) for joining, leaving or changing a vSwitch. Accept and show the downtime instead of refusing the change or adding steps to avoid it. Mark every duration in the plan as an estimate.
+
 - **Decided (the maintainer, 2027-01-02):** a control plane entering or leaving a host calls for `host configure` on that host and the hosts that add or drop it as a backup.
 - **Decided (Ebbe, 2027-01-02):** plan those runs and the bridge and VLAN changes for the first and last VM from the [machine changes](design.md#hosts).
 - **Rejected:** relying on the dry run alone. Before the question the departing control plane is still defined, so the preview keeps its proxy and can show no change.
