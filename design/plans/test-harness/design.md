@@ -57,3 +57,9 @@ Bash sends TERM and allows longer than Go's bounded cleanup before KILL. Go stop
 - **OIDC.** Under lock, rerun the fixture against `.cache/oidc-live/state` to remove `oidc-live-a` and `oidc-live-b` with servers, then the user's test CA. Bash compares trust with `store-before`, removes working files, restores the engine socket and stops the sudo keeper.
 
 Before other runs move, kill each Go program mid-step with SIGKILL while a child and real resources exist. Require failure and private logs. Independently verify an empty scope and no leftover units, links, containers, trust changes or working files. Cleanup failures fail the run and name what remains.
+
+## Next, after #2518
+
+In a separate pull request, run OIDC on the installed engine under the existing trusted root. Keep the live lock while other proofs stop that engine. Reserve two unique namespaces and free ranges. Limit faults and cleanup to resources the run created. Read only their signing records and use the engine journal for the timeout. Verify the anchor stays unchanged. Leave root removal and the full trust-store comparison to `ca-live`.
+
+Move certificate replacement across an engine restart to `engine-live`, which owns its engine. Once that check moves, remove the Go engine fixture. The shared OIDC proof never stops the engine, edits its database or removes a root.
