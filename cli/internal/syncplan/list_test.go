@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/output"
-
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 

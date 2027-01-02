@@ -37,6 +37,9 @@ func (v *View) Message(m output.Message) {
 	if m.Stderr {
 		w = v.diagnostics
 	}
+	if m.Warning {
+		m.Text = "warning: " + m.Text
+	}
 	v.print(w, "%s\n", printable.Text(m.Text))
 }
 
@@ -45,8 +48,8 @@ func (v *View) Question(q output.Question) {
 }
 
 func (v *View) Result(r output.Result) {
-	verb := map[output.Action]string{output.Add: "created", output.ChangeExisting: "changed", output.Replace: "replaced", output.Remove: "removed", output.Restart: "restarted"}
-	v.print(v.out, "%s %s\n", verb[r.Action], printable.Text(r.Name))
+	verb := map[output.Action]string{output.Add: "created", output.Update: "changed", output.Replace: "replaced", output.Remove: "removed", output.Restart: "restarted"}
+	v.print(v.out, "%s %s\n", verb[r.Action], printable.Text(named(r.Kind, r.Name)))
 }
 
 func (v *View) Next(next output.Next) {
@@ -94,63 +97,87 @@ func (v *View) step(s output.Step, width int) {
 	v.print(v.out, "%2d. %s\n", s.Number, title)
 	for changes := s.Changes; len(changes) > 0; {
 		c := changes[0]
+		names := []string{named(c.Kind, c.Name)}
 		changes = changes[1:]
-		if fileUpdate(c) {
-			names := []string{c.Name}
-			for len(changes) > 0 && fileUpdate(changes[0]) && slices.Equal(changes[0].Fields, c.Fields) {
-				names = append(names, changes[0].Name)
-				changes = changes[1:]
-			}
-			field := c.Fields[0]
-			v.detail("update " + strings.Join(names, " and ") + " (" + field.Name + " " + value(field.Is) + ")")
-			continue
+		for len(changes) > 0 && together(c, changes[0]) {
+			names = append(names, named(c.Kind, changes[0].Name))
+			changes = changes[1:]
 		}
-		v.change(c)
+		v.change(c, strings.Join(names, " and "))
 	}
 }
 
-func fileUpdate(c output.Change) bool {
-	return c.Kind == "file" && c.Action == output.ChangeExisting && !c.Loses && len(c.Fields) == 1 &&
-		c.Fields[0].Was.Kind() == output.Absent && c.Fields[0].Is.Kind() == output.Plain
+func together(a, b output.Change) bool {
+	return a.Kind != output.Setting && !a.Loses && !b.Loses && a.Action == b.Action && a.Kind == b.Kind && slices.Equal(a.Fields, b.Fields)
+}
+
+func named(kind, name string) string {
+	switch kind {
+	case output.File, output.Setting, "":
+		return name
+	default:
+		return kind + " " + name
+	}
 }
 
 func (v *View) detail(text string) { v.print(v.out, "      would %s\n", printable.Text(text)) }
 
-func (v *View) change(c output.Change) {
+func (v *View) change(c output.Change, name string) {
 	verb := string(c.Action)
-	if c.Kind == "file" && c.Action == output.Add {
+	if c.Kind == output.File && c.Action == output.Add {
 		verb = "create"
 	}
+	loss := ""
 	if c.Loses {
-		verb = "LOSE: " + verb
+		loss = " (previous contents lost)"
 	}
-	if c.Action != output.ChangeExisting || len(c.Fields) == 0 || c.Loses {
-		v.detail(verb + " " + c.Name)
+	if c.Kind == output.Setting {
+		if c.Action != output.Update || c.Loses || len(c.Fields) == 0 {
+			v.detail(verb + " " + name + loss)
+		}
+		for _, field := range c.Fields {
+			v.detail(setting(name+"."+field.Name, field))
+		}
+		return
 	}
-	for _, field := range c.Fields {
-		name := field.Name
-		if c.Name != "" {
-			name = c.Name + "." + name
+	if c.Action == output.Update {
+		verb = "update"
+	}
+	var fields []string
+	for _, f := range c.Fields {
+		text := f.Name + " " + value(f.Is)
+		if f.Was.Kind() != output.Absent {
+			text = f.Name + " " + value(f.Was) + " -> " + value(f.Is)
 		}
-		switch {
-		case field.Is.Kind() == output.Absent:
-			v.detail("remove " + name + ", which was " + value(field.Was))
-		case field.Was.Kind() == output.Absent:
-			v.detail("set " + name + " to " + value(field.Is))
-		default:
-			v.detail("set " + name + " to " + value(field.Is) + ", in place of " + value(field.Was))
-		}
+		fields = append(fields, text)
+	}
+	if len(fields) > 0 {
+		name += " (" + strings.Join(fields, ", ") + ")"
+	}
+	v.detail(verb + " " + name + loss)
+}
+
+func setting(name string, field output.Field) string {
+	switch {
+	case field.Is.Kind() == output.Absent:
+		return "remove " + name + ", which was " + value(field.Was)
+	case field.Was.Kind() == output.Absent:
+		return "set " + name + " to " + value(field.Is)
+	default:
+		return "set " + name + " to " + value(field.Is) + ", in place of " + value(field.Was)
 	}
 }
 
 func value(x output.Value) string {
 	switch x.Kind() {
-	case output.Hidden:
+	case output.Absent:
+		return "(absent)"
+	case output.SecretValue:
 		return "(secret)"
-	case output.Pending:
+	case output.UnknownValue:
 		return "(not known yet)"
 	default:
-		return x.Text()
+		return printable.Name(x.Text())
 	}
 }
 

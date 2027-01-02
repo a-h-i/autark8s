@@ -17,7 +17,7 @@ func TestPartsStayOnTheirLinesAndStreams(t *testing.T) {
 	view := terminal.New(&out, &diagnostics)
 	parts := []output.Part{
 		output.Plan{Subject: "project", Steps: []output.Step{{Name: "first", Number: 1}, {Name: "one\nmore", Number: 2, After: []int{1}, Changes: []output.Change{
-			{Action: output.ChangeExisting, Kind: "file", Name: "config", Fields: []output.Field{{Name: "key", Was: output.Secret(), Is: output.Unknown()}}},
+			{Action: output.Update, Kind: output.Setting, Name: "config", Fields: []output.Field{{Name: "key", Was: output.Secret(), Is: output.Unknown()}}},
 		}}, {Name: "two", Number: 3, After: []int{1, 2}}}},
 		output.Message{Text: "check\rit", Warning: true, Stderr: true},
 		output.Question{Text: "go?"},
@@ -32,7 +32,27 @@ func TestPartsStayOnTheirLinesAndStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "\nproject: 3 changes\n\n 1. first\n 2. one?more    after 1\n      would set config.key to (not known yet), in place of (secret)\n 3. two         after 1, 2\n\nIf a step fails, those after it are not started.\n\ncreated new?file\nnext: if ready: `run`\nnext: commit\nname  owner\na?b   -\n"
-	if out.String() != want || diagnostics.String() != "check?it\ngo? [y/N] " {
+	if out.String() != want || diagnostics.String() != "warning: check?it\ngo? [y/N] " {
 		t.Fatalf("out %q, diagnostics %q", out.String(), diagnostics.String())
+	}
+}
+
+func TestOnlyMatchingChangesWithoutLossShareALine(t *testing.T) {
+	var out bytes.Buffer
+	view := terminal.New(&out, &out)
+	view.Plan(output.Plan{Subject: "project", Steps: []output.Step{{Name: "cleanup", Number: 1, Changes: []output.Change{
+		{Action: output.Remove, Kind: "node", Name: "a"},
+		{Action: output.Remove, Kind: "node", Name: "b"},
+		{Action: output.Remove, Kind: "volume", Name: "a"},
+		{Action: output.Remove, Kind: "volume", Name: "b", Loses: true},
+		{Action: output.Remove, Kind: "volume", Name: "c", Loses: true},
+	}}}})
+	want := "\nproject: 1 change\n\n 1. cleanup\n" +
+		"      would remove node a and node b\n" +
+		"      would remove volume a\n" +
+		"      would remove volume b (previous contents lost)\n" +
+		"      would remove volume c (previous contents lost)\n\n"
+	if out.String() != want {
+		t.Fatalf("got %q, want %q", out.String(), want)
 	}
 }

@@ -5,8 +5,10 @@
 // Package output describes what a command tells a person.
 package output
 
+// Part is one item of human-readable output.
 type Part interface{ Accept(Visitor) }
 
+// Visitor receives parts in display order.
 type Visitor interface {
 	Plan(Plan)
 	Message(Message)
@@ -30,68 +32,84 @@ type Step struct {
 	Changes []Change
 }
 
+// Action describes what happens to an object.
 type Action string
 
 const (
-	Add            Action = "add"
-	ChangeExisting Action = "change"
-	Replace        Action = "replace"
-	Remove         Action = "remove"
-	Restart        Action = "restart"
+	Add     Action = "add"
+	Update  Action = "change"
+	Replace Action = "replace"
+	Remove  Action = "remove"
+	Restart Action = "restart"
 )
 
+const (
+	File    = "file"
+	Setting = "setting"
+)
+
+// Change describes one affected object and its changed fields.
 type Change struct {
 	Action     Action
 	Kind, Name string
 	Fields     []Field
-	Loses      bool
+	// Loses marks the object whose contents will be lost.
+	Loses bool
 }
 
+// Field records both sides of a change.
 type Field struct {
 	Name    string
 	Was, Is Value
 }
 
-// The zero Value means the field is absent.
+// Value holds text only when known. Its zero value means the field is absent.
 type Value struct {
 	text string
 	kind ValueKind
 }
 
+// ValueKind distinguishes known, secret, unknown and absent values.
 type ValueKind uint8
 
 const (
 	Absent ValueKind = iota
-	Plain
-	Hidden
-	Pending
+	KnownValue
+	SecretValue
+	UnknownValue
 )
 
-func Known(text string) Value   { return Value{text: text, kind: Plain} }
-func Secret() Value             { return Value{kind: Hidden} }
-func Unknown() Value            { return Value{kind: Pending} }
+func Known(text string) Value   { return Value{text: text, kind: KnownValue} }
+func Secret() Value             { return Value{kind: SecretValue} }
+func Unknown() Value            { return Value{kind: UnknownValue} }
 func (v Value) Kind() ValueKind { return v.kind }
 func (v Value) Text() string    { return v.text }
 
+// Message is a sentence. Its severity and destination are independent.
 type Message struct {
 	Text            string
 	Warning, Stderr bool
 }
 
+// Question asks for confirmation.
 type Question struct{ Text string }
 
+// Result names an action completed on one object.
 type Result struct {
 	Action     Action
 	Kind, Name string
 }
 
+// Table lists rows under one header.
 type Table struct {
 	Header []string
 	Rows   [][]string
 }
 
+// Next lists instructions in the order to follow.
 type Next []Instruction
 
+// Instruction is a command or an action, optionally conditional.
 type Instruction struct {
 	Command, Action, Condition string
 }
@@ -102,3 +120,10 @@ func (q Question) Accept(v Visitor) { v.Question(q) }
 func (r Result) Accept(v Visitor)   { v.Result(r) }
 func (t Table) Accept(v Visitor)    { v.Table(t) }
 func (n Next) Accept(v Visitor)     { v.Next(n) }
+
+// Show visits the parts in order.
+func Show(v Visitor, parts []Part) {
+	for _, part := range parts {
+		part.Accept(v)
+	}
+}

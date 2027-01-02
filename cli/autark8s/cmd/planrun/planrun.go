@@ -64,7 +64,7 @@ func (r Run) Do(cmd *cobra.Command) error {
 		trace = noTrace{}
 	}
 	if r.Plan.Len() == 0 {
-		show(view, Messages(r.Plan.Messages()...))
+		output.Show(view, Messages(r.Plan.Messages()...))
 		if r.Nothing != "" {
 			view.Message(output.Message{Text: r.Nothing})
 		}
@@ -76,10 +76,11 @@ func (r Run) Do(cmd *cobra.Command) error {
 	trace.Planned(r.Plan)
 	if steps := r.Plan.Steps(); steps != nil {
 		output.Plan{Subject: r.Subject, Steps: steps}.Accept(view)
+		output.Show(view, messageParts(r.Plan.Messages(), true))
 	} else {
 		view.LegacyList(r.Subject, r.Plan.Len(), r.Plan.List())
+		output.Show(view, Messages(r.Plan.Messages()...))
 	}
-	show(view, Messages(r.Plan.Messages()...))
 	if err := view.Err(); err != nil {
 		return err
 	}
@@ -94,7 +95,7 @@ func (r Run) Do(cmd *cobra.Command) error {
 		err = &Shown{err}
 	}
 	if r.Closing != nil {
-		show(view, r.Closing(ended))
+		output.Show(view, r.Closing(ended))
 	}
 	if view.Err() != nil {
 		return errors.Join(err, view.Err())
@@ -134,25 +135,25 @@ func (r Run) ask(cmd *cobra.Command, view *terminal.View, trace Trace) (bool, er
 // Tell shows each message it gets at once, for a strategy whose messages come out of the run.
 func Tell(cmd *cobra.Command) func(syncplan.Message) {
 	view := terminal.New(cmd.OutOrStdout(), cmd.ErrOrStderr())
-	return func(m syncplan.Message) { show(view, Messages(m)) }
+	return func(m syncplan.Message) { output.Show(view, Messages(m)) }
 }
 
 // Messages keeps the lines and destination of messages from a plan.
 func Messages(messages ...syncplan.Message) []output.Part {
+	// Legacy plan messages already carry their own warning wording.
+	return messageParts(messages, false)
+}
+
+func messageParts(messages []syncplan.Message, labelWarnings bool) []output.Part {
 	var parts []output.Part
 	for _, m := range messages {
-		part := output.Message{Text: m.Text, Warning: m.Warning, Stderr: m.Stderr}
+		part := output.Message{Text: m.Text, Stderr: m.Stderr, Warning: labelWarnings && m.Warning}
 		parts = append(parts, part)
 		for _, line := range m.Lines {
 			part.Text = line
+			part.Warning = false
 			parts = append(parts, part)
 		}
 	}
 	return parts
-}
-
-func show(v output.Visitor, parts []output.Part) {
-	for _, part := range parts {
-		part.Accept(v)
-	}
 }

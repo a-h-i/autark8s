@@ -15,8 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
-// List draws a plan whose steps still use Lines as a numbered list of its changes in the order they run, each with those it waits for. What is a title or a line
-// of a step stays one line.
+// List draws the numbered steps of a plan that still uses Lines.
 func (p Plan) List() []string {
 	width := 0
 	for _, s := range p.steps {
