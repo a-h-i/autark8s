@@ -216,6 +216,9 @@ case "$*" in
 esac
 EOF
   # lvs: the logical volumes of vms, with an unfinished move while STUB_MOVE is set.
+  cat >>"$stub/bin/lvcreate" <<'EOF'
+[[ -z ${STUB_NAME_TAKEN:-} ]] || { echo '  Logical Volume "autark8s-overwrite" already exists in volume group "vms"' >&2; exit 5; }
+EOF
   cat >>"$stub/bin/lvs" <<'EOF'
 [[ $* == "--all --noheadings --options lv_name,lv_attr vms" ]] || { echo "stub lvs: unexpected arguments: $*" >&2; exit 2; }
 echo "  a         -wI-a-----"
@@ -682,7 +685,7 @@ created+="  1,4194304,75,5,autark8s-overwrite,$tags\n  1,4194304,80,10,,$tags\n 
   STUB_SEGMENTS=$before STUB_CREATED=$created on_vms overwrite_moved
   passes
   order '^sync /dev/nvme0n1p5$' \
-    '^lvcreate --yes --wipesignatures y --zero y --setautoactivation n --type linear --alloc anywhere --extents 25 --name autark8s-overwrite vms /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:75-79 /dev/nvme0n1p5:90-99$' \
+    '^lvcreate --yes --wipesignatures y --zero y --setautoactivation n --addtag autark8s.temporary --type linear --alloc anywhere --extents 25 --name autark8s-overwrite vms /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:75-79 /dev/nvme0n1p5:90-99$' \
     '^blkdiscard --zeroout /dev/vms/autark8s-overwrite$' '^sync /dev/vms/autark8s-overwrite$' '^lvremove --yes vms/autark8s-overwrite$' \
     '^vgchange --deltag autark8s.overwrite=60-79 --deltag autark8s.overwrite=90-99 vms$'
 }
@@ -694,6 +697,19 @@ created+="  1,4194304,75,5,autark8s-overwrite,$tags\n  1,4194304,80,10,,$tags\n 
   STUB_ZERO_FAILS='--zeroout /dev/vms/autark8s-overwrite' STUB_SEGMENTS=$before STUB_CREATED=$created on_vms overwrite_moved
   stops "BLKZEROOUT ioctl failed"
   [ "$(calls '^(sync /dev/vms/autark8s-overwrite|lvremove .*|vgchange .*)$')" -eq 0 ]
+}
+
+@test "nothing is overwritten or removed, and the record stays, when another volume has the temporary one's name" {
+  STUB_NAME_TAKEN=yes STUB_SEGMENTS=$before on_vms overwrite_moved
+  stops 'already exists in volume group'
+  [ "$(calls '^(blkdiscard|lvremove|vgchange) ')" -eq 0 ]
+}
+
+@test "the volume a cut-off overwrite left is removed by its tag, not by its name" {
+  on_vms drop_overwrite
+  passes
+  [ "$(calls '^lvremove ')" -eq 1 ]
+  order '^lvremove --yes --select lv_tags=\{autark8s.temporary\} vms$'
 }
 
 @test "a record whose extents all have a volume goes, and nothing is overwritten" {

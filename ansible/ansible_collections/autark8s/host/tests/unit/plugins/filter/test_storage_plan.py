@@ -156,7 +156,9 @@ class Render:
             attr = lv.get("attr") or f"-wi-a{'o' if lv.get('open') else '-'}----"
             path = "" if lv["name"].startswith("[") else f"/dev/{vg}/{lv['name']}"
             self.lvs.append(dict(lv_name=lv["name"], vg_name=vg, vg_uuid=vg_uuid, lv_path=path, lv_dm_path=dm))
-            self.lvs[-1].update(lv_attr=attr, lv_size=str(sum(n for _, n in ranges) * EXTENT))
+            self.lvs[-1].update(
+                lv_attr=attr, lv_size=str(sum(n for _, n in ranges) * EXTENT), lv_tags=lv.get("tags", "")
+            )
         cur, free = 0, []
         for start, n, _ in sorted(segs):
             if start > cur:
@@ -3476,11 +3478,14 @@ def test_a_shrink_cut_off_in_the_move_overwrites_once_the_move_is_finished():
     ]
 
 
-OVERWRITING = lv("autark8s-overwrite", (20000, 512))
+OVERWRITING = lv("autark8s-overwrite", (20000, 512), tags="autark8s.temporary")
 
 
 def test_the_volume_a_cut_off_overwrite_left_goes_first_and_its_extents_are_free_for_a_move():
-    result = plan(plain_vms([lv("autark8s-overwrite", (0, 512)), lv("b", (20000, 512))], "0-511"), PLAIN_SHRUNK)
+    result = plan(
+        plain_vms([lv("autark8s-overwrite", (0, 512), tags="autark8s.temporary"), lv("b", (20000, 512))], "0-511"),
+        PLAIN_SHRUNK,
+    )
     assert overwrites(result) == [
         ("drop_overwrite", None),
         ("pvmove", "autark8s.overwrite=20000-20511"),
@@ -3498,11 +3503,14 @@ def test_an_overwrite_that_still_runs_stops_the_plan():
     ]
 
 
-@pytest.mark.parametrize("tags", [(), ("20000-20510",), ("30000-30511",)], ids=["no record", "one short", "elsewhere"])
-def test_a_volume_of_that_name_outside_the_recorded_extents_is_moved_like_any_other(tags):
-    result = plan(plain_vms([OVERWRITING], *tags), PLAIN_SHRUNK)
-    assert [a["action"] for a in result["actions"]][:2] == ["pvmove", "overwrite_moved"]
-    assert result["actions"][0]["source"] == "20000-20511"
+@pytest.mark.parametrize("tags", [(), ("20000-20511",)], ids=["no record", "cut off between the record and the move"])
+def test_someone_elses_volume_of_that_name_is_moved_like_any_other_and_never_removed(tags):
+    result = plan(plain_vms([dict(OVERWRITING, tags="ours")], *tags), PLAIN_SHRUNK)
+    assert overwrites(result) == [
+        ("pvmove", "autark8s.overwrite=20000-20511"),
+        ("overwrite_moved", 2.0),
+        *SLICE_RESIZED,
+    ]
 
 
 @pytest.mark.parametrize("size", [100, 60, 200], ids=["the old size", "another smaller size", "a larger size"])

@@ -23,7 +23,7 @@ KEYS = {
     "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count",
     "vgs": "vgs --devicesfile '' --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count,vg_tags",
     "lvs": "lvs -a --devicesfile '' --reportformat json --units b --nosuffix -o "
-    "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size",
+    "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size,lv_tags",
     "pvs-segments": "pvs --devicesfile '' --segments --reportformat json --units b --nosuffix -o "
     "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name",
     "mdadm-examine": "mdadm --examine --scan --verbose",
@@ -93,6 +93,8 @@ RESIZE_ORDER = [
 # The tag a volume group has for each range of extents that a move empties, until they are overwritten, and the volume that does it.
 MOVED_TAG = "autark8s.overwrite="
 OVERWRITE_VOLUME = "autark8s-overwrite"
+# The tag that lvcreate gives that volume, which tells it from any other of its name.
+OVERWRITE_VOLUME_TAG = "autark8s.temporary"
 # The actions after which what a device held can't be had back, or has moved.
 LOSES = [a for a in REMOVE_ORDER if a not in ("add_to_devices_file", "retire_pool")] + RESIZE_ORDER
 CREATE_ORDER = ["create_partition", "create_array", "format_luks", "open_luks", "create_vg"]
@@ -537,16 +539,17 @@ class Observation:
             except ValueError as e:
                 self.errors.append(f"the volume group {vg['vg_name']}: {e}. Look at it with `vgs -o vg_tags`")
                 self.moved[uuid] = []
-            left = [x for x in self.segments if x.get("vg_uuid") == uuid and x.get("lv_name") == OVERWRITE_VOLUME]
-            spans = [(_int(x["pvseg_start"]), _int(x["pvseg_start"]) + _int(x["pvseg_size"]) - 1) for x in left]
-            if not left or any(within(self.moved[uuid], a, b) != [[a, b]] for a, b in spans):
+            lvs = [x for x in self.lvs if x.get("vg_uuid") == uuid]
+            left = [lv for lv in lvs if OVERWRITE_VOLUME_TAG in (lv.get("lv_tags") or "").split(",")]
+            if not left:
                 continue
             self.overwriting.add(uuid)
-            for x in left:
+            names = {lv["lv_name"] for lv in left}
+            for x in [x for x in self.segments if x.get("vg_uuid") == uuid and x.get("lv_name") in names]:
                 p = self.pvs[x["pv_name"]]
                 p["pv_pe_alloc_count"] = str(_int(p["pv_pe_alloc_count"]) - _int(x["pvseg_size"]))
                 x["lv_name"] = ""
-            for lv in [x for x in self.lvs if x.get("vg_uuid") == uuid and x.get("lv_name") == OVERWRITE_VOLUME]:
+            for lv in left:
                 self.lvs.remove(lv)
                 if lv["lv_attr"][5:6] == "o":
                     self.errors.append(

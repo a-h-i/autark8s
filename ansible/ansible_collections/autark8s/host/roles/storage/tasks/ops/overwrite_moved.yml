@@ -26,7 +26,7 @@
     - name: Create a volume on exactly those extents
       ansible.builtin.command:
         argv: >-
-          {{ ['lvcreate', '--yes', '--wipesignatures', 'y', '--zero', 'y', '--setautoactivation', 'n', '--type', 'linear',
+          {{ ['lvcreate', '--yes', '--wipesignatures', 'y', '--zero', 'y', '--setautoactivation', 'n', '--addtag', 'autark8s.temporary', '--type', 'linear',
           '--alloc', 'anywhere', '--extents', storage_emptied.count, '--name', 'autark8s-overwrite', storage_action.vg]
           + storage_emptied.ranges | map('regex_replace', '^', storage_device ~ ':') | list }}
       changed_when: true
