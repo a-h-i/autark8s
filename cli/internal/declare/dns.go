@@ -138,11 +138,13 @@ func grantFirst(cluster string, change model.WriterChange) []syncplan.Message {
 
 // WriterNext says what to do once a change of the writer is stated. Flux applies new credentials in a file it applies already, so those
 // alone need no sync, unless the identity or the driver they belong to waits for one: the project's files don't tell which was synced.
-func WriterNext(cluster string, change model.WriterChange) syncplan.Message {
+func WriterNext(cluster string, change model.WriterChange) output.Next {
+	next := Next(cluster)
 	if change.Was.Listed && change.Was.HasFile && change.Was.Identity == change.Is.Identity {
-		return syncplan.Message{Text: "next: commit and push, and Flux gives " + cluster + " the new credentials. If the identity or the provider's driver changed since the last sync, run `autark8s cluster sync " + cluster + "` first"}
+		next[0].Condition = "if the identity or the provider's driver changed since the last sync"
+		next[1].Action += ", and Flux gives " + cluster + " the new credentials"
 	}
-	return Next(cluster)
+	return next
 }
 
 // NoWriter takes out the writer that the cluster had at the provider, once that was done in memory. root is the project's, and saved

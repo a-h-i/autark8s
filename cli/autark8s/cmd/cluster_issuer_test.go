@@ -92,7 +92,7 @@ func TestAnAddedIssuerReachesTheClusterWithTheSync(t *testing.T) {
 	out, err := runIn(t, yes, "--project", p.root, "cluster", "issuer", "add", "ci", "selfsigned")
 	want := "\nci: 1 change\n\n 1. Certificate issuers of ci\n      update topology/clusters/ci.yaml\n      add selfsigned to certificates.issuers\n\n" +
 		"make this change to ci? [y/N] changed topology/clusters/ci.yaml\n" +
-		"next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push\n"
+		"next: `autark8s cluster sync ci`\nnext: commit and push\n"
 	if err != nil || out != want {
 		t.Fatalf("%v, says:\n%s\nwant:\n%s", err, out, want)
 	}

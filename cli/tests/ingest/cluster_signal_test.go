@@ -312,7 +312,7 @@ func TestASignalChangeWritesTheTopologyFileAloneAndRunsNoTool(t *testing.T) {
 		out, err := p.says(t, yes(), "cluster", "signal", c.change, "ci", c.signal)
 		want := "\nci: 1 change\n\n 1. Signals sent by ci\n      update topology/clusters/ci.yaml\n      " + c.list + "\n\n" +
 			"make this change to ci? [y/N] changed topology/clusters/ci.yaml\n" +
-			"next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push\n"
+			"next: `autark8s cluster sync ci`\nnext: commit and push\n"
 		if err != nil || out != want {
 			t.Errorf("%s: %v, says:\n%s\nwant:\n%s", c.change, err, out, want)
 		}

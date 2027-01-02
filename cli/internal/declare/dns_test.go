@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,9 +36,15 @@ func TestOnlyNewCredentialsThatFluxAppliesAlreadyNeedNoSync(t *testing.T) {
 			Is: model.StatedWriter{HasFile: true, Listed: true}}, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			next := WriterNext("ci", c.change).Text
-			if push := strings.HasPrefix(next, "next: commit and push") && strings.Contains(next, "changed since the last sync, run `autark8s cluster sync ci` first"); push != c.push {
-				t.Errorf("next is %q", next)
+			want := output.Next{{Command: "autark8s cluster sync ci"}, {Action: "commit and push"}}
+			if c.push {
+				want = output.Next{
+					{Command: "autark8s cluster sync ci", Condition: "if the identity or the provider's driver changed since the last sync"},
+					{Action: "commit and push, and Flux gives ci the new credentials"},
+				}
+			}
+			if got := WriterNext("ci", c.change); !slices.Equal(got, want) {
+				t.Errorf("next is %+v, want %+v", got, want)
 			}
 			if first := len(grantFirst("ci", c.change)) > 0; first != c.first {
 				t.Errorf("it says to sync first: %t, want %t", first, c.first)
