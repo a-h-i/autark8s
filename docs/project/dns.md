@@ -98,7 +98,7 @@ autark8s cluster dns add ci apps.example.com
 
 - **It asks,** for a zone the project lacks, which provider serves it and which zone above it sync is to delegate it from; none if it exists already. For a cluster with no writer at that provider, it asks what [`writer add`](#the-clusters-writer) asks.
 - **It changes** `dns.zones` in `autark8s.yaml` if the zone is new, then `dns.app_zones` of the cluster, with the writer's file if the cluster had none. If it stops between the two files, run it again.
-- **Then** run `autark8s cluster sync ci`, which makes the zone, grants it and writes the files that follow. Commit and push.
+- **Then** run `autark8s cluster sync ci`, which makes a zone that has a parent, grants the writer its zones and writes the files that follow. Commit and push.
 
 Without a terminal, a cluster that has its writer needs no credentials:
 

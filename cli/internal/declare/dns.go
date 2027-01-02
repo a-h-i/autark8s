@@ -60,8 +60,8 @@ type ZoneWriter struct {
 	Grants bool
 }
 
-// Zone gives the cluster the zone, once that was done in memory: first the settings get a zone they lack. added is false where the cluster names it already, and sharing are the
-// other clusters that do. saved gets what was written.
+// Zone gives the cluster the zone, once that was done in memory: first the settings get a zone they lack. added is false where the
+// cluster names it already, and sharing are the other clusters that do. saved gets what was written.
 func Zone(c *model.Cluster, settings *model.Settings, zone model.ZoneChange, added bool, sharing []string, writer ZoneWriter, saved func(model.Saved)) syncplan.Part {
 	name, provider := printable.Text(zone.Name), zone.Zone.Provider
 	s := stated{title: "DNS zone: " + c.Name() + " writes " + name}
