@@ -164,6 +164,11 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if line := effects.Resent(resent); line != "" {
 		fmt.Fprintln(out, line)
 	}
+	for _, c := range clusters {
+		if c.files.SelfSignsIngest {
+			fmt.Fprintln(out, effects.SelfSignedIngest(c.name))
+		}
+	}
 	for _, line := range effects.Passwords(writers.Passwords) {
 		fmt.Fprintln(out, line)
 	}

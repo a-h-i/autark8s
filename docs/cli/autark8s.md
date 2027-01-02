@@ -255,6 +255,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster bootstrap](#autark8s-cluster-bootstrap)	 - Install what a new cluster needs before Flux can run, and hand it to Flux
 * [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
 * [autark8s cluster dns](#autark8s-cluster-dns)	 - Say how a cluster writes its DNS
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
@@ -748,6 +749,183 @@ autark8s cluster dns writer remove <cluster> <provider> [flags]
 **SEE ALSO**
 
 * [autark8s cluster dns writer](#autark8s-cluster-dns-writer)	 - Give a cluster what it writes its zones with
+
+## autark8s cluster issuer
+
+Change which certificate issuers a cluster runs
+
+**Options**
+
+```text
+  -h, --help   help for issuer
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster issuer add](#autark8s-cluster-issuer-add)	 - Run more certificate issuers in a cluster
+* [autark8s cluster issuer default](#autark8s-cluster-issuer-default)	 - Choose the certificate issuer of a cluster's apps
+* [autark8s cluster issuer list](#autark8s-cluster-issuer-list)	 - Show which certificate issuers each cluster states that it runs
+* [autark8s cluster issuer remove](#autark8s-cluster-issuer-remove)	 - Stop running certificate issuers in a cluster
+
+## autark8s cluster issuer add
+
+Run more certificate issuers in a cluster
+
+**Synopsis**
+
+Adds the issuers to `certificates.issuers` in the cluster's topology file, after those it lists, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. An issuer is `selfsigned`, or one that `certificates.issuers` in `autark8s.yaml` declares. Another name is refused.
+
+An issuer the file lists already is named and left. An issuer that `autark8s.yaml` declares waits until the cluster has the credentials of a DNS writer, which `autark8s cluster issuer list` shows. The only issuer of a cluster is the default of its apps. When another one joins it, the command also states it as `certificates.default_issuer`, so it stays the default.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
+
+```text
+autark8s cluster issuer add <cluster> <issuer>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer add ci selfsigned
+  autark8s cluster issuer add ci letsencrypt-dns01 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
+
+## autark8s cluster issuer default
+
+Choose the certificate issuer of a cluster's apps
+
+**Synopsis**
+
+States the issuer as `certificates.default_issuer` in the cluster's topology file, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. Apps whose certificate names `${CLUSTER_ISSUER}` get it, such as Forgejo, LGTM and Radar.
+
+The cluster need not list the issuer, since it can be a `ClusterIssuer` of your own. The command then says so, and `autark8s check` looks for it. It warns when `selfsigned` becomes the default of the cluster that receives the telemetry.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
+
+```text
+autark8s cluster issuer default <cluster> <issuer> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer default ci selfsigned
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for default
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
+
+## autark8s cluster issuer list
+
+Show which certificate issuers each cluster states that it runs
+
+**Synopsis**
+
+Shows what is stated: the issuers each cluster lists in `certificates.issuers` of its topology file, or those of one cluster, the default of its apps, and why an issuer waits, such as for the credentials of a DNS writer. After a change that no sync has carried out yet, `autark8s check` names the files that don't follow. It reads the project's files and no cluster, and changes nothing.
+
+```text
+autark8s cluster issuer list [cluster] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer list
+  autark8s cluster issuer list ci
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
+
+## autark8s cluster issuer remove
+
+Stop running certificate issuers in a cluster
+
+**Synopsis**
+
+Takes the issuers out of `certificates.issuers` in the cluster's topology file, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. An issuer is `selfsigned`, or one that `certificates.issuers` in `autark8s.yaml` declares.
+
+An issuer the file does not list is named and left, and one that it lists can go also when `autark8s.yaml` no longer declares it. Without its last issuer the list stays as `[]`. When `certificates.default_issuer` names what goes, the setting goes with it, and an issuer that is left alone is the default. While several are left the command refuses: choose another default first, with `autark8s cluster issuer default`. After the sync, `autark8s check` names each certificate that asks for an issuer the cluster does not run.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
+
+```text
+autark8s cluster issuer remove <cluster> <issuer>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster issuer remove ci letsencrypt-dns01
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster issuer](#autark8s-cluster-issuer)	 - Change which certificate issuers a cluster runs
 
 ## autark8s cluster kubeconfig
 

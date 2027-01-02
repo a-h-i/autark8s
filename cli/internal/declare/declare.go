@@ -8,6 +8,8 @@ package declare
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -80,3 +82,24 @@ func projectFile(settings *model.Settings, s stated, saved func(model.Saved)) sy
 type settingsFile struct{ *model.Settings }
 
 func (f settingsFile) Save() (model.Saved, error) { return f.SaveFile() }
+
+// Listed is the names of a list for a person.
+func Listed(names []string) string {
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
+}
+
+// noChange says which of the names that were given the cluster lists already, or does not list.
+func noChange(cluster string, change model.ListChange) []syncplan.Message {
+	same := change.NoChange
+	if len(same) == 0 {
+		return nil
+	}
+	text := cluster + " does not list " + Listed(same)
+	if slices.Contains(change.Is, same[0]) {
+		text = cluster + " lists " + Listed(same) + " already"
+	}
+	return []syncplan.Message{{Text: text}}
+}

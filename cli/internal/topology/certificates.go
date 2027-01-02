@@ -9,6 +9,8 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 )
 
 var issuerNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -58,16 +60,31 @@ func (c Cluster) CertificateIssuers() ([]string, error) {
 	return out, nil
 }
 
+// StatedIssuer is certificates.default_issuer, or "" when the file states none.
+func (c Cluster) StatedIssuer() string {
+	if c.certificates == nil {
+		return ""
+	}
+	issuer, _ := c.certificates.Get("default_issuer").Text()
+	return issuer
+}
+
+// CheckIssuerName refuses what can't be the name of an issuer.
+func CheckIssuerName(name string) error {
+	if !isIssuerName(name) {
+		return fmt.Errorf("%s is no name of an issuer: it is lower-case letters, digits and dashes (1-63 characters)", printable.Name(name))
+	}
+	return nil
+}
+
 // ClusterIssuer resolves the default for certificates that use the cluster variable.
 func (c Cluster) ClusterIssuer() (string, error) {
 	names, err := c.CertificateIssuers()
 	if err != nil {
 		return "", err
 	}
-	if c.certificates != nil {
-		if issuer, ok := c.certificates.Get("default_issuer").Text(); ok {
-			return issuer, nil
-		}
+	if stated := c.StatedIssuer(); stated != "" {
+		return stated, nil
 	}
 	if len(names) == 1 {
 		return names[0], nil

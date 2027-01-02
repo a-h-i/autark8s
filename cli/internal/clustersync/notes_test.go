@@ -70,6 +70,9 @@ func TestWhatTheFilesLeaveToTheOperator(t *testing.T) {
 		said{false, "lgtm: this adds LGTM to ci: ", nil},
 		said{true, "lgtm: the alerts of ci are sent nowhere yet.", nil})
 
+	wantSaid(t, FileNotes("ci", entail.Plan{SelfSignsIngest: true}, nil), false,
+		said{true, "selfsigned becomes the default issuer of ci, which receives the telemetry: ", nil})
+
 	sealed := entail.Plan{Passwords: entail.Passwords{NoList: true, Unopened: []string{"users.sops.yaml"}}}
 	wantSaid(t, FileNotes("ci", sealed, nil), false, said{true, "alloy: not compared with the ingest's list, ", nil})
 

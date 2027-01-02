@@ -223,7 +223,7 @@ certificates:
   issuers: [letsencrypt-dns01] # from autark8s.yaml's certificates.issuers, or selfsigned
 ```
 
-An issuer added to the project later reaches a cluster only once its file lists it.
+An issuer added to the project later reaches a cluster only once its file lists it: `autark8s cluster issuer add <cluster> <issuer>`, then a sync. `autark8s cluster issuer list` shows what each cluster lists, its default, and why an issuer waits.
 
 ## What sync makes and leaves behind
 
@@ -269,7 +269,7 @@ A cluster gets names and certificates once it has `kubernetes/<cluster>/controll
 
 Sync and `autark8s check` refuse these entries of a cluster's `kustomization.yaml` files:
 
-- `../../autark8s/configs/selfsigned-issuer`: list `selfsigned` under `certificates.issuers`, or run `autark8s update`.
+- `../../autark8s/configs/selfsigned-issuer`: remove it and run `autark8s cluster issuer add <cluster> selfsigned`, or run `autark8s update`.
 - The `v0.1` `../../autark8s/controllers/external-dns`, `../../autark8s/configs/letsencrypt-dns01` and their `provider/*`: remove them and run `autark8s cluster sync <cluster> --files-only`.
 
 Sync also refuses your own `../../autark8s/controllers/adi-bridge` once it makes the bridge.

@@ -11,9 +11,11 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/a-h-i/autark8s/cli/internal/check/home"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/trustroots"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -219,4 +221,16 @@ func parseACMEIssuer(prefix string, stated any, patterns certificatePatterns) (*
 // Names returns the declared issuer names in sorted order.
 func (c Certificates) Names() []string {
 	return slices.Sorted(maps.Keys(c.Issuers))
+}
+
+// CheckIssuer refuses a name that is neither the reserved issuer nor declared, and names those there are.
+func (c Certificates) CheckIssuer(name string) error {
+	if _, declared := c.Issuers[name]; declared || name == ReservedIssuer {
+		return nil
+	}
+	there := "declares none"
+	if names := c.Names(); len(names) > 0 {
+		there = "declares " + strings.Join(names, ", ")
+	}
+	return fmt.Errorf("%s is neither %s nor declared under certificates.issuers in %s, which %s", printable.Name(name), ReservedIssuer, File, there)
 }

@@ -203,6 +203,9 @@ func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.P
 func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	printLines(cmd, effects.StoppedDNS(cluster, files))
 	nameUnwritten(cmd, cluster, files)
+	if files.SelfSignsIngest {
+		fmt.Fprintln(cmd.OutOrStdout(), effects.SelfSignedIngest(cluster))
+	}
 	nameStack(cmd, files)
 	nameAlloy(cmd, cluster, files)
 	if files.RemovesTopoLVM {
