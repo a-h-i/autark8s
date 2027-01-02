@@ -125,6 +125,7 @@ done
 [[ -z $(ls /etc/systemd/network) ]] || fail "/etc/systemd/network holds $(ls /etc/systemd/network | xargs)"
 [[ ! -e /sys/class/net/inst0 ]] || fail "the uplink still has the installer's name, inst0"
 [[ -z $(ls /root/*.cfg 2>/dev/null) ]] || fail "the installer left $(ls /root/*.cfg | xargs)"
+scan_started=$SECONDS
 scan=$(mktemp -d /run/host-vm-passphrase.XXXXXXXX) || {
   fail "could not make a directory for the passphrase scan"
   exit "$bad"
@@ -165,4 +166,5 @@ done <"$scan/errors"
 if ((status > 2)) || { ((status == 2)) && [[ ! -s $scan/errors ]]; }; then
   fail "the passphrase scan stopped with grep status $status"
 fi
+printf 'passphrase scan took %s seconds\n' "$((SECONDS - scan_started))"
 exit "$bad"

@@ -129,13 +129,18 @@ standin_ssh() {
     -o ConnectTimeout=5 root@127.0.0.1 "$@"
 }
 
-# empty_password_login: tries to log in as root with an empty password, and prints a line if that works.
+# empty_password_login: returns 0 for acceptance, 1 for an SSH rejection and 2 without a verdict.
 empty_password_login() {
-  SSH_ASKPASS=$HOST_VM_STATE/askpass SSH_ASKPASS_REQUIRE=force DISPLAY=none setsid -w ssh -F /dev/null -p "$VM_PORT" \
+  local answer status=0
+  answer=$(LC_ALL=C SSH_ASKPASS=$HOST_VM_STATE/askpass SSH_ASKPASS_REQUIRE=force DISPLAY=none setsid -w ssh -F /dev/null -p "$VM_PORT" \
     -o PubkeyAuthentication=no -o PreferredAuthentications=none,password,keyboard-interactive \
     -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -o IdentityAgent=none -o ConnectTimeout=5 -o LogLevel=ERROR root@127.0.0.1 'echo EMPTY-PASSWORD-LOGIN' \
-    2>/dev/null </dev/null || true
+    -o IdentityAgent=none -o ConnectTimeout=5 -o LogLevel=ERROR root@127.0.0.1 true 2>&1 </dev/null) || status=$?
+  ((status == 0)) && return 0
+  if ((status == 255)) && [[ $answer =~ ^root@127\.0\.0\.1:\ Permission\ denied\ \([[:alnum:],-]*\)\.$ ]]; then
+    return 1
+  fi
+  return 2
 }
 
 install_play() { install_run_playbook install "$@"; }
@@ -183,7 +188,7 @@ install_standin() {
 }
 
 install_host() {
-  local standin=$1 state=$HOST_VM_STATE started
+  local standin=$1 state=$HOST_VM_STATE started watcher
   install_standin "$standin"
   # QEMU would start that kernel again at a reset, so it exits at the install's reboot, and this starts the VM from its drives.
   (
@@ -193,11 +198,21 @@ install_host() {
   ) &
   (
     while [[ -d $state && ! -e $state/install.ended ]]; do
-      [[ $(empty_password_login) != *EMPTY-PASSWORD-LOGIN* ]] || touch "$state/empty-password-accepted"
+      boot=
+      if [[ ! -e $state/empty-password-rejected ]]; then
+        boot=$(standin_ssh 'test -e /sys/class/net/inst0 && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || boot=
+      fi
+      if empty_password_login; then
+        touch "$state/empty-password-accepted"
+        break
+      elif [[ $? == 1 && -n $boot ]] && after=$(standin_ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null) && [[ $after == "$boot" ]]; then
+        touch "$state/empty-password-rejected"
+      fi
       # sshd's PerSourcePenalties refuse the host's one address once failed logins add up to 15 s, 5 s each: each must lapse first.
       sleep 10
     done
   ) &
+  watcher=$!
   vm_say "running the install playbook"
   started=$SECONDS
   if ! install_play "$state/install.log" --apply --accept-changed-host-key; then
@@ -207,8 +222,10 @@ install_host() {
     vm_fail "the install playbook failed (install.log)"
   fi
   touch "$state/install.ended"
+  wait "$watcher" || vm_die "the empty-password probe stopped before reporting"
   vm_say "the install playbook: done in $((SECONDS - started)) seconds"
   [[ ! -e $state/empty-password-accepted ]] || vm_die "the installer took a login as root with an empty password"
+  [[ -e $state/empty-password-rejected ]] || vm_die "could not observe the installer rejecting an empty root password"
   vm_say "opening the root with autark8s host unlock"
   vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
     cat "$state/unlock.log" >&2; exit 1
