@@ -10,7 +10,7 @@ The outgoing connections your clusters, your hosts and your own machine make, fo
 - **Every cluster reaches these hosts,** whatever its components:
   - `factory.talos.dev`: nodes install Talos from its image factory.
   - `registry.k8s.io`: Talos pulls etcd, CoreDNS and the Kubernetes control plane images from it, as no registry mirror is configured.
-  - `ghcr.io`: the kubelet image Talos pulls, the platform's Kubernetes artifact, Flux's controller images (`ghcr.io/fluxcd`), and the Flux Operator's chart and image (`ghcr.io/controlplaneio-fluxcd`).
+  - `ghcr.io`, and `pkg-containers.githubusercontent.com`, which it sends downloads to: the kubelet image Talos pulls, the platform's Kubernetes artifact, Flux's controller images (`ghcr.io/fluxcd`), and the Flux Operator's chart and image (`ghcr.io/controlplaneio-fluxcd`).
   - `quay.io`: Cilium's agent, operator and Envoy images.
   - `helm.cilium.io`: Cilium's chart.
   - `tuf-repo-cdn.sigstore.dev`: Flux fetches the keys it checks the artifact's signature with.
