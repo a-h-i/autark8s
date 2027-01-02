@@ -208,6 +208,8 @@ A component's test is the file task `mise-tasks/kind/<its folder's name>` ([test
 
 ## 5. Go tests
 
+Run `mise run unit:test-harness` for the offline tests in [tests/](../../tests/). They exercise the command runner, questions, recorded tables and proof decisions. A live proof builds its program afresh and runs it through `scripts/test-slice --run`. It never replays an offline pass.
+
 The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage. The CLI's tests also run under Go's race detector each night (`mise run unit:cli-race`, with no coverage or minimum), so a test of code that goroutines share calls it from more than one.
 
 ### Unit or integration, in the CLI
