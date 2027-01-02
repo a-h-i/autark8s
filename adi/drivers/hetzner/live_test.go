@@ -87,10 +87,6 @@ func live(t *testing.T, transport http.RoundTripper, token, name string) {
 	if z.Labels[owner] != "hetzner" {
 		t.Fatal("new zone lacks test label")
 	}
-	if name != testZone {
-		probeTiming(t, p.api, z)
-		return
-	}
 	conn := &stopwatch{ClientConnInterface: client.InProcess(d), took: map[string][]time.Duration{}}
 	t.Cleanup(func() { conn.report(t) })
 	t.Run("metadata", func(t *testing.T) {
@@ -134,9 +130,7 @@ func metadata(t *testing.T, p *provider, name string) observation {
 	}
 	before := &adiv1.RecordSet{Name: "adi-probe." + name, Type: "A", Ttl: z.TTL, Values: []string{"192.0.2.1", "192.0.2.2"}}
 	after := &adiv1.RecordSet{Name: before.Name, Type: "A", Ttl: 120, Values: []string{"192.0.2.1", "192.0.2.3"}}
-	if err := p.Apply(ctx, name, []*adiv1.Change{update(before, after)}); err != nil {
-		t.Fatal(err)
-	}
+	retryApply(t, func() error { return p.Apply(ctx, name, []*adiv1.Change{update(before, after)}) })
 	var result struct{ RRSet rrset }
 	if err := p.api.call(ctx, "GET", z.path()+"/adi-probe/A", nil, &result); err != nil {
 		t.Fatal(err)
@@ -248,9 +242,9 @@ func probeValues(t *testing.T, p *provider, z zone) {
 	}
 	texts := []string{`a "quote" and \ slash ;`, "café", strings.Repeat("x", 255)}
 	txt := &adiv1.RecordSet{Name: "adi-text." + z.Name, Type: "TXT", Ttl: 120, Values: texts}
-	if err := p.Apply(ctx, z.Name, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: txt}}}); err != nil {
-		t.Fatal(err)
-	}
+	retryApply(t, func() error {
+		return p.Apply(ctx, z.Name, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: txt}}})
+	})
 	held, err := p.api.list(ctx, z)
 	if err != nil {
 		t.Fatal(err)
@@ -265,56 +259,23 @@ func probeValues(t *testing.T, p *provider, z zone) {
 	}
 }
 
-func probeTiming(t *testing.T, a api, z zone) {
-	ctx := t.Context()
-	start := time.Now()
-	var ids []int64
-	for _, name := range []string{"*.adi-conformance", "adi-second", "adi-third"} {
-		var r struct{ Action action }
-		err := a.call(ctx, "POST", z.path(), rrset{Name: name, Type: "A", TTL: new(uint32(60)), Records: []record{{Value: "192.0.2.1"}}}, &r)
-		t.Log(time.Since(start), name, r.Action, err)
+func retryApply(t *testing.T, apply func() error) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Minute)
+	for delay := time.Second; ; delay = min(delay*2, 10*time.Second) {
+		err := apply()
 		if err == nil {
-			ids = append(ids, r.Action.ID)
+			return
 		}
-		if len(ids) == 1 {
-			sets, e := a.list(ctx, z)
-			t.Log(time.Since(start), "listed", sets[key{name + "." + z.Name, "A"}].set, e)
+		failure := sdk.AsError(err)
+		if !failure.Retryable || failure.Code != sdk.Unavailable || time.Now().Add(delay).After(deadline) {
+			t.Fatal(err)
 		}
-	}
-	for _, name := range []string{"%2A.adi-conformance", "*.adi-conformance"} {
-		var r struct{ RRSet rrset }
-		e := a.call(ctx, "GET", z.path()+"/"+name+"/A", nil, &r)
-		t.Log(time.Since(start), name, r.RRSet.Name, e)
-	}
-	for range 12 {
-		var r struct {
-			Actions []struct {
-				ID                                 int64
-				Status, Command, Started, Finished string
-			}
-		}
-		e := a.call(ctx, "GET", fmt.Sprintf("/%d/actions?sort=id:desc", z.ID), nil, &r)
-		t.Log(time.Since(start), r.Actions, e)
-		if e != nil {
-			break
-		}
-		done := true
-		for _, item := range r.Actions {
-			if item.Status == "running" {
-				done = false
-			}
-		}
-		if done {
-			break
-		}
-		time.Sleep(time.Second)
-	}
-	for _, name := range []string{"%2A.adi-conformance", "*.adi-conformance"} {
-		e := a.change(ctx, mutation{"DELETE", z.path() + "/" + name + "/A", nil})
-		t.Log(time.Since(start), "delete", name, e)
-		if e == nil {
-			break
+		t.Logf("retry in %s: %v", delay, err)
+		select {
+		case <-time.After(delay):
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
 		}
 	}
-	t.Error("diagnostic run only")
 }

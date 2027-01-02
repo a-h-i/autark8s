@@ -8,9 +8,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/a-h-i/autark8s/adi/sdk"
@@ -105,37 +106,67 @@ type mutation struct {
 }
 
 func (a api) change(ctx context.Context, m mutation) error {
+	pending := map[int64]string{}
+	if err := a.start(ctx, m, pending); err != nil {
+		return err
+	}
+	return a.wait(ctx, pending)
+}
+
+func (a api) start(ctx context.Context, m mutation, pending map[int64]string) error {
 	var reply struct{ Action action }
 	if err := a.call(ctx, m.method, m.path, m.body, &reply); err != nil {
 		return err
 	}
-	pause := 100 * time.Millisecond
-	id := reply.Action.ID
-	for id > 0 && reply.Action.ID == id {
-		switch reply.Action.Status {
-		case "success":
-			return nil
-		case "error":
-			code := reply.Action.Error.Code
-			failure := refused(0, code, nil, m.path)
-			return sdk.Errorf(failure.Code, "Hetzner action %d failed (%s): %s", id, code, failure.Message)
-		case "running":
-			select {
-			case <-ctx.Done():
-				return sdk.Errorf(sdk.Unavailable, "Hetzner action %d still running", id)
-			case <-time.After(pause):
-				pause = min(2*pause, time.Second)
-			}
-			reply.Action = action{}
-			if err := a.call(ctx, "GET", fmt.Sprintf("/actions/%d", id), nil, &reply); err != nil {
-				if sdk.AsError(err).Code == sdk.NotFound {
-					return sdk.Errorf(sdk.Unavailable, "lost Hetzner action %d", id)
-				}
+	if reply.Action.ID <= 0 {
+		return sdk.Errorf(sdk.Unavailable, "missing Hetzner action for %s", m.path)
+	}
+	pending[reply.Action.ID] = m.path
+	return reply.Action.check(pending)
+}
+
+func (act action) check(pending map[int64]string) error {
+	path, ok := pending[act.ID]
+	if !ok {
+		return sdk.Errorf(sdk.Unavailable, "mismatched Hetzner action %d", act.ID)
+	}
+	switch act.Status {
+	case "error":
+		code := act.Error.Code
+		failure := refused(0, code, nil, path)
+		return sdk.Errorf(failure.Code, "Hetzner action %d failed (%s): %s", act.ID, code, failure.Message)
+	case "success":
+		delete(pending, act.ID)
+	case "running":
+	default:
+		return sdk.Errorf(sdk.Unavailable, "unknown status for Hetzner action %d", act.ID)
+	}
+	return nil
+}
+
+func (a api) wait(ctx context.Context, pending map[int64]string) error {
+	for pause := time.Second; len(pending) > 0; pause = min(2*pause, 2*time.Second) {
+		select {
+		case <-ctx.Done():
+			return sdk.Errorf(sdk.Unavailable, "Hetzner still has %d running actions", len(pending))
+		case <-time.After(pause):
+		}
+		params := url.Values{}
+		for id := range pending {
+			params.Add("id", strconv.FormatInt(id, 10))
+		}
+		var reply struct{ Actions []action }
+		if err := a.call(ctx, "GET", "/actions?"+params.Encode(), nil, &reply); err != nil {
+			return err
+		}
+		if len(reply.Actions) != len(pending) {
+			return sdk.Errorf(sdk.Unavailable, "incomplete Hetzner action list")
+		}
+		for _, act := range reply.Actions {
+			if err := act.check(pending); err != nil {
 				return err
 			}
-		default:
-			return sdk.Errorf(sdk.Unavailable, "unknown status for Hetzner action %d", id)
 		}
 	}
-	return sdk.Errorf(sdk.Unavailable, "missing or mismatched Hetzner action for %s", m.path)
+	return nil
 }

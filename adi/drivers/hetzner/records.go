@@ -80,6 +80,9 @@ func (a api) zone(ctx context.Context, name string) (zone, error) {
 	return z, nil
 }
 
+// Hetzner matches a literal wildcard only.
+func recordPath(name string) string { return strings.ReplaceAll(url.PathEscape(name), "%2A", "*") }
+
 func (z zone) path() string { return fmt.Sprintf("/%d/rrsets", z.ID) }
 
 func (r rrset) read(z zone) (holding, error) {
@@ -185,6 +188,7 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 		return err
 	}
 	var plan []mutation
+	replay := false
 	for _, change := range changes {
 		target := sdk.Target(change)
 		h := held[key{target.Name, target.Type}]
@@ -192,10 +196,35 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 		if err != nil {
 			return err
 		}
+		replay = replay || len(steps) == 0
 		plan = append(plan, steps...)
 	}
-	for _, m := range plan {
-		if err := p.api.change(ctx, m); err != nil {
+	if z.Status == "updating" {
+		return sdk.Errorf(sdk.Unavailable, "Hetzner is publishing %s", name)
+	}
+	if replay {
+		var history struct{ Actions []action }
+		if err := p.api.call(ctx, "GET", fmt.Sprintf("/%d/actions?sort=id:desc&per_page=1", z.ID), nil, &history); err != nil {
+			return err
+		}
+		if len(history.Actions) > 0 {
+			last := history.Actions[0]
+			if last.Status != "success" {
+				return sdk.Errorf(sdk.Unavailable, "latest Hetzner action %d for %s is %s (%s)", last.ID, name, last.Status, last.Error.Code)
+			}
+		}
+	}
+	pending := map[int64]string{}
+	for i, m := range plan {
+		if i > 0 {
+			prev := plan[i-1]
+			if len(pending) >= 25 || prev.method == "DELETE" && m.method != "DELETE" || strings.HasSuffix(prev.path, "/actions/change_ttl") {
+				if err := p.api.wait(ctx, pending); err != nil {
+					return err
+				}
+			}
+		}
+		if err := p.api.start(ctx, m, pending); err != nil {
 			if created, ok := m.body.(rrset); ok && sdk.AsError(err).Code == sdk.Conflict {
 				if err = p.api.checkCreate(ctx, z, created, err); err == nil {
 					continue
@@ -207,12 +236,12 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 			return err
 		}
 	}
-	return nil
+	return p.api.wait(ctx, pending)
 }
 
 func (a api) checkCreate(ctx context.Context, z zone, want rrset, conflict error) error {
 	var result struct{ RRSet rrset }
-	path := z.path() + "/" + url.PathEscape(want.Name) + "/" + want.Type
+	path := z.path() + "/" + recordPath(want.Name) + "/" + want.Type
 	if err := a.call(ctx, "GET", path, nil, &result); err != nil {
 		if sdk.AsError(err).Code == sdk.NotFound {
 			return conflict
@@ -253,7 +282,7 @@ func (h holding) plan(z zone, c *adiv1.Change) ([]mutation, error) {
 	if t.Name == z.Name {
 		name = "@"
 	}
-	path := z.path() + "/" + url.PathEscape(name) + "/" + t.Type
+	path := z.path() + "/" + recordPath(name) + "/" + t.Type
 	if step.Delete {
 		return []mutation{{"DELETE", path, nil}}, nil
 	}

@@ -138,10 +138,10 @@ func TestActions(t *testing.T) {
 			if req.Method == "POST" {
 				return reply(201, `{"action":{"id":42,"status":"running"}}`), nil
 			}
-			if req.URL.Path != "/v1/zones/actions/42" {
+			if req.URL.RequestURI() != "/v1/zones/actions?id=42" {
 				t.Fatalf("wrong poll %s", req.URL.Path)
 			}
-			return reply(200, tc.body), nil
+			return reply(200, strings.Replace(strings.TrimSuffix(tc.body, "}")+` ]}`, `"action":`, `"actions":[`, 1)), nil
 		})
 		err := open(t, driver("test", tr), "fixture").api.change(t.Context(), mutation{"POST", "/7/rrsets", nil})
 		if tc.code != "" {

@@ -62,6 +62,14 @@ func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(404)
 		return
 	}
+	if strings.Contains(req.URL.EscapedPath(), "%2A") {
+		w.WriteHeader(404)
+		return
+	}
+	if path == "7/actions" {
+		fmt.Fprint(w, `{"actions":[{"id":42,"status":"success"}]}`)
+		return
+	}
 	if path == "7" && req.Method == "DELETE" {
 		*c = *newCloud()
 		c.absent = true
@@ -125,7 +133,14 @@ func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		for k := range c.sets {
-			if k.name == body.Name && (k.kind == body.Type || k.kind == "CNAME" || body.Type == "CNAME") {
+			if k.name != body.Name {
+				continue
+			}
+			if k.kind != body.Type && (k.kind == "CNAME" || body.Type == "CNAME") {
+				w.WriteHeader(422)
+				return
+			}
+			if k.kind == body.Type {
 				w.WriteHeader(409)
 				return
 			}

@@ -30,9 +30,10 @@ func ownershipNames(t *testing.T, conn grpc.ClientConnInterface, account *adiv1.
 	}
 	apply := func(changes []*adiv1.Change) {
 		t.Helper()
-		if _, err := driver.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account, Zone: zone, Changes: changes}); err != nil {
-			t.Fatal(err)
-		}
+		retryApply(t, func() error {
+			_, err := driver.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account, Zone: zone, Changes: changes})
+			return err
+		})
 	}
 	held := func() map[string]*adiv1.RecordSet {
 		t.Helper()
