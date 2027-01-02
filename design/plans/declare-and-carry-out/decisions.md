@@ -21,7 +21,8 @@
 
 ### What a command makes is a plan as well
 
-- **Decided (the maintainer, 2027-01-01):** `cluster add`, `cluster component add` and `autark8s update` make files too. Those are strategies with steps, as in a sync: the starter files, the keys, the change of the topology. So they have the same view, messages, `--verbose` and `--trace`.
+- **Decided (the maintainer, 2027-01-01):** `cluster add`, `cluster component add` and `autark8s update` make files too. Those are strategies, as in a sync. So they have the same view and messages, and `--verbose` and `--trace` where the command runs tools.
+- **A command that declares is one step,** with a line for each kind of thing it makes: the starter files, the keys, the change of the topology. A failed `cluster add` leaves nothing behind, so what it makes is made or not made as a whole. As steps of their own, a later failure would take back steps that the plan calls done.
 - **Two kinds of file stay apart.** What is made once, such as a key or a starter file, comes from a strategy that refuses to make it again. What follows from the topology comes from the files strategy of the sync, which writes it on every run.
 - **Rejected:** code of its own for what each command makes, which is how the commands came to differ.
 

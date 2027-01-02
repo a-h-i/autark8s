@@ -12,6 +12,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/effects"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -72,29 +73,18 @@ func (f providerFiles) Save() (model.Saved, error) {
 }
 
 func (p Provider) changes(files model.Saved, settingsChanged bool) []output.Change {
-	var changes []output.Change
 	driver := dns.Executable(p.Change.Is.Driver)
 	pin := output.Field{Name: driver, Is: output.Known(p.Pinned)}
 	if p.Pinned == "" {
 		pin = output.Field{Name: "driver", Is: output.Known(driver)}
 	}
-	credentials := p.Change.Is.Credentials
-	for _, name := range []string{"mise.toml", "mise.lock"} {
-		if slices.Contains(files.Changed, filepath.Join(p.Root, name)) {
-			changes = append(changes, output.Change{Action: output.Update, Kind: output.File, Name: name, Fields: []output.Field{pin}})
-		}
+	if settingsChanged {
+		files.Changed = append(slices.Clone(files.Changed), filepath.Join(p.Root, project.File))
 	}
-	path := filepath.Join(p.Root, credentials)
-	switch {
-	case slices.Contains(files.Created, path):
-		changes = append(changes, output.Change{Action: output.Add, Kind: output.File, Name: credentials})
-	case slices.Contains(files.Changed, path):
-		changes = append(changes, output.Change{Action: output.Replace, Kind: output.File, Name: credentials})
-	}
+	changes := filechange.Of(p.Root, files).With("mise.toml", pin).With("mise.lock", pin).Replacing(p.Change.Is.Credentials)
 	if !settingsChanged {
 		return changes
 	}
-	changes = append(changes, output.Change{Action: output.Update, Kind: output.File, Name: project.File})
 	provider := output.Change{Action: output.Add, Kind: output.Setting, Name: "dns.providers." + p.Name, Fields: p.fields()}
 	if p.Change.Replaced {
 		provider.Action = output.Update

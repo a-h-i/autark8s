@@ -91,7 +91,7 @@ func TestACommandFindsTheProjectFromAFolderInsideIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := run(t, "--project", inside, "host", "add", "host-1",
-		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536")
+		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 	}
 	inside := filepath.Join(root, "kubernetes")
 	if _, err := run(t, "--project", inside, "host", "add", "host-1",
-		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply"); err != nil {
 		t.Fatal(err)
 	}
 	host := filepath.Join(root, "topology", "hosts", "host-1.yaml")
@@ -153,7 +153,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"host", "add", "host-2", "--address", "198.51.100.11", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"},
+		{"host", "add", "host-2", "--address", "198.51.100.11", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply"},
 		clusterArgs("ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1", "--tag", "v0.0.1"),
 		{"vswitch", "add", "ingress", "--cluster", "ci"},
 		{"cluster", "component", "add", "ci", "app:zot"},

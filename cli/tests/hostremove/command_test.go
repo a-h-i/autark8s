@@ -338,6 +338,21 @@ func TestHostRemoveForgetsAHostThatAClustersFileNoLongerNames(t *testing.T) {
 	}
 }
 
+func TestHostRemoveSaysNothingOfASecretsFileThatIsNotThere(t *testing.T) {
+	t.Parallel()
+	p := newRemovalProject(t)
+	dropObsByHand(t, p)
+	const secrets = "ansible/inventory/host_vars/atlas.sops.yaml"
+	if err := os.Remove(filepath.Join(p.root, secrets)); err != nil {
+		t.Fatal(err)
+	}
+	out := p.mustRemove(t, strings.NewReader(""), append([]string{"--apply"}, ciChoices...)...)
+	if strings.Contains(out, secrets) || !strings.Contains(out, "would delete topology/hosts/atlas.yaml\n") {
+		t.Errorf("names a file that is not there, or not the one that is:\n%s", out)
+	}
+	p.wantRemoved(t)
+}
+
 func TestHostRemoveSaysNothingOfAClusterThatHasNothingOnTheHost(t *testing.T) {
 	t.Parallel()
 	p := newRemovalProject(t)

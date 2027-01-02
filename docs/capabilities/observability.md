@@ -201,7 +201,7 @@ A host runs Alloy once the project states an ingest. Configure each host:
 autark8s host configure <host>...
 ```
 
-- **`alloy_ingest_password`,** in `ansible/inventory/group_vars/hosts.sops.yaml`, is the one password all hosts share, for the user `hosts`. `autark8s observability set`, `host add`, `host install` and `host configure` make it when there is none. Commit and push it with the ingest's list.
+- **`alloy_ingest_password`,** in `ansible/inventory/group_vars/hosts.sops.yaml`, is the one password all hosts share, for the user `hosts`. `autark8s observability set`, `host install` and `host configure` make it when there is none. Commit and push it with the ingest's list.
 - **For an ingest outside the project** you put in the password you were given: `autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password`, then the `sops edit` command it prints. `host install` and `host configure` stop until it is there.
 - **The address** is the ingest's.
 - Change the file with `sops edit`, never in an editor.

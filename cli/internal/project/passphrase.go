@@ -23,8 +23,8 @@ import (
 // passphraseKey is the host variable that holds a host's LUKS passphrase.
 const passphraseKey = "luks_passphrase"
 
-// Passphrase is a host's LUKS passphrase to be made: Created makes the host's secrets file, Added adds the key to it, Replaced
-// replaces the one there, and Kept leaves it.
+// Passphrase is a host's LUKS passphrase to be made: Created makes the host's secrets file, Added adds the key to it, and Replaced
+// replaces the one there.
 type Passphrase struct {
 	Path   string
 	Status string
@@ -38,7 +38,6 @@ const (
 	PassphraseCreated  = "created"
 	PassphraseAdded    = "added"
 	PassphraseReplaced = "replaced"
-	PassphraseKept     = "kept"
 )
 
 // HostVarsSecrets is the path of the host's encrypted host variables, relative to the project's root.
@@ -46,8 +45,8 @@ func HostVarsSecrets(host string) string {
 	return filepath.Join("ansible", "inventory", "host_vars", host+".sops.yaml")
 }
 
-// PlanPassphrase plans a random LUKS passphrase for the host, for one that has none or, with replace, for any. It changes nothing.
-func PlanPassphrase(root, host string, replace bool) (Passphrase, error) {
+// PlanPassphrase plans a new random LUKS passphrase for the host, also for one that has one. It changes nothing.
+func PlanPassphrase(root, host string) (Passphrase, error) {
 	if err := topology.CheckName(topology.HostKind, host); err != nil {
 		return Passphrase{}, err
 	}
@@ -66,18 +65,14 @@ func PlanPassphrase(root, host string, replace bool) (Passphrase, error) {
 		return p, fmt.Errorf("%s: invalid YAML%s", rel, topology.NearLine(err))
 	}
 	p.was = raw
-	switch _, ok := vars[passphraseKey]; {
-	case !ok:
-		p.Status = PassphraseAdded
-	case replace:
+	p.Status = PassphraseAdded
+	if _, ok := vars[passphraseKey]; ok {
 		p.Status = PassphraseReplaced
-	default:
-		p.Status = PassphraseKept
 	}
 	return p, nil
 }
 
-// Stage makes the host's encrypted variables ready with a new passphrase. One that is Kept has none.
+// Stage makes the host's encrypted variables ready with a new passphrase.
 func (p Passphrase) Stage(ctx context.Context, env tool.Env) (secrets.Staged, error) {
 	passphrase, err := luksPassphrase()
 	if err != nil {

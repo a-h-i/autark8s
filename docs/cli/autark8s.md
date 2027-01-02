@@ -2614,11 +2614,11 @@ Add a host's starter file to the topology
 
 Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.
 
-It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.
-
-In a project whose ingest is one of its clusters, it also makes the password all hosts send their telemetry with, unless there is one, and brings it into the list of users the ingest accepts.
+It makes no secret: `autark8s host install` makes the host's LUKS passphrase, and the password the hosts send their telemetry with.
 
 With `--read-hardware` it reads the server's memory, CPUs, uplink (its MAC, prefix and gateway) and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. With `--hetzner`, Robot supplies the region and server number. Hardware reads then require noninteractive root login and a key already trusted by your SSH client, including in rescue. Without `--read-hardware`, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
 
 ```text
 autark8s host add <name> [flags]
@@ -2629,13 +2629,14 @@ autark8s host add <name> [flags]
 ```text
   autark8s host add atlas --address 203.0.113.11 --hetzner --read-hardware
   autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware
-  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
+  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144 --apply
 ```
 
 **Options**
 
 ```text
       --address string   the host's public IPv4 address
+      --apply            make the change without asking; outside a terminal the change is made only with it
       --cpus int         how many CPUs the host has, counting threads
   -h, --help             help for add
       --hetzner          read region and provider_id from Hetzner Robot by IPv4 address
