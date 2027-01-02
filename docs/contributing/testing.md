@@ -59,7 +59,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 
 ### The kind tests
 
-A component's kind test runs it from our own manifests in a throwaway cluster, with a sample project's config, and has it do its job once. It catches what no check that reads files can, such as a new version that refuses our config while every pod is healthy.
+A component's kind test runs it from our own manifests in a throwaway cluster, with a sample project's config, and has it do its job once. It catches what no check that reads files can, such as a new version that refuses our config while every pod is healthy. The kind tests are our automated base for showing that our configuration and a component still fit together when its version changes.
 
 - **One task for each component,** in [mise-tasks/kind/](../../mise-tasks/kind/): `mise run kind:mimir`. It needs docker, takes minutes, and removes its cluster and containers when it ends.
 - **What each cluster has:** Cilium with the platform's values, the platform's network policies, and Flux's source and helm controllers ([tests/kind/lib.sh](../../tests/kind/lib.sh)). It has one node, or a worker too where the test asks for it.
