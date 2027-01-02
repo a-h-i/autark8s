@@ -416,8 +416,8 @@ Settle interrupted work without fresh disruption before taking a snapshot. Omit 
 
 ### Iteration 4 after the node changes
 
-1. Share deadline-only `wait.Until` across access, bootstrap and etcd restore. Let `access.Once` read once directly.
-2. Move health reads and address matching into `clusterhealth`. Display topology names and require unique API identities for writes. Count voters when gathering facts. Share `etcdtake.Take`, health findings and retry advice across upgrades. Keep Kubernetes progress parsing private.
+1. Access, bootstrap, unlock and etcd restore already use [`wait.Until`](../../../cli/internal/wait/wait.go). Use it for Talos waits. Let `access.Once` read once directly.
+2. Sync, Kubernetes upgrades and snapshot recovery already use [`clusterhealth.EtcdHealth`](../../../cli/internal/clusterhealth/etcd.go). Reuse it for Talos and move address matching into `clusterhealth`. Display topology names and require unique API identities for writes. Count voters when gathering facts. Share `etcdtake.Take`, health findings and retry advice across upgrades. Keep Kubernetes progress parsing private.
 3. Ship the strategy and OpenTofu handover together. Set `ignore_changes = [image]` on `talos_machine`, turn off [`drain_on_upgrade`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L316-L329) and remove its drain kubeconfig. Machines updates the install and config ISOs after the rollout without another restart.
 
 **Proof.** The [approved scenarios](iterations/4-talos-scenarios.md) cover command tests and live runs. Check a failed snapshot in a command test. [Earlier runs](../cluster-versions/findings.md#a-talos-upgrade-with-talosctl-outside-opentofu) cover existing nodes and a recreated worker. Also recreate a control plane live and check the declared version and extensions.
