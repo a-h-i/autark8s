@@ -1,0 +1,174 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package terminal shows output parts on the two streams of a command.
+package terminal
+
+import (
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/a-h-i/autark8s/cli/internal/output"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
+)
+
+type View struct {
+	out, diagnostics io.Writer
+	err              error
+}
+
+func New(out, diagnostics io.Writer) *View { return &View{out: out, diagnostics: diagnostics} }
+func (v *View) Err() error                 { return v.err }
+
+func (v *View) print(w io.Writer, format string, args ...any) {
+	if v.err == nil {
+		_, v.err = fmt.Fprintf(w, format, args...)
+	}
+}
+
+func (v *View) Message(m output.Message) {
+	w := v.out
+	if m.Stderr {
+		w = v.diagnostics
+	}
+	v.print(w, "%s\n", printable.Text(m.Text))
+}
+
+func (v *View) Question(q output.Question) {
+	v.print(v.diagnostics, "%s [y/N] ", printable.Text(q.Text))
+}
+
+func (v *View) Result(r output.Result) {
+	verb := map[output.Action]string{output.Add: "created", output.ChangeExisting: "changed", output.Replace: "replaced", output.Remove: "removed", output.Restart: "restarted"}
+	v.print(v.out, "%s %s\n", verb[r.Action], printable.Text(r.Name))
+}
+
+func (v *View) Next(next output.Next) {
+	for _, step := range next {
+		text := step.Action
+		if step.Command != "" {
+			text = "`" + step.Command + "`"
+		}
+		if step.Condition != "" {
+			text = step.Condition + ": " + text
+		}
+		v.print(v.out, "next: %s\n", printable.Text(text))
+	}
+}
+
+func (v *View) Table(table output.Table) {
+	if v.err != nil {
+		return
+	}
+	t := tabwriter.NewWriter(v.out, 0, 0, 2, ' ', 0)
+	for _, row := range append([][]string{table.Header}, table.Rows...) {
+		cells := make([]string, len(row))
+		for i, cell := range row {
+			cells[i] = "-"
+			if cell != "" {
+				cells[i] = printable.Text(cell)
+			}
+		}
+		v.print(t, "%s\n", strings.Join(cells, "\t"))
+	}
+	if v.err == nil {
+		v.err = t.Flush()
+	}
+}
+
+func (v *View) Step(s output.Step) {
+	var after []string
+	for _, n := range s.After {
+		after = append(after, strconv.Itoa(n))
+	}
+	title := printable.Text(s.Name)
+	if len(after) > 0 {
+		title += "    after " + strings.Join(after, ", ")
+	}
+	v.print(v.out, "%2d. %s\n", s.Number, title)
+	for changes := s.Changes; len(changes) > 0; {
+		c := changes[0]
+		changes = changes[1:]
+		if fileUpdate(c) {
+			names := []string{c.Name}
+			for len(changes) > 0 && fileUpdate(changes[0]) && slices.Equal(changes[0].Fields, c.Fields) {
+				names = append(names, changes[0].Name)
+				changes = changes[1:]
+			}
+			field := c.Fields[0]
+			v.detail("update " + strings.Join(names, " and ") + " (" + field.Name + " " + value(field.Is) + ")")
+			continue
+		}
+		v.change(c)
+	}
+}
+
+func fileUpdate(c output.Change) bool {
+	return c.Kind == "file" && c.Action == output.ChangeExisting && !c.Loses && len(c.Fields) == 1 &&
+		c.Fields[0].Was.Kind() == output.Absent && c.Fields[0].Is.Kind() == output.Plain
+}
+
+func (v *View) detail(text string) { v.print(v.out, "      would %s\n", printable.Text(text)) }
+
+func (v *View) change(c output.Change) {
+	verb := string(c.Action)
+	if c.Kind == "file" && c.Action == output.Add {
+		verb = "create"
+	}
+	if c.Loses {
+		verb = "LOSE: " + verb
+	}
+	if c.Action != output.ChangeExisting || len(c.Fields) == 0 || c.Loses {
+		v.detail(verb + " " + c.Name)
+	}
+	for _, field := range c.Fields {
+		name := field.Name
+		if c.Name != "" {
+			name = c.Name + "." + name
+		}
+		switch {
+		case field.Is.Kind() == output.Absent:
+			v.detail("remove " + name + ", which was " + value(field.Was))
+		case field.Was.Kind() == output.Absent:
+			v.detail("set " + name + " to " + value(field.Is))
+		default:
+			v.detail("set " + name + " to " + value(field.Is) + ", in place of " + value(field.Was))
+		}
+	}
+}
+
+func value(x output.Value) string {
+	switch x.Kind() {
+	case output.Hidden:
+		return "(secret)"
+	case output.Pending:
+		return "(not known yet)"
+	default:
+		return x.Text()
+	}
+}
+
+// Plan heads a list of changes.
+func (v *View) Plan(subject string, count int) {
+	noun := "change"
+	if count != 1 {
+		noun = "changes"
+	}
+	v.print(v.out, "\n%s: %d %s\n\n", printable.Text(subject), count, noun)
+}
+
+func (v *View) LegacyList(lines []string) {
+	v.print(v.out, "%s\n", strings.Join(lines, "\n"))
+}
+
+func (v *View) EndList(count int) {
+	v.print(v.out, "\n")
+	if count > 1 {
+		v.print(v.out, "If a step fails, those after it are not started.\n\n")
+	}
+}
