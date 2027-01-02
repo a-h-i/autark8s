@@ -118,7 +118,7 @@ func (r reworded) Error() string { return strings.ToUpper(r.error.Error()) }
 func (r reworded) Unwrap() error { return r.error }
 
 func TestACommandThatDidNotStartSaysWhyWithoutWhatOthersWorded(t *testing.T) {
-	_, noTool := exec.LookPath(secret)
+	noTool := &exec.Error{Name: secret, Err: exec.ErrNotFound}
 	got := written(t, t.TempDir(), func(trace *synctrace.Trace) { trace.Watch()("sops", []string{"decrypt"})(nil, noTool) })
 	if want := "command 1: sops decrypt\ncommand 1 did not start: executable file not found in $PATH"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
