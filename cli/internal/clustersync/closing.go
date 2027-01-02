@@ -8,21 +8,22 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
 // Closing says what a sync leaves to do: the files to commit, and the way on where one of several changes is not done.
-func Closing(cluster string, ended syncplan.Results, interrupted bool) []syncplan.Message {
-	var left []syncplan.Message
+func Closing(cluster string, ended syncplan.Results, interrupted bool) []output.Part {
+	var left []output.Part
 	if ended.Done(FilesStep) {
 		commit := "commit and push these files: Flux applies them"
 		if has(ended, VMsStep) && !ended.Done(VMsStep) {
 			commit = "Commit the files, and push them once the machines are made: Flux applies what is pushed."
 		}
-		left = append(left, syncplan.Message{Text: commit})
+		left = append(left, output.Message{Text: commit})
 	}
 	if ended.Err() != nil && len(ended) > 1 {
-		left = append(left, syncplan.Message{Stderr: true, Text: "To go on: " + wayOn(cluster, ended, interrupted)})
+		left = append(left, output.Message{Stderr: true, Text: "To go on: " + wayOn(cluster, ended, interrupted)})
 	}
 	return left
 }

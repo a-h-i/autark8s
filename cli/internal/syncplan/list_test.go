@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/output"
+
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
@@ -36,5 +38,24 @@ func TestAPlanIsListedInTheOrderItRunsWithWhatEachStepWaitsFor(t *testing.T) {
 				t.Errorf("got\n%s\nwant\n%s", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestStructuredStepsCanHaveNotesButCannotHideLines(t *testing.T) {
+	change := syncplan.Step{ID: "first", Title: "first", Changes: []output.Change{{Action: output.Add, Name: "a"}}}
+	note := syncplan.Step{ID: "note", Messages: []syncplan.Message{{Text: "check"}}}
+	after := syncplan.Step{ID: "after", Needs: []string{"first"}, Changes: []output.Change{{Action: output.Remove, Name: "b"}}}
+	p, err := syncplan.New(syncplan.Part{Steps: []syncplan.Step{after, note, change}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := p.Steps()
+	if len(steps) != 2 || steps[0].Number != 1 || steps[0].Name != "first" || steps[1].Number != 2 || len(steps[1].After) != 1 || steps[1].After[0] != 1 || len(p.Messages()) != 1 {
+		t.Fatalf("steps %+v, messages %+v", steps, p.Messages())
+	}
+	for _, mixed := range [][]syncplan.Step{{change, {ID: "old", Title: "old"}}, {{Lines: []string{"old"}, Changes: change.Changes}}} {
+		if _, err := syncplan.New(syncplan.Part{Steps: mixed}); err == nil || !strings.Contains(err.Error(), "cannot mix") {
+			t.Fatalf("mixed plan: %v", err)
+		}
 	}
 }

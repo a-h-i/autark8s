@@ -22,6 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -103,12 +104,12 @@ func (d *dnsChange) run(next syncplan.Message, readable []string, part syncplan.
 	return planrun.Run{
 		Plan: plan, Subject: d.cluster.Name(), Nothing: "nothing changed",
 		Question: question, Unchanged: "nothing changed",
-		Closing: func(ended syncplan.Results) []syncplan.Message {
+		Closing: func(ended syncplan.Results) []output.Part {
 			if ended.Err() != nil {
-				return d.again()
+				return planrun.Messages(d.again()...)
 			}
 			credentials.WarnReadable(d.cmd.ErrOrStderr(), readable)
-			return []syncplan.Message{next}
+			return planrun.Messages(next)
 		},
 	}.Do(d.cmd)
 }

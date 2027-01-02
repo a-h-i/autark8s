@@ -7,9 +7,11 @@ package syncplan
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -18,9 +20,10 @@ import (
 type Step struct {
 	// ID names the step in its part. The only step of a part needs none.
 	ID string
-	// Title says what the step does, in one line, and Lines name the parts of it that have a line of their own.
-	Title string
-	Lines []string
+	// Title names the step. Lines describe steps without structured Changes.
+	Title   string
+	Lines   []string
+	Changes []output.Change
 	// Messages are what is known of the step before the question.
 	Messages []Message
 	// Needs are the IDs of the steps of the same part that have to be done before this one starts.
@@ -64,7 +67,12 @@ func New(whole Part, around ...Middleware) (Plan, error) {
 		placed[s.ID] = true
 		p.messages = append(p.messages, s.Messages...)
 		if !s.tells() {
-			p.steps = append(p.steps, dressed(s, around))
+			s = dressed(s, around)
+			structured := len(s.Changes) > 0
+			if structured && len(s.Lines) > 0 || len(p.steps) > 0 && structured != (len(p.steps[0].Changes) > 0) {
+				return Plan{}, errors.New("a plan cannot mix steps with changes and steps with lines")
+			}
+			p.steps = append(p.steps, s)
 		}
 		left = slices.Delete(left, next, next+1)
 	}
