@@ -41,7 +41,10 @@ type Running struct {
 }
 
 // Silent is a node that gave no version.
-type Silent struct{ Name, Address string }
+type Silent struct {
+	Name, Address string
+	controlPlane  bool
+}
 
 func (r Running) versions() []string {
 	return slices.DeleteFunc([]string{r.Kubelet, r.APIServer, r.ControllerManager, r.Scheduler}, func(v string) bool { return v == "" })

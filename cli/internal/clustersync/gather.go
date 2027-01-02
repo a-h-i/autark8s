@@ -127,7 +127,7 @@ func GatherVersions(ctx context.Context, env tool.Env, cluster topology.Cluster,
 		if answered[i] {
 			f.Nodes = append(f.Nodes, answers[i])
 		} else {
-			f.Silent = append(f.Silent, Silent{n.Name, cluster.Address(n)})
+			f.Silent = append(f.Silent, Silent{n.Name, cluster.Address(n), n.ControlPlane})
 		}
 	}
 	if f.due() && len(f.Machines.Lost) == 0 {

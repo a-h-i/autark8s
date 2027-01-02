@@ -23,8 +23,8 @@ func withADataDiskGone(t *testing.T) skewProject {
 	p.staleFile(t)
 	inVM := `module.host["h6"].module.vm[%q].`
 	changes := append(added(wk2), patched(wk1),
-		planned{fmt.Sprintf(inVM, wk2) + "libvirt_domain.this", "libvirt_domain", "this", nil, []string{"create"}, false},
-		planned{fmt.Sprintf(inVM, wk1) + `libvirt_volume.data["fast"]`, "libvirt_volume", "data", "fast", []string{"delete"}, false})
+		vmChange(wk2, "create"),
+		planned{address: fmt.Sprintf(inVM, wk1) + `libvirt_volume.data["fast"]`, typ: "libvirt_volume", name: "data", index: "fast", actions: []string{"delete"}})
 	p.plans(t, changes...)
 	return p
 }

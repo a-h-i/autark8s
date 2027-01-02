@@ -165,22 +165,33 @@ type planned struct {
 	index              any
 	actions            []string
 	unknownConfig      bool
+	starts             bool
 }
 
 func machineChange(node string, unknown bool, actions ...string) planned {
-	return planned{`module.talos_cluster.talos_machine.this["` + node + `"]`, "talos_machine", "this", node, actions, unknown}
+	return planned{address: `module.talos_cluster.talos_machine.this["` + node + `"]`, typ: "talos_machine", name: "this", index: node, actions: actions, unknownConfig: unknown}
 }
 
 // bumped is a talos_machine that a change of the version alone updates, patched one whose config differs beyond it.
 func bumped(node string) planned  { return machineChange(node, false, "update") }
 func patched(node string) planned { return machineChange(node, true, "update") }
 
+func vmChange(node string, actions ...string) planned {
+	return planned{address: `module.host["h6"].module.vm["` + node + `"].libvirt_domain.this`, typ: "libvirt_domain", name: "this", actions: actions}
+}
+
+func startVM(node string) planned {
+	change := vmChange(node, "update")
+	change.starts = true
+	return change
+}
+
 func volumeMade(node string, actions ...string) planned {
 	name := "system"
 	if strings.Contains(node, "-cp-") {
 		name = "system_controlplane"
 	}
-	return planned{`module.host["h6"].module.vm["` + node + `"].libvirt_volume.` + name + `[0]`, "libvirt_volume", name, 0, actions, false}
+	return planned{address: `module.host["h6"].module.vm["` + node + `"].libvirt_volume.` + name + `[0]`, typ: "libvirt_volume", name: name, index: 0, actions: actions}
 }
 
 // added is a node new to the file, and remade one whose VM is gone, with its disk.
@@ -203,7 +214,7 @@ func (p skewProject) plans(t *testing.T, changes ...planned) {
 		}
 		change := map[string]any{"actions": c.actions, "after_unknown": unknown}
 		if c.typ == "libvirt_domain" && slices.Equal(c.actions, []string{"update"}) {
-			change["before"] = map[string]bool{"running": false}
+			change["before"] = map[string]bool{"running": !c.starts}
 			change["after"] = map[string]bool{"running": true}
 		}
 		resources = append(resources, map[string]any{"address": c.address, "type": c.typ, "name": c.name, "index": c.index, "change": change})
@@ -452,7 +463,7 @@ func TestSyncRefusesAConfigChangeWithTheFileAMinorBehind(t *testing.T) {
 }
 
 func skip(minor string) string {
-	return "`autark8s cluster upgrade` skips no minor: set kubernetes_version to a version of " + minor + ", run `autark8s cluster upgrade ci`, and go on from there."
+	return "`autark8s cluster upgrade` skips no minor: set kubernetes_version to a version of " + minor + ", run `autark8s cluster sync ci`, and go on from there."
 }
 
 func TestSyncNamesTheNextMinorWhereTheFileIsTwoAhead(t *testing.T) {
@@ -489,7 +500,7 @@ func TestSyncRefusesAMadeControlPlaneAMinorOlderThanARunningKubelet(t *testing.T
 
 func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
 	cluster := func(actions ...string) planned {
-		return planned{"module.talos_cluster.talos_cluster.this", "talos_cluster", "this", nil, actions, false}
+		return planned{address: "module.talos_cluster.talos_cluster.this", typ: "talos_cluster", name: "this", actions: actions}
 	}
 	t.Run("a new cluster", func(t *testing.T) {
 		p := on(t, "v1.37.4", "v1.36.8", append(append(added(cp1), added(wk1)...), cluster("create"))...)
