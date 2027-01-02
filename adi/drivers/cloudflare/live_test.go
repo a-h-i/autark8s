@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -72,8 +73,14 @@ func live(t *testing.T, transport http.RoundTripper, token, name string) {
 	}
 	conn := &stopwatch{ClientConnInterface: client.InProcess(d), took: map[string][]time.Duration{}}
 	t.Cleanup(func() { conn.report(t) })
+	before := others(t, p, z)
 	sweep(t, p, z)
-	t.Cleanup(func() { sweep(t, p, z) })
+	t.Cleanup(func() {
+		sweep(t, p, z)
+		if after := others(t, p, z); !reflect.DeepEqual(after, before) {
+			t.Errorf("the run changed records that are not its own: %d before, %d after", len(before), len(after))
+		}
+	})
 	if apex := find(t, adiv1.NewDriverClient(conn), token, name, &adiv1.RecordSet{Name: name, Type: "TXT"}); apex != nil {
 		t.Fatalf("%s has a TXT record of its own, which the conformance test would delete: the live test needs a zone without one", name)
 	}
@@ -106,6 +113,24 @@ func isTests(r record, zone string) bool {
 	label := strings.TrimSuffix(r.Name, "."+zone)
 	ours := slices.ContainsFunc(strings.Split(label, "."), func(part string) bool { return strings.HasPrefix(part, "adi-") })
 	return ours || slices.Contains([]string{"_a-owner", "_aaaa-owner", "_a-owner._wildcard"}, label)
+}
+
+// others gives the records that live runs don't make, by their id.
+func others(t *testing.T, p *provider, z zone) map[string]record {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	records, err := p.api.list(ctx, z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]record{}
+	for _, r := range records {
+		if !isTests(r, z.Name) {
+			found[r.ID] = r
+		}
+	}
+	return found
 }
 
 // sweep deletes the records that live runs make. It works after a failed test too, whose context has ended.

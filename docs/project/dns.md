@@ -348,14 +348,15 @@ Driver: `google`. Declares `zones`, `writer-grants` and `atomic-batch`.
 
 **Cloudflare**
 
-Driver: `cloudflare`. Declares `atomic-batch`: you add each zone at Cloudflare and delegate it yourself.
+Driver: `cloudflare`. Declares `atomic-batch`.
 
 | Key         | In          | Meaning                                                     |
 | ----------- | ----------- | ----------------------------------------------------------- |
 | `api_token` | credentials | API token, a user's or an account's; not the global API key |
 
 - **Token's permissions:** `Zone Read` and `DNS Edit`, on the zones it is for and no others. An account's token, which doesn't end with a person's access, suits a cluster.
-- **Your domain:** `dns.infra.zone` is the Cloudflare zone itself, such as `example.com`. Cloudflare takes a subdomain as a zone of its own only on Enterprise.
+- **Your domain:** `dns.infra.zone` is the Cloudflare zone itself, such as `example.com`. Add it at Cloudflare first.
+- **The driver makes no zones:** Cloudflare takes a subdomain as a zone of its own only on Enterprise, and a whole domain's name servers are set once, by hand, at its registrar.
 - **Writer identity:** none.
 
 **RFC 2136**
