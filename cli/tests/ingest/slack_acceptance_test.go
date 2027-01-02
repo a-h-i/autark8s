@@ -363,7 +363,9 @@ func TestSlackAcceptanceATenantLeaves(t *testing.T) {
 			p.onlyChanges(t, func() {
 				out, _ := p.agree(t, "[y/N]", "observability", "slack", "remove", "prod")
 				declaration(t, out, true, "prod")
-				if !strings.HasSuffix(strings.TrimSpace(out), "Run autark8s cluster sync mon before you push. If you push first, prod has no Alertmanager until you push the sync.") {
+				inOrder(t, out, `\[y/N\]`, syncMon, "commit and push")
+				const warning = "warning: if you push before that sync, prod has no Alertmanager until you push the sync"
+				if !strings.HasSuffix(strings.TrimSuffix(out, "\n"), "\n"+warning) {
 					t.Errorf("missing final warning: %s", out)
 				}
 			}, slackOfMon)
