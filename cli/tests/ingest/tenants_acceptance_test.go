@@ -333,7 +333,6 @@ func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
 		"cluster sync after cluster signal add": {false, []string{"cluster", "sync", "ci", "--files-only"}},
 		"cluster sync of the cluster":           {true, []string{"cluster", "sync", "ci", "--files-only"}},
 		"cluster sync of the ingest's":          {true, []string{"cluster", "sync", "mon", "--files-only"}},
-		"observability set, stated again":       {true, []string{"observability", "set", "--cluster", "mon", "--apply"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

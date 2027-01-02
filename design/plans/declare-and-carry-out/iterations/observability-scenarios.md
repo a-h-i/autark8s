@@ -91,7 +91,8 @@ Numbers belong to the suites in `cli/tests/ingest`. Setup changes are marked sep
 - LGTM 1 · Sync to make the folder, name missing settings and list the filled stack.
 - LGTM 2 · Replace waiting for a host command with scenario 6. Include hosts in the ready stack and start the keyless case with an unreadable password.
 - LGTM 3 · Only sync after set makes the folder or reports missing files.
-- LGTM 4 · Sync the new ingest to start its folder.
+- LGTM 4 · Sync the new ingest to start its folder, then sync the old cluster and check that its stack stays as it was.
+- Tenants 1 · Sync the ingest to add a tenant. Repeating set leaves the generated files alone.
 - Passwords 1 · Keep the writer test isolated from the hosts password made in receiver setup.
 - Passwords 2 · Before the receiver exists, use a writer sync and host setup to make passwords.
 - Passwords 3 · Start without the hosts password even though receiver setup now makes it.

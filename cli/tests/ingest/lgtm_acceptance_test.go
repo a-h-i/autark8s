@@ -685,6 +685,7 @@ func TestLGTMAcceptanceTheIngestMoves(t *testing.T) {
 	out := p.syncs(t, "prod")
 	p.hasLines(t, "prod", 0, 0)
 	names(t, out, `\blgtm\b.*`+regexp.QuoteMeta(appsOf("mon"))+`|`+regexp.QuoteMeta(appsOf("mon"))+`.*\blgtm\b`)
+	p.syncs(t, "mon")
 	monStays()
 	p.passesCheck(t)
 
