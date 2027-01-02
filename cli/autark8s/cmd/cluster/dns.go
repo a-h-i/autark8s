@@ -15,13 +15,17 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/credentials"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func dnsCommand() *cobra.Command {
@@ -36,6 +40,59 @@ func dnsCommand() *cobra.Command {
 	writer.AddCommand(writerAddCommand(), writerRemoveCommand(), writerListCommand())
 	cmd.AddCommand(dnsAddCommand(), dnsRemoveCommand(), dnsListCommand(), writer)
 	return cmd
+}
+
+// dnsChange is a command that changes what one cluster states of its DNS.
+type dnsChange struct {
+	cmd     *cobra.Command
+	session *interact.Session
+	root    string
+	project *model.Project
+	cluster *model.Cluster
+}
+
+func openDNS(cmd *cobra.Command, cluster string) (*dnsChange, error) {
+	root, err := flags.ProjectRoot(cmd)
+	if err != nil {
+		return nil, err
+	}
+	p := model.Open(root)
+	c, err := p.WholeCluster(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return &dnsChange{cmd: cmd, session: interact.New(cmd), root: root, project: p, cluster: c}, nil
+}
+
+// saved names what a step wrote.
+func (d *dnsChange) saved(s model.Saved) { report.Saved(d.cmd.OutOrStdout(), d.root, s) }
+
+// run shows the part, makes its changes once the person agrees, and then says what comes next. readable are the files that hold the
+// credentials readable.
+func (d *dnsChange) run(next syncplan.Message, readable []string, part syncplan.Part) error {
+	if _, err := d.cluster.ResolveToEdit(); err != nil {
+		return err
+	}
+	plan, err := syncplan.New(part)
+	if err != nil {
+		return err
+	}
+	warn(d.cmd, d.project)
+	question := "make this change to " + d.cluster.Name() + "?"
+	if plan.Len() > 1 {
+		question = "make these changes to " + d.cluster.Name() + "?"
+	}
+	return planrun.Run{
+		Plan: plan, Subject: d.cluster.Name(), Nothing: "nothing changed",
+		Question: question, Unchanged: "nothing changed",
+		Closing: func(ended syncplan.Results) []syncplan.Message {
+			if ended.Err() != nil {
+				return nil
+			}
+			credentials.WarnReadable(d.cmd.ErrOrStderr(), readable)
+			return []syncplan.Message{next}
+		},
+	}.Do(d.cmd)
 }
 
 // writerFlags are what cluster dns writer add is given beside its arguments.
@@ -96,27 +153,27 @@ func refuseEmpty(cmd *cobra.Command, flags ...string) error {
 }
 
 func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) error {
-	e, err := openEdit(cmd, cluster)
+	d, err := openDNS(cmd, cluster)
 	if err != nil {
 		return err
 	}
-	if err := credentials.Check(e.session, given.credentials); err != nil {
+	if err := credentials.Check(d.session, given.credentials); err != nil {
 		return err
 	}
 	if provider == "" {
-		if provider, err = e.onlyProvider(); err != nil {
+		if provider, err = d.onlyProvider(); err != nil {
 			return err
 		}
 	}
-	was, err := e.cluster.Writer(provider)
+	was, err := d.cluster.Writer(provider)
 	if err != nil {
 		return err
 	}
-	stated, err := e.provider(provider)
+	stated, err := d.provider(provider)
 	if err != nil {
 		return err
 	}
-	env, err := e.env()
+	env, err := tool.For(d.root)
 	if err != nil {
 		return err
 	}
@@ -132,39 +189,24 @@ func addWriter(cmd *cobra.Command, cluster, provider string, given writerFlags) 
 	var files []string
 	onlyIdentity := given.identity != "" && was.HasFile && given.credentials == "" && !given.same
 	if !onlyIdentity {
-		accepted, err := e.accepts(driver, given)
+		accepted, err := d.accepts(driver, given)
 		if err != nil {
 			return err
 		}
 		if writer.Identity == "" {
-			if writer.Identity, err = e.askIdentity(provider, was, driver); err != nil {
+			if writer.Identity, err = d.askIdentity(provider, was, driver); err != nil {
 				return err
 			}
 		}
-		if writer.Credentials, files, err = e.writerCredentials(env, provider, stated, accepted, given); err != nil {
+		if writer.Credentials, files, err = d.writerCredentials(env, provider, stated, accepted, given); err != nil {
 			return err
 		}
 	}
-	change, err := e.cluster.SetWriter(cmd.Context(), env, provider, writer)
+	change, err := d.cluster.SetWriter(cmd.Context(), env, provider, writer)
 	if err != nil {
 		return err
 	}
-	_, plan, err := e.plan()
-	if err != nil {
-		return err
-	}
-
-	warn(cmd, e.project)
-	nameRetention(cmd, plan)
-	showWriter(cmd, cluster, provider, change)
-	e.show(plan)
-	e.syncFirst = !change.Was.HasFile || change.Was.Identity != change.Is.Identity
-	saved, err := e.save(plan)
-	if err != nil || !saved {
-		return err
-	}
-	credentials.WarnReadable(cmd.ErrOrStderr(), files)
-	return nil
+	return d.run(declare.WriterNext(cluster, change), files, declare.Writer(d.cluster, provider, change, d.saved))
 }
 
 // checkGrants refuses an identity for a driver that can't grant a writer its zones.
@@ -176,24 +218,24 @@ func checkGrants(driver *dns.Driver, identity string) error {
 }
 
 // accepts is what the driver takes as new credentials; outside a terminal one of the flags has to give them.
-func (e *edit) accepts(driver *dns.Driver, given writerFlags) (dns.Accepted, error) {
-	accepted, err := driver.Accepts(e.cmd.Context())
+func (d *dnsChange) accepts(driver *dns.Driver, given writerFlags) (dns.Accepted, error) {
+	accepted, err := driver.Accepts(d.cmd.Context())
 	if err != nil {
 		return accepted, err
 	}
-	if given.credentials == "" && !given.same && !e.session.Terminal() {
+	if given.credentials == "" && !given.same && !d.session.Terminal() {
 		return accepted, errors.New("missing --credentials or --same-credentials: outside a terminal nothing is asked. The driver takes " + accepted.String())
 	}
 	return accepted, nil
 }
 
 // writerCredentials takes the writer's credentials as the flags say, and gives the readable files they came from.
-func (e *edit) writerCredentials(env tool.Env, provider string, stated project.DNSProvider, accepted dns.Accepted, given writerFlags) (map[string]string, []string, error) {
+func (d *dnsChange) writerCredentials(env tool.Env, provider string, stated project.DNSProvider, accepted dns.Accepted, given writerFlags) (map[string]string, []string, error) {
 	if !given.same {
-		return credentials.Read(e.session, accepted, given.credentials)
+		return credentials.Read(d.session, accepted, given.credentials)
 	}
-	fmt.Fprintln(e.cmd.OutOrStdout(), "warning: --same-credentials copies values only: a file that one of them names, such as a token's, is not copied into the cluster")
-	copied, err := dns.ProjectCredentials(e.cmd.Context(), env, stated)
+	fmt.Fprintln(d.cmd.OutOrStdout(), "warning: --same-credentials copies values only: a file that one of them names, such as a token's, is not copied into the cluster")
+	copied, err := dns.ProjectCredentials(d.cmd.Context(), env, stated)
 	if err == nil {
 		copied, err = accepted.Whole(copied)
 	}
@@ -204,8 +246,8 @@ func (e *edit) writerCredentials(env tool.Env, provider string, stated project.D
 }
 
 // provider is what the project states of the provider.
-func (e *edit) provider(name string) (project.DNSProvider, error) {
-	settings, err := e.project.Settings()
+func (d *dnsChange) provider(name string) (project.DNSProvider, error) {
+	settings, err := d.project.Settings()
 	if err != nil {
 		return project.DNSProvider{}, err
 	}
@@ -214,13 +256,13 @@ func (e *edit) provider(name string) (project.DNSProvider, error) {
 }
 
 // onlyProvider is the provider of the cluster's zones; where they are at several, the person says which.
-func (e *edit) onlyProvider() (string, error) {
-	written, err := e.cluster.WrittenProviders()
+func (d *dnsChange) onlyProvider() (string, error) {
+	written, err := d.cluster.WrittenProviders()
 	switch {
 	case err != nil:
 		return "", err
 	case len(written) == 0:
-		return "", fmt.Errorf("%s writes no zone: give it one first with `autark8s cluster dns add %s <zone>`", e.cluster.Name(), e.cluster.Name())
+		return "", fmt.Errorf("%s writes no zone: give it one first with `autark8s cluster dns add %s <zone>`", d.cluster.Name(), d.cluster.Name())
 	case len(written) == 1:
 		return written[0], nil
 	}
@@ -232,13 +274,13 @@ func (e *edit) onlyProvider() (string, error) {
 		}
 		return nil
 	}
-	err = e.session.Fill([]interact.Value{v}, nil)
+	err = d.session.Fill([]interact.Value{v}, nil)
 	return provider, err
 }
 
 // askIdentity asks for the writer's identity when the driver can grant and the cluster states none, and else says why it does not.
-func (e *edit) askIdentity(provider string, was model.StatedWriter, driver *dns.Driver) (identity string, err error) {
-	out := e.cmd.OutOrStdout()
+func (d *dnsChange) askIdentity(provider string, was model.StatedWriter, driver *dns.Driver) (identity string, err error) {
+	out := d.cmd.OutOrStdout()
 	switch {
 	case !driver.Has(sdk.WriterGrants):
 		fmt.Fprintf(out, "the driver of %s can't grant a writer its zones: give the credentials their rights at the provider\n", provider)
@@ -248,26 +290,6 @@ func (e *edit) askIdentity(provider string, was model.StatedWriter, driver *dns.
 		return "", nil
 	}
 	v := interact.Arg("writer", "writer identity that sync grants the zones to; none for a writer that has its rights already, or a Route 53 role", &identity)
-	err = e.session.Offer(v)
+	err = d.session.Offer(v)
 	return identity, err
-}
-
-// showWriter says what changes of the writer. The credentials are never in it.
-func showWriter(cmd *cobra.Command, cluster, provider string, change model.WriterChange) {
-	out := cmd.OutOrStdout()
-	if change.Credentials {
-		action := "create"
-		if change.Was.HasFile {
-			action = "replace"
-		}
-		fmt.Fprintf(out, "would %s %s\n", action, change.Is.File)
-	}
-	if change.Was.Identity == change.Is.Identity {
-		return
-	}
-	instead := ""
-	if change.Was.Identity != "" {
-		instead = ", in place of " + printable.Text(change.Was.Identity)
-	}
-	fmt.Fprintf(out, "would set dns.writers.%s to %s%s in %s\n", provider, printable.Name(change.Is.Identity), instead, topology.ClusterFile("", cluster))
 }

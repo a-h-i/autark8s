@@ -5,7 +5,6 @@
 package model
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -29,6 +28,8 @@ type StatedWriter struct {
 	// File is the path of the writer's credentials relative to the project's root, and HasFile whether it is there.
 	File    string
 	HasFile bool
+	// Listed says that the controllers' kustomization lists the file, so that Flux applies it.
+	Listed bool
 }
 
 // Writer is what SetWriter gives a cluster's writer; what is empty stays as it is.
@@ -154,65 +155,34 @@ func (c *Cluster) ZonesAt(provider string) ([]string, error) {
 	return zones, nil
 }
 
-// WriterRemoval is what a cluster had of its writer at a provider before it was taken out.
-type WriterRemoval struct {
-	Was StatedWriter
-	// List is the path of the controllers' kustomization, relative to the project, when it listed the writer's file.
-	List string
-}
-
-// Nothing says the cluster had nothing of the writer.
-func (r WriterRemoval) Nothing() bool { return !r.Was.HasFile && r.Was.Identity == "" && r.List == "" }
-
-// RemoveWriter takes out the writer's identity, its file and the file's line in the controllers' kustomization, whether or not
-// the cluster writes a zone at the provider. It refuses a provider that the project lacks and the cluster has nothing of.
-func (c *Cluster) RemoveWriter(provider string) (WriterRemoval, error) {
-	var done WriterRemoval
-	var err error
-	if done.Was, err = c.writer(provider); err != nil {
-		return done, err
-	}
-	list, err := c.unlistWriter(provider)
+// RemoveWriter takes out the writer's identity and its file, whether or not the cluster writes a zone at the provider, and gives what
+// it had. The file's line in the controllers' kustomization stays for a sync to take out. It refuses a provider that the project lacks
+// and the cluster has nothing of.
+func (c *Cluster) RemoveWriter(provider string) (StatedWriter, error) {
+	was, err := c.writer(provider)
 	if err != nil {
-		return done, err
+		return was, err
 	}
-	done.List = list
-	if done.Nothing() {
+	if was.Nothing() {
 		settings, err := c.project.Settings()
 		if err != nil {
-			return done, err
+			return was, err
 		}
-		return done, settings.hasProvider("the writer's provider", provider)
+		return was, settings.hasProvider("the writer's provider", provider)
 	}
-	if done.Was.Identity != "" {
+	if was.Identity != "" {
 		if err := c.removeIdentity(provider); err != nil {
-			return done, err
+			return was, err
 		}
 	}
-	if done.Was.HasFile {
-		c.files.Remove(filepath.Join(c.project.root, done.Was.File))
+	if was.HasFile {
+		c.files.Remove(filepath.Join(c.project.root, was.File))
 	}
-	return done, nil
+	return was, nil
 }
 
-// unlistWriter takes the writer's file out of the controllers' kustomization, and gives that file's path when it was listed.
-func (c *Cluster) unlistWriter(provider string) (string, error) {
-	rel := path.Join("kubernetes", c.name, "controllers", "kustomization.yaml")
-	file := filepath.Join(c.project.root, rel)
-	raw, err := c.files.Text(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	} else if err != nil {
-		return "", err
-	}
-	entry := kustomization.Entry{List: "resources", Value: fmt.Sprintf(project.DNSWriterFile, provider)}
-	left, err := kustomization.RemoveText(file, raw, entry)
-	if err != nil || bytes.Equal(left, raw) {
-		return "", err
-	}
-	c.files.Put(file, left)
-	return rel, nil
-}
+// Nothing says that the cluster has no credentials and no identity of the writer.
+func (w StatedWriter) Nothing() bool { return !w.HasFile && w.Identity == "" }
 
 // writer is what the cluster has of its writer at the provider.
 func (c *Cluster) writer(provider string) (StatedWriter, error) {
@@ -223,10 +193,25 @@ func (c *Cluster) writer(provider string) (StatedWriter, error) {
 	w := StatedWriter{Identity: stated.DNS.Writers[provider], File: project.DNSWriterPath(c.name, provider)}
 	_, err = c.files.Text(filepath.Join(c.project.root, w.File))
 	w.HasFile = err == nil
-	if errors.Is(err, os.ErrNotExist) {
-		err = nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return w, err
 	}
+	w.Listed, err = c.listsWriter(provider)
 	return w, err
+}
+
+// listsWriter says whether the controllers' kustomization lists the writer's file.
+func (c *Cluster) listsWriter(provider string) (bool, error) {
+	file := filepath.Join(c.project.root, project.OwnControllers(c.name))
+	raw, err := c.files.Text(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	values, err := kustomization.ValuesText(file, raw, "resources")
+	name := fmt.Sprintf(project.DNSWriterFile, provider)
+	return slices.ContainsFunc(values, func(v string) bool { return path.Clean(v) == name }), err
 }
 
 // ClustersNaming are the other clusters that name the zone in dns.app_zones; one whose file can't be read is left out.
