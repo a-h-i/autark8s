@@ -96,7 +96,7 @@ sudo systemctl restart autark8s-dev-netd.socket
 
 ## A new version
 
-`sudo dnf upgrade`, or `sudo apt upgrade`, brings it, and nothing needs doing after it. It turns DNS over TLS and DNSSEC off on every namespace's link, and restarts the network daemon and each user's engine, if they run; the next request starts the new one.
+`sudo dnf upgrade`, or `sudo apt upgrade`, brings it, and nothing needs doing after it. It turns DNS over TLS and DNSSEC off on every namespace's link, naming any it could not set, and restarts the network daemon and each user's engine, if they run; the next request starts the new one.
 
 - **What runs goes on:** namespaces, their networks, servers and services are units of their own, and are not restarted. A server or a service has what a new version changed in it from its next start.
 - **A request under way is finished first,** for up to 90 seconds; one that takes longer is cut off, and can be repeated.

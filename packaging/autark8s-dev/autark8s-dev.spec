@@ -109,7 +109,7 @@ fi
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload && systemctl try-restart autark8s-dev-netd.service || :
     %{_bindir}/autark8s-dev-netd --repair-links \
-        || echo "autark8s-dev: a namespace's names may not resolve: run autark8s-dev namespace up <name>" >&2
+        || echo "autark8s-dev: a namespace's names may not resolve: once systemd-resolved runs, run /usr/bin/autark8s-dev-netd --repair-links as root" >&2
 fi
 :
 

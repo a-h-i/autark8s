@@ -29,10 +29,8 @@ func workstationWith(t *testing.T, aliases map[string]string) (*Linux, *scripted
 	return &Linux{Tools: iproute.Tools{Exec: run.exec}}, run
 }
 
-// changes are the calls that set something.
-func changes(run *scriptedExec) []string {
-	return slices.DeleteFunc(slices.Clone(run.asked), func(line string) bool { return strings.HasPrefix(line, "ip ") })
-}
+// reads are the calls that list the links.
+var reads = []string{"ip -details -json link show", "ip -json -4 address show"}
 
 func TestARepairGivesEveryUsersLinksPlainDNSAndNoOtherInterface(t *testing.T) {
 	sys, run := workstationWith(t, map[string]string{
@@ -47,9 +45,9 @@ func TestARepairGivesEveryUsersLinksPlainDNSAndNoOtherInterface(t *testing.T) {
 	if want := []string{"a8s0", "a8s1"}; !slices.Equal(repaired, want) {
 		t.Errorf("repaired %q, want %q", repaired, want)
 	}
-	want := []string{"resolvectl dnsovertls a8s0 no", "resolvectl dnssec a8s0 no", "resolvectl dnsovertls a8s1 no", "resolvectl dnssec a8s1 no"}
-	if got := changes(run); !slices.Equal(got, want) {
-		t.Errorf("asked %q, want %q", got, want)
+	want := append(slices.Clone(reads), "resolvectl dnsovertls a8s0 no", "resolvectl dnssec a8s0 no", "resolvectl dnsovertls a8s1 no", "resolvectl dnssec a8s1 no")
+	if !slices.Equal(run.asked, want) {
+		t.Errorf("asked %q, want %q", run.asked, want)
 	}
 }
 
@@ -66,8 +64,8 @@ func TestALinkThatCannotBeRepairedIsNamedAndStopsNoOther(t *testing.T) {
 	if want := []string{"a8s1"}; !slices.Equal(repaired, want) {
 		t.Errorf("repaired %q, want %q", repaired, want)
 	}
-	want := []string{"resolvectl dnsovertls a8s0 no", "resolvectl dnsovertls a8s1 no", "resolvectl dnssec a8s1 no"}
-	if got := changes(run); !slices.Equal(got, want) {
-		t.Errorf("asked %q, want %q", got, want)
+	want := append(slices.Clone(reads), "resolvectl dnsovertls a8s0 no", "resolvectl dnsovertls a8s1 no", "resolvectl dnssec a8s1 no")
+	if !slices.Equal(run.asked, want) {
+		t.Errorf("asked %q, want %q", run.asked, want)
 	}
 }
