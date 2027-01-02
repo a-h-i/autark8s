@@ -1,0 +1,13 @@
+component: Breaking
+kind: cli
+body: |-
+  These commands change only what the project states, and no longer write the files that follow from it. Each shows its change, asks, and names the sync that writes them:
+
+  - `autark8s cluster signal add` and `remove` change the cluster's topology file. `cluster sync` writes the files of Alloy, makes the cluster's password for the ingest, and gives the warnings on what goes, such as the alert rules of a cluster that loses its last signal.
+
+  Until the sync has run and its files are pushed, a cluster stays as it was. `autark8s check` fails on files that don't follow yet, and names the sync.
+custom:
+  Title: |-
+    A command that changes a setting no longer writes the files that follow: run the sync after it.
+  Action: |-
+    in a script that runs one of these commands with `--apply` and commits, run `autark8s cluster sync <cluster> --files-only` before the commit.

@@ -330,16 +330,18 @@ func TestTenantsAcceptanceAClusterAddedLater(t *testing.T) {
 		byHand bool
 		args   []string
 	}{
-		"cluster signal add":              {false, []string{"cluster", "signal", "add", "ci", "metrics", "--apply"}},
-		"cluster sync of the cluster":     {true, []string{"cluster", "sync", "ci", "--files-only"}},
-		"cluster sync of the ingest's":    {true, []string{"cluster", "sync", "mon", "--files-only"}},
-		"observability set, stated again": {true, []string{"observability", "set", "--cluster", "mon", "--apply"}},
+		"cluster sync after cluster signal add": {false, []string{"cluster", "sync", "ci", "--files-only"}},
+		"cluster sync of the cluster":           {true, []string{"cluster", "sync", "ci", "--files-only"}},
+		"cluster sync of the ingest's":          {true, []string{"cluster", "sync", "mon", "--files-only"}},
+		"observability set, stated again":       {true, []string{"observability", "set", "--cluster", "mon", "--apply"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p := project.copied(t)
 			if c.byHand {
 				p.sendsByHand(t, "ci")
+			} else {
+				p.must(t, "cluster", "signal", "add", "ci", "metrics", "--apply")
 			}
 			isAdded(t, p, c.args...)
 		})
@@ -529,17 +531,17 @@ func (p ingestProject) removes(t *testing.T, cluster string) (back func()) {
 func TestTenantsAcceptanceAClusterThatGoes(t *testing.T) {
 	t.Parallel()
 	project := newTenantsProject(t, []string{"mon", "ci", "prod"})
-	syncProd := []string{"cluster", "sync", "prod", "--files-only"}
+	syncCi, syncProd := []string{"cluster", "sync", "ci", "--files-only"}, []string{"cluster", "sync", "prod", "--files-only"}
 	for name, c := range map[string]struct {
 		removed       bool
-		leaves, again []string
+		leaves, again [][]string
 	}{
 		"its last signal is taken out": {
 			false,
-			[]string{"cluster", "signal", "remove", "ci", "metrics", "logs", "audit", "--apply"},
-			[]string{"cluster", "signal", "add", "ci", "metrics", "logs", "audit", "--apply"},
+			[][]string{{"cluster", "signal", "remove", "ci", "metrics", "logs", "audit", "--apply"}, syncCi},
+			[][]string{{"cluster", "signal", "add", "ci", "metrics", "logs", "audit", "--apply"}, syncCi},
 		},
-		"its files are removed, and another cluster is synced": {true, syncProd, syncProd},
+		"its files are removed, and another cluster is synced": {true, [][]string{syncProd}, [][]string{syncProd}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -550,12 +552,17 @@ func TestTenantsAcceptanceAClusterThatGoes(t *testing.T) {
 			if c.removed {
 				back = p.removes(t, "ci")
 			}
-			out := p.must(t, c.leaves...)
+			out := ""
+			for _, args := range c.leaves {
+				out += p.must(t, args...)
+			}
 			p.knows(t, "mon", "prod").sameConfigs(t, before, "mon", "prod", "hosts")
 			names(t, out, `(?i)\bci\b.*\brules?\b|\brules?\b.*\bci\b`, `(?i)\b(data|telemetry|metrics)\b.*\b(stays?|stored|kept|keeps?|remains?|stores?)\b|\b(stays?|stored|kept|keeps?|remains?)\b.*\b(data|telemetry|metrics)\b`)
 
 			back()
-			p.must(t, c.again...)
+			for _, args := range c.again {
+				p.must(t, args...)
+			}
 			p.knows(t, "mon", "ci", "prod").sameConfigs(t, before, "ci")
 			if now, _ := p.filesOfMon(t); !maps.Equal(derived, now) {
 				t.Error("the derived folder is not as it was before the cluster left")

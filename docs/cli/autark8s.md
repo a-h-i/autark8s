@@ -964,7 +964,7 @@ Change what a cluster sends as telemetry
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster signal add](#autark8s-cluster-signal-add)	 - Send more signals from a cluster
-* [autark8s cluster signal list](#autark8s-cluster-signal-list)	 - Show what each cluster sends as telemetry
+* [autark8s cluster signal list](#autark8s-cluster-signal-list)	 - Show what each cluster states that it sends as telemetry
 * [autark8s cluster signal remove](#autark8s-cluster-signal-remove)	 - Stop sending signals from a cluster
 
 ## autark8s cluster signal add
@@ -973,11 +973,11 @@ Send more signals from a cluster
 
 **Synopsis**
 
-Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
+Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest. Its credential is made as the sync makes it; for an ingest outside the project the command names the file you make. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the file lists already is named and left. The cluster runs Alloy once the project states an ingest, and the command says when it states none. It refuses to change the list of a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
 
 ```text
 autark8s cluster signal add <cluster> <signal>... [flags]
@@ -1009,11 +1009,11 @@ autark8s cluster signal add <cluster> <signal>... [flags]
 
 ## autark8s cluster signal list
 
-Show what each cluster sends as telemetry
+Show what each cluster states that it sends as telemetry
 
 **Synopsis**
 
-Shows the signals each cluster lists in `telemetry.signals` of its topology file, or those of one cluster, and why a cluster sends nothing. It reads the project's files and no cluster, and changes nothing.
+Shows what is stated: the signals each cluster lists in `telemetry.signals` of its topology file, or those of one cluster, and why a cluster sends nothing. After a change that no sync has carried out yet, `autark8s check` names the files that don't follow. It reads the project's files and no cluster, and changes nothing.
 
 ```text
 autark8s cluster signal list [cluster] [flags]
@@ -1048,11 +1048,11 @@ Stop sending signals from a cluster
 
 **Synopsis**
 
-Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
+Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the cluster does not send is named and left. Without its last signal the cluster runs no Alloy, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the file does not list is named and left. Without its last signal the cluster runs no Alloy after the sync, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it asks when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. It refuses to change the list of a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
 
 ```text
 autark8s cluster signal remove <cluster> <signal>... [flags]

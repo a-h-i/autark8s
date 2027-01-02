@@ -44,11 +44,9 @@ func TestEveryCommandThatDerivesThePeriodsNamesAShorterOne(t *testing.T) {
 	project := newRetentionProject(t, "mon", "dev")
 	project.retains(t, "clusters", map[string]any{"logs": "7d"})
 	for name, args := range map[string][]string{
-		"observability set":     {"observability", "set", "--cluster", "mon", "--apply"},
-		"cluster add":           ingestClusterArgs("prod"),
-		"cluster sync":          {"cluster", "sync", "mon", "--files-only"},
-		"cluster signal add":    {"cluster", "signal", "add", "dev", "traces", "--apply"},
-		"cluster signal remove": {"cluster", "signal", "remove", "dev", "audit", "--apply"},
+		"observability set": {"observability", "set", "--cluster", "mon", "--apply"},
+		"cluster add":       ingestClusterArgs("prod"),
+		"cluster sync":      {"cluster", "sync", "mon", "--files-only"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

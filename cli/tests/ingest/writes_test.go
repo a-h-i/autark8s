@@ -111,7 +111,7 @@ func (p ingestProject) refusesOneFile(t *testing.T, one, other string, args ...s
 	})
 }
 
-func TestSignalAddRefusesAGeneratedFileThatIsACredentialBeforeItsFirstChange(t *testing.T) {
+func TestASyncRefusesAGeneratedFileThatIsACredentialBeforeItsFirstChange(t *testing.T) {
 	t.Parallel()
 	const vars = "kubernetes/ci/cluster-vars.yaml"
 	p := newPasswordProject(t, "mon", "ci")
@@ -119,7 +119,7 @@ func TestSignalAddRefusesAGeneratedFileThatIsACredentialBeforeItsFirstChange(t *
 	credential := p.credential("ci")
 	p.must(t, "secret", "new", "--k8s-secret", "alloy/alloy-ingest", credential, "username", "password")
 	p.linked(t, credential, vars, p.text(t, credential))
-	p.refusesOneFile(t, credential, vars, "cluster", "signal", "add", "ci", "traces", "--apply")
+	p.refusesOneFile(t, credential, vars, "cluster", "sync", "ci", "--files-only")
 }
 
 func TestTheIngestsSyncRefusesAGeneratedFileThatIsTheIngestsListBeforeItsFirstChange(t *testing.T) {

@@ -416,7 +416,7 @@ Neither has a `--break`. The judgements of the page's lists, of the sync's plan,
 
 ### The `init` stage
 
-`tests/e2e/run init` takes the path of [the quickstart](../quickstart.md) in place of the fixture's copy: `autark8s init`, `host add` from the server's own hardware, `cluster add`, and the worker and the storage block added as the page says. It runs the cluster stage's steps and judgements on that project, then states an ingest, gives the hosts their password and the cluster its credential, takes its signals out again with `cluster signal remove`, and drops the ingest. It looks at the host's Alloy with no ingest, after a reboot too, with one, and once it is dropped. Use it for a change to a starter file, to what `init`, `host add` or `cluster add` writes, or to how a cluster's or a host's Alloy follows the ingest.
+`tests/e2e/run init` takes the path of [the quickstart](../quickstart.md) in place of the fixture's copy: `autark8s init`, `host add` from the server's own hardware, `cluster add`, and the worker and the storage block added as the page says. It runs the cluster stage's steps and judgements on that project, then states an ingest, gives the hosts their password and the cluster its credential, takes its signals out again with `cluster signal remove` and a sync, and drops the ingest. It looks at the host's Alloy with no ingest, after a reboot too, with one, and once it is dropped. Use it for a change to a starter file, to what `init`, `host add` or `cluster add` writes, or to how a cluster's or a host's Alloy follows the ingest.
 
 It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of available memory and 48 GiB of free disk, what else `cluster` needs, and `gh` signed in, or `GH_TOKEN` set: its release is the highest one GitHub has published. Before the installation it runs `autark8s check` on the project as the commands left it.
 
@@ -425,8 +425,8 @@ It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of avai
 | `quiet`   | With no ingest every Flux layer is Ready, `observability-vars` has both values empty, and the cluster has no Alloy.                   | Makes a namespace `alloy`.             |
 | `waits`   | After `observability set --url`, the sync names the credential the cluster lacks, and the cluster stays Ready without Alloy.          | Empties the sync's output.             |
 | `runs`    | Once the credential's file is made, a sync gives the cluster an Alloy that is ready on both nodes with the ingest and the credential. | Leaves the push of the credential out. |
-| `fewer`   | After `cluster signal remove` of `audit`, the Alloy on each node runs without it and with the others, by its own API.                 | Leaves the push out.                   |
-| `none`    | After `cluster signal remove` of the last signals, Flux takes Alloy off the cluster, and every layer is Ready.                        | Leaves the push out.                   |
+| `fewer`   | After `cluster signal remove` of `audit` and a sync, the Alloy on each node runs without it and with the others, by its own API.      | Leaves the push out.                   |
+| `none`    | After `cluster signal remove` of the last signals and a sync, Flux takes Alloy off the cluster, and every layer is Ready.             | Leaves the push out.                   |
 
 - **The ingest it states doesn't exist,** so it doesn't show telemetry arriving, nor that a removed signal stops arriving.
 - **It differs from the quickstart** in what the dev platform stands in for, as the `host` and `cluster` stages do, and in the DNS record, which `cluster sync` makes.
