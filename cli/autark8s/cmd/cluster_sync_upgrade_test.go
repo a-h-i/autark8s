@@ -426,20 +426,54 @@ func TestAFailedDryRunNamesTheWayOnForAFixThatWaitsInThePlan(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			p := behindAMinor(t)
 			p.cluster().replay(t, "dry", "skipped-minor")
-			var out, errOut strings.Builder
+			p.plans(t, append(patchedAll(), planned{
+				address: `module.host["h6"].module.vm["small-worker-1"].libvirt_volume.data["fast"]`,
+				typ:     "libvirt_volume", name: "data", index: "fast", actions: []string{"delete"},
+			})...)
+			files := p.files(t)
+			traceFile := filepath.Join(t.TempDir(), "sync.trace")
+			var shown transcript
 			cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
-			cmd.SetOut(&out)
-			cmd.SetErr(&errOut)
+			stdout := &stream{to: &shown, name: "out"}
+			stderr := &stream{to: &shown, name: "err"}
+			cmd.SetOut(stdout)
+			cmd.SetErr(stderr)
 			cmd.SetIn(interact.AsTerminal(strings.NewReader("y\n")))
-			cmd.SetArgs(append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...))
+			cmd.SetArgs(append([]string{"--project", p.root, "cluster", "sync", "ci", "--trace", traceFile}, args...))
 			err := cmd.ExecuteContext(t.Context())
 			if err == nil || err.Error() != stopDryRun {
 				t.Errorf("got %v", err)
 			}
-			contains(t, errOut.String(), "unsupported upgrade path 1.37->1.39", heldFix)
-			if strings.Contains(out.String(), "wait for the upgrade") || strings.Contains(out.String(), "[y/N]") {
-				t.Errorf("standard output:\n%s", out.String())
+			out := shown.text.String()
+			inOrder(t, out,
+				`^out\|  1\. Kubernetes v1\.36\.8 -> v1\.37\.4`,
+				`^out\|  2\. Machines +after 1$`,
+				"^out\\| +DELETE small-worker-1's data disk `fast` on h6$",
+				`^err\| waiting for talosctl's dry run`,
+				`^err\| unsupported upgrade path 1\.37->1\.39`,
+				`^err\| this plan's machine config changes wait for the upgrade`,
+				`^err\| No planned changes were applied\.$`)
+			contains(t, out, "err| "+heldFix)
+			if strings.Contains(out, "out| this plan's machine config changes wait for the upgrade") ||
+				strings.Contains(out+string(stdout.part)+string(stderr.part), "[y/N]") ||
+				strings.Contains(out, "this deletes volumes of ci:") {
+				t.Errorf("the sync went on after the preview failed:\n%s", out)
 			}
+			p.untouched(t, files, true)
+
+			trace, unread := os.ReadFile(traceFile)
+			if unread != nil {
+				t.Fatal(unread)
+			}
+			inOrder(t, string(trace),
+				at+`plan:$`, `^     1\. Kubernetes v1\.36\.8 -> v1\.37\.4`,
+				"^ +DELETE small-worker-1's data disk `fast` on h6$",
+				at+`command \d+: talosctl .* upgrade-k8s .* --dry-run$`,
+				at+`sync ended: talosctl upgrade-k8s failed with exit status 1`)
+			if strings.Contains(string(trace), "  asked:") || strings.Contains(string(trace), "  step ") {
+				t.Errorf("the trace shows confirmation or execution after the failure:\n%s", trace)
+			}
+			t.Log(out + "err| autark8s: " + err.Error())
 		})
 	}
 }

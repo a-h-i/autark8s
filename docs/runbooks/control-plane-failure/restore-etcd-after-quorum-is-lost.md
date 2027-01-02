@@ -190,7 +190,7 @@ If you dropped a control plane, or `kubernetes_version` is not what the last syn
 
 If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and once the cluster is back set it forward and sync, which finishes the upgrade.
 
-**If you dropped every lost control plane (leaving one control plane) and `kubernetes_version` is a minor ahead (not tested):** `sync` sees quorum on that one control plane and runs the upgrade's dry run first, which fails while Kubernetes still lists a dropped node. `sync` then names the node and prints `kubectl delete node <name>`, the same command as in step 6; running it here has not been tested, so stop unless you decide to follow that advice.
+**If you dropped every lost control plane (leaving one control plane) and `kubernetes_version` is a minor ahead (not tested):** `sync` sees quorum on that one control plane, lists the plan and runs the upgrade's dry run before the question. The dry run fails while Kubernetes still lists a dropped node. `sync` then names the node and prints `kubectl delete node <name>`, the same command as in step 6; running it here has not been tested, so stop unless you decide to follow that advice.
 
 ## 6. Check that the cluster is back
 

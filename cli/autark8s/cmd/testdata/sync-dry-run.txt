@@ -9,9 +9,6 @@ err|   the check says so
 err|   in two lines
 err| a warning of tofu
 err| could not read the Kubernetes version of small-cp-3 (10.32.1.13): not checked.
-err| waiting for talosctl's dry run, which pulls the images of Kubernetes v1.37.4 to every node of ci
-err| etcd is not healthy on small-cp-2 (10.32.1.12)
-err| an upgrade can stop halfway while this lasts
 out|
 out| ci: 4 changes
 out|
@@ -26,6 +23,9 @@ out|       DELETE small-worker-1's system disk on h6, and make an empty one
 out|
 out| What needs a step that fails is held, and the rest goes on.
 out|
+err| waiting for talosctl's dry run, which pulls the images of Kubernetes v1.37.4 to every node of ci
+err| etcd is not healthy on small-cp-2 (10.32.1.12)
+err| an upgrade can stop halfway while this lasts
 out| this replaces volumes of ci:
 out|     small-worker-1's system disk on h6
 out|   the data does not move to the new volume
