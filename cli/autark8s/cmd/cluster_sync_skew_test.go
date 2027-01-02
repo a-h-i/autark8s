@@ -80,7 +80,11 @@ case " $* " in
 	cat `+p.answers+`/status-$4 ;;
 *" etcd members "*)
 	case "$(cat `+p.answers+`/status-$4)" in
-	""|*0000000000000000*|*"   true "*) echo "member list unavailable" >&2; exit 1 ;;
+	*0000000000000000*)
+		echo "NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER"
+		echo "error from node $4: rpc error: code = Unknown desc = etcdserver: no leader" >&2
+		exit 1 ;;
+	""|*"   true "*) echo "member list unavailable" >&2; exit 1 ;;
 	esac
 	cat `+p.answers+`/members-$4 ;;
 *" get services "*) . `+p.answers+`/services-$4 ;;

@@ -30,8 +30,11 @@ func (p skewProject) members(t *testing.T, voters ...string) {
 func (p skewProject) status(t *testing.T, node, leader string, learner bool) {
 	t.Helper()
 	status := "NODE         MEMBER             DB SIZE   IN USE            LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS\n"
-	status += fmt.Sprintf("%s   %s   40 MB     40 MB (100.00%%)   %s   5489         3           5489                 %-5t     3.7.4      3.7.0\n", addresses[node], memberIDs[node], leader, learner)
-	p.answer(t, "status-"+addresses[node], status)
+	status += fmt.Sprintf("%s   %s   43 MB     43 MB (100.00%%)   %s   5827         3           5827                 %-5t     3.7.5      3.7.0", addresses[node], memberIDs[node], leader, learner)
+	if leader == "0000000000000000" {
+		status += "     etcdserver: no leader"
+	}
+	p.answer(t, "status-"+addresses[node], status+"\n")
 }
 
 func (p skewProject) noLeader(t *testing.T, nodes ...string) {
@@ -132,8 +135,13 @@ func TestSyncCountsOnlyEtcdVoters(t *testing.T) {
 			p.cluster().etcd(t, addresses[node], "exit 1")
 		}
 		trace, out, err := p.traced(t, "--apply")
-		if err != nil || strings.Contains(out+trace, "status unavailable") || strings.Contains(out+trace, "member list unavailable") {
+		if err != nil {
 			t.Fatalf("%v:\n%s\n%s", err, out, trace)
+		}
+		for _, raw := range []string{"status unavailable", "member list unavailable", "etcdserver: no leader", "PEER URLS"} {
+			if strings.Contains(out+trace, raw) {
+				t.Errorf("sync echoed %q:\n%s\n%s", raw, out, trace)
+			}
 		}
 		contains(t, out, "etcd has no leader", "once etcd is recovered", "could not read the local etcd member")
 		contains(t, trace, "etcd has no quorum")
