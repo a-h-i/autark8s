@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Stage clean test logs. Exit 3 for a token and 2 for an incomplete scan."""
+"""Stage clean logs. Exit 3 on any token, or 2 if staging fails before a match."""
 
 import gzip
 import os
@@ -82,7 +82,7 @@ def check_logs(root, upload, job_tokens):
                             snapshot.replace(target)
     except OSError:
         print("::warning::Cannot finish staging the test logs")
-        return 2
+        return 3 if found else 2
     return 3 if found else 0
 
 

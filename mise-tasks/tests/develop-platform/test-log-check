@@ -48,3 +48,15 @@ setup() {
   [ ! -e upload/broken.log.gz ]
   [ "$(cat upload/clean.log)" = "ordinary output" ]
 }
+
+@test "keeps the token verdict when staging fails after a match" {
+  printf 'credential=ghp_%036d\n' 0 >logs/a-token.log
+  printf 'ordinary output\n' >logs/b-clean.log
+  touch logs/z-blocked.log
+  mkdir upload/z-blocked.log
+  run "$check" logs upload
+  [ "$status:$output" = "3:Token found in 'a-token.log'
+::warning::Cannot finish staging the test logs" ]
+  [ ! -e upload/a-token.log ]
+  [ "$(cat upload/b-clean.log)" = "ordinary output" ]
+}
