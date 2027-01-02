@@ -30,9 +30,9 @@ func shown(s server) server {
 
 func system(ctx context.Context, root, ip string) (string, error) {
 	args := openssh.Options("-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=5", "-n", "root@"+ip, "hostname")
-	out, err := tool.Plain(root).Output(ctx, nil, "ssh", args...)
+	out, err := openssh.Output(tool.Plain(root).OutputCommand(ctx, "ssh", args...))
 	switch {
-	case err != nil && ctx.Err() != nil:
+	case ctx.Err() != nil:
 		return "", ctx.Err()
 	case err != nil:
 		return "unreachable", nil

@@ -153,21 +153,28 @@ system_drives() {
   done
 }
 
-# grub_written <lines>: what the service wrote since the host started, one thing on a line, in any order.
+# grub_written <lines> [since]: what the service wrote this boot or since a guest timestamp, in any order.
 grub_written() {
-  local said
-  said=$(vm_ssh journalctl --unit autark8s-boot-loaders.service --boot --output cat | grep '^wrote ' | sort || true)
+  local journal said period=()
+  [[ $# == 1 ]] || period=(--since "@$2")
+  vm_ssh journalctl --sync || vm_die "could not sync the host's journal"
+  journal=$(vm_ssh journalctl --unit autark8s-boot-loaders.service --boot --output cat --no-pager "${period[@]}") \
+    || vm_die "could not read the boot-loaders service's journal"
+  grep -q '^Starting autark8s-boot-loaders\.service ' <<<"$journal" \
+    || vm_die "the journal did not record the boot-loaders service starting in the period checked"
+  said=$(sed -n '/^wrote /p' <<<"$journal" | sort) || vm_die "could not read what the boot-loaders service wrote"
   [[ $said == "$(sort <<<"$1")" ]] || vm_die "autark8s-boot-loaders.service wrote '$said', not '$1'"
 }
 
 # grub_updates: an older GRUB on the drives is replaced by the installed one after a restart, and by host update, which names a drive it can't write.
 grub_updates() {
-  local files both one two log=$HOST_VM_STATE/update.log
+  local files both one two since log=$HOST_VM_STATE/update.log
   one=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}") two=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[1]}")
   files="wrote GRUB's files for BIOS in /boot"
   both="$files"$'\n'"wrote the BIOS boot loader on $one"$'\n'"wrote the BIOS boot loader on $two"
+  since=$(vm_ssh date +%s.%N) || vm_die "could not read the host's time before starting the boot-loaders service"
   vm_ssh systemctl start autark8s-boot-loaders.service || vm_die "autark8s-boot-loaders.service failed on the host as installed"
-  grub_written ""
+  grub_written "" "$since"
   grub_ages
   prove_grub old
   play "host configure's dry run, with an older GRUB on the drives" plan-grub.log
@@ -176,8 +183,9 @@ grub_updates() {
   vm_say "a restart brings the installed GRUB to the BIOS boot loader of both drives"
   vm_reboot "$HOST_VM_STATE/tree-head"
   grub_written "$both"
+  since=$(vm_ssh date +%s.%N) || vm_die "could not read the host's time before starting the boot-loaders service"
   vm_ssh systemctl start autark8s-boot-loaders.service || vm_die "autark8s-boot-loaders.service failed where every drive is current"
-  grub_written "$both"
+  grub_written "" "$since"
   prove_grub current
 
   grub_ages

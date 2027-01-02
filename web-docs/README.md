@@ -49,6 +49,7 @@ exclude:
 - `index`: the page the docs open on. It must be a page listed in the file, or a section's `index`.
 - `sections`: the sections of the sidebar, in order.
   - `label`: the section's name in the sidebar.
+  - `collapsed`: whether the section starts closed (`true`) or open (`false`). Omit it to use the website’s default.
   - `route`: one lowercase segment, the section's URL folder. A section without one has no folder.
   - `index`: a page shown at the section's own URL. Optional. A section with an `index` must have a `route`.
   - `pages`: what the section holds, in order.
@@ -59,6 +60,7 @@ exclude:
   - `was`: URLs it used to have, as full routes, with no `/` at either end. The site redirects them here. [A page keeps its URLs inside a minor line](#a-page-keeps-its-urls-inside-a-minor-line).
 - `glob`: adds every file the pattern matches, ordered by file name, at its own place in the list. It skips files listed before it or matched by `exclude`. A page listed after a glob that took its file is listed twice, which fails. `*` stays inside a folder. `**` crosses folders.
 - `group`: a named set of pages in the sidebar.
+  - `collapsed`: whether the group starts closed (`true`) or open (`false`). Omit it to use the website’s default.
   - `route`: a URL folder inside its section. Optional.
   - `index`: a page shown at the group's URL. Optional. A group with an `index` must have a `route`.
   - `pages`: its pages, as in a section.

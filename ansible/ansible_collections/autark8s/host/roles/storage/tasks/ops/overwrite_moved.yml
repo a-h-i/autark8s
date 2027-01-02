@@ -1,0 +1,60 @@
+---
+# Writes zeros over the extents that a move emptied, through a volume on exactly those, so that LVM keeps every other volume off them.
+- name: "Find the physical volume whose extents were moved: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"
+
+- name: "Read which of the emptied extents are free: {{ storage_action.vg }}"
+  ansible.builtin.command: "{{ storage_read_segments }}"
+  register: storage_segments
+  changed_when: false
+
+- name: Keep which extents are to be overwritten
+  ansible.builtin.set_fact:
+    storage_emptied: "{{ storage_segments.stdout | autark8s.host.storage_moved }}"
+
+- name: Overwrite the emptied extents of {{ storage_action.vg }}
+  when: storage_emptied.count > 0
+  block:
+    # A run that was killed after pvmove can have left its copy in the drive's write cache.
+    - name: Have the drive keep what was moved, before the old copy goes
+      ansible.builtin.command: sync {{ storage_device }}
+      changed_when: false
+
+    # lvcreate hides the volume from udev until it has wiped the signatures of the old disk in it.
+    - name: Create a volume on exactly those extents
+      ansible.builtin.command:
+        argv: >-
+          {{ ['lvcreate', '--yes', '--wipesignatures', 'y', '--zero', 'y', '--setautoactivation', 'n', '--addtag', 'autark8s.temporary', '--type', 'linear',
+          '--alloc', 'anywhere', '--extents', storage_emptied.count, '--name', 'autark8s-overwrite', storage_action.vg]
+          + storage_emptied.ranges | map('regex_replace', '^', storage_device ~ ':') | list }}
+      changed_when: true
+
+    - name: Read which extents the volume has
+      ansible.builtin.command: "{{ storage_read_segments }}"
+      register: storage_segments
+      changed_when: false
+
+    - name: Refuse to overwrite any other extent
+      ansible.builtin.assert:
+        that: storage_segments.stdout | autark8s.host.storage_overwriting == storage_emptied.ranges
+        fail_msg: >-
+          The volume autark8s-overwrite of {{ storage_action.vg }} isn't on the extents {{ storage_emptied.ranges | join(', ') }}, but on
+          {{ storage_segments.stdout | autark8s.host.storage_overwriting | join(', ') }}. Nothing was overwritten.
+        quiet: true
+
+    - name: "Overwrite the emptied extents with zeros, which can take hours: {{ storage_action.vg }}"
+      ansible.builtin.command:
+        argv: [sh, -euc, 'blkdiscard --zeroout "$1"; sync "$1"', sh, "/dev/{{ storage_action.vg }}/autark8s-overwrite"]
+      changed_when: true
+
+    - name: Remove the volume that overwrote them
+      ansible.builtin.command: lvremove --yes --select lv_tags={autark8s.temporary} {{ storage_action.vg }}/autark8s-overwrite
+      changed_when: true
+
+- name: Remove the record of the emptied extents
+  ansible.builtin.command:
+    argv: "{{ ['vgchange'] + ['--deltag'] | product(storage_emptied.tags) | flatten + [storage_action.vg] }}"
+  when: storage_emptied.tags | length > 0
+  changed_when: true

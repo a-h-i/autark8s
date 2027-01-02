@@ -12,6 +12,7 @@
 //	                                  many connections came to each address; fail when one came to another than the
 //	                                  loopback's, or none to the loopback's
 //	s3helper read <path...>           fail unless one of the paths, or a file below one, can be read
+//	s3helper read-process <folder> <file>   print the PID from status before trying the file in that process directory
 package main
 
 import (
@@ -27,6 +28,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -49,8 +51,10 @@ func main() {
 		err = take(args[1], args[2:])
 	case len(args) >= 2 && args[0] == "read":
 		err = read(args[1:])
+	case len(args) == 3 && args[0] == "read-process":
+		err = readProcess(args[1], args[2])
 	default:
-		log.Print("usage: s3helper get <url> | ports <address> | bind <address:port> | take <seconds> <address:port...> | read <path...>")
+		log.Print("usage: s3helper get <url> | ports <address> | bind <address:port> | take <seconds> <address:port...> | read <path...> | read-process <folder> <file>")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -159,6 +163,20 @@ func take(seconds string, addresses []string) error {
 		return errors.New("no connection came to the loopback either, so it is not shown that one would have")
 	}
 	return nil
+}
+
+func readProcess(folder, file string) error {
+	status, err := os.ReadFile(filepath.Join(folder, "status"))
+	if err != nil {
+		return err
+	}
+	for line := range strings.SplitSeq(string(status), "\n") {
+		if pid, ok := strings.CutPrefix(line, "Pid:"); ok {
+			fmt.Println("pid", strings.TrimSpace(pid))
+			return read([]string{filepath.Join(folder, file)})
+		}
+	}
+	return errors.New("process status lacks PID")
 }
 
 func read(paths []string) error {

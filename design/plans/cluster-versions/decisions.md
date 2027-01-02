@@ -60,7 +60,7 @@
 - **v0.3 waits for Talos upgrades (maintainer, 2026-12-29).** It holds 12, 13, 7 and the Talos upgrade command. 5, 8 and the etcd snapshot (6) can come after it.
 - **The etcd snapshot (6) is not part of the Talos design (maintainer, 2026-12-29):** it comes later, and can be built beside the other iterations.
 - **The drain (11) belongs first to the Talos upgrade (maintainer, 2026-12-29),** since that is the one that restarts nodes. It is optional there: a restart is usually very fast.
-  - **To settle in the Talos design:** `talosctl upgrade` cordons and drains by itself ([findings](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu)), and a blocked drain left a node cordoned with the new Talos as its boot default. Whether it can be told not to drain, and which of the two is the default, is open.
+  - **Decided (maintainer, 2027-01-02):** no drain by default. [Sync](../cluster-sync/design.md#before-a-node-or-host-goes-down) drains before installation only on request and runs `talosctl upgrade --drain=false`. The [built-in drain](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu) can block after the new version is already the boot default.
 - **Until iteration 8 exists,** the procedure for a minor upgrade tells the adopter to check that Cilium and the platform's other components support the new version. It is part of iteration 7.
 - **The upgrade work ships with v0.3,** not in a patch of v0.2: #1632 and #1655 are not backported.
 - **Before (maintainer, 2026-12-28):** 4, 7, 5, 8, 6, with Talos deferred until after Kubernetes.

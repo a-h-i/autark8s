@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
@@ -65,7 +66,7 @@ func newSkewProject(t *testing.T, version string) skewProject {
 	u.serve(t)
 	u.replay(t, "dry", "dry-run")
 	u.replay(t, "upgrade", "upgrade")
-	t.Cleanup(func() { upgrade.Limit, upgrade.AnswerLimit = 10*time.Minute, 20*time.Second })
+	t.Cleanup(func() { upgrade.Limit, clusterhealth.AnswerLimit = 10*time.Minute, 20*time.Second })
 	stubTool(t, "talosctl", `#!/bin/sh
 echo talosctl >>`+p.answers+`/calls
 case " $* " in
@@ -512,9 +513,9 @@ func TestSyncDecidesByTheNodesThatAnswerAndNamesThoseThatDoNot(t *testing.T) {
 }
 
 func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
-	t.Cleanup(func() { upgrade.AnswerLimit = 20 * time.Second })
+	t.Cleanup(func() { clusterhealth.AnswerLimit = 20 * time.Second })
 	t.Run("at once", func(t *testing.T) {
-		upgrade.AnswerLimit = 10 * time.Second
+		clusterhealth.AnswerLimit = 10 * time.Second
 		p := on(t, "v1.37.4", "v1.37.3", patched(cp1), patched(wk1))
 		// Each node answers only once the other was asked too.
 		for node, other := range map[string]string{cp1: wk1, wk1: cp1} {
@@ -526,7 +527,7 @@ func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
 		}
 	})
 	t.Run("a node that does not answer", func(t *testing.T) {
-		upgrade.AnswerLimit = 5 * time.Second
+		clusterhealth.AnswerLimit = 5 * time.Second
 		p := on(t, "v1.37.4", "v1.37.4", patched(cp1))
 		p.script(t, wk1, "exec sleep 60\n")
 		start := time.Now()

@@ -6,6 +6,8 @@
 
 import re
 
+from ansible_collections.autark8s.host.plugins.plugin_utils.ssh import SSH_ENDED
+
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
 STATE = "cat /proc/sys/kernel/random/boot_id; test -e /run/autark8s-install/jump && echo 1 || echo 0"
 KEXEC = "cd /run/autark8s-install && sh ./jump || exit 1"
@@ -14,7 +16,6 @@ NOSHARE = ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
 ALIVE = ["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3"]
 MISMATCH = "Host key verification failed"
 DENIED = "Permission denied"
-SSH_ENDED = 255
 FINGERPRINT = "The fingerprint for the"
 SAME_ANSWERS = 2
 DETAIL_LINES = 3

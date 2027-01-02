@@ -2,95 +2,94 @@
 index: docs/index.md
 sections:
   - label: Get started
+    collapsed: false
     pages:
       - page: docs/index.md
         route: overview
         label: Overview
       - page: docs/quickstart.md
         route: quickstart
-      - docs/tutorials/your-app-runs.md
-      - docs/tutorials/give-it-a-name.md
-      - glob: docs/tutorials/*.md
-  - label: Project
-    route: project
-    index: docs/project/README.md
-    pages:
-      - docs/project/settings.md
-      - docs/project/topology.md
-      - docs/project/dns.md
-      - docs/project/hosts.md
-      - docs/project/opentofu.md
-      - docs/project/your-own-opentofu-roots.md
-      - docs/project/talos.md
-      - docs/project/kubernetes.md
-      - page: docs/project/dashboards.md
-        was: [runbooks/connect-grafana-to-the-dashboards]
-      - docs/project/git-hooks-and-ci.md
-      - docs/project/outbound-access.md
-      - glob: docs/project/*.md
-  - label: Capabilities
-    route: capabilities
-    index: docs/capabilities/README.md
-    pages:
-      - docs/capabilities/dns-and-certificates.md
-      - docs/capabilities/postgres.md
-      - docs/capabilities/observability.md
-      - docs/capabilities/ci-runners.md
-      - docs/capabilities/image-automation.md
-      - docs/capabilities/trusted-roots.md
-      - glob: docs/capabilities/*.md
-  - label: Runbooks
-    route: runbooks
-    index: docs/runbooks/README.md
+      - docs/runbooks/try-on-your-own-machine.md
+      - group: Tutorials
+        collapsed: false
+        pages:
+          - docs/tutorials/your-app-runs.md
+          - docs/tutorials/give-it-a-name.md
+          - glob: docs/tutorials/*.md
+  - label: Guides
+    collapsed: true
+    route: guides
     pages:
       - docs/runbooks/set-up-a-workstation.md
-      - docs/runbooks/try-on-your-own-machine.md
       - docs/runbooks/start-with-several-servers.md
-      - docs/runbooks/create-a-cluster.md
-      - docs/runbooks/add-a-host-to-a-cluster.md
-      - docs/runbooks/retire-a-host.md
-      - docs/runbooks/remove-a-host-that-is-gone-for-good.md
       - docs/runbooks/add-an-app.md
-      - docs/runbooks/add-an-observability-tenant.md
-      - docs/runbooks/update-a-project.md
-      - glob: docs/runbooks/*.md
-      - group: When a control plane has failed
-        route: control-plane-failure
-        index: docs/runbooks/control-plane-failure/README.md
+      - group: Capabilities
+        collapsed: true
+        route: capabilities
+        index: docs/capabilities/README.md
         pages:
-          - page: docs/runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md
-            was: [runbooks/replace-a-lost-control-plane, runbooks/replace-a-control-plane-while-etcd-has-quorum]
-          - page: docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md
-            was: [runbooks/restore-etcd-from-a-snapshot, runbooks/restore-etcd-after-quorum-is-lost]
-          - page: docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md
-            was: [runbooks/recover-every-control-plane-with-a-snapshot]
-          - page: docs/runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md
-            was: [runbooks/recover-every-control-plane-without-a-snapshot]
-          - page: docs/runbooks/control-plane-failure/recreate-a-cluster.md
-            was: [runbooks/recreate-a-cluster]
-          - glob: docs/runbooks/control-plane-failure/*.md
-  - label: Procedures
-    route: procedures
-    index: docs/procedures/README.md
+          - docs/capabilities/dns-and-certificates.md
+          - docs/capabilities/postgres.md
+          - docs/capabilities/observability.md
+          - docs/capabilities/ci-runners.md
+          - docs/capabilities/image-automation.md
+          - docs/capabilities/trusted-roots.md
+          - glob: docs/capabilities/*.md
+  - label: Operations
+    collapsed: true
     pages:
-      - docs/procedures/describe-a-host.md
-      - docs/procedures/add-an-admin.md
-      - docs/procedures/put-a-cluster-on-a-vswitch.md
-      - docs/procedures/install-a-host.md
-      - docs/procedures/upgrade-talos.md
-      - docs/procedures/upgrade-kubernetes.md
-      - docs/procedures/reboot-control-planes.md
-      - docs/procedures/remove-a-worker.md
-      - docs/procedures/take-a-host-out-of-a-cluster.md
-      - docs/procedures/take-an-etcd-snapshot.md
-      - docs/procedures/schedule-etcd-snapshots.md
-      - docs/procedures/update-a-host.md
-      - docs/procedures/replace-a-mirrored-drive.md
-      - docs/procedures/replace-a-mirrored-drive-by-hand.md
-      - docs/procedures/replace-a-drive-of-a-data-mirror.md
-      - docs/procedures/change-statefulset-volume-claims.md
-      - glob: docs/procedures/*.md
+      - group: Runbooks
+        collapsed: true
+        route: runbooks
+        index: docs/runbooks/README.md
+        pages:
+          - docs/runbooks/create-a-cluster.md
+          - docs/runbooks/add-a-host-to-a-cluster.md
+          - docs/runbooks/retire-a-host.md
+          - docs/runbooks/remove-a-host-that-is-gone-for-good.md
+          - docs/runbooks/add-an-observability-tenant.md
+          - docs/runbooks/update-a-project.md
+          - glob: docs/runbooks/*.md
+          - group: When a control plane has failed
+            collapsed: true
+            route: control-plane-failure
+            index: docs/runbooks/control-plane-failure/README.md
+            pages:
+              - page: docs/runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md
+                was: [runbooks/replace-a-lost-control-plane, runbooks/replace-a-control-plane-while-etcd-has-quorum]
+              - page: docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md
+                was: [runbooks/restore-etcd-from-a-snapshot, runbooks/restore-etcd-after-quorum-is-lost]
+              - page: docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md
+                was: [runbooks/recover-every-control-plane-with-a-snapshot]
+              - page: docs/runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md
+                was: [runbooks/recover-every-control-plane-without-a-snapshot]
+              - page: docs/runbooks/control-plane-failure/recreate-a-cluster.md
+                was: [runbooks/recreate-a-cluster]
+              - glob: docs/runbooks/control-plane-failure/*.md
+      - group: Procedures
+        collapsed: true
+        route: procedures
+        index: docs/procedures/README.md
+        pages:
+          - docs/procedures/describe-a-host.md
+          - docs/procedures/add-an-admin.md
+          - docs/procedures/put-a-cluster-on-a-vswitch.md
+          - docs/procedures/install-a-host.md
+          - docs/procedures/upgrade-talos.md
+          - docs/procedures/upgrade-kubernetes.md
+          - docs/procedures/reboot-control-planes.md
+          - docs/procedures/remove-a-worker.md
+          - docs/procedures/take-a-host-out-of-a-cluster.md
+          - docs/procedures/take-an-etcd-snapshot.md
+          - docs/procedures/schedule-etcd-snapshots.md
+          - docs/procedures/update-a-host.md
+          - docs/procedures/replace-a-mirrored-drive.md
+          - docs/procedures/replace-a-mirrored-drive-by-hand.md
+          - docs/procedures/replace-a-drive-of-a-data-mirror.md
+          - docs/procedures/change-statefulset-volume-claims.md
+          - glob: docs/procedures/*.md
   - label: Troubleshooting
+    collapsed: true
     route: troubleshooting
     index: docs/troubleshooting/README.md
     pages:
@@ -111,110 +110,153 @@ sections:
       - docs/troubleshooting/ci-jobs-slow-or-queued.md
       - docs/troubleshooting/image-automation.md
       - glob: docs/troubleshooting/*.md
-  - label: Concepts
-    route: concepts
-    index: docs/concepts/README.md
+  - label: Reference
+    collapsed: true
     pages:
-      - docs/concepts/project-and-platform.md
-      - docs/concepts/hosts-clusters-and-nodes.md
-      - docs/concepts/secrets.md
-      - docs/concepts/talos-linux.md
-      - docs/concepts/etcd-and-quorum.md
-      - docs/concepts/app-data.md
-      - docs/concepts/opentofu-roots-and-state.md
-      - docs/concepts/flux-and-the-three-layers.md
-      - docs/concepts/networks.md
-      - docs/concepts/the-observability-ingest.md
-      - docs/concepts/admin-and-repo-roles.md
-      - docs/concepts/encrypted-root.md
-      - docs/concepts/rescue-system.md
-      - docs/concepts/kexec.md
-      - docs/concepts/consoles.md
-      - glob: docs/concepts/*.md
-  - label: CLI
-    route: cli
+      - group: Project files
+        collapsed: true
+        route: project
+        index: docs/project/README.md
+        pages:
+          - docs/project/settings.md
+          - docs/project/topology.md
+          - docs/project/dns.md
+          - docs/project/hosts.md
+          - docs/project/opentofu.md
+          - docs/project/your-own-opentofu-roots.md
+          - docs/project/talos.md
+          - docs/project/kubernetes.md
+          - page: docs/project/dashboards.md
+            was: [runbooks/connect-grafana-to-the-dashboards]
+          - docs/project/git-hooks-and-ci.md
+          - docs/project/outbound-access.md
+          - glob: docs/project/*.md
+      - group: CLI
+        collapsed: true
+        route: cli
+        pages:
+          - docs/cli/autark8s.md
+          - page: docs/cli/autark8s-hetzner-auction-watch.md
+            label: autark8s hetzner auction
+          - page: docs/cli/hetzner-auction-config.md
+            label: Hetzner auction settings
+          - glob: docs/cli/*.md
+      - group: Playbooks
+        collapsed: true
+        route: playbooks
+        pages:
+          - docs/reference/playbooks/install.md
+          - docs/reference/playbooks/host.md
+          - docs/reference/playbooks/update.md
+          - docs/reference/playbooks/reboot.md
+          - docs/reference/playbooks/wipe.md
+          - glob: docs/reference/playbooks/*.md
+  - label: Concepts & Architecture
+    collapsed: true
     pages:
-      - docs/cli/autark8s.md
-      - page: docs/cli/autark8s-hetzner-auction-watch.md
-        label: autark8s hetzner auction
-      - page: docs/cli/hetzner-auction-config.md
-        label: Hetzner auction settings
-      - glob: docs/cli/*.md
-  - label: Playbooks
-    route: playbooks
-    pages:
-      - docs/reference/playbooks/install.md
-      - docs/reference/playbooks/host.md
-      - docs/reference/playbooks/update.md
-      - docs/reference/playbooks/reboot.md
-      - docs/reference/playbooks/wipe.md
-      - glob: docs/reference/playbooks/*.md
-  - label: Architecture
-    route: architecture
-    index: design/README.md
-    pages:
-      - design/the-project-model.md
-      - design/apps.md
-      - design/settings-and-configuration.md
-      - design/bootstrap.md
-      - design/secrets.md
-      - design/openbao.md
-      - design/ingress.md
-      - design/dns.md
-      - design/hosts.md
-      - design/control-plane.md
-      - design/control-plane-recovery.md
-      - design/etcd-snapshots.md
-      - design/ci.md
-      - design/dev-platform.md
-      - design/opentofu.md
-      - design/mise.md
-      - design/sign-in-and-roles.md
-      - design/trusted-roots.md
-      - design/labelling-convention.md
-      - design/not-doing.md
-      - glob: design/*.md
-      - group: Security
-        route: security
-        index: design/security/README.md
+      - group: Concepts
+        collapsed: true
+        route: concepts
+        index: docs/concepts/README.md
         pages:
-          - glob: design/security/*.md
-      - group: Networking
-        route: networking
+          - docs/concepts/project-and-platform.md
+          - docs/concepts/hosts-clusters-and-nodes.md
+          - docs/concepts/secrets.md
+          - docs/concepts/talos-linux.md
+          - docs/concepts/etcd-and-quorum.md
+          - docs/concepts/app-data.md
+          - docs/concepts/opentofu-roots-and-state.md
+          - docs/concepts/flux-and-the-three-layers.md
+          - docs/concepts/networks.md
+          - docs/concepts/the-observability-ingest.md
+          - docs/concepts/admin-and-repo-roles.md
+          - docs/concepts/encrypted-root.md
+          - docs/concepts/rescue-system.md
+          - docs/concepts/kexec.md
+          - docs/concepts/consoles.md
+          - glob: docs/concepts/*.md
+      - group: Architecture
+        collapsed: true
+        route: architecture
+        index: design/README.md
         pages:
-          - design/networking/cni.md
-          - design/networking/topologies.md
-          - design/networking/direct-server-return.md
-          - design/networking/api-proxy.md
-          - design/networking/firewalls.md
-          - design/networking/network-policies.md
-          - design/networking/clusters-and-locations.md
-          - glob: design/networking/*.md
-      - group: Storage
-        route: storage
-        pages:
-          - design/storage/topolvm.md
-          - design/storage/storage-classes.md
-          - design/storage/ceph.md
-          - glob: design/storage/*.md
-      - group: Mirrored drives
-        route: mirrored-drives
-        index: design/mirrored-drives/README.md
-        pages:
-          - glob: design/mirrored-drives/*.md
-      - group: Observability
-        route: observability
-        pages:
-          - design/observability/observability.md
-          - design/observability/alerting.md
-          - design/observability/libvirt-exporter.md
-          - glob: design/observability/*.md
-      - group: Requirements
-        route: requirements
-        pages:
-          - design/requirements/requirements.md
-          - design/requirements/data.md
-          - glob: design/requirements/*.md
+          - group: Platform & project
+            collapsed: true
+            pages:
+              - design/the-project-model.md
+              - design/apps.md
+              - design/settings-and-configuration.md
+              - design/bootstrap.md
+              - design/ingress.md
+              - design/dns.md
+              - design/ci.md
+              - design/dev-platform.md
+              - design/opentofu.md
+              - design/mise.md
+              - design/labelling-convention.md
+              - design/not-doing.md
+          - group: Identity & secrets
+            collapsed: true
+            pages:
+              - design/sign-in-and-roles.md
+              - design/secrets.md
+              - design/openbao.md
+              - design/trusted-roots.md
+          - group: Hosts & control plane
+            collapsed: true
+            pages:
+              - design/hosts.md
+              - design/control-plane.md
+              - design/control-plane-recovery.md
+              - design/etcd-snapshots.md
+          - group: Security
+            collapsed: true
+            route: security
+            index: design/security/README.md
+            pages:
+              - glob: design/security/*.md
+          - group: Networking
+            collapsed: true
+            route: networking
+            pages:
+              - design/networking/cni.md
+              - design/networking/topologies.md
+              - design/networking/direct-server-return.md
+              - design/networking/api-proxy.md
+              - design/networking/firewalls.md
+              - design/networking/network-policies.md
+              - design/networking/clusters-and-locations.md
+              - glob: design/networking/*.md
+          - group: Storage
+            collapsed: true
+            route: storage
+            pages:
+              - design/storage/topolvm.md
+              - design/storage/storage-classes.md
+              - design/storage/ceph.md
+              - glob: design/storage/*.md
+          - group: Mirrored drives
+            collapsed: true
+            route: mirrored-drives
+            index: design/mirrored-drives/README.md
+            pages:
+              - glob: design/mirrored-drives/*.md
+          - group: Observability
+            collapsed: true
+            route: observability
+            pages:
+              - design/observability/observability.md
+              - design/observability/alerting.md
+              - design/observability/libvirt-exporter.md
+              - glob: design/observability/*.md
+          - group: Requirements
+            collapsed: true
+            route: requirements
+            pages:
+              - design/requirements/requirements.md
+              - design/requirements/data.md
+              - glob: design/requirements/*.md
+          - glob: design/*.md
 exclude:
   - docs/contributing/**
   - docs/runbooks/recreate-a-host.md

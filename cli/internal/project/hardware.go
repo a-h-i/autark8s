@@ -14,13 +14,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -70,15 +70,14 @@ func readHardware(ctx context.Context, address string, stderr io.Writer, options
 	if err := topology.CheckIPv4(address); err != nil {
 		return Hardware{}, nil, err
 	}
-	var out bytes.Buffer
-	ssh := exec.CommandContext(ctx, "ssh", append(options, "root@"+address, "sh -s")...)
+	ssh := tool.Command(ctx, "ssh", append(options, "root@"+address, "sh -s")...)
 	ssh.Stdin = strings.NewReader(hardwareScript)
-	ssh.Stdout = &out
 	ssh.Stderr = stderr
-	if err := ssh.Run(); err != nil {
+	out, err := openssh.Output(ssh)
+	if err != nil {
 		return Hardware{}, nil, fmt.Errorf("cannot read the hardware of root@%s over SSH: %w", address, err)
 	}
-	hw, cpus, err := parseHardware(out.Bytes(), address)
+	hw, cpus, err := parseHardware(out, address)
 	if err != nil {
 		return Hardware{}, nil, fmt.Errorf("root@%s: %w", address, err)
 	}

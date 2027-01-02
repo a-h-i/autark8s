@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +32,13 @@ if [[ "$*" == *initrd-release* ]]; then
 	echo "Message=Please enter passphrase for disk luks-old:"; exit 0
 fi
 printf '%s\n' "$@" > "$ARGS"
+if [[ -p "$ARGS.proxy" ]]; then
+	trap '' HUP
+	exec 3<>"$ARGS.proxy"
+	read -rt 30 -u 3 >/dev/null &
+	exec 3>&-
+	trap - HUP
+fi
 case ${SSH_MODE:-ok} in
 	ok) printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo ;;
 	again) printf 'Please enter passphrase for disk root: '; read -rs line; printf '%s' "$line" > "$SENT"
@@ -108,6 +116,34 @@ func TestHostFailsWhenThePassphraseIsNotAccepted(t *testing.T) {
 	stubs(t, "again", "gone")
 	if out, err := unlock(t); err == nil || !strings.Contains(out, "not accepted") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestHostReturnsWhileAProxyStillHoldsTheTerminal(t *testing.T) {
+	for _, c := range []struct{ mode, want, output string }{
+		{"again", "192.0.2.7 asked again: the passphrase was not accepted", ""},
+		{"refused", "192.0.2.7 asked for no passphrase: nothing was sent", "ssh: connect to host 192.0.2.7 port 22: Connection refused"},
+	} {
+		t.Run(c.mode, func(t *testing.T) {
+			s := stubs(t, c.mode, "gone")
+			fifo := s.args + ".proxy"
+			if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			u := Unlocker{Env: os.Environ(), Err: &out, PromptWait: time.Second, Quiet: 10 * time.Millisecond, AfterWait: time.Second}
+			err := u.Host(t.Context(), "192.0.2.7", []byte(passphrase))
+			if err == nil || err.Error() != c.want || strings.TrimSpace(out.String()) != c.output {
+				t.Errorf("got %v and %q, want %s and %q", err, out.String(), c.want, c.output)
+			}
+			// Only the proxy has the FIFO open once ssh exits.
+			proxy, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				t.Fatalf("the proxy was gone when Host returned: %v", err)
+			}
+			proxy.WriteString("\n")
+			proxy.Close()
+		})
 	}
 }
 

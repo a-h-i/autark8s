@@ -212,6 +212,23 @@ func TestAnIngestIsStatedWithOnlyWhatItHasAndTakenOutWhole(t *testing.T) {
 	}
 }
 
+func TestChangingTheIngestKeepsAURLCommentAndDropsAnUnsetCluster(t *testing.T) {
+	file, err := yamledit.Parse([]byte("observability:\n  ingest:\n    cluster: mon\n    url: https://old.example.net # external\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := file.Docs()[0]
+	Ingest{URL: "https://new.example.net"}.StateIn(settings)
+	out, err := file.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "observability:\n  ingest:\n    url: https://new.example.net # external\n"
+	if string(out) != want {
+		t.Errorf("wrote:\n%s\nwant:\n%s", out, want)
+	}
+}
+
 func TestAlloyIsFoundUnderEachNameKustomizeReads(t *testing.T) {
 	for _, name := range []string{"kustomization.yaml", "kustomization.yml", "Kustomization"} {
 		root := t.TempDir()

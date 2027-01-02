@@ -139,3 +139,75 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(6
   [ "$status" -ne 0 ]
   ((SECONDS < 10))
 }
+
+@test "a required scope refuses to run without a manager or when scope creation fails" {
+  export mark=$BATS_TEST_TMPDIR/started
+  run env AUTARK8S_TEST_SLICE= "$repo/scripts/test-slice" --run touch "$mark"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fresh scope unavailable"* ]]
+  [ ! -e "$mark" ]
+  user_systemd || skip "no user systemd"
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho "scope refused" >&2\nexit 78\n' >"$BATS_TEST_TMPDIR/bin/systemd-run"
+  chmod +x "$BATS_TEST_TMPDIR/bin/systemd-run"
+  run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$repo/scripts/test-slice" --run touch "$mark"
+  [ "$status" -eq 78 ]
+  [[ "$output" == *"scope refused"* ]]
+  [ ! -e "$mark" ]
+}
+
+@test "nested runs get distinct scopes and preserve the inner status" {
+  user_systemd || skip "no user systemd"
+  # shellcheck disable=SC2016
+  run "$repo/scripts/test-slice" --run bash -c '
+    cat /proc/self/cgroup
+    "$1/scripts/test-slice" --run bash -c "cat /proc/self/cgroup; exit 7"
+  ' _ "$repo"
+  [ "$status" -eq 7 ]
+  [[ "${lines[0]}" == *"/$AUTARK8S_TEST_SLICE/autark8s-tests-"*.scope ]]
+  [[ "${lines[1]}" == *"/$AUTARK8S_TEST_SLICE/autark8s-tests-"*.scope ]]
+  [ "${lines[0]}" != "${lines[1]}" ]
+}
+
+@test "a killed program fails and the watcher waits for its detached child to go" {
+  user_systemd || skip "no user systemd"
+  # shellcheck disable=SC2016
+  run "$repo/scripts/test-slice" --run bash -c '
+    setsid sleep 20 </dev/null >/dev/null 2>&1 3>&- &
+    echo "$! $PPID" >"$1/pids"
+    kill -KILL "$$"
+  ' _ "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 137 ]
+  read -r left owner <"$BATS_TEST_TMPDIR/pids"
+  gone "$left"
+  no_unit "$owner"
+}
+
+@test "TERM to the watcher allows the command to finish its cleanup before returning" {
+  user_systemd || skip "no user systemd"
+  # shellcheck disable=SC2016
+  "$repo/scripts/test-slice" --run bash -c '
+    dir=$1
+    cleanup() { sleep 1.2; echo done >"$dir/done"; exit 0; }
+    trap cleanup TERM
+    echo "$PPID" >"$dir/ready"
+    while :; do sleep 0.1; done
+  ' _ "$BATS_TEST_TMPDIR" 3>&- &
+  watcher=$!
+  wait_for test -s "$BATS_TEST_TMPDIR/ready"
+  kill -TERM "$watcher"
+  result=0
+  wait "$watcher" || result=$?
+  [ "$result" -eq 143 ]
+  [ -s "$BATS_TEST_TMPDIR/done" ]
+  no_unit "$(cat "$BATS_TEST_TMPDIR/ready")"
+}
+
+@test "a watched command gets its stdin and literal arguments" {
+  user_systemd || skip "no user systemd"
+  # shellcheck disable=SC2016
+  run "$repo/scripts/test-slice" --run bash -c 'read -r line; echo "$line $1"' _ '$HOME' <<<input
+  [ "$status" -eq 0 ]
+  # shellcheck disable=SC2016
+  [ "$output" = 'input $HOME' ]
+}

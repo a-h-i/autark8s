@@ -82,9 +82,14 @@ type Cmd struct {
 	watch Watch
 }
 
+// Command builds a workstation command with exec.CommandContext's lookup and cancellation.
+func Command(ctx context.Context, name string, args ...string) Cmd {
+	return Cmd{exec.CommandContext(ctx, name, args...), filepath.Base(name), ctx, nil}
+}
+
 // Attached is a tool that has the terminal's signals and ends by itself; after a signal it does not start.
 func Attached(name string, args ...string) Cmd {
-	cmd := Cmd{exec.CommandContext(process, name, args...), filepath.Base(name), process, nil}
+	cmd := Command(process, name, args...)
 	cmd.Cancel = func() error { return os.ErrProcessDone }
 	return cmd
 }
@@ -254,7 +259,20 @@ func (e Env) Run(cmd *exec.Cmd) error { return e.watch.run(cmd, cmd.Run) }
 
 // Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr. Cancelling ctx stops the tool with SIGTERM.
 func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
-	return output(ctx, e.Command(ctx, name, args...), stdin)
+	return output(ctx, e.OutputCommand(ctx, name, args...), stdin)
+}
+
+// OutputCommand builds the command for Output, with SIGTERM on cancellation and a kill on deadline.
+func (e Env) OutputCommand(ctx context.Context, name string, args ...string) Cmd {
+	cmd := e.Command(ctx, name, args...)
+	kill := cmd.Cancel
+	cmd.Cancel = func() error {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
+		return kill()
+	}
+	return cmd
 }
 
 // fetchGrace is how long a tool of Fetch has to stop after SIGTERM before it is killed.
@@ -270,13 +288,6 @@ func (e Env) Fetch(ctx context.Context, name string, args ...string) ([]byte, er
 
 func output(ctx context.Context, cmd Cmd, stdin []byte) ([]byte, error) {
 	name := cmd.Name
-	kill := cmd.Cancel
-	cmd.Cancel = func() error {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return cmd.Process.Signal(syscall.SIGTERM)
-		}
-		return kill()
-	}
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

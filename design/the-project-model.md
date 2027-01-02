@@ -142,7 +142,7 @@ Both the CLI and the OpenTofu module hold [rules A1 to A8](../docs/project/topol
 
 Every command that reads or changes a vSwitch file takes it from the facade, `cli/internal/model`, changes it in memory and saves it. Only `hetzner vswitch sync` sets the network and binds a `provider_id`. The file is replaced or deleted only while it is the one that was read, and `cluster add`, `sync` and `delete` also refuse when a file they decided from has changed. For the cluster and host files that `sync` reads, the guard is on its next step at Robot and not on the save: a vSwitch that Robot has just made gets its ID saved in any case.
 
-- **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
+- **The file is written anew** by the YAML layer, `cli/internal/yamledit`: the comment of a single value it replaces stays, and nothing is promised about spacing, blank lines or other comments.
 - **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.
 - **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
 - **Neither `cluster` command judges the address rules.** `sync` does, and the OpenTofu module always does.

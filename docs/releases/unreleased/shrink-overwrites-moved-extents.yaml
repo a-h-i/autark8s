@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  Making an unencrypted volume group smaller moves the volumes that reach past its new end. Before, the space they were moved off kept their data, and a VM's disk made there later could read it. Now `autark8s host configure` writes zeros over that space, and its plan says how much and how long that takes. Encrypted groups, and a change that moves nothing, take no longer than before. What an earlier change left behind is not overwritten.
+custom:
+  Title: |-
+    `host configure` overwrites the space that a volume was moved off when its group gets smaller.
