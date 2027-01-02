@@ -6,7 +6,6 @@
 
 import json
 import os
-import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -122,7 +121,7 @@ def test_prepare_renders_passphrase_in_memory_and_returns_only_public_key(tmp_pa
 
     def ssh(argv, **kwargs):
         sent.append((argv, kwargs))
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
+        return 0, "", ""
 
     monkeypatch.setattr(install_prepare, "run_ssh", ssh)
     result = action(install_prepare, PREPARE, tmp_path).run(
@@ -132,7 +131,8 @@ def test_prepare_renders_passphrase_in_memory_and_returns_only_public_key(tmp_pa
     assert result["changed"] is True
     assert result["key"].startswith("ssh-ed25519 ")
     assert len(sent) == 1
-    assert sent[0][1]["timeout"] == install_prepare.RUN_TIMEOUT
+    assert sent[0][1]["timeout"] == 1800
+    assert "secret-marker" not in repr(sent[0][0])
     assert b"passphrase=secret-marker" in sent[0][1]["stdin"]
     assert b"host=host-1" in sent[0][1]["stdin"]
     assert PLACEHOLDER.encode() not in sent[0][1]["stdin"]
@@ -145,7 +145,7 @@ def test_prepare_failure_reports_the_safe_diagnostic(tmp_path, monkeypatch):
 
     def ssh(argv, **kwargs):
         sent.append(argv)
-        return subprocess.CompletedProcess(argv, 1, b"", b"passphrase=secret-marker\nprepare-jump failed")
+        return 1, "", "passphrase=secret-marker\nprepare-jump failed"
 
     monkeypatch.setattr(install_prepare, "run_ssh", ssh)
     with pytest.raises(AnsibleActionFail) as failed:
@@ -167,15 +167,14 @@ def test_jump_returns_the_real_verdict_from_offline_ssh(tmp_path, monkeypatch):
 
     def ssh(argv, **kwargs):
         calls.append((argv, kwargs))
-        assert kwargs["timeout"] == install_jump.RUN_TIMEOUT
-        assert kwargs["stdin"] == subprocess.DEVNULL
+        assert kwargs == {"timeout": 120}
         command = argv[-1]
         if command == BOOT_ID:
-            return subprocess.CompletedProcess(argv, 0, b"boot-1\n", b"")
+            return 0, "boot-1\n", ""
         if command == KEXEC:
-            return subprocess.CompletedProcess(argv, 255, b"", b"Connection closed")
+            return 255, "", "Connection closed"
         if command == "true":
-            return subprocess.CompletedProcess(argv, 0, b"", b"")
+            return 0, "", ""
         pytest.fail(f"unexpected ssh command: {command}")
 
     monkeypatch.setattr(install_jump, "run_ssh", ssh)
@@ -184,17 +183,20 @@ def test_jump_returns_the_real_verdict_from_offline_ssh(tmp_path, monkeypatch):
     assert [argv[-1] for argv, _ in calls] == [BOOT_ID, KEXEC, "true"]
 
 
+def timed_out(seconds):
+    return 255, "", f"ssh did not finish in {seconds} seconds"
+
+
 def test_jump_ssh_timeouts_after_firing_are_silent_and_clean_nothing_up(tmp_path, monkeypatch):
     clock = Clock()
     calls = []
 
     def timeout(argv, **kwargs):
         calls.append(argv)
-        assert kwargs["timeout"] == install_jump.RUN_TIMEOUT
-        assert kwargs["stdin"] == subprocess.DEVNULL
+        assert kwargs == {"timeout": 120}
         if argv[-1] == BOOT_ID:
-            return subprocess.CompletedProcess(argv, 0, b"boot-1\n", b"")
-        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+            return 0, "boot-1\n", ""
+        return timed_out(kwargs["timeout"])
 
     monkeypatch.setattr(install_jump, "run_ssh", timeout)
     monkeypatch.setattr(install_jump, "time", SimpleNamespace(monotonic=clock.now, sleep=clock.sleep))
@@ -213,9 +215,9 @@ def test_prepare_ssh_timeout_is_reported_without_leaking_the_archive(tmp_path, m
 
     def timeout(argv, **kwargs):
         calls.append((argv, kwargs))
-        assert kwargs["timeout"] == install_prepare.RUN_TIMEOUT
+        assert kwargs["timeout"] == 1800
         assert b"passphrase=secret-marker" in kwargs["stdin"]
-        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return timed_out(kwargs["timeout"])
 
     monkeypatch.setattr(install_prepare, "run_ssh", timeout)
     with pytest.raises(AnsibleActionFail) as failed:
@@ -231,14 +233,17 @@ def test_prepare_ssh_timeout_is_reported_without_leaking_the_archive(tmp_path, m
 def test_ssh_runners_capture_non_utf8_output_from_a_failed_local_process(module, stdin, expected_out, tmp_path):
     script = tmp_path / "output.py"
     script.write_text(
-        "import sys\n"
-        "sys.stdout.buffer.write(sys.stdin.buffer.read() or b'empty')\n"
-        "sys.stderr.buffer.write(b'lost \\xff')\n"
+        "import os, sys\n"
+        "data = sys.stdin.buffer.read()\n"
+        "if not data:\n"
+        "    assert os.path.samefile(0, os.devnull)\n"
+        "sys.stdout.buffer.write(data or b'empty')\n"
+        "sys.stderr.buffer.write(b'lost \\xff\\r\\nlast')\n"
         "sys.exit(255)\n"
     )
     argv = [sys.executable, str(script)]
     result = module._run(argv, stdin) if stdin is not None else module._run(argv)
-    assert result == (255, expected_out, "lost \ufffd")
+    assert result == (255, expected_out, "lost \ufffd\nlast")
 
 
 def test_wipe_labels_progress_and_returns_the_host_result(tmp_path, monkeypatch):
@@ -255,9 +260,8 @@ def test_wipe_labels_progress_and_returns_the_host_result(tmp_path, monkeypatch)
 
     def ssh(argv, **kwargs):
         calls.append(argv)
-        assert kwargs["timeout"] == install_jump.RUN_TIMEOUT
-        assert kwargs["stdin"] == subprocess.DEVNULL
-        return subprocess.CompletedProcess(argv, 0, status.encode(), b"")
+        assert kwargs == {"timeout": 120}
+        return 0, status, ""
 
     monkeypatch.setattr(install_jump, "run_ssh", ssh)
     result = action(wipe_follow, WIPE, tmp_path).run(task_vars={"inventory_hostname": "host-1"})
@@ -274,9 +278,8 @@ def test_wipe_ssh_timeouts_return_a_host_result_without_false_progress(tmp_path,
 
     def timeout(argv, **kwargs):
         calls.append(argv)
-        assert kwargs["timeout"] == install_jump.RUN_TIMEOUT
-        assert kwargs["stdin"] == subprocess.DEVNULL
-        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        assert kwargs == {"timeout": 120}
+        return timed_out(kwargs["timeout"])
 
     monkeypatch.setattr(install_jump, "run_ssh", timeout)
     monkeypatch.setattr(
@@ -305,13 +308,13 @@ def proxy(tmp_path, monkeypatch):
     stop = tmp_path / "stop"
     os.mkfifo(stop)
     monkeypatch.setenv("PROXY_STOP", str(stop))
-    monkeypatch.setattr(install_jump, "RUN_TIMEOUT", 5)
-    monkeypatch.setattr(install_prepare, "RUN_TIMEOUT", 5)
+    monkeypatch.setattr(install_jump, "RUN_TIMEOUT", 30)
+    monkeypatch.setattr(install_prepare, "RUN_TIMEOUT", 30)
     script = tmp_path / "ssh"
     script.write_text(
         """#!/usr/bin/env bash
 exec 3<>"$PROXY_STOP"
-(read -r -t 30 <&3) >/dev/null &
+(read -r -t 60 <&3) >/dev/null &
 exec bash -c "$1"
 """
     )

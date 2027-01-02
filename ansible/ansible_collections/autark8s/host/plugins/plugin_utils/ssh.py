@@ -7,20 +7,26 @@
 import subprocess
 import time
 
+SSH_ENDED = 255
 POLL = 0.5
 
 
-def run(argv, *, stdin, timeout):
-    """Send bytes or attach DEVNULL, then return ssh's exit status and both output streams in memory."""
-    data = None if stdin == subprocess.DEVNULL else stdin
-    source = subprocess.DEVNULL if data is None else subprocess.PIPE
+def run(argv, *, timeout, stdin=None):
+    """Return ssh's exit code, stdout and stderr, treating a timeout as a lost connection."""
+    source = subprocess.DEVNULL if stdin is None else subprocess.PIPE
     with subprocess.Popen(argv, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as ssh:
         try:
-            out, err = _communicate(ssh, data, timeout)
-        except BaseException:
-            ssh.kill()
-            raise
-        return subprocess.CompletedProcess(argv, ssh.returncode, out, err)
+            out, err = _communicate(ssh, stdin, timeout)
+        except subprocess.TimeoutExpired:
+            return SSH_ENDED, "", f"ssh did not finish in {timeout} seconds"
+        finally:
+            if ssh.returncode is None:
+                ssh.kill()
+        return ssh.returncode, _decode(out), _decode(err)
+
+
+def _decode(raw):
+    return raw.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _communicate(ssh, data, timeout):
