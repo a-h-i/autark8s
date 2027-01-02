@@ -190,7 +190,11 @@ func TestSlackAcceptanceATenantGetsIt(t *testing.T) {
 		t.Run(tenant, func(t *testing.T) {
 			p := project.copied(t)
 			admin := keyless(t)
-			names(t, p.mustSlack(t, "add", tenant, "--apply"), fillsSlack, syncMon)
+			p.onlyChanges(t, func() {
+				out := p.mustSlack(t, "add", tenant, "--apply")
+				declaration(t, out, false, tenant)
+				inOrder(t, out, fillsSlack, syncMon, `(?i)commit`, `(?i)push`)
+			}, slackOfMon, lgtmOfMon+"kustomization.yaml")
 			p.hasPlaces(t, nil, []string{tenant})
 			p.onlySends(t)
 
@@ -202,6 +206,7 @@ func TestSlackAcceptanceATenantGetsIt(t *testing.T) {
 
 			admin()
 			p.fillsSlackIn(t, tenant)
+			p.onlySends(t)
 			p.syncs(t, "mon")
 			p.onlySends(t, tenant)
 			p.passesCheck(t)
@@ -220,7 +225,8 @@ func TestSlackAcceptanceASecondTenant(t *testing.T) {
 				if err != nil {
 					t.Error(out)
 				}
-				wouldWrite(t, out, slackOfMon)
+				declaration(t, out, how == "a no", "mon")
+				names(t, out, regexp.QuoteMeta(slackOfMon))
 				names(t, out, `\bmon\b`, `\bhosts\b`)
 			})
 		})
@@ -297,6 +303,7 @@ func TestSlackAcceptanceAddRefuses(t *testing.T) {
 	})
 	t.Run("no tenant", func(t *testing.T) {
 		tenants := []string{`\bprdo\b`, `\bmon\b`, `\bprod\b`, `\bhosts\b`}
+		project.refusesBeforeAsking(t, []string{"observability", "slack", "add", "hosts", "prdo"}, tenants...)
 		project.refusesSlack(t, []string{"add", "prdo"}, tenants...)
 		project.refusesSlack(t, []string{"add", "prod", "prdo"}, tenants...)
 	})
@@ -353,7 +360,16 @@ func TestSlackAcceptanceATenantLeaves(t *testing.T) {
 		p := never.copied(t)
 		p.unchanged(t, func() {
 			p.sendsToSlack(t, "prod", "hosts")
-			p.mustSlack(t, "remove", "prod", "--apply")
+			p.onlyChanges(t, func() {
+				out, _ := p.agree(t, "[y/N]", "observability", "slack", "remove", "prod")
+				declaration(t, out, true, "prod")
+				if !strings.HasSuffix(strings.TrimSpace(out), "Run autark8s cluster sync mon before you push. If you push first, prod has no Alertmanager until you push the sync.") {
+					t.Errorf("missing final warning: %s", out)
+				}
+			}, slackOfMon)
+			p.onlySends(t, "prod", "hosts")
+			p.isBehind(t, regexp.QuoteMeta(derivedOfMon))
+			p.syncs(t, "mon")
 			p.hasPlaces(t, []string{"hosts"}, nil)
 			p.keepsHook(t, "hosts")
 			p.knows(t, "mon", "prod")
@@ -361,7 +377,9 @@ func TestSlackAcceptanceATenantLeaves(t *testing.T) {
 			p.passesCheck(t)
 
 			keyless(t)
-			p.mustSlack(t, "remove", "hosts", "--apply")
+			p.onlyChanges(t, func() { p.mustSlack(t, "remove", "hosts", "--apply") }, slackOfMon, lgtmOfMon+"kustomization.yaml")
+			p.onlySends(t, "hosts")
+			p.syncs(t, "mon")
 			if places := p.appliedSlack(t); places != nil {
 				t.Errorf("mon still applies a Slack secret, with %v", slices.Sorted(maps.Keys(places)))
 			}
@@ -374,6 +392,7 @@ func TestSlackAcceptanceATenantLeaves(t *testing.T) {
 		t.Parallel()
 		p := project.copied(t)
 		p.mustSlack(t, "remove", "prod", "hosts", "--apply")
+		p.syncs(t, "mon")
 		if p.appliedSlack(t) != nil || p.there(slackOfMon) {
 			t.Error("the project still has a Slack secret")
 		}

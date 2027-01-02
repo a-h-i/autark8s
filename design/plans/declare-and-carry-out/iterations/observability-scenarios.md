@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2027-01-02 by the maintainer
 
 # Observability · State the change, then sync
 
@@ -55,7 +55,7 @@ ci states no signals and sends nothing: autark8s cluster signal add ci <signal>
 2. autark8s cluster sync dev
 3. autark8s cluster sync prod
 4. Commit and push.
-5. autark8s host configure host-1
+5. Once Flux has applied it: autark8s host configure host-1
 ```
 
 If `mon` does not exist I get `autark8s cluster add mon` first. The syncs tell me what LGTM still needs, what passwords they make and which senders or tenants go. I finish any missing setup and sync again before pushing. The one push carries the shared address and all the passwords the ingest needs. Once it has applied them I configure the host without another push.
@@ -114,9 +114,9 @@ Command tests show the files ready to push. They cannot show when Flux applies t
 
 `retention unset`, `slack remove` and the complete sequence after `unset` are not run live. Neither are several clusters or hosts as sole senders. In `tests/e2e/full.sh` the builder must sync before retention checks (PR 1) and expect LGTM's missing settings only from sync (PR 2). Keep host-stops isolated. It configures the host and discards the project edit so cluster metrics continue.
 
-## Open choices and recommendations
+## Decisions
 
 - Use the wording above for the warnings and next steps. Sort senders by name after the ingest. List each once, even if the ingest sends too.
 - With an outside address omit the ingest sync. With no senders still name the ingest sync if there is one. Omit host setup when there are no hosts.
 - If LGTM is waiting, have sync name the missing setup and repeat the sync instruction. Hold the push until the stack is listed. Wait for the ingest to accept the new passwords before configuring hosts to avoid losing the first logs.
-- When the last sender stops, or a quiet cluster still has old generated settings, check whether a sync is needed to clear the shared address. Recommend naming the former ingest or one existing cluster if the ordinary list is empty and the address would stay stale.
+- When no cluster lists signals but the project has a cluster, both `set` and `unset` name one sync to update the shared address. Use the ingest’s cluster, otherwise the former ingest’s cluster, otherwise one existing cluster.
