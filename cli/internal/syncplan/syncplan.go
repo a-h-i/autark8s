@@ -11,13 +11,16 @@ import (
 	"strings"
 )
 
-// Step is one change: a command and the queries around it. A part that is nil does nothing.
+// Step is one change: a command and the queries around it. A part that is nil does nothing. One with Messages and no Run is no change:
+// its messages are shown, and nothing else of it is used.
 type Step struct {
 	// ID names the step in its part. The only step of a part needs none.
 	ID string
 	// Title says what the step does, in one line, and Lines name the parts of it that have a line of their own.
 	Title string
 	Lines []string
+	// Messages are what is known of the step before the question.
+	Messages []Message
 	// Needs are the IDs of the steps of the same part that have to be done before this one starts.
 	Needs []string
 	// Preview runs before the question.
@@ -30,12 +33,16 @@ type Step struct {
 	Verify func(context.Context) error
 }
 
-// Middleware is a decorator around each step of a plan. It gets every part of the step, none of them nil.
+// tells says whether the step has messages and nothing to run.
+func (s Step) tells() bool { return s.Run == nil && len(s.Messages) > 0 }
+
+// Middleware is a decorator around each change of a plan. It gets every part of the step, none of them nil.
 type Middleware func(Step) Step
 
 // Plan is steps in the order they run. It can't be changed.
 type Plan struct {
-	steps []Step
+	steps    []Step
+	messages []Message
 }
 
 // New is the plan of the whole, its steps in the order of its parts wherever their needs allow it, each in its middleware. It refuses a
@@ -51,8 +58,12 @@ func New(whole Part, around ...Middleware) (Plan, error) {
 		next := slices.IndexFunc(left, func(s Step) bool {
 			return !slices.ContainsFunc(s.Needs, func(id string) bool { return !placed[id] })
 		})
-		placed[left[next].ID] = true
-		p.steps = append(p.steps, dressed(left[next], around))
+		s := left[next]
+		placed[s.ID] = true
+		p.messages = append(p.messages, s.Messages...)
+		if !s.tells() {
+			p.steps = append(p.steps, dressed(s, around))
+		}
 		left = slices.Delete(left, next, next+1)
 	}
 	return p, nil
@@ -89,7 +100,7 @@ type Result struct {
 	Err   error
 }
 
-// Results are those of every step, in the order of the plan.
+// Results are those of every change, in the order of the plan.
 type Results []Result
 
 // Done says whether every step at the path or below it was done. It is false where there is none.

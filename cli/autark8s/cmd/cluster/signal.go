@@ -14,7 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
@@ -103,7 +103,7 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 		return err
 	}
 	if files.Alloy.ByHand {
-		return errors.New("telemetry.signals decides nothing here: " + strings.Join(report.Alloy(cluster, files.Alloy), "\n"))
+		return errors.New("telemetry.signals decides nothing here: " + strings.Join(effects.Alloy(cluster, files.Alloy), "\n"))
 	}
 
 	out := cmd.OutOrStdout()

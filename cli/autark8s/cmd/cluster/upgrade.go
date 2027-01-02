@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/clustersync"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -74,7 +75,7 @@ func upgradeCommand() *cobra.Command {
 
 // newKubernetes is the upgrade to the version of the cluster's file, with what it needs written into dir.
 func newKubernetes(cmd *cobra.Command, env tool.Env, c topology.Cluster, dir string) (clustersync.Kubernetes, error) {
-	k, err := clustersync.NewKubernetes(cmd.Context(), env, c, dir, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	k, err := clustersync.NewKubernetes(cmd.Context(), env, c, dir, cmd.OutOrStdout(), cmd.ErrOrStderr(), planrun.Tell(cmd))
 	if err != nil {
 		return k, err
 	}

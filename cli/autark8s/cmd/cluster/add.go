@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/model"
@@ -187,9 +188,9 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, dnsProvid
 		fmt.Fprintf(out, "  give %s DNS for its API, Grafana, and Radar: autark8s cluster dns writer add %s %s\n", name, name, dnsProvider)
 		fmt.Fprintf(out, "  add an app zone (and set up its writer at the same time): autark8s cluster dns add %s <zone>\n", name)
 	}
-	lines := slices.Concat(report.Stack(files.Stack, files.Tenants), report.Alloy(name, files.Alloy), report.Passwords(files.Passwords))
-	lines = append(lines, report.Tenants(files.Tenants)...)
-	if line := report.Resent(files.Resent); line != "" {
+	lines := slices.Concat(effects.Stack(files.Stack, files.Tenants), effects.Alloy(name, files.Alloy), effects.Passwords(files.Passwords))
+	lines = append(lines, effects.Tenants(files.Tenants)...)
+	if line := effects.Resent(files.Resent); line != "" {
 		lines = append(lines, line)
 	}
 	for _, line := range lines {

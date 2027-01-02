@@ -28,87 +28,23 @@ flowchart TB
   world["The project's files, DNS drivers, OpenTofu,<br/>talosctl, kubectl"]
 ```
 
-| Package                    | Holds                                                                       | Imports                                                    |
-| -------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `cli/internal/syncplan`    | The graph, the builder, the executor, middleware, and the drawing of a plan | None of the packages below                                 |
-| `cli/internal/clustersync` | `Facts`, the gatherers, the strategies and their guards                     | `syncplan`, `model`, `dns`, `entail`, `tofu` and `upgrade` |
-| `cli/autark8s/cmd/cluster` | The flags, the question and the exit code                                   | both                                                       |
-
-`dns`, `entail`, `tofu` and `upgrade` keep what they do. They import neither of the new packages.
+What is built of it, and in which packages, is in [cluster-plans.md](../../cluster-plans.md). This page holds what is not.
 
 ## The parts
 
-- **Gather** runs queries, at once where one does not need another's answer ([the order](#what-is-gathered)). Every answer is kept with its own error.
-- **A strategy** is a pure function from the facts to a decision, which is a value, or to nothing. Kubernetes and Talos decide this way. `dns`, `entail` and `tofu` already read and decide in one call, so their plans are gathered as they are, and a small adapter turns each into a step.
-- **A strategy can be made of others, to any depth, and gives their order.** A strategy inside it knows nothing of its neighbours, so another command can use it in another order. One that has nothing to do keeps its place: what waits for it waits for what it waits for.
-- **The builder computes the graph from that order.** It refuses a cycle at any level, a name that no strategy has, and two of one name.
-- **A command's strategy chains the sub-plans** and gives their order. The one of `cluster sync` asks whether an upgrade is due, and chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. The one of `cluster upgrade` always has Kubernetes, and nothing else.
-- **The builder** makes the chain into one `SyncPlan`, a dependency graph that can't be changed afterwards. It refuses a cycle, and a plan that a guard refuses.
-- **A guard** is a small pure function with one rule. It lets a step go on, or refuses it with the way on ([the guards](#the-guards)).
-- **The executor** runs the steps one at a time, in the order of the chain wherever the edges allow it.
+- **The strategy of `cluster sync`** chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. Kubernetes, the DNS as one step, files and machines are there.
 - **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the time limit the same way.
-- **Every step can carry messages,** each a warning or information. Some are known when the plan is made, such as the volumes that go with TopoLVM, and are shown before the question. Others come out of the run, such as a node that is not `Ready` after an upgrade, and are shown with the step's end.
-- **A step may have messages and nothing to run.** A strategy returns one where it plans no change: a missing credential is why there is none. It gets no number and does not count as a change, nothing waits for it, and it can't fail or be held. A plan of nothing else has nothing to change, and asks nothing.
-- **Commands print no message of their own about a change,** so each command that uses a strategy says the same. An error is the step's own, or a guard's refusal, and the same view shows it.
-- **Every command shows a plan through one view,** with `--verbose` and `--trace`. The view has steps that mean something to the operator, such as `make worker-2 on host-4`, never what a tool prints. OpenTofu's plan, Ansible's dry run and `talosctl`'s are shown with `--verbose` alone. A plan made during the run is shown the same way.
-- **Strategies, guards and plans are not decorated.** They are pure functions and values that middleware calls, and a wrapper would hide behaviour from their tests.
+- **Every command that changes a cluster's files uses the strategies,** so each says the same of a change ([messages](../../cluster-plans.md#messages)). `cluster sync` and `cluster upgrade` do. The others print their own choice today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
+- **Every command shows a plan through one view,** with `--verbose` and `--trace`. OpenTofu's plan, Ansible's dry run and `talosctl`'s are shown with `--verbose` alone. A plan made during the run is shown the same way.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
-- **Both commands run on plans of steps already** ([how they are built](../../cluster-plans.md)): the facts, the needs and their order, held steps, the guards and the middleware are there, each in the form `cluster sync` needs today. `cluster upgrade` takes the facts and the guards as it needs them. Its words stay.
-- **`--check` and `--files-only`** stay outside the planner.
 
-One part decides at each moment:
+## Time limits
 
-| Moment                             | Who decides                                   |
-| ---------------------------------- | --------------------------------------------- |
-| Which steps exist, and their order | the command's strategy, before the question   |
-| Whether one starts                 | its guards                                    |
-| How it ended                       | the step                                      |
-| What comes next                    | the executor, from the graph and how it ended |
-
-`syncplan` knows no facts, and a decision holds no function, so both can be written and tested simply:
-
-```go
-package syncplan
-
-type Step struct {
-  ID, Title string
-  Lines     []string
-  Needs     []string
-  Preview   func(context.Context) error // before the question
-  Guard     func(context.Context) error // observes, then asks the guards
-  Run       func(context.Context) error
-  Verify    func(context.Context) (State, error)
-}
-```
-
-`clustersync` has the one place where a decision gets these functions.
-
-## What is gathered
-
-| Round | Reads                                                                                                                              | When it fails                                       |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| 1     | the project's files; then the DNS, the rendered files (they need the DNS drivers' answers), the Kubernetes CA, and OpenTofu's plan | sync ends before the question                       |
-| 2     | the version of each node that OpenTofu's plan does not make                                                                        | a silent node is a fact: recovery runs through sync |
-| 3     | etcd's quorum, when an upgrade is due; TopoLVM's volumes, when the files remove it                                                 | said, and judged as today                           |
-
-- **Two queries change something:** `tofu init` can rewrite the lock file in the project, which sync names, and `talosctl`'s dry run pulls images to the nodes.
 - **Each read and step has its own time limit. OpenTofu has none:** a deadline kills the tool, and a killed apply left a volume outside the state ([findings](../cluster-versions/findings.md)).
-- **Facts hold no secret.** The DNS plan holds drivers with their credentials, so the fact is a summary of it, and the plan itself stays with its step.
 
 ## A step
 
-A step has one command and the queries around it:
-
-| Part      | Kind    | When                    | For a Kubernetes upgrade                              |
-| --------- | ------- | ----------------------- | ----------------------------------------------------- |
-| `Preview` | query   | before the question     | `talosctl`'s dry run                                  |
-| `Observe` | query   | just before the command | the nodes' versions and etcd's health, for the guards |
-| `Run`     | command | after the guards        | `talosctl upgrade-k8s`                                |
-| `Verify`  | query   | after the command       | the version of each kubelet                           |
-
-- **A `Preview` that fails ends the sync before the question,** as today, with the way on.
-- **A command returns its error and an account of what it did,** which only the report uses.
-- **`Verify` fails on what fails today,** a kubelet on another version. A node that is not `Ready`, or a read that failed, is a warning on a step that is done.
+[A step](../../cluster-plans.md#a-step) gets one more part, `Observe`: a query just before the command, which reads for the guards. For a Kubernetes upgrade it reads the nodes' versions and etcd's health. `Run` also returns an account of what it did, which only the report uses.
 
 ### The states of a step
 
@@ -124,7 +60,6 @@ stateDiagram-v2
 ```
 
 - **They are the same for every kind of step,** so one pure function gives the next state.
-- **Only a command that ended well can be `Done`.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check can't tell. `Verify` then informs the report, and the way on is `cluster upgrade`, then `cluster sync`.
 - **`Unknown` holds what waits for it,** as `Failed` does.
 - **After Ctrl-C, `Verify` and cleanups get a short time of their own,** since the run's is over.
 - **The sync has no state of its own.** Its result follows from its steps.
@@ -149,7 +84,7 @@ A run keeps its [facts](../../cluster-plans.md#the-facts) in order already. What
 
 ## The trace
 
-[Built](../../cluster-plans.md#the-trace). It grows with the plan: a later read of the live state adds its snapshot, and the trace then also has what each guard answered and each branch taken.
+[The trace](../../cluster-plans.md#the-trace) grows with the plan: a later read of the live state adds its snapshot, and the trace then also has what each guard answered and each branch taken.
 
 ## The phase of a machine
 
@@ -301,9 +236,7 @@ The DNS strategy makes a sub-plan for each action, and gives each its own order:
 - **Each zone is a part of its own, and each delete is apart from its zone.** Zones can wait for each other in either direction, so bigger parts could make a cycle.
 - **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
 - **external-dns makes the apps' records,** not sync.
-- **Today `dns` applies its whole plan in one call,** zone by zone. It gives its actions one by one from iteration 3.
-
-- **The strategy of `cluster sync` has these edges.** A new kind of change is a sub-plan and its place in that chain. A part with nothing to do keeps its place in it, and a name that no part has is refused.
+- **`dns.Plan.Actions` gives the changes one by one,** each with those it needs. No command uses it yet.
 - **While the machines are held, so is the push.** Flux would apply the files before the nodes they need exist. The commit stays local, and the next sync pushes it.
 
 ## What the operator sees
@@ -365,10 +298,9 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 ## The iterations
 
-0. **A sketch that is thrown away:** done. What it showed is in this page.
-1. **The core,** with today's behaviour and output: built ([how](../../cluster-plans.md)). Every step waits for the one before it.
-2. **The new dry run:** built: [the list](../../cluster-plans.md#the-list) and [the trace](../../cluster-plans.md#the-trace).
-3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. The branches come with it, as the plan declares them and the list shows them. Before it, in a pull request of its own that changes no behaviour, the steps carry their warnings and information.
+Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plans.md).
+
+3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. The branches come with it, as the plan declares them and the list shows them.
 4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node, their branches, and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
 5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
 6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.

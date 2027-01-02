@@ -17,8 +17,8 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/check"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -71,7 +71,7 @@ func checkCommand() *cobra.Command {
 				return cmd.Context().Err()
 			}
 			if slices.Contains(run.Names, "cluster-files") {
-				for _, line := range append(report.StackNotes(env.Root()), report.RetentionNotes(env.Root())...) {
+				for _, line := range append(effects.StackNotes(env.Root()), effects.RetentionNotes(env.Root())...) {
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}

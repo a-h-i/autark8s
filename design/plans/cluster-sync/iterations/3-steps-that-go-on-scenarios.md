@@ -4,11 +4,6 @@ Status: approved 2027-01-01, by the line lead under the mandate in [#2249](https
 
 When a step of `cluster sync` fails, only what needs it is held, and the rest goes on. The end of the output says what was done, what failed and why, what was held and by what, and how to go on.
 
-It comes in two pull requests:
-
-- **3a, a refactor,** needs no scenario: every test and every live stage of today passes unchanged.
-- **3b, the behaviour,** is what the scenarios below are for.
-
 ## Scenarios
 
 ### 1. The end says what happened
@@ -78,7 +73,8 @@ Given a sync that changes VMs and deletes a record the cluster no longer wants. 
 Given a record with the cluster's marker that someone turned into an alias at the provider, and that the cluster no longer wants. When I run sync, then the list says that the marker goes and the record stays. After my yes only the marker is gone, and the next sync has nothing to change.
 
 ```text
- 1. DNS: delete the marker of old.ci.infra.example.com A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it
+ 1. DNS
+      delete the marker of old.ci.infra.example.com A at main. The record stays: it is an alias or the like, so delete it there if nothing uses it
 ```
 
 **Held by:** a command test.

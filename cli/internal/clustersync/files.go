@@ -9,17 +9,19 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
-// fileChanges makes the changes to the project's files with write, which names what it wrote.
-func fileChanges(f Facts, changes []entail.Change, write func(context.Context) error) syncplan.Part {
-	part := syncplan.Part{Name: FilesStep}
-	if f.Files {
-		part.Steps = []syncplan.Step{{Title: filesTitle(changes), Run: write}}
+// fileChanges makes the changes to the project's files with write, which names what it wrote. What the files cost is said without a
+// change too.
+func fileChanges(f Facts, files entail.Plan, volumes Volumes, write func(context.Context) error) syncplan.Part {
+	said := fileCosts(f.Cluster, files, volumes)
+	if !f.Files {
+		return notes(FilesStep, said)
 	}
-	return part
+	return syncplan.Part{Name: FilesStep, Steps: []syncplan.Step{{Title: filesTitle(files.Changes), Messages: said, Run: write}}}
 }
 
 // filesTitle counts the files that are written and removed.
@@ -38,4 +40,36 @@ func filesTitle(changes []entail.Change) string {
 		counts = append(counts, fmt.Sprintf("%d removed", removed))
 	}
 	return "Files: " + strings.Join(counts, ", ")
+}
+
+// fileCosts are what the changes to the files can cost: telemetry, and what a component takes with it.
+func fileCosts(cluster string, files entail.Plan, volumes Volumes) []syncplan.Message {
+	said := warnings("", effects.Retention(files.Retention))
+	if files.RemovesTopoLVM {
+		lines := append(effects.TopoLVMRemoved(cluster), volumes.lines(cluster)...)
+		said = append(said, syncplan.Message{Text: lines[0], Lines: lines[1:], Warning: true})
+	}
+	roots := effects.TrustRoots(cluster, files.TrustRoots)
+	if files.TrustRoots == entail.Remove {
+		return append(said, warnings("", roots)...)
+	}
+	return append(said, information("", roots)...)
+}
+
+// lines name the volumes, or say why they can't be named, with what to do before they go.
+func (v Volumes) lines(cluster string) []string {
+	var lines []string
+	switch {
+	case v.Err != nil:
+		// The error can quote several lines of a tool.
+		lines = strings.Split(fmt.Sprintf("  could not list %s's TopoLVM volumes: %v", cluster, v.Err), "\n")
+	case len(v.Held) > 0:
+		lines = append(lines, fmt.Sprintf("  %s holds TopoLVM volumes:", cluster))
+		for _, volume := range v.Held {
+			lines = append(lines, "    "+volume)
+		}
+	default:
+		return nil
+	}
+	return append(lines, "  "+effects.VolumesWarning)
 }

@@ -35,7 +35,7 @@ func Upgrade(k Kubernetes) syncplan.Part {
 // beforeChanges is the upgrade in the words of a sync, once ready lets it; changes is whether others follow. done gets the facts as it
 // leaves them.
 func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, done func(Facts)) syncplan.Step {
-	name, version, out := k.cluster.Name, k.run.Version, k.run.Out
+	name, version := k.cluster.Name, k.run.Version
 	now := ""
 	// none ends what is said of a run that stops, where there are changes to leave.
 	none := ""
@@ -69,7 +69,7 @@ func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, don
 			case behind:
 				return fmt.Errorf("%s is not on Kubernetes %s on every node%s: run %s", name, version, none, wayOn)
 			}
-			fmt.Fprintf(out, "upgraded %s to Kubernetes %s%s\n", name, version, now)
+			k.tell(syncplan.Message{Text: fmt.Sprintf("upgraded %s to Kubernetes %s%s", name, version, now)})
 			done(upgraded(f))
 			return nil
 		},
@@ -80,7 +80,7 @@ func (k Kubernetes) beforeChanges(f Facts, changes bool, ready func() error, don
 func (k Kubernetes) nameUnfiled(found upgrade.State) {
 	for _, n := range found.Nodes {
 		if n.Unfiled {
-			fmt.Fprintf(k.run.ErrOut, "%s is not in the cluster's file, but Kubernetes still lists it. If it is gone for good, run `kubectl delete node %s`, then sync again\n", n.Name, n.Name)
+			k.warn(fmt.Sprintf("%s is not in the cluster's file, but Kubernetes still lists it. If it is gone for good, run `kubectl delete node %s`, then sync again", n.Name, n.Name))
 		}
 	}
 }

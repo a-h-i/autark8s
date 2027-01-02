@@ -12,6 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 	"github.com/a-h-i/autark8s/cli/internal/model"
@@ -113,7 +114,7 @@ func addCommand() *cobra.Command {
 			if err := report.Save(cmd.Context(), cmd.OutOrStdout(), env, all); err != nil {
 				return err
 			}
-			for _, line := range report.Passwords(made.Passwords) {
+			for _, line := range effects.Passwords(made.Passwords) {
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:")
