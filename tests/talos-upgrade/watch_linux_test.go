@@ -57,7 +57,7 @@ func TestResumeAndStopAtMarker(t *testing.T) {
 		case 4:
 			fmt.Fprint(out, `{"type":"MOD`)
 		default:
-			for _, n := range []string{node("down", "Unknown", "old", "v1"), node("marker", "True", "new", "v2"), node("late", "False", "new", "v2")} {
+			for _, n := range []string{node("down", "False", "old", "v1"), node("marker", "True", "new", "v2"), node("late", "False", "new", "v2")} {
 				fmt.Fprintf(out, `{"type":"MODIFIED","object":%s}`+"\n", n)
 			}
 		}
@@ -66,7 +66,7 @@ func TestResumeAndStopAtMarker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	w := start(t)
-	s := stream{client: server.Client(), url: server.URL, log: io.Discard, end: "marker"}
+	s := stream{running: func() bool { return true }, client: server.Client(), url: server.URL, log: io.Discard, end: "marker"}
 	if err := s.watch(ctx, w, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestResumeAndStopAtMarker(t *testing.T) {
 func TestCannotResumeLostHistoryOrWaitForever(t *testing.T) {
 	for _, code := range []int{410, 503} {
 		server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) { out.WriteHeader(code) }))
-		s := stream{client: server.Client(), url: server.URL, log: io.Discard}
+		s := stream{running: func() bool { return true }, client: server.Client(), url: server.URL, log: io.Discard}
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		err := s.watch(ctx, start(t), time.Millisecond)
 		server.Close()
@@ -89,5 +89,32 @@ func TestCannotResumeLostHistoryOrWaitForever(t *testing.T) {
 		if code == 410 && (err == nil || !strings.Contains(err.Error(), "expired")) || code == 503 && !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("status %d: %v", code, err)
 		}
+	}
+}
+
+func TestDeadProxyFailsInsteadOfReconnecting(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	s := stream{running: func() bool { return false }, client: http.DefaultClient, url: "http://127.0.0.1:0"}
+	err := s.watch(ctx, start(t), time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "kubectl proxy exited") {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryMarkerAfterLostReply(t *testing.T) {
+	s := stream{running: func() bool { return true }}
+	attempts := 0
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err := s.markUntil(ctx, time.Millisecond, func() (string, error) {
+		attempts++
+		if attempts == 1 {
+			return "", io.ErrUnexpectedEOF
+		}
+		return "written", nil
+	})
+	if err != nil || !s.reached("written") || attempts != 2 {
+		t.Fatal(err, attempts)
 	}
 }

@@ -196,7 +196,7 @@ func (p APIProxy) CheckJournal(raw, first, last string, margin time.Duration) er
 	if margin <= 0 {
 		return errors.New("need a positive detection margin")
 	}
-	var down string
+	var down, lastUpNode string
 	var lastUp time.Duration
 	recovered := make(map[string]bool)
 	for _, event := range events {
@@ -208,7 +208,7 @@ func (p APIProxy) CheckJournal(raw, first, last string, margin time.Duration) er
 			if down != "" {
 				return fmt.Errorf("API outages overlap on %s and %s", down, node)
 			}
-			if lastUp != 0 && event.at-lastUp <= margin {
+			if lastUpNode != "" && lastUpNode != node && event.at-lastUp <= margin {
 				return fmt.Errorf("gap %s before %s went DOWN, need more than %s", event.at-lastUp, node, margin)
 			}
 			down = node
@@ -218,7 +218,7 @@ func (p APIProxy) CheckJournal(raw, first, last string, margin time.Duration) er
 			return fmt.Errorf("%s UP without DOWN", node)
 		}
 		down = ""
-		lastUp = event.at
+		lastUp, lastUpNode = event.at, node
 		recovered[node] = true
 	}
 	if down != "" {

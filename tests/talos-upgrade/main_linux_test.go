@@ -14,8 +14,8 @@ import (
 	"github.com/a-h-i/autark8s/tests/cluster"
 )
 
-func TestOnlyAnElectionRetriesTheWholeRound(t *testing.T) {
-	for _, failure := range []error{cluster.ErrLeaders, errors.New("wrong voters")} {
+func TestRetryWholeRoundOnElectionAndFailedCall(t *testing.T) {
+	for _, failure := range []error{cluster.ErrLeaders, cluster.ErrNoLeader, errCall, errors.New("wrong voters")} {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		calls := 0
 		votes, err := agree(ctx, time.Millisecond, func() (map[string]string, error) {
@@ -26,7 +26,7 @@ func TestOnlyAnElectionRetriesTheWholeRound(t *testing.T) {
 			return map[string]string{"cp": "a"}, nil
 		})
 		cancel()
-		if failure == cluster.ErrLeaders {
+		if failure.Error() != "wrong voters" {
 			if err != nil || calls != 2 || votes["cp"] != "a" {
 				t.Fatal(calls, votes, err)
 			}

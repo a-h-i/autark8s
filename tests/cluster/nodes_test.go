@@ -12,8 +12,8 @@ import (
 
 func nodeJSON(name, rv, boot, ready, at, version string) string {
 	return fmt.Sprintf(`{"metadata":{"name":%q,"uid":"uid-%s","resourceVersion":%q},"spec":{},
- "status":{"nodeInfo":{"bootID":%q,"osImage":"Talos (%s)"},"conditions":[
- {"type":"MemoryPressure","status":"False"},{"type":"Ready","status":%q,"lastTransitionTime":"2027-01-02T10:%sZ"}]}}`, name, name, rv, boot, version, ready, at)
+"status":{"nodeInfo":{"bootID":%q,"osImage":"Talos (%s)"},"conditions":[
+{"type":"MemoryPressure","status":"False"},{"type":"Ready","status":%q,"lastTransitionTime":"2027-01-02T10:%sZ"}]}}`, name, name, rv, boot, version, ready, at)
 }
 
 func modify(n string) string { return `{"type":"MODIFIED","object":` + n + `}` }
@@ -24,7 +24,7 @@ func TestNodeHistory(t *testing.T) {
 	down := modify(nodeJSON("cp", "4", "a", "False", "01:00", "v1"))
 	unknown := modify(nodeJSON("cp", "5", "a", "Unknown", "02:00", "v1"))
 	up := modify(nodeJSON("cp", "6", "c", "True", "21:00", "v2"))
-	workerDown := modify(nodeJSON("worker", "7", "b", "Unknown", "22:00", "v1"))
+	workerDown := modify(nodeJSON("worker", "7", "b", "False", "22:00", "v1"))
 	end := modify(nodeJSON("worker", "8", "d", "True", "23:00", "v2"))
 	bookmark := `{"type":"BOOKMARK","object":{"metadata":{"resourceVersion":"quiet"}}}`
 	for _, tc := range []struct {
@@ -33,6 +33,7 @@ func TestNodeHistory(t *testing.T) {
 		want       string
 	}{
 		{"20 minutes including Unknown", list, []string{down, unknown, up, bookmark, workerDown, end}, ""},
+		{"delayed detection", list, []string{unknown, up, workerDown, end}, "cp went directly from Ready to Unknown"},
 		{"overlap", list, []string{down, workerDown}, "cp and worker"},
 		{"too long despite change to Unknown", list, []string{down, unknown, strings.Replace(up, "21:00", "21:01", 1)}, "20m"},
 		{"incomplete", list, []string{down, up, workerDown}, "end marker"},

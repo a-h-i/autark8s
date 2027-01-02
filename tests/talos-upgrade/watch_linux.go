@@ -20,11 +20,12 @@ import (
 )
 
 type stream struct {
-	client *http.Client
-	url    string
-	log    io.Writer
-	mu     sync.Mutex
-	end    string
+	running func() bool
+	client  *http.Client
+	url     string
+	log     io.Writer
+	mu      sync.Mutex
+	end     string
 }
 
 // Hold the reader at the marker even if the watch beats the annotation response.
@@ -50,6 +51,9 @@ func (s *stream) reached(version string) bool {
 
 func (s *stream) watch(ctx context.Context, w *cluster.NodeWatch, delay time.Duration) error {
 	return harness.Wait(ctx, delay, func(ctx context.Context) harness.Answer {
+		if !s.running() {
+			return harness.Permanent("kubectl proxy exited")
+		}
 		err := s.read(ctx, w)
 		if errors.Is(err, cluster.ErrRetryWatch) {
 			return harness.CouldNotAsk(err.Error())
@@ -98,4 +102,19 @@ func (s *stream) read(ctx context.Context, w *cluster.NodeWatch) error {
 			return nil
 		}
 	}
+}
+
+func (s *stream) markUntil(ctx context.Context, delay time.Duration, write func() (string, error)) error {
+	return harness.Wait(ctx, delay, func(context.Context) harness.Answer {
+		if !s.running() {
+			return harness.Permanent("kubectl proxy exited")
+		}
+		if err := s.mark(write); err != nil {
+			if errors.Is(err, harness.ErrMissingTool) {
+				return harness.Permanent(err.Error())
+			}
+			return harness.CouldNotAsk(err.Error())
+		}
+		return harness.Yes()
+	})
 }

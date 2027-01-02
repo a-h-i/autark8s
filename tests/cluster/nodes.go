@@ -27,13 +27,13 @@ type node struct {
 	}
 }
 
-func (n node) ready() (bool, time.Time, error) {
+func (n node) ready() (string, time.Time, error) {
 	for _, c := range n.Status.Conditions {
 		if c.Type == "Ready" && !c.LastTransitionTime.IsZero() && (c.Status == "True" || c.Status == "False" || c.Status == "Unknown") {
-			return c.Status == "True", c.LastTransitionTime, nil
+			return c.Status, c.LastTransitionTime, nil
 		}
 	}
-	return false, time.Time{}, errors.New("missing or invalid Ready condition")
+	return "", time.Time{}, errors.New("missing or invalid Ready condition")
 }
 
 type nodeState struct {
@@ -83,7 +83,7 @@ func ReadyNodes(raw string, expected map[string]string) (*NodeWatch, error) {
 		}
 		ready, _, err := n.ready()
 		info := n.Status.NodeInfo
-		if err != nil || !ready || n.Spec.Unschedulable || n.Metadata.UID == "" || info.BootID == "" || info.OSImage != "Talos ("+from+")" {
+		if err != nil || ready != "True" || n.Spec.Unschedulable || n.Metadata.UID == "" || info.BootID == "" || info.OSImage != "Talos ("+from+")" {
 			return nil, fmt.Errorf("%s: need a Ready, schedulable node on %s with identity and boot ID at start", name, from)
 		}
 		w.nodes[name] = &nodeState{uid: n.Metadata.UID, boot: info.BootID, image: info.OSImage}
@@ -149,8 +149,11 @@ func (w *NodeWatch) update(n node) error {
 	}
 	state.image = info.OSImage
 	state.cordoned = n.Spec.Unschedulable
-	if !ready {
+	if ready != "True" {
 		if w.down == "" {
+			if ready == "Unknown" {
+				return fmt.Errorf("%s went directly from Ready to Unknown, outage start uncertain", name)
+			}
 			w.down, w.since = name, at
 			state.seenDown = true
 		} else if w.down != name {

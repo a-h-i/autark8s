@@ -15,6 +15,8 @@ e2e_talos_preflight() {
   [[ -f $live_lock ]] || e2e_die "missing installed live lock $live_lock"
   take_live_lock
   "$E2E_ROOT/scripts/test-slice" --run true || e2e_die "a fresh scope is required"
+  e2e_host_preflight
+  trap 'exit 130' INT TERM
   mask=$(umask)
   live_logs talos-upgrade || e2e_die "could not open private logs"
   umask "$mask"

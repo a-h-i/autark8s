@@ -12,6 +12,8 @@ import (
 
 var ErrLeaders = errors.New("etcd leaders disagree")
 
+var ErrNoLeader = errors.New("etcdserver: no leader")
+
 type EtcdReply struct {
 	Members []Member
 	Status  Status
@@ -19,7 +21,7 @@ type EtcdReply struct {
 
 func (r EtcdReply) voters(planes map[string]string) (map[string]string, error) {
 	s := r.Status
-	if s.Errors != "" {
+	if s.Errors != "" && s.Errors != ErrNoLeader.Error() {
 		return nil, errors.New("etcd status reported errors")
 	}
 	if len(r.Members) != len(planes) {
@@ -40,7 +42,7 @@ func (r EtcdReply) voters(planes map[string]string) (map[string]string, error) {
 		votes[m.Host] = m.ID
 		ids[m.ID] = true
 	}
-	if !ids[s.Leader] {
+	if !ids[s.Leader] && !(s.Errors == ErrNoLeader.Error() && s.Leader == "0000000000000000") {
 		return nil, errors.New("etcd leader outside voter set")
 	}
 	return votes, nil
@@ -80,7 +82,11 @@ func Voters(planes map[string]string, replies []EtcdReply, before map[string]str
 		if !maps.Equal(before, votes) {
 			return nil, fmt.Errorf("%s: etcd voters changed or disagree", host)
 		}
-		if leader != "" && leader != s.Leader {
+		if s.Errors == ErrNoLeader.Error() {
+			election = ErrNoLeader
+			continue
+		}
+		if election == nil && leader != "" && leader != s.Leader {
 			election = ErrLeaders
 		}
 		leader = s.Leader

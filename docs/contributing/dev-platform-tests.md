@@ -89,7 +89,7 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 `tests/e2e/run talos-upgrade` needs the three hosts of `cluster-3-cp`, the shared live lock and a systemd user manager. Allow about an hour. It builds the copy on Talos v1.14.7 and follows [the Talos procedure](../procedures/upgrade-talos.md) to the fixture's pin. The encrypted snapshot stays in the disposable project. A blocking disruption budget or a webhook that can intercept evictions stops the run.
 
-[The observer](../../tests/talos-upgrade/main_linux.go) checks the node watch for overlapping outages, recovery within 20 minutes and one observed boot ID change per node. It separately checks one host's HAProxy journal for overlapping API outages and all three control planes for unchanged etcd voters and agreement on the leader. Pod readiness times are observations. [The page commands](../../tests/e2e/talos-page) wait between machines. The observer never inserts a wait into the upgrade.
+[The observer](../../tests/talos-upgrade/main_linux.go) checks the node watch for overlapping outages, recovery within 20 minutes and one observed boot ID change per node. It separately checks one host's HAProxy journal for overlapping API outages and all three control planes for unchanged etcd voters and agreement on the leader. [The page commands](../../tests/e2e/talos-page) wait between machines. The observer never inserts a wait into the upgrade.
 
 On failure, the last line names the private log folder. The runner keeps the three most recent failures. With `--keep`, follow the printed cleanup command as for `cluster`.
 

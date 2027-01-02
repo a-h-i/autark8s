@@ -3,6 +3,8 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "tests/e2e/**",
+#MISE   "tests/live-logs.sh",
+#MISE   "dev-platform/tests/lib/live-lock.sh",
 #MISE   "tests/scripts/e2e_run.bash",
 #MISE   "adi/**",
 #MISE   "cli/**",
@@ -369,4 +371,56 @@ SCRIPT
     echo "the failed step's child outlived it"
     return 1
   fi
+}
+
+# A private lock and a successful first step take the runner through setup to its real exit trap.
+talos_runner() {
+  require_cluster_tools
+  export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1
+  failures=$XDG_STATE_HOME/autark8s/tests/talos-upgrade
+  mkdir -p "$failures" tests/e2e dev-platform/tests/lib scripts
+  cp "$repo/tests/e2e/"{run,lib.sh,talos-upgrade.sh} tests/e2e/
+  cp "$repo/tests/live-logs.sh" tests/
+  cp "$repo/dev-platform/tests/lib/live-lock.sh" dev-platform/tests/lib/
+  echo 'live_lock=$BATS_TEST_TMPDIR/lock' >>dev-platform/tests/lib/live-lock.sh
+  touch lock
+  ln -s /bin/true scripts/test-slice
+  echo 'e2e_step() { exit 0; }' >>tests/e2e/lib.sh
+}
+
+@test "talos-upgrade fails and keeps its records when it cannot remove its private folders" {
+  talos_runner
+  cat >>tests/e2e/lib.sh <<'STUB'
+rm() {
+  case ${!#} in
+    "$E2E_WORK" | "$E2E_RUNS/cp-$E2E_NS") return 1 ;;
+    *) command rm "$@" ;;
+  esac
+}
+STUB
+  run tests/e2e/run talos-upgrade
+  [ "$status" -eq 1 ]
+  name=$(made_namespace)
+  record=$XDG_RUNTIME_DIR/autark8s-e2e/$name
+  [ -s "$record.pid" ] && [ -s "$record.work" ]
+  [[ "$output" == *"$(cat "$record.work")"* && "$output" == *"cp-$name"* ]]
+}
+
+@test "talos-upgrade shows a preflight refusal and keeps all earlier failures" {
+  talos_runner
+  mkdir "$failures"/failed-{1,2,3}
+  run env E2E_HOST_MEMORY_MIB=999999999 tests/e2e/run talos-upgrade
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"needs 999999999 MiB"* ]]
+  [ "$(ls -A "$failures")" = $'failed-1\nfailed-2\nfailed-3' ]
+}
+
+@test "talos-upgrade keeps its logs and releases the lock on TERM during leftovers" {
+  talos_runner
+  echo 'e2e_leftovers() { echo interrupted; kill -TERM "$$"; }' >>tests/e2e/lib.sh
+  run tests/e2e/run talos-upgrade
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"private logs: $failures/failed-"* ]]
+  rg -qx interrupted "$failures"/failed-*/run.log
+  flock -n lock true
 }

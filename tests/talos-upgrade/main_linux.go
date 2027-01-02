@@ -92,7 +92,15 @@ func (s *stage) etcd(ctx context.Context, before map[string]string) (map[string]
 		var replies []cluster.EtcdReply
 		for _, name := range nodes[:3] {
 			ip := s.planes[name]
-			ask := func(table string) (string, error) { return s.run(ctx, s.adopter, "talosctl", "-n", ip, "etcd", table) }
+			ask := func(table string) (string, error) {
+				call, stop := context.WithTimeout(ctx, 15*time.Second)
+				defer stop()
+				out, err := s.run(call, s.adopter, "talosctl", "-n", ip, "etcd", table)
+				if err != nil && !errors.Is(err, harness.ErrMissingTool) {
+					return "", fmt.Errorf("%w: %w", errCall, err)
+				}
+				return out, err
+			}
 			raw, err := ask("members")
 			if err != nil {
 				return nil, fmt.Errorf("%s members: %w", name, err)
@@ -115,12 +123,17 @@ func (s *stage) etcd(ctx context.Context, before map[string]string) (map[string]
 	})
 }
 
+var errCall = errors.New("etcd call failed")
+
 func agree(ctx context.Context, delay time.Duration, round func() (map[string]string, error)) (map[string]string, error) {
 	var voters map[string]string
 	err := harness.Wait(ctx, delay, func(context.Context) harness.Answer {
 		var err error
 		voters, err = round()
-		if errors.Is(err, cluster.ErrLeaders) {
+		if errors.Is(err, errCall) {
+			return harness.CouldNotAsk(err.Error())
+		}
+		if errors.Is(err, cluster.ErrLeaders) || errors.Is(err, cluster.ErrNoLeader) {
 			return harness.No(err.Error())
 		}
 		if err != nil {
@@ -219,7 +232,7 @@ func (s *stage) observe(ctx context.Context, command []string) error {
 		return err
 	}
 	defer log.Close()
-	feed := stream{client: &http.Client{Transport: transport, Timeout: 75 * time.Second}, url: "http://localhost/api/v1/nodes", log: log}
+	feed := stream{running: proxy.Running, client: &http.Client{Transport: transport, Timeout: 75 * time.Second}, url: "http://localhost/api/v1/nodes", log: log}
 	first, err := s.boundary(ctx)
 	if err != nil {
 		return err
@@ -239,7 +252,9 @@ func (s *stage) observe(ctx context.Context, command []string) error {
 	}
 	journalErr := s.checkJournal(ctx, first, margin)
 	_, etcdErr := s.etcd(ctx, before)
-	s.report(ctx, w)
+	for _, o := range w.Outages {
+		fmt.Printf("%s not Ready for %s (%s to %s)\n", o.Node, o.End.Sub(o.Start), o.Start.UTC().Format(time.RFC3339), o.End.UTC().Format(time.RFC3339))
+	}
 	if commandErr != nil {
 		return errors.Join(errors.New("upgrade did not finish successfully"), watchErr, journalErr, etcdErr)
 	}
@@ -254,7 +269,7 @@ func (s *stage) around(ctx context.Context, feed *stream, w *cluster.NodeWatch, 
 	_, commandErr := s.run(ctx, command...)
 	end, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	markerErr := feed.mark(func() (string, error) {
+	markerErr := feed.markUntil(end, time.Second, func() (string, error) {
 		out, err := s.kubectl(end, "annotate", "node", "small-worker-1", "autark8s.io/proof="+rand.Text(), "--overwrite", "-o", "jsonpath={.metadata.resourceVersion}")
 		return strings.TrimSpace(out), err
 	})
@@ -276,24 +291,6 @@ func (s *stage) around(ctx context.Context, feed *stream, w *cluster.NodeWatch, 
 		err = w.Finish(feed.end, s.target)
 	}
 	return commandErr, err
-}
-
-func (s *stage) report(ctx context.Context, w *cluster.NodeWatch) {
-	times, err := s.pods(ctx)
-	if err != nil {
-		fmt.Println("Pod observation:", err)
-	}
-	for i, outage := range w.Outages {
-		next := "none"
-		if i+1 < len(w.Outages) {
-			next = w.Outages[i+1].Start.UTC().Format(time.RFC3339)
-		}
-		ready := "unknown"
-		if at := times[outage.Node]; !at.IsZero() {
-			ready = at.UTC().Format(time.RFC3339)
-		}
-		fmt.Printf("%s not Ready for %s, latest pod Ready %s, next outage %s\n", outage.Node, outage.End.Sub(outage.Start), ready, next)
-	}
 }
 
 func execute(ctx context.Context, args []string) error {

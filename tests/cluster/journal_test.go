@@ -87,6 +87,10 @@ func TestRepeatedAPIBlink(t *testing.T) {
 	blink = strings.NewReplacer("2031310074", "2410000000", "2107426947", "2420000000").Replace(blink)
 	i := strings.LastIndex(strings.TrimSpace(raw), "\n") + 1
 	wantReason(t, proxy().CheckJournal(raw[:i]+blink+raw[i:], first, last, 8*time.Second), "")
+	early := strings.ReplaceAll(blink, "2410000000", "2389338014")
+	wantReason(t, proxy().CheckJournal(raw[:i]+early+raw[i:], first, last, 8*time.Second), "gap 5s")
+	same := strings.ReplaceAll(early, "small-host is", "small-host-3 is")
+	wantReason(t, proxy().CheckJournal(raw[:i]+same+raw[i:], first, last, 8*time.Second), "")
 }
 
 func TestProxyMustDistinguishEveryControlPlane(t *testing.T) {
