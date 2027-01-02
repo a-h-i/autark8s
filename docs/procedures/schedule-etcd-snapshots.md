@@ -92,7 +92,7 @@ Every admin with an age key in `autark8s.yaml` can. For other keys, list them un
 
 ## When the snapshots stop
 
-`EtcdSnapshotMissing` fires when, for two hours, the last run that was due has not succeeded, or none was started, or the cluster's metrics don't arrive, or the CronJob is suspended (though Flux resets `suspend: false`). Look at the last runs and what they printed:
+`EtcdSnapshotMissing` fires when, for two hours, the last run that was due has not succeeded, or none was started, or the cluster's metrics don't arrive, or the CronJob is suspended. Look at the last runs and what they printed:
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -108,6 +108,7 @@ kubectl -n etcd-backup logs -l app.kubernetes.io/name=etcd-backup --tail=20
   kubectl -n etcd-backup describe pods -l job-name=<name>
   ```
 
+- **When `SUSPEND` is `True`,** no snapshots are taken. Flux normally sets it back to `False`, so check that the Kustomization `etcd-backup` is applied.
 - **When the last runs succeeded and none is overdue,** the snapshots are fine and the cluster's metrics don't arrive: see [Observability](../capabilities/observability.md).
 
 After the fix, run the job by hand. If the last scheduled run had failed, one that succeeds by hand ends the alert. If none had been started, the alert ends once the schedule runs again.
