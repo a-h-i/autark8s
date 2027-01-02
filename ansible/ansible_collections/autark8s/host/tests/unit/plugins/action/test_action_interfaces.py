@@ -350,8 +350,8 @@ def test_wipe_follows_the_last_report_with_a_lingering_proxy(proxy, tmp_path):
 
 
 @pytest.mark.parametrize("module", [install_prepare, install_jump])
-def test_only_a_running_ssh_times_out(module, monkeypatch):
-    monkeypatch.setattr(module, "RUN_TIMEOUT", 0.2)
-    argv = ["sleep", "30"]
+def test_a_running_ssh_times_out_while_its_proxy_lives_on(module, monkeypatch, proxy):
+    monkeypatch.setattr(module, "RUN_TIMEOUT", 2)
+    argv = [proxy, "exec sleep 30"]
     result = module._run(argv, b"archive") if module is install_prepare else module._run(argv)
-    assert result == (255, "", "ssh did not finish in 0.2 seconds")
+    assert result == (255, "", "ssh did not finish in 2 seconds")
