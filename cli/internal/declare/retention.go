@@ -80,7 +80,7 @@ func retentionMessages(scope string, change model.RetentionChange, sync string) 
 // RetentionNext says what to do once periods are stated. sync is what RetentionSync gives.
 func RetentionNext(sync string) output.Next {
 	if sync == "" {
-		return output.Next{{Action: "commit and push"}}
+		return Next()
 	}
 	return Next(sync)
 }

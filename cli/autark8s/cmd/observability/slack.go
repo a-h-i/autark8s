@@ -16,6 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/effects"
@@ -112,7 +113,7 @@ func changeSlack(cmd *cobra.Command, names []string, c slackChange) error {
 		return err
 	}
 	saved := func(s model.Saved) { report.Saved(cmd.OutOrStdout(), env.Root(), s) }
-	return runDeclared(cmd, p, ingest.Cluster, c.state(env.Root(), change, saved), c.next(change)...)
+	return planrun.Declared(cmd, p, ingest.Cluster, c.state(env.Root(), change, saved), c.next(change)...)
 }
 
 func readIngest(p *model.Project) (project.Ingest, error) {

@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/effects"
@@ -138,7 +139,7 @@ func changeRetention(cmd *cobra.Command, scope string, apply func(*model.Project
 	if change.Cluster != nil {
 		subject = scope
 	}
-	return runDeclared(cmd, p, subject,
+	return planrun.Declared(cmd, p, subject,
 		declare.Retention(root, scope, change, ingest, sync, func(s model.Saved) { report.Saved(cmd.OutOrStdout(), root, s) }),
 		declare.RetentionNext(sync))
 }
