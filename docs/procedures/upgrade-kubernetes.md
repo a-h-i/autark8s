@@ -23,8 +23,8 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
    The list starts with these two steps. Under `Machines` it names the nodes that get the version written to their machine config and config ISO.
 
    ```text
-    1. etcd snapshot
-         create ./<cluster>-<time>.snap.zst.age
+    1. etcd snapshot, saved encrypted in the current folder
+         create <cluster>-<time>.snap.zst.age
     2. Kubernetes <old> -> <version>, one component and one node at a time    after 1
    ```
 
@@ -75,7 +75,7 @@ The rules are in [what sync does with a version](../../design/kubernetes-upgrade
 
 **If the snapshot fails,** Kubernetes has yet to start. Sync still makes the DNS and writes the files, and holds the machines. Fix the cause and repeat the same command. Every attempt takes a new snapshot.
 
-**If the upgrade starts and stops,** run `autark8s cluster upgrade <cluster>` and then `autark8s cluster sync <cluster>`. A sync alone can miss an unfinished upgrade once the machine configs name the new version.
+**If the upgrade starts and stops,** the closing lines name the saved snapshot again. Run `autark8s cluster upgrade <cluster>` and then `autark8s cluster sync <cluster>`. A sync alone can miss an unfinished upgrade once the machine configs name the new version.
 
 A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. After a failure, a sync still makes the DNS and writes the files, and holds the machines; after an interrupt it starts nothing more.
 

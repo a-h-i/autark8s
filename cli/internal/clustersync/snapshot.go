@@ -23,16 +23,18 @@ type Snapshot struct {
 	Folder     string
 	Recipients []age.Recipient
 	Tell       func(syncplan.Message)
+	saved      string
 }
 
-func (s Snapshot) part() syncplan.Part {
+func (s *Snapshot) part() syncplan.Part {
 	return syncplan.Part{Name: SnapshotStep, Steps: []syncplan.Step{{
-		Title: "etcd snapshot", Lines: []string{"create ./" + s.Cluster.Name + "-<time>.snap.zst.age"},
+		Title: "etcd snapshot, saved encrypted in the current folder", Lines: []string{"create " + s.Cluster.Name + "-<time>.snap.zst.age"},
 		Run: func(ctx context.Context) error {
 			taken, err := etcdtake.Take(ctx, s.Env, s.Cluster, "", s.Folder, s.Recipients)
 			if err != nil {
 				return err
 			}
+			s.saved = taken.Path
 			s.Tell(syncplan.Message{Text: fmt.Sprintf("saved an etcd snapshot from %s in %s", taken.Node, taken.Path)})
 			return nil
 		},

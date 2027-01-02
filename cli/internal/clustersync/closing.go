@@ -12,6 +12,14 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
+// Reminder names the saved file again if the upgrade did not finish.
+func (s *Snapshot) Reminder(ended syncplan.Results) []output.Part {
+	if !ended.Done(SnapshotStep) || ended.Done(KubernetesStep) {
+		return nil
+	}
+	return []output.Part{output.Message{Stderr: true, Text: "etcd snapshot saved in " + s.saved}}
+}
+
 // Closing says what a sync leaves to do: the files to commit, and the way on where one of several changes is not done.
 func Closing(cluster string, ended syncplan.Results, interrupted bool) []output.Part {
 	var left []output.Part

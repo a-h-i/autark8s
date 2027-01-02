@@ -81,7 +81,7 @@ func TestATraceTellsWhatASyncReadPlannedAndRan(t *testing.T) {
 		`^    OpenTofu changes the config of small-cp-1, small-cp-2, small-cp-3, small-worker-1$`,
 		`^    has changes: DNS, files, OpenTofu's plan$`,
 		at+`plan:$`,
-		`^     1\. etcd snapshot$`,
+		`^     1\. etcd snapshot, saved encrypted in the current folder$`,
 		`^     2\. Kubernetes v1\.36\.8 -> v1\.37\.4`,
 		`^     5\. Machines +after 2, 3$`,
 		at+`asked: upgrade ci to Kubernetes v1\.37\.4 and then make these changes\? yes, by --apply$`,

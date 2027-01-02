@@ -70,11 +70,7 @@ func upgradeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			plan, err := syncplan.New(clustersync.Upgrade(snapshot, k))
-			if err != nil {
-				return err
-			}
-			return runUpgrade(cmd, c, plan)
+			return runUpgrade(cmd, c, &snapshot, k)
 		},
 	}
 	interact.AddApply(cmd)
@@ -92,7 +88,11 @@ func newKubernetes(cmd *cobra.Command, env tool.Env, c topology.Cluster, dir str
 }
 
 // runUpgrade previews the plan, asks, and runs it.
-func runUpgrade(cmd *cobra.Command, c topology.Cluster, plan syncplan.Plan) error {
+func runUpgrade(cmd *cobra.Command, c topology.Cluster, snapshot *clustersync.Snapshot, k clustersync.Kubernetes) error {
+	plan, err := syncplan.New(clustersync.Upgrade(snapshot, k))
+	if err != nil {
+		return err
+	}
 	name, version := c.Name, c.KubernetesVersion
 	return planrun.Run{
 		Plan: plan, Subject: name,
@@ -103,7 +103,7 @@ func runUpgrade(cmd *cobra.Command, c topology.Cluster, plan syncplan.Plan) erro
 				return []output.Part{output.Message{Stderr: true, Text: fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)}}
 			}
 			if !ended.Done(clustersync.KubernetesStep) {
-				return nil
+				return snapshot.Reminder(ended)
 			}
 			return []output.Part{output.Message{Text: fmt.Sprintf("upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next", name, version, name)}}
 		},

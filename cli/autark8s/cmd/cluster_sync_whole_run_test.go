@@ -159,9 +159,9 @@ func TestAnUpgradeThatFailsHoldsOnlyTheMachines(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "talosctl upgrade-k8s failed") {
 		t.Errorf("got %v", err)
 	}
-	contains(t, out, "      app zone dev.example.com made and delegated\n", "ci: 3 of 5 changes done\n\n 1. done     etcd snapshot\n 2. FAILED   Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n               talosctl upgrade-k8s failed",
+	contains(t, out, "      app zone dev.example.com made and delegated\n", "ci: 3 of 5 changes done\n\n 1. done     etcd snapshot, saved encrypted in the current folder\n 2. FAILED   Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n               talosctl upgrade-k8s failed",
 		" 3. done     DNS\n 4. done     Files: 1 written\n 5. held     Machines, by 2\n\n"+
-			"Commit the files, and push them once the machines are made: Flux applies what is pushed.\n"+wayOnCI)
+			"etcd snapshot saved in "+savedSnapshot(t, "ci")+"\nCommit the files, and push them once the machines are made: Flux applies what is pushed.\n"+wayOnCI)
 	if strings.Contains(out, "none of the plan") || strings.Count(out, "autark8s cluster upgrade ci") != 1 {
 		t.Errorf("got:\n%s", out)
 	}

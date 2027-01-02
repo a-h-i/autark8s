@@ -261,7 +261,7 @@ func TestAFaultThatAppearsAfterTheYesIsNamedWhenTheUpgradeFails(t *testing.T) {
 			if err == nil || err.Error() != talosFailed {
 				t.Errorf("got %v", err)
 			}
-			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed + upgradeFailure(talosFailed)
+			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed + upgradeFailure(t, talosFailed)
 			if !strings.HasSuffix(out, want) || strings.Contains(out, halfwayLine) {
 				t.Errorf("the output does not end %q:\n%s", want, out)
 			}
@@ -275,7 +275,7 @@ func TestAFaultThatAppearsAfterTheYesIsNamedWhenTheUpgradeFails(t *testing.T) {
 			if err == nil || !strings.HasPrefix(err.Error(), "the upgrade of small was stopped: kubelet on small-cp-2") {
 				t.Fatalf("got %v", err)
 			}
-			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed + upgradeFailure(err.Error())
+			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed + upgradeFailure(t, err.Error())
 			if !strings.HasSuffix(out, want) {
 				t.Errorf("the output does not end %q:\n%s", want, out)
 			}
@@ -290,7 +290,7 @@ func TestAFailedUpgradeTheCheckFindsNothingForReadsAsItDid(t *testing.T) {
 	if err == nil || err.Error() != talosFailed {
 		t.Errorf("got %v", err)
 	}
-	want := "  small-worker-1 (10.32.1.11): nothing\nrun `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n" + upgradeFailure(talosFailed)
+	want := "  small-worker-1 (10.32.1.11): nothing\nrun `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n" + upgradeFailure(t, talosFailed)
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("the output does not end %q:\n%s", want, out)
 	}
@@ -433,7 +433,7 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 		"before the question":    {"dry-run", "context canceled; no version changed", "", nil, []string{dryCall}},
 		"after a failed dry run": {"skipped-minor", talosFailed + "; no version changed", "", apply, []string{dryCall}},
 		"after a failed upgrade": {"upgrade-fails", talosFailed, "  small-worker-1 (10.32.1.11): nothing\n" +
-			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n" + upgradeFailure(talosFailed), apply, []string{dryCall, "snapshot", upgradeCall}},
+			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n", apply, []string{dryCall, "snapshot", upgradeCall}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newUpgradeProject(t)
@@ -460,6 +460,9 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 			}
 			if strings.Contains(out, "could not read") || strings.Contains(out, "[y/N]") {
 				t.Errorf("got:\n%s", out)
+			}
+			if c.ends != "" {
+				c.ends += upgradeFailure(t, c.wantErr)
 			}
 			if !strings.HasSuffix(out, c.ends) {
 				t.Errorf("the output does not end %q:\n%s", c.ends, out)

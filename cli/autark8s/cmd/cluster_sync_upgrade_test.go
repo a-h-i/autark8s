@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	wouldSnapshot  = " 1. etcd snapshot\n      create ./ci-<time>.snap.zst.age\n"
+	wouldSnapshot  = " 1. etcd snapshot, saved encrypted in the current folder\n      create ci-<time>.snap.zst.age\n"
 	wouldUpgrade   = wouldSnapshot + " 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1\n"
 	afterAFailure  = "What needs a step that fails is held, and the rest goes on.\n"
 	upgradeAndMake = "upgrade ci to Kubernetes v1.37.4 and then make these changes? [y/N] "

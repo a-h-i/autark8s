@@ -26,7 +26,7 @@ const (
 // Changes is what the parts of a sync make their changes with, and what they say of them.
 type Changes struct {
 	// Snapshot and Kubernetes are used only where the facts say that the sync upgrades.
-	Snapshot   Snapshot
+	Snapshot   *Snapshot
 	Kubernetes Kubernetes
 	DNS        dns.Plan
 	Files      entail.Plan

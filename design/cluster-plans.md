@@ -117,7 +117,7 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 - **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the preview or question stops the run, even with `--apply`. Once the steps run, their outcome stands even if a reader closes its pipe. A write failure on one stream leaves the other available.
 - **A trace,** or none.
 
-Both upgrade commands use `planrun.Run`. Each shows the snapshot in the list and names the saved file once it exists.
+Both upgrade commands use `planrun.Run`. Each shows the snapshot in the list and names the saved file once it exists. If Kubernetes fails, the closing lines repeat the path from that run. The snapshot is separate from the count of project files.
 
 ### The end of a run
 
@@ -126,7 +126,7 @@ Where a plan has more than one change and one of them is not done, the run ends 
 ```text
 ci: 3 of 5 changes done
 
- 1. done     etcd snapshot
+ 1. done     etcd snapshot, saved encrypted in the current folder
  2. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
  3. FAILED   DNS: change api.ci.infra.example.com A to 203.0.113.6, 203.0.113.7, from 203.0.113.6
                main: the server refused the update
@@ -167,8 +167,8 @@ Before the question a sync prints one numbered list of its steps, in the order t
 ```text
 ci: 5 changes
 
- 1. etcd snapshot
-      create ./ci-<time>.snap.zst.age
+ 1. etcd snapshot, saved encrypted in the current folder
+      create ci-<time>.snap.zst.age
  2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1
  3. DNS: app zone shop.example.net made and delegated
  4. Files: 2 written

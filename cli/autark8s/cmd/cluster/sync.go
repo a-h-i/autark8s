@@ -349,7 +349,7 @@ func (s *sync) run() error {
 		kubernetes.Checked = s.trace.Checked
 	}
 	plan, err := syncplan.New(clustersync.Sync(facts, clustersync.Changes{
-		Snapshot: snapshot, Kubernetes: kubernetes, DNS: found.dns, Files: s.files, Volumes: volumes,
+		Snapshot: &snapshot, Kubernetes: kubernetes, DNS: found.dns, Files: s.files, Volumes: volumes,
 		WriteFiles: func(ctx context.Context) error { return report.Overwrite(ctx, out, s.env, s.files) },
 		VMs:        found.root, Machines: found.machines, PlanFile: found.planFile, Out: out, ErrOut: errOut, Upgraded: s.trace.Upgraded,
 	}))
@@ -366,7 +366,10 @@ func (s *sync) run() error {
 	}
 	return planrun.Run{
 		Plan: plan, Subject: s.cluster, Nothing: fmt.Sprintf("%s matches its topology: %s", s.cluster, found.nothing),
-		Question: question, Unchanged: unchanged, Closing: s.closing, Trace: s.trace,
+		Question: question, Unchanged: unchanged, Trace: s.trace,
+		Closing: func(ended syncplan.Results) []output.Part {
+			return append(snapshot.Reminder(ended), clustersync.Closing(s.cluster, ended, ctx.Err() != nil)...)
+		},
 	}.Do(s.cmd)
 }
 
@@ -431,11 +434,6 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 	found.private, found.planFile = private, filepath.Join(private, "plan")
 	found.vms, found.machines, err = clustersync.GatherVMs(ctx, found.root, s.cluster, found.planFile, s.verbose, out, errOut)
 	return found, remove, err
-}
-
-// closing says what the steps that ended leave to do.
-func (s sync) closing(ended syncplan.Results) []output.Part {
-	return clustersync.Closing(s.cluster, ended, s.cmd.Context().Err() != nil)
 }
 
 // nameFiles names the files that would change.

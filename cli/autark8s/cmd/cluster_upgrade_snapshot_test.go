@@ -25,18 +25,19 @@ func (p upgradeProject) snapshotAnswer(t *testing.T) {
 	p.script(t, "snapshot", "cp "+p.answers+"/db \"$7\"\n")
 }
 
-const upgradePlan = "\nsmall: 2 changes\n\n 1. etcd snapshot\n      create ./small-<time>.snap.zst.age\n 2. Kubernetes v1.37.4, one component and one node at a time    after 1\n\n" + afterAFailure + "\n"
+const upgradePlan = "\nsmall: 2 changes\n\n 1. etcd snapshot, saved encrypted in the current folder\n      create small-<time>.snap.zst.age\n 2. Kubernetes v1.37.4, one component and one node at a time    after 1\n\n" + afterAFailure + "\n"
 
 func savedLine(t *testing.T) string {
 	t.Helper()
 	return "saved an etcd snapshot from small-cp-1 in " + savedSnapshot(t, "small") + "\n"
 }
 
-func upgradeFailure(reason string) string {
+func upgradeFailure(t *testing.T, reason string) string {
+	t.Helper()
 	if reason == "" {
 		return ""
 	}
-	return "\nsmall: 1 of 2 changes done\n\n 1. done     etcd snapshot\n 2. FAILED   Kubernetes v1.37.4, one component and one node at a time\n               " + reason + "\n\n"
+	return "\nsmall: 1 of 2 changes done\n\n 1. done     etcd snapshot, saved encrypted in the current folder\n 2. FAILED   Kubernetes v1.37.4, one component and one node at a time\n               " + reason + "\n\netcd snapshot saved in " + savedSnapshot(t, "small") + "\n"
 }
 
 func savedSnapshot(t *testing.T, name string) string {
@@ -61,7 +62,7 @@ func TestUpgradeSavesAnEncryptedSnapshotOnlyAfterAYes(t *testing.T) {
 		t.Fatalf("%v, ran %v", err, p.calls(t))
 	}
 	folderHolds(t, ".")
-	inOrder(t, out, "1. etcd snapshot", "create .*small-<time>.snap.zst.age", "2. Kubernetes .*after 1", "upgrade small to Kubernetes")
+	inOrder(t, out, "1. etcd snapshot, saved encrypted in the current folder", "create small-<time>.snap.zst.age", "2. Kubernetes .*after 1", "upgrade small to Kubernetes")
 	out, err = p.upgrade(t, noTerminal(), "--apply")
 	if err != nil || !slices.Equal(p.calls(t), []string{dryCall, "snapshot", upgradeCall}) {
 		t.Fatalf("%v, ran %v", err, p.calls(t))
@@ -187,5 +188,36 @@ func TestSyncWithOnlyAnUpgradeNamesTheWayOnFromEachFailure(t *testing.T) {
 			}
 			contains(t, out, "of 2 changes done")
 		})
+	}
+}
+
+func TestUpgradeNamesTheSavedSnapshotAgainWhenKubernetesFails(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.replay(t, "upgrade", "interrupted-at-a-kubelet")
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err == nil {
+		t.Fatal("the upgrade succeeded")
+	}
+	checkSnapshotReminder(t, out, "small")
+}
+
+func TestSyncNamesTheSavedSnapshotAgainOutsideTheFilesCount(t *testing.T) {
+	p := behindAMinor(t)
+	p.staleFile(t)
+	p.cluster().replay(t, "upgrade", "interrupted-at-a-kubelet")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil {
+		t.Fatal("the upgrade succeeded")
+	}
+	contains(t, out, " 3. Files: 1 written", " 3. done     Files: 1 written", wayOnCI)
+	checkSnapshotReminder(t, out, "ci")
+}
+
+func checkSnapshotReminder(t *testing.T, out, cluster string) {
+	t.Helper()
+	path := savedSnapshot(t, cluster)
+	before, end, failed := strings.Cut(out, "FAILED   Kubernetes")
+	if !failed || strings.Count(before, path) != 1 || strings.Count(end, path) != 1 {
+		t.Errorf("want the saved snapshot before the upgrade and again in the closing lines, got %d and %d mentions", strings.Count(before, path), strings.Count(end, path))
 	}
 }

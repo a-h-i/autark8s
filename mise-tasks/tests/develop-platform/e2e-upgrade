@@ -62,8 +62,8 @@ load ../../../tests/scripts/e2e_run
   source "$repo/tests/e2e/upgrade.sh"
   list="small: 3 changes
 
- 1. etcd snapshot
-      create ./small-<time>.snap.zst.age
+ 1. etcd snapshot, saved encrypted in the current folder
+      create small-<time>.snap.zst.age
  2. Kubernetes v1.36.8 -> v1.37.3, one component and one node at a time    after 1
  3. Machines                                                               after 2
       change the config of small-cp-1, small-cp-2, small-cp-3 and small-worker-1

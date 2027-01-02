@@ -25,7 +25,7 @@ func (k Kubernetes) RequireQuorum(ctx context.Context) error {
 }
 
 // Upgrade is the strategy of cluster upgrade: Kubernetes, whether an upgrade is due or not.
-func Upgrade(snapshot Snapshot, k Kubernetes) syncplan.Part {
+func Upgrade(snapshot *Snapshot, k Kubernetes) syncplan.Part {
 	name, version := k.cluster.Name, k.run.Version
 	k.Again = fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)
 	step := syncplan.Step{

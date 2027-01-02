@@ -15,8 +15,8 @@ err| an upgrade can stop halfway while this lasts
 out|
 out| ci: 5 changes
 out|
-out|  1. etcd snapshot
-out|       create ./ci-<time>.snap.zst.age
+out|  1. etcd snapshot, saved encrypted in the current folder
+out|       create ci-<time>.snap.zst.age
 out|  2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1
 out|  3. DNS
 out|       zone ci.infra.example.com made and delegated

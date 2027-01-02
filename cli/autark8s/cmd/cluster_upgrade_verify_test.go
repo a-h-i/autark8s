@@ -147,7 +147,7 @@ func TestWhatTheReadAfterAnUpgradeFinds(t *testing.T) {
 			if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || err.Error() != c.wantErr) {
 				t.Errorf("got %v", err)
 			}
-			if want := said(t, "dry-run") + upgradePlan + savedLine(t) + said(t, "upgrade") + c.lines + upgradeFailure(c.wantErr); out != want {
+			if want := said(t, "dry-run") + upgradePlan + savedLine(t) + said(t, "upgrade") + c.lines + upgradeFailure(t, c.wantErr); out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})

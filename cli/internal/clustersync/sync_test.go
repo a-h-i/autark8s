@@ -64,7 +64,7 @@ func TestTheStepsASyncTakes(t *testing.T) {
 			if err := f.Refusal(); err != nil {
 				t.Error(err)
 			}
-			plan, err := syncplan.New(Sync(f, Changes{}))
+			plan, err := syncplan.New(Sync(f, Changes{Snapshot: &Snapshot{}}))
 			if got := ids(t, plan); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
 			}
@@ -73,8 +73,8 @@ func TestTheStepsASyncTakes(t *testing.T) {
 }
 
 func TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld(t *testing.T) {
-	const snapshot = " 1. etcd snapshot"
-	const file = "      create ./ci-<time>.snap.zst.age"
+	const snapshot = " 1. etcd snapshot, saved encrypted in the current folder"
+	const file = "      create ci-<time>.snap.zst.age"
 	const upgrade = " 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1"
 	const machines = "Machines                                                               after 2"
 	for name, c := range map[string]struct {
@@ -90,7 +90,7 @@ func TestTheMachinesWaitForTheUpgradeAndTheDNSAndNothingElseIsHeld(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			f := everyChange("v1.36.8")
 			c.leave(&f)
-			plan, err := syncplan.New(Sync(f, Changes{Snapshot: Snapshot{Cluster: topology.Cluster{Name: "ci"}}}))
+			plan, err := syncplan.New(Sync(f, Changes{Snapshot: &Snapshot{Cluster: topology.Cluster{Name: "ci"}}}))
 			c.want = append(c.want, "      a change that only OpenTofu's plan shows: see it with --verbose")
 			if got := plan.List(); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("got %q, %v, want %q", got, err, c.want)
@@ -110,7 +110,7 @@ func TestASnapshotComesBeforeTheUpgradeAndTheDNSBeforeTheFilesWhereverTheirParts
 		t.Run(name, func(t *testing.T) {
 			f := everyChange("v1.36.8")
 			f.DNS = c.dns
-			whole := Sync(f, Changes{})
+			whole := Sync(f, Changes{Snapshot: &Snapshot{}})
 			// The machines stay last: no edge orders them and the files.
 			slices.Reverse(whole.Parts[:4])
 			var ran []string
