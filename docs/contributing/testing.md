@@ -18,7 +18,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on [the test rig](live-proofs.md#3-the-machines), or on a workstation of your own.
 - **A check holds files to a rule; a test runs code and judges what it does.** The checks of a project's files are in [cli/internal/check/home/check.d/](../../cli/internal/check/home/check.d/): `autark8s check` runs them, and every project runs them too. The checks of this repo's own files are file tasks in [mise-tasks/check/](../../mise-tasks/check/). `mise run check` runs both, with the linters: every task tagged `check`. Each check's header says what it holds and why.
 - **Each behaviour is tested once, at the lowest layer that shows it:**
-  - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter and action plugins;
+  - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter plugins, action plugins and role programs;
   - scripts and Ansible tasks, in bats with the real binaries `mise.toml` pins (and the checkout's `autark8s` CLI) on `PATH` and stubs for external tools ([mise-tasks/tests/](../../mise-tasks/tests/), with shared helpers and fixtures in [tests/scripts/](../../tests/scripts/));
   - OpenTofu modules, in `tofu test` with the providers mocked;
   - the `install`, `host` and `wipe` playbooks, for real, against throwaway QEMU VMs ([tests/host-vm/](../../tests/host-vm/));
