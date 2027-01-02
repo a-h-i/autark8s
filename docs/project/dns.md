@@ -126,14 +126,14 @@ A cluster with no writer yet also takes `--writer` and `--credentials`. `--provi
 
 ## See what is there
 
-These read only the project's files.
+These decrypt nothing, reach no provider, install nothing and change nothing. `dns provider list` asks each installed driver what it can do; if a driver isn't installed or can't be asked, it prints a warning and shows `-`.
 
-| Command                            | Shows                                                                  |
-| ---------------------------------- | ---------------------------------------------------------------------- |
-| `autark8s dns provider list`       | Each provider, its driver, what the driver can do and its zones' count |
-| `autark8s dns zone list`           | Your domain and each zone, with its provider, parent and who uses it   |
-| `autark8s cluster dns list`        | Each zone a cluster writes, with the writer's file and identity        |
-| `autark8s cluster dns writer list` | Each cluster's writers, and the command that makes a missing one       |
+| Command                                      | Shows                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| `autark8s dns provider list`                 | Each provider, its driver, what the driver can do and its zones' count |
+| `autark8s dns zone list`                     | Your domain and each zone, with its provider, parent and who uses it   |
+| `autark8s cluster dns list [cluster]`        | Each zone a cluster writes, with the writer's file and identity        |
+| `autark8s cluster dns writer list [cluster]` | Each cluster's writers, and the command that makes a missing one       |
 
 ## Take a zone or a writer out
 
