@@ -15,8 +15,10 @@ When `ANSIBLE_CALLBACKS_ENABLED=autark8s.host.report` and `AUTARK8S_HOST_REPORT_
 - **Caller contract:**
   - Pass a fresh, empty directory for each run. If writing fails, the callback removes any older report for that host.
   - Only `changes` say that a host has something to do.
+  - `remove` with kind `storage_pool` stays as it is, and its `name` is libvirt's name of the pool: the sync refuses to remove a pool a VM still uses, and finds it by this pair. Other kinds and actions are for showing and may grow.
   - `incomplete` is shown to the operator as not checked. It never starts a step by itself. Its texts are for people and may be reworded, so a caller must not match on them.
   - When `ok` is `false` (`errors` or `broken`), or `<host>.json` is missing (including against an older collection without this callback), nobody knows what would happen to the host, so the caller does not run its step.
+  - `format` stays `1` when kinds or fields are added. It gets a new number when something changes its meaning or goes away, and when a reader that doesn't know a new field would miss a danger.
 - **Required parts:** `storage` and `network`. Missing `storage` always marks the report broken; missing `network` marks it broken unless the host ended early (for example when `autark8s-host` is not installed yet) or already failed.
 - **Format (`format: 1`):**
 

@@ -76,7 +76,12 @@ def test_in_use_removal_emits_one_change_per_thing_lost_with_human_names():
     losing = [c for c in rep["changes"] if c.get("loses") is True]
     assert len(losing) == len(storage_erases(result["actions"]))
     by_kind = {(c["action"], c["kind"]): c for c in losing}
-    assert by_kind[("remove", "storage_pool")]["name"] == "vms"
+    assert by_kind[("remove", "storage_pool")] == {
+        "action": "remove",
+        "kind": "storage_pool",
+        "name": "vms",
+        "loses": True,
+    }
     assert by_kind[("remove", "volume_group")]["name"] == "vms"
     assert by_kind[("erase", "luks")]["name"] == f"partition 4 of {A}"
     assert by_kind[("remove", "partition")]["name"] == f"partition 4 of {A}"
