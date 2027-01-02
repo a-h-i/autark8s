@@ -31,7 +31,7 @@ hadolint = "2.18.0"
 trivy = "0.77.0"
 # actionlint and zizmor lint the GitHub workflows (the lint:workflows task).
 actionlint = "1.7.12"
-zizmor = "1.33.1"
+zizmor = "1.34.0"
 # kind runs the cluster of the ADI bridge's live test (adi/bridge/live/run).
 kind = "0.33.0"
 # buf runs protoc-gen-go and protoc-gen-go-grpc on ADI's schema (the adi-proto task).
