@@ -100,7 +100,7 @@ SSH
 }
 
 jump_from() {
-  local system=$1 log=$HOST_VM_STATE/install.log before boot after started journal looked status=0 named=()
+  local system=$1 log=$HOST_VM_STATE/install.log before boot after started journal looked probe status=0 named=()
   # A file every initrd has stands in for a driver disk packed into it.
   local named_disk=/etc/os-release
   install_setup
@@ -139,10 +139,13 @@ jump_from() {
   boot=$(standin_ssh cat /proc/sys/kernel/random/boot_id) || vm_die "could not read the installer's boot ID"
   [[ -n $boot && $boot != "$before" ]] || vm_die "the VM still runs the system it started in"
   # Without this, an installer that lets anyone in would pass for one that takes the admin's key.
-  empty_password_login || status=$?
+  probe=$(empty_password_login) || status=$?
   ((status != 0)) || vm_die "the installer took a login as root with an empty password"
-  [[ $status == 1 ]] && after=$(standin_ssh cat /proc/sys/kernel/random/boot_id) && [[ $after == "$boot" ]] \
-    || vm_die "could not observe the installer rejecting an empty root password"
+  ((status == 1)) || vm_die "$probe"
+  if ! after=$(standin_ssh cat /proc/sys/kernel/random/boot_id) || [[ -z $after ]]; then
+    vm_die "could not read the installer's boot ID after the empty-password probe"
+  fi
+  [[ $after == "$boot" ]] || vm_die "the installer's boot ID changed during the empty-password probe"
   expect "card" "$(standin_ssh cat /sys/class/net/inst0/address)" "$HOST_VM_MAC"
   expect "address" "$(standin_ssh ip -o -4 address show dev inst0)" '* inet 10.0.2.15/24 *'
   expect "default route" "$(standin_ssh ip -4 route show default)" 'default via 10.0.2.2 dev inst0 proto static*'

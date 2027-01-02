@@ -129,17 +129,20 @@ standin_ssh() {
     -o ConnectTimeout=5 root@127.0.0.1 "$@"
 }
 
-# empty_password_login: returns 0 for acceptance, 1 for an SSH rejection and 2 without a verdict.
+# empty_password_login: returns 0 for acceptance, 1 for rejection and 2 with the SSH diagnostic otherwise.
 empty_password_login() {
-  local answer status=0
+  local answer raw status=0
   answer=$(LC_ALL=C SSH_ASKPASS=$HOST_VM_STATE/askpass SSH_ASKPASS_REQUIRE=force DISPLAY=none setsid -w ssh -F /dev/null -p "$VM_PORT" \
     -o PubkeyAuthentication=no -o PreferredAuthentications=none,password,keyboard-interactive \
     -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o IdentityAgent=none -o ConnectTimeout=5 -o LogLevel=ERROR root@127.0.0.1 true 2>&1 </dev/null) || status=$?
   ((status == 0)) && return 0
+  raw=$answer
+  answer=${answer%$'\r'}
   if ((status == 255)) && [[ $answer =~ ^root@127\.0\.0\.1:\ Permission\ denied\ \([[:alnum:],-]*\)\.$ ]]; then
     return 1
   fi
+  printf 'empty-password SSH exited %s with %q\n' "$status" "$raw"
   return 2
 }
 
@@ -197,20 +200,36 @@ install_host() {
     [[ ! -d $state || -e $state/stopping ]] || vm_launch
   ) &
   (
+    why=
     while [[ -d $state && ! -e $state/install.ended ]]; do
       boot=
       if [[ ! -e $state/empty-password-rejected ]]; then
         boot=$(standin_ssh 'test -e /sys/class/net/inst0 && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || boot=
       fi
-      if empty_password_login; then
+      status=0
+      probe=$(empty_password_login) || status=$?
+      if ((status == 0)); then
         touch "$state/empty-password-accepted"
         break
-      elif [[ $? == 1 && -n $boot ]] && after=$(standin_ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null) && [[ $after == "$boot" ]]; then
-        touch "$state/empty-password-rejected"
+      fi
+      if [[ ! -e $state/empty-password-rejected ]]; then
+        if [[ -z $boot ]]; then
+          why=${why:-${probe:-"could not read the installer's boot ID before the empty-password probe"}}
+        elif ((status != 1)); then
+          why=$probe
+        elif ! after=$(standin_ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null) || [[ -z $after ]]; then
+          why="could not read the installer's boot ID after the empty-password probe"
+        elif [[ $after != "$boot" ]]; then
+          why="the installer's boot ID changed during the empty-password probe"
+        else
+          touch "$state/empty-password-rejected"
+        fi
       fi
       # sshd's PerSourcePenalties refuse the host's one address once failed logins add up to 15 s, 5 s each: each must lapse first.
       sleep 10
     done
+    [[ -e $state/empty-password-accepted || -e $state/empty-password-rejected ]] \
+      || vm_die "${why:-the install ended before the empty-password probe ran}"
   ) &
   watcher=$!
   vm_say "running the install playbook"
@@ -222,10 +241,9 @@ install_host() {
     vm_fail "the install playbook failed (install.log)"
   fi
   touch "$state/install.ended"
-  wait "$watcher" || vm_die "the empty-password probe stopped before reporting"
+  wait "$watcher" || vm_die "could not observe the installer rejecting an empty root password"
   vm_say "the install playbook: done in $((SECONDS - started)) seconds"
   [[ ! -e $state/empty-password-accepted ]] || vm_die "the installer took a login as root with an empty password"
-  [[ -e $state/empty-password-rejected ]] || vm_die "could not observe the installer rejecting an empty root password"
   vm_say "opening the root with autark8s host unlock"
   vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
     cat "$state/unlock.log" >&2; exit 1
