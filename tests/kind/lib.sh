@@ -398,7 +398,10 @@ open_kind_logs() {
     return 0
   fi
   exec {kind_stdout}>&1 {kind_stderr}>&2
-  exec > >(tee -a -- "$kind_logs/steps.log") 2>&1
+  exec > >(
+    trap '' INT TERM HUP
+    exec tee -a -- "$kind_logs/steps.log"
+  ) 2>&1
   kind_tee_pid=$!
 }
 

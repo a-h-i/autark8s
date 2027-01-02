@@ -62,6 +62,10 @@ attempt() {
 }
 sleep() { :; }
 eventually 6 "fixture retries" attempt
+if [[ ${INTERRUPT:-} == 1 ]]; then
+  trap 'interrupted=true; exit 130' TERM
+  python3 -I -c 'import os, signal; os.killpg(os.getpgrp(), signal.SIGTERM)'
+fi
 exit "$2"
 SH
   log_root=$XDG_CACHE_HOME/autark8s/kind/fixture
@@ -129,4 +133,13 @@ docker network inspect kt-fixture-123-456" ]
   [ "$(cat "$KIND_TEST_LOG_DIR/fixture/$name/nodes/$name-control-plane/pods/example/0.log")" = previous ]
   [ "$(cat "$KIND_TEST_LOG_DIR/fixture/$name/sidecars/test-sidecar.log")" = "full sidecar log" ]
   grep -qx "kind delete cluster --name $name" "$CALLS"
+}
+
+@test "saves local logs and removes the cluster when the test process group is interrupted" {
+  export INTERRUPT=1
+  run python3 -I -c 'import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:], start_new_session=True, timeout=10).returncode)' \
+    bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 0
+  [ "$status" -eq 130 ]
+  [[ ${lines[-1]} == "Kind logs: $log_root/failure-"* ]]
+  grep -qx 'kind delete cluster --name kt-fixture-123-456' "$CALLS"
 }
