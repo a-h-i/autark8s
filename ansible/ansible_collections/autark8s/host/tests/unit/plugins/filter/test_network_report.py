@@ -147,10 +147,8 @@ def test_network_unlock_line_reports_kernel_args_change_and_warnings():
                 "kind": "kernel_args",
                 "name": "unlock",
                 "fields": [
-                    {
-                        "name": "args",
-                        "is": f"ip={HOST}::198.51.100.1:255.255.255.0:::none BOOTIF=01-aa-bb-cc-dd-ee-01",
-                    },
+                    {"name": "address", "is": HOST},
+                    {"name": "mac", "is": UPLINK_MAC},
                     {"name": "remove", "was": "rd.bootif"},
                 ],
             }

@@ -637,7 +637,10 @@ def network_unlock_line(read, mac, address):
     result, report_notes, report_problems = _unlock_line(read, mac, address)
     changes = []
     if result["change"]:
-        fields = [report_field("args", is_=result["args"])]
+        fields = [
+            report_field("address", is_=address),
+            report_field("mac", is_=mac.lower()),
+        ]
         if result["remove"]:
             fields.append(report_field("remove", was=" ".join(result["remove"])))
         changes.append(report_change("update", "kernel_args", "unlock", fields))
