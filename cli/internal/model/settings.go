@@ -499,7 +499,7 @@ func (s *Settings) save(begin func()) error {
 		return err
 	}
 	begin()
-	if err := os.WriteFile(s.path, text, 0o644); err != nil {
+	if err := replace(s.path, text); err != nil {
 		return err
 	}
 	s.raw, s.changed = text, nil
