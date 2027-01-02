@@ -119,3 +119,12 @@ func listChange(key string, change model.ListChange) output.Change {
 	}
 	return list
 }
+
+func withSetting(c []output.Change, parent, key, was, is string) []output.Change {
+	var fields settingFields
+	fields.add(key, optional(was), optional(is))
+	if len(fields) == 0 {
+		return c
+	}
+	return append(c, output.Change{Action: output.Update, Kind: output.Setting, Name: parent, Fields: fields})
+}

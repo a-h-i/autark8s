@@ -144,26 +144,11 @@ func (v *View) change(c output.Change, name string) {
 	if c.Kind == output.File && c.Action == output.Add {
 		verb = "create"
 	}
-	prefix := ""
 	if c.Loses {
-		prefix = "LOSES DATA: "
-		verb = prefix + verb
+		verb = "LOSES DATA: " + verb
 	}
 	if c.Kind == output.List {
-		var added, removed []string
-		for _, field := range c.Fields {
-			if field.Is.Kind() == output.Absent {
-				removed = append(removed, value(field.Was))
-			} else {
-				added = append(added, value(field.Is))
-			}
-		}
-		if len(added) > 0 {
-			v.detail(prefix + "add " + printable.Enumerate(added) + " to " + name)
-		}
-		if len(removed) > 0 {
-			v.detail(prefix + "remove " + printable.Enumerate(removed) + " from " + name)
-		}
+		v.list(name, c.Fields)
 		return
 	}
 	if c.Kind == output.Setting {
@@ -187,6 +172,23 @@ func (v *View) change(c output.Change, name string) {
 		name += " (" + strings.Join(fields, ", ") + ")"
 	}
 	v.detail(verb + " " + name)
+}
+
+func (v *View) list(name string, fields []output.Field) {
+	var added, removed []string
+	for _, field := range fields {
+		if field.Is.Kind() == output.Absent {
+			removed = append(removed, value(field.Was))
+		} else {
+			added = append(added, value(field.Is))
+		}
+	}
+	if len(added) > 0 {
+		v.detail("add " + printable.Enumerate(added) + " to " + name)
+	}
+	if len(removed) > 0 {
+		v.detail("remove " + printable.Enumerate(removed) + " from " + name)
+	}
 }
 
 func setting(name string, field output.Field) string {

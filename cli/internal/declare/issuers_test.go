@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
@@ -45,27 +46,23 @@ func defaultIssuer(name string) func(*model.Cluster) (model.IssuerChange, error)
 
 func TestAChangeOfIssuersIsOneStepThatWritesTheTopologyFileAlone(t *testing.T) {
 	for name, c := range map[string]struct {
-		was    string
-		change func(*model.Cluster) (model.IssuerChange, error)
-		lines  []string
+		was           string
+		change        func(*model.Cluster) (model.IssuerChange, error)
+		member        output.Field
+		defaultChange []output.Change
 	}{
-		"one more":             {"{ issuers: [letsencrypt-dns01] }", addIssuers("selfsigned"), []string{"letsencrypt-dns01 -> letsencrypt-dns01, selfsigned", "default_issuer: none -> letsencrypt-dns01"}},
-		"the first of a list":  {"{ issuers: [] }", addIssuers("selfsigned"), []string{"none -> selfsigned"}},
-		"the first of no list": {"", addIssuers("company-ca"), []string{"none -> company-ca"}},
-		"the last":             {"{ issuers: [selfsigned] }", removeIssuers("selfsigned"), []string{"selfsigned -> none"}},
-		"one not declared":     {"{ issuers: [gone, selfsigned] }", removeIssuers("gone"), []string{"gone, selfsigned -> selfsigned"}},
+		"one more":             {"{ issuers: [letsencrypt-dns01] }", addIssuers("selfsigned"), output.Field{Is: output.Known("selfsigned")}, []output.Change{issuerSetting(output.Value{}, "letsencrypt-dns01")}},
+		"the first of a list":  {"{ issuers: [] }", addIssuers("selfsigned"), output.Field{Is: output.Known("selfsigned")}, nil},
+		"the first of no list": {"", addIssuers("company-ca"), output.Field{Is: output.Known("company-ca")}, nil},
+		"the last":             {"{ issuers: [selfsigned] }", removeIssuers("selfsigned"), output.Field{Was: output.Known("selfsigned")}, nil},
+		"one not declared":     {"{ issuers: [gone, selfsigned] }", removeIssuers("gone"), output.Field{Was: output.Known("gone")}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := running(t, c.was)
 			before := contents(t, root)
 			p, _ := planOf(t, root, Issuers, c.change)
-			want := []string{" 1. Topology: which certificate issuers ci runs, in " + ciFile}
-			for _, line := range c.lines {
-				want = append(want, "      "+line)
-			}
-			if got := p.List(); !slices.Equal(got, want) {
-				t.Errorf("lists %q, want %q", got, want)
-			}
+			want := []output.Change{topologyUpdate, {Action: output.Update, Kind: output.List, Name: "certificates.issuers", Fields: []output.Field{c.member}}}
+			wantChanges(t, p, append(want, c.defaultChange...)...)
 			if err := p.Preview(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -116,23 +113,22 @@ func TestTheDefaultThatAChangeOfIssuersLeaves(t *testing.T) {
 
 func TestTheDefaultIssuerIsStatedByItself(t *testing.T) {
 	for name, c := range map[string]struct {
-		was, issuer, line string
-		says              []string
+		was, issuer string
+		previous    output.Value
+		says        []string
 	}{
-		"among several":        {"{ issuers: [company-ca, selfsigned], default_issuer: company-ca }", "selfsigned", "company-ca -> selfsigned", nil},
-		"stated already":       {"{ issuers: [selfsigned], default_issuer: selfsigned }", "selfsigned", "", []string{"selfsigned is the default issuer of ci already"}},
-		"of the adopter's own": {"", "ours", "none -> ours", []string{"ci does not list ours: it has to be a ClusterIssuer of your own. `autark8s check` looks for it"}},
-		"declared, not listed": {"{ issuers: [selfsigned] }", "company-ca", "none -> company-ca", []string{"ci does not list company-ca: add it with `autark8s cluster issuer add ci company-ca`, or run a ClusterIssuer of your own with that name. `autark8s check` looks for it"}},
+		"among several":        {"{ issuers: [company-ca, selfsigned], default_issuer: company-ca }", "selfsigned", output.Known("company-ca"), nil},
+		"stated already":       {"{ issuers: [selfsigned], default_issuer: selfsigned }", "selfsigned", output.Known("selfsigned"), []string{"selfsigned is the default issuer of ci already"}},
+		"of the adopter's own": {"", "ours", output.Value{}, []string{"ci does not list ours: it has to be a ClusterIssuer of your own. `autark8s check` looks for it"}},
+		"declared, not listed": {"{ issuers: [selfsigned] }", "company-ca", output.Value{}, []string{"ci does not list company-ca: add it with `autark8s cluster issuer add ci company-ca`, or run a ClusterIssuer of your own with that name. `autark8s check` looks for it"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := running(t, c.was)
 			p, _ := planOf(t, root, DefaultIssuer, defaultIssuer(c.issuer))
-			if c.line != "" {
-				if got, want := p.List(), []string{" 1. Topology: the default certificate issuer of ci, in " + ciFile, "      " + c.line}; !slices.Equal(got, want) {
-					t.Errorf("lists %q, want %q", got, want)
-				}
+			if c.previous != output.Known(c.issuer) {
+				wantChanges(t, p, topologyUpdate, issuerSetting(c.previous, c.issuer))
 			} else if p.Len() != 0 {
-				t.Errorf("lists %q, want nothing", p.List())
+				t.Errorf("got %d steps, want none", p.Len())
 			}
 			wantInformation(t, p, c.says)
 			wantDefault(t, root, p, c.issuer)
@@ -244,4 +240,8 @@ func TestAnIssuerTheProjectDoesNotHaveIsRefused(t *testing.T) {
 	if err, want := p.Preview(t.Context()), ciFile+": certificates.issuers: gone"+there; err == nil || err.Error() != want {
 		t.Errorf("one listed already: got %v, want %s", err, want)
 	}
+}
+
+func issuerSetting(was output.Value, name string) output.Change {
+	return output.Change{Action: output.Update, Kind: output.Setting, Name: "certificates", Fields: []output.Field{{Name: "default_issuer", Was: was, Is: output.Known(name)}}}
 }
