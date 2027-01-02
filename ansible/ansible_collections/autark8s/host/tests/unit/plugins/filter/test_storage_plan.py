@@ -2754,7 +2754,7 @@ def test_a_removed_group_on_two_drives_is_made_unreadable_on_both():
     decl["hardware_drives"].append(C)
     result = plan(sc, decl)
     removal = next(a for a in result["actions"] if a["action"] == "remove_vg")
-    assert len(removal["pvs"]) == 2
+    assert [pv["drive"] for pv in removal["pvs"]] == [B, C]
     assert (removal["luks"], removal["overwrite"]) == ([], removal["pvs"])
     assert storage_erases(result["actions"])[1] == (
         "remove_vg data (first overwrites its volumes one, two with zeros: 2000.00 GiB, "

@@ -515,7 +515,7 @@ remove_encrypted_vg() {
 
 @test "a volume group with a volume still open is not overwritten, and its keys are not destroyed" {
   host_has "$(with_child 5 2048 "$held")" "$part6"
-  remove_vg
+  STUB_SEGMENTS='  1048576,4194304,0,50,a\n' remove_vg
   stops "/dev/nvme0n1p5: /dev/mapper/old-a (lvm) is open on it"
   [ "$(calls '^(blkdiscard|vgremove|pvremove|wipefs --all) ')" -eq 0 ]
   remove_encrypted_vg "$held"
