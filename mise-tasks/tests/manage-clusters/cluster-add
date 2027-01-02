@@ -65,7 +65,7 @@ fill() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [[ "$output" == *"    sops edit tofu/clusters/web/backend.sops.yaml"* ]]
+  [[ "$output" == *'`sops edit tofu/clusters/web/backend.sops.yaml`'* ]]
   run autark8s check --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"tofu/clusters/web/backend.sops.yaml: access_key_id is empty: fill it in with sops edit tofu/clusters/web/backend.sops.yaml"* ]]
