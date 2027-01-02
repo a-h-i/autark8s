@@ -11,7 +11,7 @@ The existing admin does every step, from the repo root.
    - Every file changes: only its list of recipients, not its values.
    - A file you can't decrypt is named, and the command exits 1. Commit what it wrote; an admin who can decrypt the file then runs `autark8s secret sync`, which re-encrypts what is left.
 2. **Add the SSH public key** to `autark8s.yaml`: `autark8s admin add <name> --ssh <public key or the path to its file>`. It takes an Ed25519, ECDSA or RSA key; an `ssh-rsa` key must be at least 2048 bits, as the hosts refuse shorter ones.
-3. **If a cluster has a [snapshot schedule](schedule-etcd-snapshots.md),** run `autark8s cluster sync <cluster> --files-only`, so that new snapshots open with the new admin's key too.
+3. **If a cluster has a [snapshot schedule](schedule-etcd-snapshots.md):** if the cluster sets `etcd.backups.recipients`, only those keys open its snapshots: add the new admin's key there first if they should. Then run `autark8s cluster sync <cluster> --files-only`.
 4. **Check and commit:**
 
    ```sh

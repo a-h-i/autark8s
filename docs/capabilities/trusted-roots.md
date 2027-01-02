@@ -29,7 +29,7 @@ Nothing else the platform runs trusts it yet: for example the sign-in of Grafana
 
 ## How it works
 
-When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps and labelled Postgres stores at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking `trust.roots` away takes all of that out again. Roots named only in `certificates.issuers.<name>.acme.ca_roots` go into `ClusterIssuer.spec.acme.caBundle` instead and do not deploy trust-manager. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
+When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps and labelled Postgres stores at the bundle in the cluster's `controllers/kustomization.yaml`, `apps/kustomization.yaml`, and `etcd-backup/kustomization.yaml` (when the cluster states `etcd.backups`). Taking `trust.roots` away takes all of that out again. Roots named only in `certificates.issuers.<name>.acme.ca_roots` go into `ClusterIssuer.spec.acme.caBundle` instead and do not deploy trust-manager. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
 - **Loki, Mimir, Tempo, both snapshot jobs and Postgres wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating` or `Init`, and starts once it is there.
@@ -70,7 +70,7 @@ When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into 
    autark8s cluster sync <cluster> --files-only
    ```
 
-   It says `this adds trust-manager to <cluster>`, and changes `controllers/generated/`, `controllers/kustomization.yaml` and `apps/kustomization.yaml`.
+   It says `this adds trust-manager to <cluster>`, and changes `controllers/generated/`, `controllers/kustomization.yaml`, `apps/kustomization.yaml` and, when the cluster states `etcd.backups`, `etcd-backup/kustomization.yaml`.
 
 3. Once Flux has applied them, check that the bundle is there, with your root in it:
 
