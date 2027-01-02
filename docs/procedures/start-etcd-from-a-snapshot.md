@@ -8,7 +8,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
 - **Leaves:** every control plane an etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
-**If you don't see what a step says, stop there.** Keep the snapshot and the node as they are. Stay logged in if you have a snapshot in the runtime folder: a logout can delete it. Unless the step names a page, there are no steps yet for going on from there: don't wipe the node, and start no other recovery.
+**If you don't see what a step says, stop there.** Keep the snapshot and the node as they are. Stay logged in: a logout can delete a snapshot in the runtime folder. Unless the step names a page, there are no steps yet for going on from there: don't wipe the node, and start no other recovery.
 
 `<cluster>` is the cluster, `<ip>` the address of the control plane that waits, or of the first by name if several do, and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
