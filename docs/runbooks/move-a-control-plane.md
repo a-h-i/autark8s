@@ -95,16 +95,15 @@ Nothing changes in this step.
    autark8s host configure <new-host> --verbose
    ```
 
-3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first:
+3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first. **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
+
+   - **Always:** a `backup` line for `<new-host>` in the cluster's `kubernetes_...` and `talos_...` backends.
+   - **With one control plane:** also new `use_backend ..._here` lines with `<new-host address>`, and a new `..._here` backend for each API, which lists `<host>`'s own control plane.
+   - **With three:** also `<new-host address>` added to each `use_backend ..._here` line.
 
    ```sh
    autark8s host configure <host> --verbose
    ```
-
-   - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
-     - **Always:** a `backup` line for `<new-host>` in the cluster's `kubernetes_...` and `talos_...` backends.
-     - **With one control plane:** also new `use_backend ..._here` lines with `<new-host address>`, and a new `..._here` backend for each API, which lists `<host>`'s own control plane.
-     - **With three:** also `<new-host address>` added to each `use_backend ..._here` line.
 
 4. **Make the VM.** The command shows the DNS changes and OpenTofu's whole plan, then a short list, and asks. Answer yes only when the lines are these:
 
@@ -244,26 +243,24 @@ Nothing changes in this step.
 
    - **You should see** nothing of `<old>`.
 
-4. **Wait five minutes,** the TTL of the API name. Then take the proxy off the old host:
+4. **Wait five minutes,** the TTL of the API name. Then take the proxy off the old host. **Answer yes only when** the storage plan's `actions` are empty, and the changes fit your case:
+
+   - **Another cluster has a control plane on `<old-host>`:** this cluster's parts leave HAProxy's config, and HAProxy is reloaded.
+   - **No other cluster has one:** HAProxy stopped and its config removed, ports 6443 and 50000 gone from the firewall's table and, in a project with an ingest, HAProxy's scrape gone from Alloy's config, with Alloy reloaded. The run also removes HAProxy's SELinux port labels; the preview doesn't show that.
 
    ```sh
    autark8s host configure <old-host> --verbose
    ```
 
-   - **Answer yes only when** the storage plan's `actions` are empty, and the changes fit your case:
-     - **Another cluster has a control plane on `<old-host>`:** this cluster's parts leave HAProxy's config, and HAProxy is reloaded.
-     - **No other cluster has one:** HAProxy stopped and its config removed, ports 6443 and 50000 gone from the firewall's table and, in a project with an ingest, HAProxy's scrape gone from Alloy's config, with Alloy reloaded. The run also removes HAProxy's SELinux port labels; the preview doesn't show that.
+5. **Tell the other proxies.** Run this for each host that runs a control plane now. **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
 
-5. **Tell the other proxies.** Run this for each host that runs a control plane now:
+   - **Always:** `<old-host>`'s `backup` lines gone.
+   - **With one control plane:** also the `use_backend ..._here` lines and the `..._here` backends gone.
+   - **With three:** also `<old-host address>` gone from each `use_backend ..._here` line.
 
    ```sh
    autark8s host configure <host> --verbose
    ```
-
-   - **Answer yes only when** the storage plan's `actions` are empty, and the change is to HAProxy's config, with HAProxy reloaded:
-     - **Always:** `<old-host>`'s `backup` lines gone.
-     - **With one control plane:** also the `use_backend ..._here` lines and the `..._here` backends gone.
-     - **With three:** also `<old-host address>` gone from each `use_backend ..._here` line.
 
 ## 5. Check that the move is done
 
