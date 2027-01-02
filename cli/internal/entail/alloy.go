@@ -149,7 +149,7 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		if err != nil {
 			return alloyParts{}, err
 		}
-		return alloyParts{}, p.refuseLeftParts(controllers, c.Name)
+		return alloyParts{}, CheckAdditions(p.root, c, ingest, p.Alloy)
 	}
 	p.Alloy.NoSignals = ingest.Stated() && !c.StatesSignals()
 	lgtm, err := receives(p.root, ingest, p.passwords.receives)
@@ -237,12 +237,12 @@ func runsDerived(root, controllers string) (bool, error) {
 }
 
 // refuseLeftParts refuses a cluster that lists parts of the platform's Alloy without Alloy itself, beside a derived one.
-func (p *Plan) refuseLeftParts(controllers, cluster string) error {
-	derived, err := runsDerived(p.root, controllers)
+func refuseLeftParts(root, controllers, cluster string) error {
+	derived, err := runsDerived(root, controllers)
 	if err != nil || !derived {
 		return err
 	}
-	folder := filepath.Join(p.root, controllers)
+	folder := filepath.Join(root, controllers)
 	whole, err := kustomization.Reaches(folder, "controllers/alloy", Folder)
 	if err != nil || whole {
 		return err
@@ -251,7 +251,7 @@ func (p *Plan) refuseLeftParts(controllers, cluster string) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("the cluster %s has its Alloy from %s/%s, and lists parts of the platform's Alloy itself: take %s out of %s first; a signal goes in telemetry.signals of topology/clusters/%s.yaml", cluster, controllers, Folder, strings.Join(parts, ", "), path.Join(controllers, "kustomization.yaml"), cluster)
+	return fmt.Errorf("the cluster %s has its Alloy from %s/%s, and lists parts of the platform's Alloy itself: take %s out of %s first; a signal goes in telemetry.signals of topology/clusters/%s.yaml", cluster, controllers, Folder, printable.Text(strings.Join(parts, ", ")), path.Join(controllers, "kustomization.yaml"), cluster)
 }
 
 // platformParts are the entries of the kustomization in folder that are the platform's Alloy or a part of it, or a folder that
@@ -277,15 +277,18 @@ func platformParts(folder string) ([]string, error) {
 	return out, nil
 }
 
-// CheckAdditions refuses a cluster whose own additions to Alloy need what its signals and the ingest no longer give it. alloy is what
-// AlloyOf or a plan says of the cluster. It reads the project alone.
+// CheckAdditions refuses a cluster whose own additions to Alloy need what its signals and the ingest no longer give it, or that lists
+// parts of Alloy itself beside the derived one. alloy is what AlloyOf or a plan says of the cluster. It reads the project alone.
 func CheckAdditions(root string, c topology.Cluster, ingest project.Ingest, alloy Alloy) error {
+	controllers := path.Join("kubernetes", c.Name, "controllers")
+	if alloy.ByHand {
+		return refuseLeftParts(root, controllers, c.Name)
+	}
 	signals, err := c.Signals()
 	if err != nil {
 		return err
 	}
 	lacks := alloy.Lacks != "" && ingest.Cluster == "" // a sync makes the password of the project's own ingest
-	controllers := path.Join("kubernetes", c.Name, "controllers")
 	if !ingest.Stated() || len(signals) == 0 || alloy.NoLGTM || lacks {
 		return refuseAdditions(root, controllers, c.Name, alloy)
 	}

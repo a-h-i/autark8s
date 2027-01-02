@@ -193,6 +193,10 @@ func TestAChangeOfSignalsThatCannotWorkIsRefusedBeforeTheQuestion(t *testing.T) 
 			map[string]string{ciOwn: "kind: Kustomization\nresources: [../../autark8s/controllers/alloy]\ncomponents: [\"../../autark8s/controllers/alloy/signals/a\\eb\"]\n"},
 			"telemetry.signals decides nothing here: ci lists Alloy itself in " + ciOwn + ": none is derived for it. To let it follow the ingest, take its Alloy entries out, list its signals, `telemetry: {signals: [a?b]}`, in topology/clusters/ci.yaml, and run `autark8s cluster sync ci`",
 		},
+		"a part of Alloy listed by hand, beside the derived one": {
+			map[string]string{ciOwn: "kind: Kustomization\nresources: [generated]\ncomponents: [../../autark8s/controllers/alloy/signals/traces]\n"},
+			"the cluster ci has its Alloy from kubernetes/ci/controllers/generated, and lists parts of the platform's Alloy itself: take ../../autark8s/controllers/alloy/signals/traces out of " + ciOwn + " first",
+		},
 		"tenants listed by hand, as v0.2 has them": {
 			map[string]string{
 				"autark8s.yaml":                               "observability: { ingest: { cluster: mon } }\nrepo: { url: \"ssh://git@git.example.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n",

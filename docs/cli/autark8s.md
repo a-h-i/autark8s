@@ -975,7 +975,7 @@ Send more signals from a cluster
 
 Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the file lists already is named and left. The cluster runs Alloy once the project states an ingest, and the command says when it states none. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the file lists already is named and left. The cluster runs Alloy once the project states an ingest, and the command says when it states none. It refuses to change the list of a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
 
@@ -1050,7 +1050,7 @@ Stop sending signals from a cluster
 
 Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes no other file. The other settings of the topology file stay as they are; its comments and layout may change. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the file does not list is named and left. Without its last signal the cluster runs no Alloy after the sync, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it asks when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the file does not list is named and left. Without its last signal the cluster runs no Alloy after the sync, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it asks when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. It refuses to change the list of a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which writes the files that follow and says what they do, and commit and push. Until then the cluster stays as it was, and `autark8s check` names the files that don't follow yet.
 

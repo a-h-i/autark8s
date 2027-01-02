@@ -43,10 +43,13 @@ func refuseSignals(used *model.Resolved) error {
 	if err != nil {
 		return err
 	}
+	if err := entail.CheckAdditions(root, used.Cluster, ingest, alloy); err != nil {
+		return err
+	}
 	if alloy.ByHand {
 		return errors.New("telemetry.signals decides nothing here: " + printable.Text(strings.Join(effects.Alloy(used.Cluster.Name, alloy), " ")))
 	}
-	return entail.CheckAdditions(root, used.Cluster, ingest, alloy)
+	return nil
 }
 
 func signalMessages(cluster string, change model.SignalChange, ingest project.Ingest) []syncplan.Message {
