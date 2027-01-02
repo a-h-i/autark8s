@@ -1,0 +1,11 @@
+component: Changed
+kind: cli
+body: |-
+  Sync requires a healthy majority of etcd's voters, even on a cluster with one control plane. A learner has no vote. A voter whose machine is gone still counts until it leaves etcd.
+
+  If etcd has lost quorum or sync cannot verify it, sync names the unhealthy voters or missing answers and skips the upgrade. Independent changes can still go ahead.
+
+  When taking an etcd snapshot, a control plane now has 20 seconds to answer the status check, up from 15.
+custom:
+  Title: |-
+    `autark8s cluster sync` checks etcd's voting members before upgrading Kubernetes.

@@ -30,6 +30,16 @@ func TestVerifySaysWhenTheSnapshotNamesAnotherClusterOrID(t *testing.T) {
 	}
 }
 
+func TestTakeNamesTheReasonStatusFailed(t *testing.T) {
+	p := newSnapshotProject(t)
+	p.plane(t, "small-cp-2", "gone")
+	said, err := p.command(t, "take", "small", "--node", "small-cp-2")
+	if err == nil {
+		t.Fatal("a snapshot was taken from a missing node")
+	}
+	contains(t, said, "small-cp-2", "no route to host")
+}
+
 func TestTakeLeavesNoCredentialOfTheClusterBehind(t *testing.T) {
 	for name, fault := range map[string]string{"a snapshot that is taken": "", "one that talosctl fails": "etcd gave no snapshot"} {
 		t.Run(name, func(t *testing.T) {

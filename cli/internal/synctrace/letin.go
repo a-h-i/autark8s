@@ -38,7 +38,7 @@ var arguments = map[string][]string{
 	"sops":    {"--config", "decrypt", "--extract", "--output-type", "json", "encrypt", "--filename-override", "--input-type", "yaml", "/dev/stdin", "set", "--value-stdin", "unset"},
 	"findmnt": {"-no", "FSTYPE", "--target"},
 	"talosctl": {"--talosconfig", "--nodes", "get", "machineconfig", "v1alpha1", "services", "--output", "yaml", "kubeconfig", "--force", "--merge=false",
-		"upgrade-k8s", "--to", "--dry-run"},
+		"upgrade-k8s", "--to", "--dry-run", "etcd", "status", "members"},
 	"kubectl": {"--kubeconfig", "get", "nodes", "--output", "json", "crd", "logicalvolumes.topolvm.io", "--ignore-not-found", "-o", "name"},
 	"tofu":    {"-chdir", "init", "-input=false", "-no-color", "plan", "-detailed-exitcode", "-out", "-json-into", "show", "-json", "apply"},
 	// macOS has these for its RAM disk.
@@ -228,8 +228,10 @@ func known(f clustersync.Facts) []string {
 	for _, n := range f.Silent {
 		lines = append(lines, fmt.Sprintf("%s (%s) gave no version", n.Name, n.Address))
 	}
-	if f.NoQuorum {
+	if f.Quorum.Lost() {
 		lines = append(lines, "etcd has no quorum")
+	} else if !f.Quorum.HasMajority() && len(f.Quorum.Problems) > 0 {
+		lines = append(lines, "could not verify etcd quorum")
 	}
 	if f.Machines.NewCluster {
 		lines = append(lines, "OpenTofu makes a new cluster")
