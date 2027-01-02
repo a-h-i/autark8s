@@ -17,9 +17,9 @@ func dnsRemoveCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove <cluster> <zone>",
 		Short: "Stop a cluster writing a zone",
-		Long: "Takes `<zone>` out of `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. When the cluster then writes no zone at the zone's provider, its `dns.writers` entry there goes too, and its external-dns; the writer's credentials stay, and `autark8s cluster dns writer remove` takes them out. The zone stays in `" + project.File + "`, and `autark8s dns zone remove` takes it out. Comments and layout of the topology file may change.\n\n" +
+		Long: "Takes `<zone>` out of `dns.app_zones` in the cluster's topology file, and writes no other file. When the cluster then writes no zone at the zone's provider, its `dns.writers` entry there goes too; the writer's credentials stay, and `autark8s cluster dns writer remove` takes them out. The zone stays in `" + project.File + "`, and `autark8s dns zone remove` takes it out. Comments and layout of the topology file may change.\n\n" +
 			"It deletes nothing at the provider: it names the zone, the records and the grant that stay there. A zone the cluster does not name is said and left.\n\n" +
-			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
+			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which says what stops and writes the files that follow, and commit and push. Until then the cluster stays as it was.",
 		Example:           "  autark8s cluster dns remove ci apps.example.com",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completion.AppZones,
@@ -52,10 +52,10 @@ func writerRemoveCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove <cluster> <provider>",
 		Short: "Take a cluster's DNS writer at a provider out",
-		Long: "Removes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, its line in that folder's `kustomization.yaml` and the cluster's `dns.writers` entry for the provider, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. Comments and layout of the changed files may change.\n\n" +
-			"A cluster that still writes zones at the provider keeps them in `dns.app_zones`, and its external-dns and its certificates for them stop: the command names them before it asks. `autark8s cluster dns writer add` gives it a writer again, also one with another identity or none.\n\n" +
+		Long: "Removes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` and the cluster's `dns.writers` entry for the provider, and changes nothing that follows from them. Comments and layout of the topology file may change.\n\n" +
+			"A cluster that still writes zones at the provider keeps them in `dns.app_zones`, and its external-dns and its certificates for them stop once the sync has run and its files are pushed. `autark8s cluster dns writer add` gives it a writer again, also one with another identity or none.\n\n" +
 			"It deletes nothing at the provider: revoke the credentials and grants there. It does not ask the provider anything.\n\n" +
-			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
+			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which says what stops and writes the files that follow, and commit and push. Run the sync before the push: `kustomization.yaml` in that folder lists the file until then, so Flux can't build the cluster's controllers, and keeps what runs as it is.",
 		Example:           "  autark8s cluster dns writer remove ci main",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completion.Names(completion.Cluster, completion.DNSProvider),

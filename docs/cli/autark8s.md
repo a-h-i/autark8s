@@ -482,15 +482,15 @@ Give a cluster's apps names in a zone
 
 **Synopsis**
 
-Adds `<zone>` to `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A zone that `dns.zones` in `autark8s.yaml` lacks is added there too, as `autark8s dns zone add` does, with its `--parent` when you give one; comments and layout of the changed files may change.
+Adds `<zone>` to `dns.app_zones` in the cluster's topology file, and writes no file that follows from it. A zone that `dns.zones` in `autark8s.yaml` lacks is added there too, as `autark8s dns zone add` does, with its `--parent` when you give one; comments and layout of the changed files may change.
 
 When the cluster has no writer at the zone's provider, the command makes it, as `autark8s cluster dns writer add` does: `--writer`, `--credentials` and `--same-credentials` are that command's. A writer file that is there is not asked about, and is replaced only when `--credentials` or `--same-credentials` is given.
 
 `--provider` is needed for a new zone when the project has several. A zone that the project states needs neither `--provider` nor `--parent`.
 
-It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, `--writer` when it can't grant one its zones, and what `cluster sync` would refuse of the cluster's DNS.
+It refuses a provider the project does not have, which `autark8s dns provider add` adds, a zone that is stated with another provider or parent, `--parent` when the provider's driver can't make zones, and `--writer` when it can't grant one its zones. `cluster sync` judges the rest of the cluster's DNS.
 
-It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider: run `autark8s cluster sync` next.
+It shows everything it would write before it asks. In a terminal it asks for what is missing, but with `--apply` not for a parent: a new zone then gets the one `--parent` names, or none. Elsewhere it writes nothing without `--apply`. It changes nothing at the provider. Then run `autark8s cluster sync <cluster>`, which makes the zone, grants it and writes the files that follow, and commit and push.
 
 ```text
 autark8s cluster dns add <cluster> <zone> [flags]
@@ -568,11 +568,11 @@ Stop a cluster writing a zone
 
 **Synopsis**
 
-Takes `<zone>` out of `dns.app_zones` of the cluster, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. When the cluster then writes no zone at the zone's provider, its `dns.writers` entry there goes too, and its external-dns; the writer's credentials stay, and `autark8s cluster dns writer remove` takes them out. The zone stays in `autark8s.yaml`, and `autark8s dns zone remove` takes it out. Comments and layout of the topology file may change.
+Takes `<zone>` out of `dns.app_zones` in the cluster's topology file, and writes no other file. When the cluster then writes no zone at the zone's provider, its `dns.writers` entry there goes too; the writer's credentials stay, and `autark8s cluster dns writer remove` takes them out. The zone stays in `autark8s.yaml`, and `autark8s dns zone remove` takes it out. Comments and layout of the topology file may change.
 
 It deletes nothing at the provider: it names the zone, the records and the grant that stay there. A zone the cluster does not name is said and left.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which says what stops and writes the files that follow, and commit and push. Until then the cluster stays as it was.
 
 ```text
 autark8s cluster dns remove <cluster> <zone> [flags]
@@ -630,7 +630,7 @@ Give a cluster its DNS writer at a provider, or replace its credentials
 
 **Synopsis**
 
-Writes the credentials that external-dns and the certificates' DNS-01 solver of the cluster use at the provider to `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, encrypted, and the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. A file that is there is replaced, also one made by hand. The provider can be left out when the cluster writes its zones at one alone.
+Writes the credentials that external-dns and the certificates' DNS-01 solver of the cluster use at the provider to `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, encrypted, and no file that follows from it. A file that is there is replaced, also one made by hand. The provider can be left out when the cluster writes its zones at one alone.
 
 The provider's driver says which credentials it takes. In a terminal the command asks for them, and does not show them as you type. `--credentials` takes them as one JSON or YAML mapping of the driver's names to values, from a file or from stdin. `--same-credentials` copies the project's own, which needs an admin's age key; in production give a cluster credentials of its own, with fewer rights.
 
@@ -638,7 +638,7 @@ The provider's driver says which credentials it takes. In a terminal the command
 
 It refuses a provider that the cluster writes no zone at, an identity for a driver that can't grant one its zones, and new credentials with a driver too old to say what it takes. It does not ask the provider whether the credentials work.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. For a new writer or identity run `autark8s cluster sync` next, then commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. For a new writer or identity, then run `autark8s cluster sync <cluster>`, which writes the files that follow and grants the identity its zones, and commit and push. New credentials alone, for a writer the cluster runs with, need no sync: commit and push, and Flux applies them.
 
 ```text
 autark8s cluster dns writer add <cluster> [<provider>] [flags]
@@ -714,13 +714,13 @@ Take a cluster's DNS writer at a provider out
 
 **Synopsis**
 
-Removes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, its line in that folder's `kustomization.yaml` and the cluster's `dns.writers` entry for the provider, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. Comments and layout of the changed files may change.
+Removes `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` and the cluster's `dns.writers` entry for the provider, and changes nothing that follows from them. Comments and layout of the topology file may change.
 
-A cluster that still writes zones at the provider keeps them in `dns.app_zones`, and its external-dns and its certificates for them stop: the command names them before it asks. `autark8s cluster dns writer add` gives it a writer again, also one with another identity or none.
+A cluster that still writes zones at the provider keeps them in `dns.app_zones`, and its external-dns and its certificates for them stop once the sync has run and its files are pushed. `autark8s cluster dns writer add` gives it a writer again, also one with another identity or none.
 
 It deletes nothing at the provider: revoke the credentials and grants there. It does not ask the provider anything.
 
-In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Then run `autark8s cluster sync <cluster>`, which says what stops and writes the files that follow, and commit and push. Run the sync before the push: `kustomization.yaml` in that folder lists the file until then, so Flux can't build the cluster's controllers, and keeps what runs as it is.
 
 ```text
 autark8s cluster dns writer remove <cluster> <provider> [flags]
