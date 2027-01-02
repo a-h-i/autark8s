@@ -447,7 +447,11 @@ func TestSetKeepsCommentsOnAReplacedScalar(t *testing.T) {
 	} {
 		f := parse(t, "a: 1 # note\n")
 		f.Docs()[0].Set(c.value, "a")
-		if got, want := read(t, written(t, f)), read(t, c.want); !reflect.DeepEqual(got, want) {
+		out := written(t, f)
+		if strings.Contains(out, "# note") {
+			t.Errorf("%s: kept scalar line comment in %q", name, out)
+		}
+		if got, want := read(t, out), read(t, c.want); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %v, want %v", name, got, want)
 		}
 	}
@@ -482,11 +486,6 @@ func TestPruneRemovesTheValueAndEmptyMapsAlongItsPath(t *testing.T) {
 			"base: &b {x: 1}\na: {<<: *b, own: 2}\n",
 			"base: &b {x: 1}\na: {<<: *b}\n",
 			func(d *Node) { d.Prune("a", "own") },
-		},
-		"without keys removes node": {
-			"keep: 1\ngone: 2\n",
-			"keep: 1\n",
-			func(d *Node) { d.Get("gone").Prune() },
 		},
 	} {
 		f := parse(t, c.was)

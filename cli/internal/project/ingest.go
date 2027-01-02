@@ -241,13 +241,19 @@ func RunsLGTM(root, cluster string) (bool, error) {
 // StateIn states the ingest in the settings, or takes the key out for the zero value, and the section once it is empty. It takes
 // out base_remote_url, which the ingest replaces.
 func (i Ingest) StateIn(settings *yamledit.Node) {
-	if i.Stated() {
-		settings.Get("observability", "base_remote_url").Remove()
-		settings.Set(i, "observability", "ingest")
+	if !i.Stated() {
+		settings.Prune("observability", "base_remote_url")
+		settings.Prune("observability", "ingest")
 		return
 	}
-	settings.Prune("observability", "base_remote_url")
-	settings.Prune("observability", "ingest")
+	settings.Get("observability", "base_remote_url").Remove()
+	for _, field := range []struct{ key, value string }{{"cluster", i.Cluster}, {"url", i.URL}} {
+		if field.value != "" {
+			settings.Set(field.value, "observability", "ingest", field.key)
+		} else {
+			settings.Get("observability", "ingest", field.key).Remove()
+		}
+	}
 }
 
 // HostIngestAddress is the address the project's hosts send to, which is empty when it states no ingest. It refuses a project
