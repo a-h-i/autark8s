@@ -21,6 +21,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
@@ -81,7 +82,7 @@ case "$*" in *--dry-run*) . `+p.answers+`/dry ;; *) . `+p.answers+`/upgrade ;; e
 			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "a", "11"))
 	writeFile(t, filepath.Join(p.root, "talos/small/secrets.sops.yaml"), "{}\n")
 	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "repo: { url: \"ssh://git@github.com/o/p\" }\n")
-	t.Cleanup(func() { upgrade.Limit, upgrade.AnswerLimit = 10*time.Minute, 20*time.Second })
+	t.Cleanup(func() { upgrade.Limit, clusterhealth.AnswerLimit = 10*time.Minute, 20*time.Second })
 	p.serve(t)
 	p.replay(t, "dry", "dry-run")
 	p.replay(t, "upgrade", "upgrade")

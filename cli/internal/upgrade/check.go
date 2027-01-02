@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -29,7 +30,7 @@ type State struct {
 // ControlPlane is a control plane of the cluster's file and its etcd.
 type ControlPlane struct {
 	Name, Address string
-	Etcd          Etcd
+	Etcd          clusterhealth.Etcd
 }
 
 // ListedNode is a node Kubernetes lists, named and addressed as the cluster's file does, or else as Kubernetes does.
@@ -60,7 +61,7 @@ func (r Run) Check(ctx context.Context, cluster topology.Cluster, dir string) St
 		defer close(listed)
 		nodes, err = Nodes(ctx, r.Env, cluster, dir)
 	}()
-	etcd := EtcdHealth(ctx, r.Env, r.Talosconfig, addresses)
+	etcd := clusterhealth.EtcdHealth(ctx, r.Env, r.Talosconfig, addresses)
 	<-listed
 	if ctx.Err() != nil {
 		return State{}

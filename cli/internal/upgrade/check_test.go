@@ -8,11 +8,13 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 )
 
 func TestAStateIsSaidAndJudged(t *testing.T) {
 	failed := errors.New("talosctl failed")
-	healthy := ControlPlane{Name: "cp-1", Address: "10.0.0.1", Etcd: Etcd{Healthy: true}}
+	healthy := ControlPlane{Name: "cp-1", Address: "10.0.0.1", Etcd: clusterhealth.Etcd{Healthy: true}}
 	for name, c := range map[string]struct {
 		state State
 		lines []string
@@ -20,7 +22,7 @@ func TestAStateIsSaidAndJudged(t *testing.T) {
 	}{
 		"nothing to say": {State{Cluster: "small", ControlPlanes: []ControlPlane{healthy}, Nodes: []ListedNode{{Name: "cp-1", Ready: true}}}, nil, false},
 		"failed reads are no fault": {
-			State{Cluster: "small", ControlPlanes: []ControlPlane{{Name: "cp-1", Address: "10.0.0.1", Etcd: Etcd{Err: failed}}}, NodesErr: errors.New("kubectl failed")},
+			State{Cluster: "small", ControlPlanes: []ControlPlane{{Name: "cp-1", Address: "10.0.0.1", Etcd: clusterhealth.Etcd{Err: failed}}}, NodesErr: errors.New("kubectl failed")},
 			[]string{
 				"could not read whether etcd is healthy on cp-1 (10.0.0.1): talosctl failed",
 				"could not read whether the nodes of small are Ready: kubectl failed",
