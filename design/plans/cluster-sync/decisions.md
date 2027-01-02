@@ -5,8 +5,8 @@
 ### Middleware can branch, and only along what the plan declares
 
 - **Decided (the maintainer, 2026-12-31):** middleware does more than let a step run or stop it. It reacts to live results.
-- **Decided (the maintainer, 2027-01-01):** the branches are built in iteration 3 and do not wait for the Talos upgrade.
-- **Why:** a drain that a PodDisruptionBudget blocks leaves the node cordoned with the new Talos set to start at any reboot ([findings](../cluster-versions/findings.md)). The plan needs a way on from there.
+- **Decided (the maintainer, 2027-01-02):** named choices and `skipped` come in iteration 4. A join waits only for paths taken.
+- **Why:** optional drain is the first choice. Iteration 3 needs only [the two edge conditions](design.md#the-states-of-a-step). A retry belongs inside a step so the graph stays acyclic.
 - **Rejected:** middleware that changes the plan while it runs. `--apply` would then do what nobody saw.
 
 ### Decorators around steps and gatherers, and nowhere else
@@ -64,10 +64,23 @@
 - **Decided (the maintainer, 2027-01-01):** no guard on the hosts before the step exists. It would only live until the step, no release would have it, and it would miss a host without libvirt, where OpenTofu's plan fails first.
 - **Rejected:** a play with only the bridge, the firewall and the proxy. It is a second way to set up a host, which can drift from the first.
 
-### A sync of one cluster may change another's proxy
+### What host configuration may remove
 
-- **Decided (the maintainer, 2026-12-31):** `host configure` runs from any sync that needs it. A change to another cluster's proxy means that proxy was out of date.
-- **Rejected:** a guard that refuses it and names the other cluster.
+- **Decided (the maintainer, 2027-01-02):** any sync can update another cluster's proxy, but [keep the network](design.md#hosts) of every cluster with machines still defined there. Keep everything if the host cannot list them.
+- **Why:** edited topology can be ahead of running machines. Applying removals immediately could cut them off. One pass cannot both add what new machines need and wait for old machines to leave.
+- **Rejected:** asking DNS adds a read and gives the wrong answer between the record change and VM deletion. Refusing every change to another cluster would block safe additions.
+
+### When to run the playbook
+
+- **Decided (Ebbe and Rowan, 2027-01-02):** compare a checksum on the host. A failed or partial run leaves none so sync checks again.
+- **Rejected:** previewing every host. Two dry runs took 52 and 77 seconds on a CI VM. There is no measurement on a real server. The [limits](design.md#hosts) justify keeping a direct run available.
+- **Decided (Ebbe and Rowan, 2027-01-02):** finish upgrades first and stop at the first host failure. A control plane may already be down. An omitted upgrade must still allow replacement of a lost node.
+- **Rejected:** inferring permanent loss from no answer. Only a person can authorize forgetting the state of a silent host.
+
+### Availability before disruption
+
+- **Decided (Ebbe and Rowan, 2027-01-02):** [one check](design.md#before-a-node-or-host-goes-down) for a node or all affected nodes on a host. Checking one at a time misses their combined loss. Always refusing downtime would rule out maintenance on small control planes.
+- **Decided (the maintainer, 2027-01-02):** no drain by default. When requested, drain before installation so a blocked eviction can stop the upgrade before the next boot changes.
 
 ### OpenTofu's plan waits for a host that is not set up
 
@@ -81,12 +94,20 @@
 - **Why:** with the hosts, the DNS and the machines in the plan, it is the last part of making a cluster outside it.
 - **Proposed (the line lead, 2026-12-31):** `cluster bootstrap` stays as a command on the same steps.
 
-### Commit and push are steps
+### Commit and push together
 
-- **Decided (the maintainer, 2026-12-31):** a sync commits and pushes as steps of the plan, shown in the preview.
-- **Why:** Flux applies what is pushed, so a sync that stops at written files leaves the cluster half in line. The operator sees the push before the yes.
-- **Proposed (the line lead, 2026-12-31):** the push comes after the machines. The commit has only the files the sync read or wrote for the cluster.
-- **Rejected:** holding Flux until the operator has pushed, which takes a second sync.
+- **Decided (the maintainer, 2027-01-02):** show each direct push to `main` and cover it with the one yes. Leave both operations to the operator on another branch. Flux follows only `main`.
+- **Rejected:** pausing for a person between steps or guessing who can bypass protection. With Git 2.98 and a local refusing hook, `git push --dry-run` succeeded. Only the push found the refusal.
+- **Decided (Ebbe and Bram, 2027-01-02):** [one step per file list](design.md#commit-and-push), before hosts in the iteration order. A held push must leave no commit. The next early push would carry it and Flux could apply files for absent nodes.
+- **Rejected:** parsing Git's messages to distinguish refusals. Fetch checks whether the remote answers and whether it is ahead.
+- **Decided (the maintainer, 2027-01-02):** `host install` must commit on any branch before erasing. A local commit preserves the new passphrase even if delivery fails. The old one protects a host explicitly named for erasure.
+
+### Which telemetry files go first
+
+- **Decided (the maintainer, 2027-01-02):** push what a writer needs and wait until it works. The example pairs the tenant with its hash. A new cluster can push both with its files because its own Flux has yet to start.
+- **Decided (the line lead, 2027-01-02):** for a running cluster [push the hash alone first](design.md#telemetry). The [gateway policy](../../../kubernetes/apps/lgtm/ingest/securitypolicy.yaml) sets `X-Scope-OrgID` from the authenticated username. That suffices to accept and store telemetry without losing the first batches.
+- **Rejected:** adding the tenant first. In Forgejo fixture copies, `autark8s check` rejected a new or first-signal tenant without `telemetry.signals` (`cluster-files`). Adding the declaration requires the writer credential and both controller kustomizations, which start Alloy. The hosts already have a tenant and their list change passed.
+- **Cost (Iris, 2027-01-02):** after the second push the writer's Flux can apply it before the ingest's, just as with a single push. For a few minutes Grafana lacks the tenant, [Alertmanager refuses alerts until its config loads](../../observability/observability.md) and rules send them again at the next evaluation. A new retention period takes effect late without loss.
 
 ### The core and the new dry run come before Talos
 

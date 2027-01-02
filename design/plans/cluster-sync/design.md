@@ -2,6 +2,8 @@
 
 Status: approved 2026-12-31
 
+The host, push and Talos steps below are planned. [Cluster plans](../../cluster-plans.md) describes what runs today.
+
 ## The system
 
 ```mermaid
@@ -28,12 +30,10 @@ flowchart TB
   world["The project's files, DNS drivers, OpenTofu,<br/>talosctl, kubectl"]
 ```
 
-What is built of it, and in which packages, is in [cluster-plans.md](../../cluster-plans.md). This page holds what is not.
-
 ## The parts
 
-- **The strategy of `cluster sync`** chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. Kubernetes, the DNS as one step, files and machines are there.
-- **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the time limit the same way.
+- **The strategy of `cluster sync`** chains Kubernetes, the parts of the DNS, files, hosts, machines, commit and push steps, and the bootstrap. Kubernetes, the DNS as one step, files and machines are there.
+- **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A failed step holds only those that require success. Gatherers get the time limit the same way.
 - **Every command that changes a cluster's files uses the strategies,** so each says the same of a change ([messages](../../cluster-plans.md#messages)). `cluster sync` and `cluster upgrade` do. The others print their own choice today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
 - **Every command shows a plan through one view,** with `--verbose` and `--trace`. OpenTofu's plan, Ansible's dry run and `talosctl`'s are shown with `--verbose` alone. A plan made during the run is shown the same way.
 - **A session** opens and removes what lives as long as the run: the private folder, the saved OpenTofu plan and the certificates, one for each use.
@@ -51,6 +51,8 @@ What is built of it, and in which packages, is in [cluster-plans.md](../../clust
 ```mermaid
 stateDiagram-v2
   [*] --> Waiting
+  Waiting --> Skipped: another path was chosen
+  Running --> LeftToYou: push refused
   Waiting --> Running: needs met
   Waiting --> Held: a need is not done, or a guard refused
   Running --> Done: the command ended well, and verified
@@ -59,7 +61,9 @@ stateDiagram-v2
 ```
 
 - **They are the same for every kind of step,** so one pure function gives the next state.
-- **`Unknown` holds what waits for it,** as `Failed` does.
+- **Iteration 3.** Every required order has an edge, even while steps run one at a time. `done` requires success. `ended` waits for any end, including failure or timeout.
+- **Iteration 4.** A step can answer with a name. Edges select the matching path. Steps on the other path end as `skipped` and a join ignores them.
+- **No loops.** Waiting and retries stay inside a step. Parallel execution comes later.
 - **After Ctrl-C, `Verify` and cleanups get a short time of their own,** since the run's is over.
 - **The sync has no state of its own.** Its result follows from its steps.
 
@@ -99,7 +103,7 @@ What a machine needs next depends on where it stands: on the old version, with t
 - **Only what was shown is run.** A branch is declared in the plan and shown with it. Middleware never adds a step.
 - **A command is not undone.** A cleanup, such as making a node schedulable again, is a step of its own. It also runs after Ctrl-C.
 - **Every step can be run again.** A new sync gathers again and carries on. After an upgrade that stopped, `cluster upgrade` comes first.
-- **When a step fails, those that depend on it are held and the others go on.** [What is said at the end](../../cluster-plans.md#the-end-of-a-run) is built.
+- **Failure holds only steps that require success.** [What is said at the end](../../cluster-plans.md#the-end-of-a-run) is built.
 
 ## One run
 
@@ -134,7 +138,7 @@ sequenceDiagram
       E->>W: run the command
       E->>W: verify
     end
-    Note over E: a failed step holds those that depend on it
+    Note over E: a failed step holds those that need it done
     Note over E: Ctrl-C starts no new step but a cleanup
     E-->>O: done, held, and the way on
   end
@@ -142,29 +146,37 @@ sequenceDiagram
 
 ## What waits for what
 
-| Sub-plan      | Waits for                                                                                          | Why                                                                                                                                                                                                         |
-| ------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| etcd snapshot | nothing                                                                                            | Before anything that can cost etcd its state                                                                                                                                                                |
-| Talos         | the snapshot                                                                                       | A new Kubernetes minor can need the newer Talos                                                                                                                                                             |
-| Kubernetes    | the snapshot, Talos                                                                                | Where the version needs the newer Talos, `talosctl`'s dry run can only pass after it. It then runs just before the step, and the preview says so                                                            |
-| Hosts, before | nothing                                                                                            | `host configure`: the cluster's bridge and firewall on a host new to it, and its [API proxy](../../networking/api-proxy.md): the new control plane on its own host, and that host as a backup on the others |
-| DNS           | each action for itself, [below](#dns)                                                              | Its actions differ in what needs them                                                                                                                                                                       |
-| Files         | nothing                                                                                            | They are written in the project, those of external-dns, the bridge and the issuers included                                                                                                                 |
-| Commit        | Files                                                                                              | The files this sync read or wrote for the cluster                                                                                                                                                           |
-| Push          | Commit, Machines                                                                                   | Flux applies what is pushed, so the nodes it needs exist first                                                                                                                                              |
-| Machines      | Talos, Kubernetes, Hosts before, a control plane leaving etcd, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies                |
-| Hosts, after  | Machines, and five minutes since the API's record changed                                          | `host configure`: the proxy leaves a host that runs no control plane any more, and the others drop it as a backup. Until the record's time to live has passed, clients still come to it                     |
-| Bootstrap     | each phase for itself, [below](#bootstrap)                                                         | Cilium, the core policies and Flux, on a cluster that Flux does not manage yet                                                                                                                              |
+| Sub-plan                         | Waits for                                                                                          | Why                                                                                                                                                                                          |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| etcd snapshot                    | nothing                                                                                            | Before anything that can cost etcd its state                                                                                                                                                 |
+| Talos                            | the snapshot                                                                                       | A new Kubernetes minor can need the newer Talos                                                                                                                                              |
+| Kubernetes                       | the snapshot, Talos                                                                                | Where the version needs the newer Talos, `talosctl`'s dry run can only pass after it. It then runs just before the step, and the preview says so                                             |
+| Files                            | Kubernetes ended                                                                                   | Local writes can go on after failure. They include external-dns, the bridge and issuers. Issuers need no graph of their own                                                                  |
+| DNS                              | Kubernetes ended, then [each action's needs](#dns)                                                 | A failed upgrade need not stop an independent zone                                                                                                                                           |
+| Early commit and push            | Ingest files written, ingest reachable before the question                                         | Give the gateway the new hash [before the writer starts](#telemetry)                                                                                                                         |
+| Hosts, before                    | Planned upgrades done, hosts' password available and any sign-in test ended                        | A VM needs its bridge and firewall. The API record needs the [proxies](../../networking/api-proxy.md)                                                                                        |
+| Commit and push of cluster files | Files and Machines done, and for a running cluster any sign-in test ended                          | Flux can now apply files that need the new nodes                                                                                                                                             |
+| Machines                         | Talos, Kubernetes, Hosts before, a control plane leaving etcd, the API's record and its delegation | A node made on the newer version can't join an older API server. A VM needs its host's bridge. OpenTofu reaches the control planes through the API's name, which leads to the hosts' proxies |
+| Hosts, after                     | Machines, and five minutes since the API's record changed                                          | `host configure`: remove obsolete entries only where no defined VM needs them. Clients can still use the old address until its time to live expires                                          |
+| Bootstrap                        | each phase for itself, [below](#bootstrap)                                                         | Cilium, the core policies and Flux, on a cluster that Flux does not manage yet                                                                                                               |
 
 ### Hosts
 
-The API's record names hosts, and the HAProxy on each host answers. A record without its proxy leads nowhere, so both are in the plan.
+**Which hosts need work?** Sync reads a checksum of the host's part of the topology from the host. A different or missing checksum calls for a dry run. No answer means unknown and holds what needs that host. A match misses manual changes and a new autark8s release. Running `host configure` directly still finds both.
 
-- **A host whose proxy is set up serves the API before its own control plane runs:** it passes connections to the other hosts. So the record can change as soon as the proxies are ready.
-- **It is a step,** which is the whole `host configure`. It does what the topology entails, so a sync has no smaller version of it.
-- **Each host is set up once, and the strategy says when:** before the DNS and the machines where a host gets a control plane or a node, after them where it loses its last control plane. Set up too early, that host would lose its proxy while the API's record still names it.
-- **The sync shows each host's dry run, its storage plan first.** Making the drives match can erase them, so the short dry run always names what would be erased, resized or created.
-- **It acts for every cluster of the host.** Where another cluster's proxy or bridge changes too, it was behind the topology, and is now in line. The dry run shows it.
+**Before the machines.** Wait for each planned upgrade to succeed. A failed upgrade may leave a control plane down. When a lost node rules out the upgrade, hosts still run so the node can come back. The hosts step only reads the telemetry password. When this sync of the ingest cluster makes it, Files must finish successfully first.
+
+- Run the full `host configure` on one host at a time. A failure stops the next host. Only when the dry run changes networking, ask each cluster whether it can [spare its nodes on that host](#before-a-node-or-host-goes-down).
+- Show storage first, including every erase, resize and creation. An erase missing from the preview stops the step.
+- Add the bridge, firewall rules and proxy entries, including the new control plane as a backup on other hosts. A new proxy can forward to those hosts before its own control plane runs.
+- Keep each cluster's proxy entry, bridge, VLAN port, firewall API ports and SELinux labels while any of its VMs is defined there, even stopped. Include the cluster being synced. If the inventory is unreadable, keep everything. Say what stayed.
+- Remove the checksum when configuration starts. Write it on success only if nothing had to be kept.
+
+**After the machines.** The same host can run again to remove what it kept. Wait for the API record's five-minute lifetime before removing a proxy or dropping it as a backup.
+
+**Before the question**, refuse a storage pool swap on one host. Show two syncs, one to retire the old pool after its users leave and one to add its replacement. A push cannot combine them or the two halves of a control plane move.
+
+**Removing a host.** On a working host, remove its machines from the topology, sync to destroy them, then run `host wipe` and `host remove`. Only a person can distinguish permanent loss from silence. For permanent loss keep `host remove` whole, including forgetting the host's state so OpenTofu can plan.
 
 ### Machines on a host that is not set up
 
@@ -185,13 +197,33 @@ OpenTofu connects to libvirt on each host when it plans, and `host configure` in
 
 ### Commit and push
 
-- **The preview shows both:** the files, the commit's message, the branch and the remote. The one question covers them, and so does `--apply`.
-- **The commit has only the files this sync read or wrote for the cluster,** the topology that was edited included. Other changes in the checkout are named and left alone.
-- **It refuses a secrets file that is not encrypted.**
-- **The push also takes earlier commits of the branch that are not pushed,** so the preview lists them.
-- **git runs as the operator has it set up:** their identity, signing, hooks and credentials. No hook is skipped, and nothing is ever forced.
-- **It pushes the branch that is checked out.** Flux follows `main` ([`flux-instance.yaml`](../../../kubernetes/cluster/flux-system/flux-instance.yaml)). From another branch, or where `main` takes only pull requests, the Flux step is held until `main` has the files, and sync says so.
-- **Nothing to commit or push means neither step.**
+Any strategy can place this step wherever later work needs it. Before the question, fix each step's file list. Show the files, message, remote, direct push to [`main`](../../../kubernetes/cluster/flux-system/flux-instance.yaml) and earlier unpushed commits it takes along. Yes or `--apply` covers every push, even when an admin can bypass a pull request rule.
+
+- Include only files this run reads or writes for the change, including edited topology. Name unrelated edits and leave them alone. Refuse unencrypted secrets. Use the operator's Git identity, signing, hooks and credentials. Never force. Omit an empty step.
+- **Held**, for example while Machines is held, means files stay written and uncommitted. On another branch the preview leaves both operations to the operator. The run can exit 0.
+- **Push failed.** Keep the commit. Fetch to distinguish no answer, a remote ahead and server refusal. Report “left to you”, show how to put the commit on a branch for a pull request, hold steps requiring delivery and exit 1.
+
+`cluster bootstrap` uses the step before starting Flux. [Commands that only declare](../declare-and-carry-out/outline.md), `sync --files-only` and `autark8s update` omit it.
+
+**Exception for `host install`.** After yes, write the new passphrase and commit it on any branch. Stop before erasing if the commit fails. Push where allowed, then erase and install even if the push failed. If unpushed, end with a warning that the only copy is in this checkout.
+
+### Telemetry
+
+After a push, a separate step waits up to a time limit. For files alone it waits for Flux to apply them. For telemetry it signs in to the ingest with the new password. Flux having the commit does not prove the gateway uses it.
+
+**Proposed by Iris, 2027-01-02.** Read [`GET /mimir/prometheus/config/v1/rules`](../../../kubernetes/apps/lgtm/ingest/httproute.yaml), a route Alloy uses. Writing would store test data. Only success counts. Retry a 401 until the deadline. Treat anything else as no answer and warn. An unknown path could return 404 without checking credentials.
+
+**Untried.** Before building this, try the GET against a running ingest for a tenant with no rules. If it returns 404, choose another read that returns 200 for an empty tenant.
+
+| New writer                              | Push order                                                                     | Wait for sign-in before |
+| --------------------------------------- | ------------------------------------------------------------------------------ | ----------------------- |
+| Hosts                                   | Ingest list first (the hosts already have a tenant), rest after Machines       | `host configure`        |
+| Running cluster adding its first signal | Hash alone in the ingest list, then tenant, topology and writer files together | Second push             |
+| New cluster                             | Everything once after Machines                                                 | Starting its own Flux   |
+
+Plan an early push only if the ingest answers before the question. Otherwise include its files in the later push. On silence, refusal or timeout, warn that telemetry is lost until the ingest accepts the password. [Alloy drops a 401](../../research/alloy.md). Continue without waiting for telemetry. A refused push still gives exit 1. A new cluster still needs its files on `main` to start Flux.
+
+If the operator already committed the signal declaration locally, the first push takes it along. Show that commit. `autark8s check` then fails until the second push supplies the files.
 
 ### etcd
 
@@ -204,17 +236,17 @@ OpenTofu connects to libvirt on each host when it plans, and `host configure` in
 
 A cluster whose machines were just made has an API server and nothing else. What `cluster bootstrap` does to it is a sub-plan, with a step for each [phase](../../bootstrap.md#3-the-order-and-why):
 
-| Phase         | Waits for                                                       |
-| ------------- | --------------------------------------------------------------- |
-| Cilium        | Machines, and Files: it is built from the cluster's files       |
-| Core policies | Cilium                                                          |
-| Flux          | Core policies, and Push: from here on Flux applies what git has |
+| Phase         | Waits for                                                 |
+| ------------- | --------------------------------------------------------- |
+| Cilium        | Machines, and Files: it is built from the cluster's files |
+| Core policies | Cilium                                                    |
+| Flux          | Core policies, files on `main` and any sign-in test ended |
 
 - **The strategy plans the phases that are missing.** A phase whose objects Flux manages already is left alone, as today.
 - **The Secret `flux-system` is compared on a running cluster too,** since Flux does not manage it: it holds the deploy key and the Git host's keys. Where one differs from the project, the sync has a step that applies it, and the list names which key changes, never its value. So `repo set` and `repo host-keys` need no bootstrap after them.
 - **On a new cluster there is no API to ask before the question.** The plan then has all three phases, and each step's `Observe` looks again once the API answers.
 - **A cluster that exists and does not answer gets no bootstrap.** It is not a new one.
-- **A push that fails holds the Flux step alone.**
+- **Only Flux needs delivery to `main`.** Cilium and core policies can proceed from local files.
 - **What it needs is checked before the question:** the age key, and the SSH keys of the Git host. That the deploy key is on the repository can't be seen from here before Flux tries it.
 - **`cluster bootstrap` stays,** on the same steps: `--only security` is the way back for a cluster that has cut itself off.
 
@@ -236,53 +268,57 @@ The DNS strategy makes a sub-plan for each action, and gives each its own order:
 - **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
 - **external-dns makes the apps' records,** not sync.
 - **`dns.Plan.Actions` gives the changes one by one,** each with those it needs. No command uses it yet.
-- **While the machines are held, so is the push.** Flux would apply the files before the nodes they need exist. The commit stays local, and the next sync pushes it.
 
 ## What the operator sees
 
 ```text
-ci: 7 changes
+ci: 8 changes
 
  1. etcd snapshot
  2. Talos v1.15.0 -> v1.15.1, one node at a time    after 1
       RESTARTS cp-1, cp-2, cp-3, worker-1
  3. Kubernetes v1.37.4 -> v1.37.5                   after 2
- 4. Files: 3 written
- 5. Hosts: host configure host-4
+ 4. Files: 3 written                                after 3 ends
+ 5. Hosts: host configure host-4                    after 3 succeeds
       ERASES sdb of host-4
- 6. DNS: app zone example.com made and delegated
+ 6. DNS: app zone example.com made and delegated    after 3 ends
  7. Machines: make worker-2 on host-4               after 3, 5
+ 8. Commit and push directly to origin/main         after 4, 7
 
-What needs a step that fails is held, and the rest goes on.
+Only steps that need a failed step to succeed are held.
 ```
 
 The list of a sync and `--verbose` are built ([how](../../cluster-plans.md#the-list)). What is to come:
 
-- **A branch is shown below its step,** as `if it fails:`.
+- **Each choice is shown below its step,** with the answer that selects it.
 - **An app zone is one line,** though its actions are steps of their own.
 - **Without `--verbose`** the steps of each node are folded into one box.
 
-## A Talos node, a first sketch
+## Before a node or host goes down
 
-The detail belongs to iteration 4. While `talosctl upgrade` installs, drains, reboots and uncordons in one command, the boxes from the install to the uncordon are that one step, and its exit takes the branch.
+Talos upgrades and [`host reboot` first check availability](https://github.com/a-h-i/autark8s/issues/461). Group the nodes going down by cluster. Ask each cluster whether it can spare the whole group. Refuse if it normally could and now cannot. With only one or two control planes, losing one always costs quorum. Name the downtime in the plan and go on.
+
+For each Talos node, read etcd and the node again before proceeding. Drain only on request.
 
 ```mermaid
-flowchart TB
-  mark["Annotate the node<br/>with the target version"] --> install["Install the new Talos<br/>beside the old"]
-  install --> cordon[Cordon] --> drain[Drain]
-  drain -- ok --> reboot[Reboot] --> wait{"Back and Ready?"}
-  wait -- yes --> uncordon["Uncordon<br/>clear the annotation"] --> next["The next node"]
-  drain -- blocked --> held["Stop the rollout: still on the old Talos,<br/>and a reboot starts the new one"]
-  wait -- no --> lost["Stop the rollout:<br/>name the node and its console"]
-  held --> report["Machines are held, the annotation stays,<br/>the way on is named"]
-  lost --> report
+flowchart TD
+  read{"Drain requested?"} -- no --> install[Install and reboot]
+  read -- yes --> drain{Drain}
+  drain -- blocked --> stop[Make schedulable again and stop]
+  drain -- done --> install
+  install --> ready[Wait for return, Ready and target version]
+  ready --> drained{"Drained?"}
+  drained -- yes --> uncordon[Make schedulable again]
+  uncordon --> pods[Wait for its pods to run again]
+  drained -- no --> pods
+  pods --> next[Next node]
 ```
 
 ## Markers on the nodes
 
 An annotation on a node records intent: who is changing it, and towards which version. It never records progress, which the node's running versions show.
 
-- **The target of an upgrade,** an annotation under `autark8s.org/`, comes with the Talos strategy. It explains a node that a blocked drain left on the old Talos with the new one set to start at the next reboot, and a cluster on two versions. A Kubernetes upgrade needs none.
+- **The target of an upgrade,** an annotation under `autark8s.org/`, comes with the Talos strategy. It explains a node that an interrupted install left on the old Talos with the new one set to start at the next reboot, and a cluster on two versions. A Kubernetes upgrade needs none.
 - **`talosctl` marks its own cordon** with `talos.dev/client-cordoned` ([Talos 1.15](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/constants/constants.go#L1069)). While `talosctl` cordons, sync reads that one and adds none. A node cordoned without it is the operator's, and sync leaves its cordon alone.
 - **Set before sync touches the node, and cleared when the node is done.**
 - **A target that is not what the node runs is always said,** also when the file was set back: any reboot can still start the new Talos. The way on is to finish, or `talosctl rollback`. Sync does not clear it because the node matches the file.
@@ -299,9 +335,9 @@ An annotation on a node records intent: who is changing it, and towards which ve
 
 Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plans.md).
 
-3. **Independent steps go on** after one fails: the edges become those of the table above and each DNS action is a sub-plan. The branches come with it, as the plan declares them and the list shows them.
-4. **Talos as a strategy,** with a blocked drain and a node that does not come back. It brings the phases of a node, their branches, and the annotation with the target version. The etcd snapshot comes with it, for both upgrades.
-5. **The hosts as steps:** sync runs `host configure` where a host differs from the topology, before or after the machines. Moving a control plane is then an edit of the topology and a sync for each half of the move, proven live. The step that takes a control plane out of etcd comes with it.
-6. **Commit and push as steps.** They come before the bootstrap, which needs them, and are proven live from `main` and from another branch.
+3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan.
+4. **Talos as a strategy.** Optional drain introduces named choices and `skipped`. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.
+5. **Commit and push** as one repeatable step, proven live from `main` and another branch.
+6. **Hosts and leaving etcd.** Run `host configure` before or after Machines or both. Prove a control plane move live with one sync for each half.
 7. **Bootstrap as steps:** a cluster is made by one sync, from hosts to Flux, and a running cluster gets changed Git host keys by a sync, both proven live. `cluster bootstrap` moves to the same steps. The quickstart then has one sync for `host configure`, `cluster sync`, `cluster bootstrap` and the pushes between them. Installing and unlocking the host, committing its passphrase and adding the deploy key at the Git host stay before it, and the restart that tries the host comes after it.
 8. **A cordon of our own, with its annotation,** only when `talosctl`'s is not enough.
