@@ -32,7 +32,7 @@ What is built of it, and in which packages, is in [cluster-plans.md](../../clust
 
 ## The parts
 
-- **The strategy of `cluster sync`** chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. Kubernetes, the DNS as one step, files and machines are there.
+- **The strategy of `cluster sync`** chains Kubernetes, the parts of the DNS, files, hosts, machines, the commit and push, and the bootstrap. Kubernetes, DNS writes as one step, files, machines and [individual DNS deletes](../../cluster-plans.md#the-plan-of-cluster-sync) are there.
 - **Middleware** is the chain of decorators around each step, and each has one job: reading the live state, the guards, and choosing the branch the plan declared for how the step ended. A step without a branch goes the default way: what needs it is held. Gatherers get the time limit the same way.
 - **Every command that changes a cluster's files uses the strategies,** so each says the same of a change ([messages](../../cluster-plans.md#messages)). `cluster sync` and `cluster upgrade` do. The others print their own choice today, so some leave out what a sync would warn about ([#1584](https://github.com/a-h-i/autark8s/issues/1584)).
 - **Every command shows a plan through one view,** with `--verbose` and `--trace`. OpenTofu's plan, Ansible's dry run and `talosctl`'s are shown with `--verbose` alone. A plan made during the run is shown the same way.
@@ -222,20 +222,19 @@ A cluster whose machines were just made has an API server and nothing else. What
 
 The DNS strategy makes a sub-plan for each action, and gives each its own order:
 
-| Action                                                       | Waits for                                                                       |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| Make a zone                                                  | its parent zone, when that is made too                                          |
-| Write a record and its marker                                | its zone                                                                        |
-| Delegate a zone from its parent                              | its records, and its parent's zone and delegation: a name resolves from then on |
-| Grant the cluster's writer a zone                            | the zone                                                                        |
-| Write the API's record, or change its addresses              | its zone, and Hosts before                                                      |
-| Delete a record the cluster no longer wants, then its marker | Machines, and what replaces the record                                          |
+| Action                                          | Waits for                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------- |
+| Make a zone                                     | its parent zone, when that is made too                                          |
+| Write a record and its marker                   | its zone                                                                        |
+| Delegate a zone from its parent                 | its records, and its parent's zone and delegation: a name resolves from then on |
+| Grant the cluster's writer a zone               | the zone                                                                        |
+| Write the API's record, or change its addresses | its zone, and Hosts before                                                      |
 
 - **An app zone that fails holds only what is below it.** Today it stops the machines too. One case stays: where the cluster's own domain is below an app zone that is still to delegate, the API's name does not resolve before that, so the machines wait for it.
 - **Each zone is a part of its own, and each delete is apart from its zone.** Zones can wait for each other in either direction, so bigger parts could make a cycle.
 - **A record and its marker stay one action,** since the marker says whose the record is and has to come first.
 - **external-dns makes the apps' records,** not sync.
-- **`dns.Plan.Actions` gives the changes one by one,** each with those it needs. No command uses it yet.
+- **`dns.Plan.Actions` gives the changes one by one,** each with those it needs. Sync already runs each delete after the machines.
 - **While the machines are held, so is the push.** Flux would apply the files before the nodes they need exist. The commit stays local, and the next sync pushes it.
 
 ## What the operator sees

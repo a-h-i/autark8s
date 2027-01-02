@@ -189,3 +189,23 @@ func TestADeleteHasOnePathSegmentEvenWithAProviderNameThatSpansLines(t *testing.
 		t.Errorf("delete IDs: %q", got)
 	}
 }
+
+func TestADeleteNeedsTheUpgradeAndDNSWritesWhenTheMachinesHaveNoChange(t *testing.T) {
+	f := everyChange("v1.36.8")
+	f.VMs = false
+	c := changesFor(f)
+	c.DNS = append(c.DNS, dns.Action{ID: "old", Change: dns.Change{Kind: dns.DeleteRecord, Zone: "ci", Provider: "main", Record: dns.Record{Name: "old.ci", Type: "A"}}})
+	plan, err := syncplan.New(Sync(f, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		" 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time",
+		" 2. DNS: zone ci made",
+		" 3. Files: ",
+		" 4. DNS: delete the marker of old.ci A, which is gone, from ci at main    after 1, 2",
+	}
+	if got := plan.List(); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

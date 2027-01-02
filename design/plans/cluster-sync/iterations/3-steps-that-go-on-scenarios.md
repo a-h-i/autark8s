@@ -108,6 +108,7 @@ Given a record with the cluster's marker that someone turned into an alias at th
 ## Live proof
 
 - **Scenario 3, in `tests/e2e/run upgrade`:** a new step between `cutoff` and `carried` runs a sync with a file to write, and kills `talosctl` during the upgrade. The file is written, the patch is on no node, sync exits 1, and its end names both commands. `carried` then finishes as today.
+- **Scenario 4, in `tests/e2e/run cluster`:** sync changes the API address, then OpenTofu refuses a flag before it changes a machine. The old record and marker still answer. On retry the trace shows the machines finish before the delete starts, and the server reports both names gone.
 
 **Not shown live:** a DNS server that lists its records and refuses a change. The dev platform's key may do both, and a server that is off ends the sync at the read.
 
