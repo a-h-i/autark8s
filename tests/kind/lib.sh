@@ -38,7 +38,7 @@ start() {
   open_kind_logs
 
   step "the cluster is made"
-  docker network create "$name" >>"$work/quiet.log"
+  quiet docker network create "$name"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=kind-test-root \
     -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
   {
@@ -49,38 +49,35 @@ start() {
     printf 'nodes:\n  - role: control-plane\n'
     if ${worker:-false}; then printf '  - role: worker\n'; fi
   } >"$work/kind.yaml"
-  if ! kind create cluster --retain --name "$name" --image "$node_image" --config "$work/kind.yaml" >"$work/create.log" 2>&1; then
-    cat "$work/create.log" >&2
-    return 1
-  fi
+  kind create cluster --retain --name "$name" --image "$node_image" --config "$work/kind.yaml"
 
   step "pods reserve next to nothing"
-  kubectl apply -f tests/kind/requests-policy.yaml >>"$work/quiet.log"
+  quiet kubectl apply -f tests/kind/requests-policy.yaml
   # The API server takes a moment to enforce a new policy.
   eventually 60 "a new pod's reservation is lowered" reservation_is_lowered
 
   step "Cilium is installed"
   # The four settings kind forces: the API server's address and port, the network card, and the way to kind's DNS.
-  helm install cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
+  quiet helm install cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
     --version "$(yq --expression .spec.chart.spec.version kubernetes/controllers/cilium/helmrelease.yaml)" \
     --values kubernetes/controllers/cilium/values.yaml \
     --set "k8sServiceHost=$name-control-plane" --set k8sServicePort=6443 \
-    --set devices=eth0 --set bpf.hostLegacyRouting=true >>"$work/quiet.log"
+    --set devices=eth0 --set bpf.hostLegacyRouting=true
 
   step "Flux's controllers are installed"
   # A release looks at its dependencies again after 30 seconds unless told otherwise. flux reads files where it runs.
   (cd "$work" && flux install --components=source-controller,helm-controller --network-policy=false --export) \
     | sed 's/^\( *\)- --watch-all-namespaces.*/&\n\1- --requeue-dependency=5s/' \
-    | kubectl apply --server-side -f - >>"$work/quiet.log"
+    | quiet kubectl apply --server-side -f -
 
   local crd
   for crd in ciliumnetworkpolicies ciliumclusterwidenetworkpolicies; do
     eventually 300 "Cilium's CRD $crd exists" kubectl get crd "$crd.cilium.io"
   done
-  kubectl apply -f tests/kind/flux-policy.yaml >>"$work/quiet.log"
+  quiet kubectl apply -f tests/kind/flux-policy.yaml
   apply 120 kubernetes/configs/security kubernetes/controllers/cilium/policies
   # The volumes' provisioner calls the API server.
-  kubectl label namespace local-path-storage autark8s.org/api-server-access=true >>"$work/quiet.log"
+  quiet kubectl label namespace local-path-storage autark8s.org/api-server-access=true
 }
 
 reservation_is_lowered() {
@@ -92,6 +89,12 @@ reservation_is_lowered() {
 step() {
   current=$1
   printf '\n== %4ss %s: %s\n' "$SECONDS" "$component" "$current"
+}
+
+quiet() {
+  local status=0
+  "$@" | { cat >>"$work/quiet.log" || cat >/dev/null; } || status=${PIPESTATUS[0]}
+  return "$status"
 }
 
 # eventually <seconds> <step> <command...>: until the command succeeds, or the step fails with its last output.
@@ -151,7 +154,7 @@ container() {
   if [[ -n ${KIND_TEST_WORK_DIR:-} ]]; then
     printf '%s\n' "$container" >>"$work/containers" || echo "Could not record $container for cleanup" >&2
   fi
-  docker run --detach --name "$container" --network "$name" "$@" >>"$work/quiet.log"
+  quiet docker run --detach --name "$container" --network "$name" "$@"
 }
 
 address_of() { docker inspect "$name-$1" | jq -r --arg network "$name" '.[0].NetworkSettings.Networks[$network].IPAddress'; }
@@ -172,8 +175,8 @@ project_root() {
   released prometheus-operator-crds prometheus-operator-crds
   released cert-manager cert-manager
   step "trust-manager gets the project's root"
-  kubectl create namespace trust-manager >/dev/null
-  kubectl -n trust-manager create configmap project-roots --from-file=roots.pem="$work/ca.crt" >>"$work/quiet.log"
+  quiet kubectl create namespace trust-manager
+  quiet kubectl -n trust-manager create configmap project-roots --from-file=roots.pem="$work/ca.crt"
   apply 300 kubernetes/controllers/trust-roots
   released trust-manager trust-manager
 }
@@ -232,8 +235,8 @@ ${entry%%=*}:53 {
 }"
   done
   kubectl -n kube-system get configmap coredns -o json \
-    | jq --arg zones "$zones" '.data.Corefile += $zones + "\n"' | kubectl apply -f - >>"$work/quiet.log" 2>&1
-  kubectl -n kube-system rollout restart deployment/coredns >>"$work/quiet.log"
+    | jq --arg zones "$zones" '.data.Corefile += $zones + "\n"' | quiet kubectl apply -f -
+  quiet kubectl -n kube-system rollout restart deployment/coredns
   eventually 120 "CoreDNS is back" kubectl -n kube-system rollout status deployment/coredns --timeout=2s
 }
 
@@ -271,9 +274,9 @@ YAML
 mimir_stand_ins() {
   local each
   step "a stand-in for Mimir runs"
-  kubectl -n lgtm create configmap receiver --from-file=tests/kind/receiver.py >/dev/null
+  quiet kubectl -n lgtm create configmap receiver --from-file=tests/kind/receiver.py
   for each in "$@"; do stand_in "${each%:*}" "${each#*:}"; done >"$work/stand-in.yaml"
-  apply_file "$work/stand-in.yaml" >>"$work/quiet.log"
+  quiet apply_file "$work/stand-in.yaml"
 }
 
 # copy_project: the sample project's kubernetes/ folder, with the platform's in place, as `autark8s cluster sync` leaves it.
@@ -313,10 +316,10 @@ build_store() {
   yq --expression 'select(.kind == "ResourceSet" and .metadata.name == "retention")' "$work/all.yaml" >"$work/rset.yaml"
   yq --expression 'select(.kind == "ResourceSetInputProvider" and .metadata.name == "retention")' "$work/all.yaml" >"$work/inputs.yaml"
   (cd "$work" && flux-operator build rset -f rset.yaml --inputs-from-provider inputs.yaml) >"$work/retention.yaml"
-  kubectl create namespace lgtm >/dev/null
-  kubectl -n lgtm apply -f "$work/retention.yaml" >>"$work/quiet.log"
-  kubectl -n lgtm create secret generic observability-s3 \
-    --from-literal=AWS_ACCESS_KEY_ID=kind-test --from-file=AWS_SECRET_ACCESS_KEY="$work/s3/secret-key" >>"$work/quiet.log"
+  quiet kubectl create namespace lgtm
+  quiet kubectl -n lgtm apply -f "$work/retention.yaml"
+  quiet kubectl -n lgtm create secret generic observability-s3 \
+    --from-literal=AWS_ACCESS_KEY_ID=kind-test --from-file=AWS_SECRET_ACCESS_KEY="$work/s3/secret-key"
 }
 
 # install_store <store>: what build_store built, until every pod is ready.
@@ -400,7 +403,7 @@ open_kind_logs() {
   exec {kind_stdout}>&1 {kind_stderr}>&2
   exec > >(
     trap '' INT TERM HUP
-    exec tee -a -- "$kind_logs/steps.log"
+    exec tee --output-error=warn -a -- "$kind_logs/steps.log"
   ) 2>&1
   kind_tee_pid=$!
 }

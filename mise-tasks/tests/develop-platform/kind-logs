@@ -52,6 +52,10 @@ forwards=()
 trap cleanup EXIT
 report() { echo "existing failure report for $current"; }
 open_kind_logs
+if [[ ${UNWRITABLE_LOG:-} == 1 ]]; then
+  mkdir "$work/quiet.log"
+  container auxiliary some-image
+fi
 attempt() {
   if [[ ! -e $work/attempted ]]; then
     touch "$work/attempted"
@@ -142,4 +146,12 @@ docker network inspect kt-fixture-123-456" ]
   [ "$status" -eq 130 ]
   [[ ${lines[-1]} == "Kind logs: $log_root/failure-"* ]]
   grep -qx 'kind delete cluster --name kt-fixture-123-456' "$CALLS"
+}
+
+@test "runs an outside container even when its command output cannot be saved" {
+  export UNWRITABLE_LOG=1
+  run bash "$BATS_TEST_TMPDIR/run-test" "$BATS_TEST_TMPDIR/work" 0
+  [ "$status" -eq 0 ]
+  grep -qx 'docker run --detach --name kt-fixture-123-456-auxiliary --network kt-fixture-123-456 some-image' "$CALLS"
+  grep -qx 'docker rm --force --volumes kt-fixture-123-456-auxiliary' "$CALLS"
 }

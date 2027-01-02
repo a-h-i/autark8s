@@ -31,7 +31,7 @@ fi
 for container; do
   timeout -k 1s 5s docker logs "$container" >"$logs/sidecars/$container.log" 2>&1 || status=1
 done
-for file in "$work"/{create.log,forward-*.log,quiet.log}; do
+for file in "$work"/{forward-*.log,quiet.log}; do
   [[ -f $file ]] || continue
   cp -- "$file" "$logs/" || status=1
 done
