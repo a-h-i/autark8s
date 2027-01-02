@@ -1067,11 +1067,13 @@ plaintext() {
 # A value added by hand, not through sops, keeps sops.mac but isn't encrypted.
 @test "sops-encrypted fails for a plaintext value in an encrypted bundle" {
   encrypted_bundle talos/ci/secrets.sops.yaml
-  yq -i '.certs.os.key = "-----BEGIN PRIVATE KEY----- leaked"' "$fx/talos/ci/secrets.sops.yaml"
+  yq -i '.certs.os.key = "-----BEGIN PRIVATE KEY----- leaked" | .pin = 123456 | .enabled = true' "$fx/talos/ci/secrets.sops.yaml"
   run autark8s check --root "$fx" --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"talos/ci/secrets.sops.yaml"* ]]
   [[ "$output" == *"certs.os.key"* ]]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: pin is not encrypted"* ]]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: enabled is not encrypted"* ]]
 }
 
 # A skeleton leaves its values empty until a person fills them in.
@@ -1915,6 +1917,12 @@ lb_pools_overlay_tree() {
   run autark8s check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: the Cilium values (the platform's and x's) don't set l2announcements.enabled: true"* ]]
+  yq -i '.l2announcements.enabled = true' "$platform/controllers/cilium/values.yaml"
+  mkdir -p "$fx/kubernetes/x/controllers/cilium"
+  printf 'l2announcements: {enabled: false}\n' >"$fx/kubernetes/x/controllers/cilium/values.yaml"
+  run autark8s check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the Cilium values (the platform's and x's) don't set l2announcements.enabled: true"* ]]
 }
 
 @test "lb-pools fails when a pool's cidr differs from its block" {
@@ -2186,6 +2194,7 @@ alertmanager_overlay() {
   printf '{"uid": "a", "title": "A"}\n' >"$fx/dashboards/hosts/a.json"
   printf '{"uid": "a", "title": "Again"}\n' >"$fx/dashboards/again.json"
   printf '{"title": "No uid"}\n' >"$fx/dashboards/no-uid.json"
+  printf '{"uid": "no-title"}\n' >"$fx/dashboards/no-title.json"
   printf '{"uid": 7, "title": "Number"}\n' >"$fx/dashboards/number.json"
   printf '{"uid": \n' >"$fx/dashboards/broken.json"
   printf 'title: yaml\n' >"$fx/dashboards/notes.yaml"
@@ -2193,6 +2202,7 @@ alertmanager_overlay() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"dashboards/hosts/a.json: uid a is also the uid of dashboards/again.json"* ]]
   [[ "$output" == *"dashboards/no-uid.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/no-title.json: not a JSON dashboard with a uid and a title"* ]]
   [[ "$output" == *"dashboards/number.json: not a JSON dashboard with a uid and a title"* ]]
   [[ "$output" == *"dashboards/broken.json: not a JSON dashboard with a uid and a title"* ]]
   [[ "$output" == *"dashboards/notes.yaml: only dashboards, as .json files, go under dashboards/"* ]]
@@ -2220,9 +2230,10 @@ oidc_vars_tree() {
 
 @test "operator-oidc-vars fails when a claim or the prefix differs from talos/oidc.yaml" {
   oidc_vars_tree
-  yq -i '.groups_claim = "groups" | .prefix = "sso:"' "$fx/talos/oidc.yaml"
+  yq -i '.username_claim = "email" | .groups_claim = "groups" | .prefix = "sso:"' "$fx/talos/oidc.yaml"
   run autark8s check --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_USERNAME_CLAIM differs from username_claim"* ]]
   [[ "$output" == *"OIDC_GROUPS_CLAIM differs from groups_claim"* ]]
   [[ "$output" == *"OIDC_PREFIX differs from prefix"* ]]
 }

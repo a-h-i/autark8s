@@ -45,6 +45,7 @@ The first lines hold:
 - **What changed and why,** in plain text.
 - **`Adopter impact:`** says whether an adopter must act or sees different behaviour. A change an adopter must act on, or that behaves differently for them, also has its note file in `docs/releases/unreleased/` ([the notes](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release)).
 - **`Proven live:`** gives the live run that proved the change and its result, or `no` with the reason ([live proofs](docs/contributing/live-proofs.md)).
+- **`Model:`** names the model family and effort that built and reviewed the change ([choosing a model](docs/contributing/choosing-a-model.md)).
 - **`Closes #<n>`** names the issue the change finishes.
 - **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
 - **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
@@ -99,6 +100,7 @@ Every issue carries an `area/` label for the part of the repository it touches. 
 | Guide                                                                                            | For                                                                |
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | [docs/contributing/workstation-setup.md](docs/contributing/workstation-setup.md)                 | Setting up a machine to work on autark8s itself                    |
+| [docs/contributing/choosing-a-model.md](docs/contributing/choosing-a-model.md)                   | Choosing a model and provider for an agent or worker               |
 | [docs/contributing/layout.md](docs/contributing/layout.md)                                       | Where a file goes                                                  |
 | [docs/contributing/testing.md](docs/contributing/testing.md)                                     | How the platform is tested, and what the tests can't prove         |
 | [docs/contributing/live-proofs.md](docs/contributing/live-proofs.md)                             | Proving a change live, and sharing the test rig                    |

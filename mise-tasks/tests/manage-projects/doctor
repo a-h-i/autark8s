@@ -64,9 +64,9 @@ setup() {
 # A project may pin a tool as its release is tagged, with a leading v, and mise resolves some without it.
 @test "doctor accepts a tool pinned with a leading v" {
   run autark8s doctor
-  if [[ "$output" == *"resolves to"* ]]; then
+  [[ "$output" == *$'\n'"  OK    github:grafana/loki "* ]] || {
     echo "$output"; return 1
-  fi
+  }
 }
 
 # A project includes the tree's mise.toml, so most of its pins sit in the included file.

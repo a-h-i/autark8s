@@ -99,7 +99,7 @@ Skip this for an app nothing outside the cluster calls. The cluster must run the
 
 The app brings all of these, in its own namespace. `kubernetes/apps/radar/` in the platform repository (mounted at `kubernetes/autark8s/apps/radar/` by Flux) has each one as a file to copy from.
 
-1. **A `Certificate`** for the hostname, with `${CLUSTER_ISSUER}` as its `issuerRef.name`: Flux fills in [the cluster's default issuer](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs).
+1. **A `Certificate`** for the hostname, with `${CLUSTER_ISSUER}` as its `issuerRef.name`: Flux fills in [the cluster's default issuer](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs), which is set when `certificates.issuers` in `topology/clusters/<cluster>.yaml` lists one issuer or `certificates.default_issuer` names one there (otherwise `autark8s check` fails).
 2. **A `ListenerSet`** with an HTTPS listener for the hostname, using that certificate, attached to the Gateway `public`.
 3. **An `HTTPRoute`** from that listener to the app's Service.
 4. **The label `autark8s.org/gateway-backend: "true"`** on the backend's pods and in its Service's selector.

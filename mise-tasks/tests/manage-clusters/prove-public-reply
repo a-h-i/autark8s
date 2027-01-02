@@ -55,6 +55,8 @@ cat "$PCAP_DIR/$node/$nic"
 STUB
   cat >"$bin/tcpdump" <<'STUB'
 #!/bin/sh
+# The captures hold the address's frames alone, so the filter that leaves the others out is required.
+case "$*" in *" ip host 203.0.113.5") ;; *) echo "tcpdump: no filter on the address" >&2; exit 1 ;; esac
 while [ $# -gt 0 ]; do [ "$1" = -r ] && f=$2; shift; done
 [ -s "$f" ] || { echo "tcpdump: truncated dump file" >&2; exit 1; }
 grep -v '^#' "$f" || true
