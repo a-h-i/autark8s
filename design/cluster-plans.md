@@ -67,7 +67,11 @@ A strategy is a function from the facts to a `syncplan.Part`, which is data. A p
 
 ## A step
 
-A step has an ID, the steps of its part that it needs, one command, and what comes before and after it:
+A step has an ID, the steps of its part that it needs, one command, and what comes before and after it.
+
+**The change belongs to the step that runs it.** A strategy gives `syncplan.Step` a title and `Changes`. Each change names the action, the kind of object and its name. Fields give the old and new values. The zero value means absent. A known value can be empty, an unknown one is pending, and `output.Secret()` accepts no text. Each object whose data the project cannot restore has its own change marked `Loses`. Replacing a credentials file does not carry that mark. Git keeps the committed versions.
+
+**One plan uses one form.** Sync and some declarations give the title and `Lines` instead. `syncplan.New` refuses both forms on one step or different forms on runnable steps of one plan. A step that only carries messages counts as neither.
 
 | Part      | When                            | For Kubernetes                                                                                                        |
 | --------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -89,6 +93,8 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 
 ## Messages
 
+`cli/internal/output` gives a visitor the whole plan, a message, a question, a result, a table or the next instructions in order. The plan carries the subject and all the numbered steps, so the terminal can align the dependencies. The terminal view groups matching neighbours, keeps losses and individual setting keys separate, labels warnings and cleans each value with `printable`. A warning can go to either stream. The bridge for plans with `Lines` keeps their own wording and numbered list.
+
 What the operator is told of a change belongs to the strategy that makes it, so every command that uses the strategy says the same. Such a command prints no message of its own about a change.
 
 - **A message is a line, with those below it that belong to it,** such as the volumes below the warning that they go. It is a warning, where the operator has something to do, to check or to lose, or else information.
@@ -107,7 +113,8 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 
 - **The subject** heads the list. It need not be a cluster.
 - **The question,** and what a no leaves.
-- **The closing lines,** from how the steps ended. They come after the run, well or not.
+- **The closing parts** say what was done and what to do next, from how the steps ended. They come after the run, well or not.
+- **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the preview or question stops the run, even with `--apply`. Once the steps run, their outcome stands even if a reader closes its pipe. A write failure on one stream leaves the other available.
 - **A trace,** or none.
 
 `cluster upgrade` asks without a list, so it previews and runs its plan itself.
@@ -246,12 +253,12 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
+A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
-| `declare`, such as `Signals`          | The strategy: the title and the lines of the change, every message on a step, and what it refuses        |
+| `declare`, such as `Signals`          | The strategy gives the change, its messages and what it refuses                                          |
 | `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
 | `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |
@@ -261,7 +268,8 @@ A command that declares changes what the project states, `autark8s.yaml` or a fi
 - **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions` and `CheckIssuers`. A name that the file could not hold is refused as it is given, before the edit, and so is a removal that leaves several issuers without their default.
 - **Saving checks again:** a file that changed since it was read is refused, and stays.
 - **An error cleans what it quotes from a file** where it is made: only what a plan shows is cleaned for it.
-- **It closes with the sync to run,** then the commit and the push.
+- **A cluster declaration closes with the sync to run,** then the commit and the push.
+- **`dns provider add` gathers its inputs before the plan.** It holds the original files while it [installs the driver in a copy](dns.md#5-what-the-cluster-runs), reports its capabilities, asks for values and seals credentials. `declare.Provider` describes the staged changes in one step. The preview checks both the staged files and the project settings. After confirmation the new file comes first, the lock precedes the pin, and the settings are checked again and saved last. A partial failure lists the writes and gives retry advice. Only success brings the reminder to delete readable credentials and the next commands, with writer repairs before cluster syncs.
 - **No `--verbose` and no `--trace`** where the change is a line of one file.
 - **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync. [The DNS commands](dns.md#5-what-the-cluster-runs) have theirs.
 - **`autark8s check` finds a sync that was forgotten:** the files then don't follow from the topology.

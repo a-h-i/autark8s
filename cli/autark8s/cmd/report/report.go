@@ -11,12 +11,11 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
-	"text/tabwriter"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
-	"github.com/a-h-i/autark8s/cli/internal/printable"
+	"github.com/a-h-i/autark8s/cli/internal/output"
+	"github.com/a-h-i/autark8s/cli/internal/output/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -53,11 +52,22 @@ func Changed(w io.Writer, root string, paths ...string) {
 
 // Saved prints a line for each file that was written or removed.
 func Saved(w io.Writer, root string, s model.Saved) {
-	Created(w, root, s.Created...)
-	Changed(w, root, s.Changed...)
-	for _, path := range s.Removed {
-		fmt.Fprintf(w, "removed %s\n", Path(root, path))
+	view := terminal.New(w, w)
+	output.Show(view, Results(root, s))
+}
+
+// Results names each saved file relative to the project, in write order.
+func Results(root string, s model.Saved) []output.Part {
+	var parts []output.Part
+	add := func(action output.Action, paths []string) {
+		for _, path := range paths {
+			parts = append(parts, output.Result{Action: action, Kind: output.File, Name: Path(root, path)})
+		}
 	}
+	add(output.Add, s.Created)
+	add(output.Update, s.Changed)
+	add(output.Remove, s.Removed)
+	return parts
 }
 
 // Plan prints a line for each file the plan wrote or removed.
@@ -118,18 +128,7 @@ func Secrets(w io.Writer, s project.SecretsSync) error {
 
 // Table prints the rows under the header in aligned columns; a cell shows what a terminal would act on as ?, and an empty one is "-".
 func Table(w io.Writer, header []string, rows [][]string) {
-	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for _, row := range append([][]string{header}, rows...) {
-		cells := make([]string, len(row))
-		for i, cell := range row {
-			cells[i] = "-"
-			if cell != "" {
-				cells[i] = printable.Text(cell)
-			}
-		}
-		fmt.Fprintln(t, strings.Join(cells, "\t"))
-	}
-	_ = t.Flush()
+	terminal.New(w, w).Table(output.Table{Header: header, Rows: rows})
 }
 
 // Broken prints why clusters were left out of a list, and then fails, if any were.

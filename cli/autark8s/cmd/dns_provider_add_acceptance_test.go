@@ -229,8 +229,8 @@ func (p providerProject) pinned(t *testing.T) {
 func TestScenarioTheFirstProviderTypedAtThePrompt(t *testing.T) {
 	p := newProviderProject(t)
 	shown := []string{
-		"would update mise.toml and mise.lock (autark8s-dns-route53 0.3)", "would create dns/main.sops.yaml", "would add dns.providers.main",
-		"made-up-account", "would set dns.infra.zone to infra.example.org", "would set dns.infra.provider to main",
+		"      update mise.toml and mise.lock (autark8s-dns-route53 0.3)", "      create dns/main.sops.yaml", "      add dns.providers.main",
+		"made-up-account", "      set dns.infra.zone to infra.example.org", "      set dns.infra.provider to main",
 	}
 	answers := []string{"made-up-account", "5353", "1", firstID, firstToken, "", "y", "infra.example.org", "", "y"}
 	p.person(t, shown, answers, "main", "--driver", "route53")
@@ -262,7 +262,7 @@ func TestScenarioARunThatIsNotConfirmed(t *testing.T) {
 	p := newProviderProject(t)
 	before := projectTree(t, p.root)
 	out := p.script(t, pipedCredentials, "main", "--driver", "route53", "--setting", "account=made-up-account", "--credentials", "-")
-	contains(t, out, "would create dns/main.sops.yaml", "--apply")
+	contains(t, out, "      create dns/main.sops.yaml", "--apply")
 	p.person(t, nil, []string{"made-up-account", "", "1", firstID, firstToken, "", "n", "n"}, "main", "--driver", "route53")
 	if !maps.Equal(before, projectTree(t, p.root)) {
 		t.Error("a run that was not confirmed changed the project")
@@ -278,7 +278,7 @@ func TestScenarioASecondProvider(t *testing.T) {
 	p := newProviderProject(t)
 	p.script(t, pipedCredentials, "main", "--driver", "route53", "--setting", "account=one", "--set-infra", "--credentials", "-", "--apply")
 	domain := p.dns(t).Infra
-	p.person(t, []string{"would add dns.providers.other"}, []string{"two", "", "1", secondID, secondToken, "", "y"}, "other", "--driver", "route53")
+	p.person(t, []string{"      add dns.providers.other"}, []string{"two", "", "1", secondID, secondToken, "", "y"}, "other", "--driver", "route53")
 	if got := p.dns(t); got.Infra != domain || got.Providers["other"].Driver != "route53" {
 		t.Errorf("the project states %+v", got)
 	}
@@ -288,7 +288,7 @@ func TestScenarioAProviderThatIsThereAlready(t *testing.T) {
 	p := newProviderProject(t)
 	p.script(t, pipedCredentials, "main", "--driver", "route53", "--setting", "account=one", "--setting", "port=5353", "--set-infra", "--credentials", "-", "--apply")
 	demoCluster(t, p.root, "api_hostname: k8s.demo.infra.example.com\n")
-	shown := []string{"would replace dns/main.sops.yaml", "dns.providers.main.settings.account to two, in place of one", "would remove dns.providers.main.settings.port"}
+	shown := []string{"      replace dns/main.sops.yaml", "dns.providers.main.settings.account to two, in place of one", "      remove dns.providers.main.settings.port"}
 	out := p.person(t, shown, []string{"1", secondID, secondToken, "", "y"}, "main", "--driver", "route53", "--setting", "account=two")
 	contains(t, out, "autark8s cluster sync demo")
 	p.states(t, "main", project.DNSProvider{Driver: "route53", Credentials: "dns/main.sops.yaml", Settings: map[string]any{"account": "two"}})

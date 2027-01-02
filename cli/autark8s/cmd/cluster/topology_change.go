@@ -12,6 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
@@ -45,11 +46,11 @@ func changeTopology[Change any](cmd *cobra.Command, cluster string, state strate
 	return planrun.Run{
 		Plan: plan, Subject: cluster, Nothing: "nothing changed",
 		Question: "make this change to " + cluster + "?", Unchanged: "nothing changed",
-		Closing: func(ended syncplan.Results) []syncplan.Message {
+		Closing: func(ended syncplan.Results) []output.Part {
 			if ended.Err() != nil {
 				return nil
 			}
-			return []syncplan.Message{declare.Next(cluster)}
+			return planrun.Messages(declare.Next(cluster))
 		},
 	}.Do(cmd)
 }
