@@ -236,7 +236,7 @@ func TestScenarioAZoneAnotherClusterHas(t *testing.T) {
 	_, before := statedDNS(t, p.root)
 	out := p.mustZoneAdd(t, strings.NewReader(`{"key_id":"`+secondID+`","token":"`+secondToken+`"}`),
 		"prod", "dev.example.com", "--credentials", "-", "--apply")
-	contains(t, out, "shared with: ci", "kubernetes/prod/controllers/dns-main.sops.yaml: new")
+	contains(t, out, "shared with: ci", "create kubernetes/prod/controllers/dns-main.sops.yaml")
 	if _, zones := statedDNS(t, p.root); !maps.Equal(zones, before) {
 		t.Errorf("the project states %v", zones)
 	}
