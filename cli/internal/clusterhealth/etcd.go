@@ -52,6 +52,22 @@ func Statuses(ctx context.Context, env tool.Env, talosconfig string, addresses [
 	return answers
 }
 
+type membership struct {
+	voters []string
+	err    error
+}
+
+func memberships(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []membership {
+	answers := make([]membership, len(addresses))
+	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, err error) {
+		if err == nil {
+			answers[i].voters, err = readVoters(string(raw))
+		}
+		answers[i].err = err
+	}, "etcd", "members")
+	return answers
+}
+
 // askAll calls record once per address, concurrently, with its index and answer.
 func askAll(ctx context.Context, env tool.Env, talosconfig string, addresses []string, record func(int, []byte, error), args ...string) {
 	var wait sync.WaitGroup

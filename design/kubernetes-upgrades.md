@@ -55,7 +55,7 @@ flowchart TD
   back -- no --> policy{"Does the policy allow the plan?"}
   policy -- yes --> plain["Applies it, names the nodes it moves and those it leaves"]
   policy -- no --> refuse["Refuses the whole plan, exit 1"]
-  due -- yes --> can{"No node lost, and etcd on quorum?"}
+  due -- yes --> can{"No node lost, and etcd quorum verified?"}
   can -- no --> policy
   can -- yes --> dry
   read -- "yes, from a sync" --> apply["Applies the plan it showed"]
@@ -120,7 +120,7 @@ A sync judges its whole plan before it lists it and asks. It never splits it.
 | gives no node a version, and the file is ahead of a running node, within a minor or across one                                | upgrades first, then applies the plan                                                   |
 | changes a machine config or makes a node (added or made again), while a running node is on an older minor (and none is newer) | upgrades first, then applies the plan                                                   |
 | makes a node or changes a machine config, and the policy allows it                                                            | applies the plan                                                                        |
-| either of the first two, with a node lost or etcd without quorum                                                              | refuses a plan the policy does not allow; applies any other as it is                    |
+| either of the first two, with a node lost or no verified etcd quorum                                                          | refuses a plan the policy does not allow; applies any other as it is                    |
 | makes and changes no node, while a running node is newer than the file                                                        | refuses                                                                                 |
 | the file is behind a node, or two minors or more ahead                                                                        | never upgrades; refuses a plan the policy does not allow, and any plan two minors ahead |
 | creates the cluster                                                                                                           | reads no node                                                                           |
@@ -135,7 +135,8 @@ A sync judges its whole plan before it lists it and asks. It never splits it.
 - **An interrupt stops the sync:** nothing of its plan starts after it.
 - **A lost node** is one the cluster had whose VM is gone, with its disk or without, and that the plan makes or starts again: the plan creates the VM or system disk and no `talos_machine`. The upgrade fails on it while Kubernetes lists it, so sync starts none. A node new to the file is not lost.
   - With its disk kept, it starts on what the disk holds, whatever version that is.
-- **Etcd has its quorum** when it is healthy on more than half of the control planes in the file, those the plan adds aside, read before the dry run. A cluster with one control plane has none to lose, so the check returns true without reading etcd; when a node is lost, it is skipped.
+- **Sync checks etcd's quorum before the dry run** unless a node was lost. It asks each existing control plane for the services above and two `talosctl` tables. `etcd members` lists the voters, including those whose machines have gone. `etcd status` identifies the local member. Sync counts a healthy voter once by ID and excludes learners. More than half the voters must be healthy, even for one voter.
+- **A missing answer can leave the result open.** Sync needs at least one voter list, and the lists it can read must agree. If the voters of unknown health could make the difference, sync says it could not verify quorum. If even those voters could not give a majority, it says etcd has lost quorum. Either way it names the problem and leaves out the upgrade.
 - **A dry run that fails can have its fix in the plan.** A setting the new minor removed, taken out of a patch, changes a machine config, so sync upgrades first, the nodes still run the setting, and the dry run fails again. Where the plan changes a machine config beyond the version and the nodes that answer run one version, sync says to set `kubernetes_version` back to it, sync, then set it forward and sync again. It says "if one of them fixes what talosctl said": the line rests on the plan and the versions, never on `talosctl`'s words, so it shows for a dry run that failed for any reason. It is left out on a Ctrl-C. `cluster upgrade` has no plan that waits, so it has no such line.
 - **A node taken out of the file that Kubernetes still lists** makes the dry run fail. Sync then names it and says to delete the node object, which it never does itself.
 - **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk it has, so it is not made ([one exception](#what-it-does-not-hold)).

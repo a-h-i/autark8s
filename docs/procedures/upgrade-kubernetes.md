@@ -55,6 +55,7 @@ It says what it does before it asks, or refuses the plan:
 
 - **A node is lost,** its VM gone: the upgrade fails on it while Kubernetes lists it. With its disk kept, sync says it could not read that node's version. With its disk gone too, sync names it only when it refuses the plan; otherwise it names the nodes left behind. A node made again on a newer minor than an API server can't join it, so follow [When it stops](#when-it-stops).
 - **Etcd has lost its quorum:** recover it first.
+- **Sync could not verify etcd's quorum.** Check the control planes or voter IDs it names, then sync again. A voter still counts after its machine leaves the cluster's file.
 - **The file is two minors or more ahead:** no minor is skipped. Set a version of the next minor, upgrade, and go on from there.
 - **A node is newer than the file:** sync runs no upgrade to an older version. A plan that makes and changes no node is refused, in a dry run too: so is one of only DNS, files or host changes, and one that only starts a lost VM on its old disk. Set `kubernetes_version` to the newest the nodes run, commit it and sync again. To go back a patch instead, with no node lost, run `autark8s cluster upgrade <cluster>`.
 - **A node was taken out of the file and Kubernetes still lists it:** the dry run fails, and sync says to run `kubectl delete node <name>` if the node is gone for good.

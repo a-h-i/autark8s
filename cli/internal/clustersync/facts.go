@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
@@ -23,8 +24,8 @@ type Facts struct {
 	DNS, Files, VMs bool
 	// Machines is what OpenTofu's plan does to the nodes.
 	Machines tofu.Machines
-	// NoQuorum is whether etcd is healthy on half of the control planes or fewer; it is read only where an upgrade is due.
-	NoQuorum bool
+	// Quorum is read only when an upgrade is due and no node was lost.
+	Quorum clusterhealth.Quorum
 	// Nodes are those that answered, and Silent those that did not, both in the order of the cluster's file.
 	Nodes  []Running
 	Silent []Silent
@@ -68,7 +69,9 @@ func upgraded(f Facts) Facts {
 }
 
 // Upgrades says whether Kubernetes is upgraded before the other changes.
-func (f Facts) Upgrades() bool { return f.due() && len(f.Machines.Lost) == 0 && !f.NoQuorum }
+func (f Facts) Upgrades() bool { return f.needsQuorum() && f.Quorum.HasMajority() }
+
+func (f Facts) needsQuorum() bool { return f.due() && len(f.Machines.Lost) == 0 }
 
 // From are the versions the answering nodes run beside the file's, as a sentence names them.
 func (f Facts) From() string { return list(versions(f.Nodes, f.File)) }
@@ -119,7 +122,17 @@ func (f Facts) Lines() []string {
 	for _, n := range f.Silent {
 		lines = append(lines, fmt.Sprintf("could not read the Kubernetes version of %s: not checked.", upgrade.Named(n.Name, n.Address)))
 	}
-	if f.Upgrades() || refusal(f) != nil {
+	if f.Upgrades() {
+		return lines
+	}
+	for _, problem := range f.Quorum.Problems {
+		line := problem.Reason
+		if problem.Name != "" {
+			line = upgrade.Named(problem.Name, problem.Address) + ": " + line
+		}
+		lines = append(lines, line)
+	}
+	if refusal(f) != nil {
 		return lines
 	}
 	if moved := f.moved(); len(moved) > 0 {
@@ -131,8 +144,10 @@ func (f Facts) Lines() []string {
 			list(names(moved)), list(versions(moved, f.File)), f.File, together, f.Cluster))
 	}
 	switch left := f.left(); {
-	case f.due() && f.NoQuorum:
+	case f.Quorum.Lost():
 		lines = append(lines, fmt.Sprintf("etcd of %s has no quorum, so this sync does not upgrade: run `autark8s cluster upgrade %s` once etcd is recovered", f.Cluster, f.Cluster))
+	case f.needsQuorum():
+		lines = append(lines, fmt.Sprintf("could not verify etcd quorum on %s, so this sync does not upgrade: run `autark8s cluster sync %s` again once the voters can be checked", f.Cluster, f.Cluster))
 	case len(left) > 0:
 		lines = append(lines, fmt.Sprintf("this plan does not bring %s to Kubernetes %s: run `autark8s cluster upgrade %s` after it", list(names(left)), f.File, f.Cluster))
 	}
