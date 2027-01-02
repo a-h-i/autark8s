@@ -99,18 +99,23 @@ func TestAReferenceToAReservedNameIsRefusedAsReserved(t *testing.T) {
 		t.Errorf("a cluster's hosts: got %v, want %s", err, want)
 	}
 	_, err := Validate("topology/vswitches/blue.yaml", []byte("name: blue\nvlan: 4000\nclusters: { hosts: { addresses: [] } }\n"))
-	if err == nil || !strings.Contains(err.Error(), "'hosts' is a reserved name, which no cluster can have") {
-		t.Errorf("a vSwitch's cluster: got %v", err)
+	const reserved = "topology/vswitches/blue.yaml:\n  - 'hosts' is a reserved name, which no cluster can have, in clusters"
+	if err == nil || err.Error() != reserved {
+		t.Errorf("a vSwitch's cluster: got %v, want %s", err, reserved)
 	}
 }
 
-func TestABadPropertyNameHasNoUnreliablePlace(t *testing.T) {
-	host := topologytest.Host(t, "name: a\nstorage: { volume_groups: { system: { on: nvme-a } } }\n")
-	const want = "topology/hosts/a.yaml:\n  - invalid propertyName 'system'"
-	for range 12 {
-		_, err := Validate("topology/hosts/a.yaml", []byte(host))
-		if err == nil || err.Error() != want {
-			t.Fatalf("got %v, want %s", err, want)
+func TestABadPropertyNameSaysItsSectionWithoutAnUnreliablePlace(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"system", "topology/hosts/a.yaml:\n  - invalid propertyName 'system' in volume_groups"},
+		{"'my group'", "topology/hosts/a.yaml:\n  - invalid propertyName '<key>' in volume_groups"},
+	} {
+		host := topologytest.Host(t, "name: a\nstorage: { volume_groups: { "+tc.name+": { on: nvme-a } } }\n")
+		for range 12 {
+			_, err := Validate("topology/hosts/a.yaml", []byte(host))
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("%s: got %v, want %s", tc.name, err, tc.want)
+			}
 		}
 	}
 }

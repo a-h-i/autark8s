@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  `autark8s check` no longer names an unreliable place when a topology or project setting refuses a name. The message still names the file and the bad name.
+  `autark8s check` now names the section and no longer a wrong line when a topology or project setting refuses a name. The message still names the file and the bad name.
 custom:
   Title: |-
-    A bad name always gets the same `autark8s check` message.
+    A bad name gets a stable `autark8s check` message with its section.

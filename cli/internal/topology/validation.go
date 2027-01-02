@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	urlpath "path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -260,10 +261,12 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 	// jsonschema aliases this error's location: santhosh-tekuri/jsonschema#276.
 	case *kind.PropertyNames:
 		msg := "invalid propertyName '" + field(k.Property) + "'"
+		where := " in "
 		if slices.Contains(reservedNames, k.Property) {
 			msg = "'" + k.Property + "' is a reserved name, which no cluster can have"
+			where = ", in "
 		}
-		*lines = append(*lines, "  - "+msg)
+		*lines = append(*lines, "  - "+msg+where+urlpath.Base(strings.TrimSuffix(e.SchemaURL, "/propertyNames")))
 	case *kind.AdditionalProperties:
 		for _, name := range k.Properties {
 			add("additional properties '" + field(name) + "' not allowed")
