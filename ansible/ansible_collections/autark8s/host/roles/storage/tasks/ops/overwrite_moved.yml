@@ -17,6 +17,11 @@
 - name: Overwrite the emptied extents of {{ storage_action.vg }}
   when: storage_emptied.count > 0
   block:
+    # A run that was killed after pvmove can have left its copy in the drive's write cache.
+    - name: Have the drive keep what was moved, before the old copy goes
+      ansible.builtin.command: sync {{ storage_device }}
+      changed_when: false
+
     # lvcreate hides the volume from udev until it has wiped the signatures of the old disk in it.
     - name: Create a volume on exactly those extents
       ansible.builtin.command:

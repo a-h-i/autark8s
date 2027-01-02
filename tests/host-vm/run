@@ -284,7 +284,7 @@ check_layers() {
   layers_are "$got" "$2" || vm_die "the volume group $1 isn't a partition of $2 GiB whose layers fill it"
 }
 
-# keep_volume <group> <volume> <MiB> [lvcreate args...]: a volume of random bytes, whose checksum check_groups compares.
+# keep_volume <group> <volume> <MiB> [lvcreate args...]: a volume of random bytes, whose checksum check_kept compares.
 declare -A kept
 keep_volume() {
   local group=$1 volume=$2 mib=$3 path=$1/$2
@@ -293,15 +293,20 @@ keep_volume() {
     || vm_die "can't write the volume $volume in $group"
 }
 
-# check_groups <data's GiB> <plain's GiB>: each group's layers fill the size asked for, and each kept volume holds what was written.
-check_groups() {
+# check_kept: each kept volume holds what was written.
+check_kept() {
   local volume sum
-  check_layers data "$1"
-  check_layers plain "$2"
   for volume in "${!kept[@]}"; do
     sum=$(vm_ssh "sha256sum < /dev/$volume") || vm_die "can't read the volume $volume"
     [[ $sum == "${kept[$volume]}" ]] || vm_die "the volume $volume lost its content"
   done
+}
+
+# check_groups <data's GiB> <plain's GiB>: each group's layers fill the size asked for, and check_kept.
+check_groups() {
+  check_layers data "$1"
+  check_layers plain "$2"
+  check_kept
 }
 
 # took_steps <log> <step...>: stops unless the storage role's steps in that run were of exactly these kinds.
@@ -577,6 +582,7 @@ elif [[ $scenario == in-use ]]; then
   took_steps "$HOST_VM_STATE/shrink-cut.log" pvmove overwrite_moved resize_pv resize_luks resize_partition
   marks=$(marks_on "$two")
   say "on the drive of plain after the cut: $marks"
+  check_kept
   ((${marks%% *} > ${once%% *})) || vm_die "the overwrite had ended before the power was cut"
   in_use_change "the rest of the shrink, after the cut" "$HOST_VM_STATE/shrink.log" drop_overwrite overwrite_moved resize_pv resize_partition
   marks=$(marks_on "$two")

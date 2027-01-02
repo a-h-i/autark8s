@@ -650,6 +650,7 @@ dd_does() {
   STUB_MOVE=yes op ops/resume_pvmove "$action"
   passes
   [ "$(calls '^pvmove /dev/nvme0n1p5$')" -eq 1 ]
+  order '^pvmove /dev/nvme0n1p5$' '^sync /dev/nvme0n1p5$'
   op ops/resume_pvmove "$action"
   passes
   [ "$(calls '^pvmove')" -eq 0 ]
@@ -665,7 +666,7 @@ on_vms() {
 @test "what a move empties is recorded before the move, and not for an encrypted group" {
   on_vms pvmove '"source": "60-69", "dest": ["0-9"], "tag": "autark8s.overwrite=60-69",'
   passes
-  order '^vgchange --addtag autark8s.overwrite=60-69 vms$' '^pvmove --alloc anywhere /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:0-9$'
+  order '^vgchange --addtag autark8s.overwrite=60-69 vms$' '^pvmove --alloc anywhere /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:0-9$' '^sync /dev/nvme0n1p5$'
   on_vms pvmove '"source": "60-69", "dest": ["0-9"], "tag": null,'
   passes
   [ "$(calls '^vgchange ')" -eq 0 ]
@@ -680,7 +681,8 @@ created+="  1,4194304,75,5,autark8s-overwrite,$tags\n  1,4194304,80,10,,$tags\n 
 @test "the free extents a move emptied are overwritten through a volume on exactly those, and then their record goes" {
   STUB_SEGMENTS=$before STUB_CREATED=$created on_vms overwrite_moved
   passes
-  order '^lvcreate --yes --wipesignatures y --zero y --setautoactivation n --type linear --alloc anywhere --extents 25 --name autark8s-overwrite vms /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:75-79 /dev/nvme0n1p5:90-99$' \
+  order '^sync /dev/nvme0n1p5$' \
+    '^lvcreate --yes --wipesignatures y --zero y --setautoactivation n --type linear --alloc anywhere --extents 25 --name autark8s-overwrite vms /dev/nvme0n1p5:60-69 /dev/nvme0n1p5:75-79 /dev/nvme0n1p5:90-99$' \
     '^blkdiscard --zeroout /dev/vms/autark8s-overwrite$' '^sync /dev/vms/autark8s-overwrite$' '^lvremove --yes vms/autark8s-overwrite$' \
     '^vgchange --deltag autark8s.overwrite=60-79 --deltag autark8s.overwrite=90-99 vms$'
 }
@@ -691,7 +693,7 @@ created+="  1,4194304,75,5,autark8s-overwrite,$tags\n  1,4194304,80,10,,$tags\n 
   [ "$(calls '^(blkdiscard|vgchange) ')" -eq 0 ]
   STUB_ZERO_FAILS='--zeroout /dev/vms/autark8s-overwrite' STUB_SEGMENTS=$before STUB_CREATED=$created on_vms overwrite_moved
   stops "BLKZEROOUT ioctl failed"
-  [ "$(calls '^(sync|lvremove|vgchange) ')" -eq 0 ]
+  [ "$(calls '^(sync /dev/vms/autark8s-overwrite|lvremove .*|vgchange .*)$')" -eq 0 ]
 }
 
 @test "a record whose extents all have a volume goes, and nothing is overwritten" {

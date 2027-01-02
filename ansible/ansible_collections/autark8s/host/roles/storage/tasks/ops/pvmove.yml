@@ -15,3 +15,8 @@
       {{ ['pvmove', '--alloc', 'anywhere', storage_device ~ ':' ~ storage_action.source]
       + storage_action.dest | map('regex_replace', '^', storage_device ~ ':') | list }}
   changed_when: true
+
+# pvmove returns while its copy can still be in the drive's write cache.
+- name: "Have the drive keep what was moved: {{ storage_action.vg }}"
+  ansible.builtin.command: sync {{ storage_device }}
+  changed_when: false
