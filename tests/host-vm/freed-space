@@ -3,14 +3,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: tests/host-vm/freed-space [--keep] [shrink] [system] [mirror] [encrypted-mirror]
+# Usage: tests/host-vm/freed-space [--keep] [shrink] [cuts] [system] [mirror] [encrypted-mirror]
 #
 # Shows what can still be read on the space that `host configure` gives up, on a throwaway VM with the storage and
 # libvirt roles alone. It measures and judges nothing: it ends well when every step ran, whatever was readable. Each
 # volume is filled with a word of its own, and `<n> MiB of <word>` is what a raw read of a device finds of it.
-# Without a case it runs all four:
+# Without a case it runs all but cuts:
 #   shrink            an unencrypted and an encrypted group get smaller under a volume in use; the first also by a run that
 #                     is killed after the move; then a new volume in the group grown back, and in a new group on the space
+#   cuts              only when named, and with the overwrite of moved extents: a shrink cut in the move and in the overwrite,
+#                     an md member on the emptied extents, and the removal of a group after such a cut
 #   system            a new group with a size takes its space from an unencrypted group that has the rest of the system drive
 #   mirror            what the plan says of a mirror to remove that lost a member in each of four ways; the removal
 #                     with a failed member still listed, the drives after it, and a new volume on the dropped one; the
@@ -29,8 +31,8 @@ keep=false cases=()
 for word in "$@"; do
   case $word in
     --keep) keep=true ;;
-    shrink | system | mirror | encrypted-mirror) cases+=("$word") ;;
-    *) vm_die "usage: tests/host-vm/freed-space [--keep] [shrink] [system] [mirror] [encrypted-mirror]" ;;
+    shrink | cuts | system | mirror | encrypted-mirror) cases+=("$word") ;;
+    *) vm_die "usage: tests/host-vm/freed-space [--keep] [shrink] [cuts] [system] [mirror] [encrypted-mirror]" ;;
   esac
 done
 ((${#cases[@]})) || cases=(shrink system mirror encrypted-mirror)
@@ -98,6 +100,8 @@ apply() {
     vm_die "$1: failed"
   }
   show_plan "$HOST_VM_STATE/$2.log"
+  vm_say "warnings of the run:"
+  grep -E "^TASK \[.*(Warn about|Stop the array|Wipe)|WARNING: the array" "$HOST_VM_STATE/$2.log" >&2 || vm_say "none"
   vm_say "done in $((SECONDS - started)) seconds"
 }
 
@@ -200,6 +204,175 @@ case_system() {
   apply "a new group of 2 GiB on the system drive" system
   new_vm_volume added
   found "a new VM's volume in the added group" /dev/added/later SYSTEM-IN-USE
+}
+
+# left <group>: the record, the volumes and what the group's drive holds of a word.
+left() {
+  vm_say "$(vm_ssh "udevadm settle; grep ^md /proc/mdstat; find -L /dev/disk/by-uuid -samefile \$(readlink -e /dev/$1/autark8s-overwrite || echo /none) 2>/dev/null; echo tags: \$(vgs --noheadings -o vg_tags $1); lvs -a --noheadings -o lv_name,lv_attr,lv_active,seg_pe_ranges $1; pgrep -ax blkdiscard" || true)"
+}
+
+slow_writes() {
+  vm_ssh "systemctl set-property --runtime user.slice 'IOWriteBandwidthMax=$1 $2'" || vm_die "can't set the speed"
+}
+
+start_run() {
+  vm_say "RUN, to be cut: $1"
+  tree_play "$tree" host "$HOST_VM_STATE/$2.log" --apply &
+  run=$!
+}
+
+# until_host <command> <log>: waits until the command passes on the host while the run goes on.
+until_host() {
+  until vm_ssh "$1" >/dev/null 2>&1; do
+    kill -0 "$run" 2>/dev/null || {
+      tail -n 20 "$HOST_VM_STATE/$2.log" >&2
+      vm_die "the run ended before: $1"
+    }
+    sleep 0.3
+  done
+}
+
+power_cut() {
+  kill -KILL "$(<"$HOST_VM_STATE/qemu.pid")"
+  wait "$run" && vm_die "the run went through without its host"
+  vm_say "the power is cut; the host starts again"
+  vm_start "$tree"
+}
+
+unchanged() {
+  [[ "$(sum plain/stays)" == "$stays" && "$(sum "plain/$1")" == "$moved" ]] || vm_die "a volume that stays lost its data"
+  vm_say "the volumes that stay have their data"
+}
+
+# at_the_end <word> <MiB>: a volume of that word past the new end, and the group to shrink again.
+at_the_end() {
+  volume plain "$1" "$2" "$1" "$(by_id 1)-part1:1700-$((1699 + $2 / 4))"
+  moved=$(sum "plain/$1")
+  found "the drive, before (control)" "$(by_id 1)" "$1"
+  vm_ssh 'for d in $(lsblk -dnro NAME); do sync /dev/$d; done'
+}
+
+case_cuts() {
+  local run stays moved pid
+  in_host_file '.storage.volume_groups.plain = {"on": strenv(D1), "encrypted": false, "size_gib": 12}'
+  apply "a group of 12 GiB" cuts-setup
+  volume plain stays 256 STAYS "$(by_id 1)-part1:1400-1463"
+  stays=$(sum plain/stays)
+
+  if [[ -z ${SKIP_ONE:-} ]]; then
+    vm_say "CUT 1: the power, in the move"
+    at_the_end ONE 3072
+    in_host_file '.storage.volume_groups.plain.size_gib = 6'
+    dry "to 6 GiB" cuts-dry
+    vm_ssh 'echo 2 >/sys/module/dm_mirror/parameters/raid1_resync_throttle'
+    start_run "to 6 GiB" cut-move
+    until_host "lvs -a --noheadings -o lv_attr plain | grep -q '^ *p' && sleep 3" cut-move
+    left plain
+    power_cut
+    vm_ssh 'echo 2 >/sys/module/dm_mirror/parameters/raid1_resync_throttle'
+    left plain
+    apply "the same again" cut-move-again
+    left plain
+    found "the drive, after" "$(by_id 1)" ONE
+    unchanged ONE
+    apply "the same a third time, for the sizes" cut-move-third
+    grep -A3 "PLAY RECAP" "$HOST_VM_STATE/cut-move-third.log" >&2
+    vm_ssh "lvremove --yes --quiet plain/ONE; true" >&2
+  fi
+
+  if [[ -z ${SKIP_TWO:-} ]]; then
+    vm_say "CUT 2: the run on the workstation, in the overwrite"
+    in_host_file '.storage.volume_groups.plain.size_gib = 12'
+    apply "back to 12 GiB" cuts-back
+    at_the_end TWO 1024
+    in_host_file '.storage.volume_groups.plain.size_gib = 6'
+    slow_writes "$(by_id 1)" 20M
+    start_run "to 6 GiB" cut-run
+    until_host "pgrep -x blkdiscard" cut-run
+    vm_stop_run
+    left plain
+    found "the drive, in the overwrite" "$(by_id 1)" TWO
+    dry "the same, while the overwrite goes on" cut-run-busy
+    grep -o "the volume group plain is still being overwritten[^\"]*" "$HOST_VM_STATE/cut-run-busy.log" | sort -u >&2 || vm_die "the plan doesn't say that the overwrite goes on"
+    vm_ssh 'while pgrep -x blkdiscard >/dev/null; do sleep 1; done'
+    slow_writes "$(by_id 1)" infinity
+    left plain
+    apply "the same again" cut-run-again
+    left plain
+    found "the drive, after" "$(by_id 1)" TWO
+    unchanged TWO
+    vm_ssh "lvremove --yes --quiet plain/TWO" >&2
+  fi
+
+  vm_say "CUT 3: blkdiscard itself; then the host file has the old size, and a volume of the group is open"
+  in_host_file '.storage.volume_groups.plain.size_gib = 12'
+  apply "back to 12 GiB" cuts-back-2
+  at_the_end THREE 1024
+  vm_say "the volume holds a file system"
+  vm_ssh "mkfs.ext4 -qF -E nodiscard /dev/plain/THREE; udevadm settle; blkid /dev/plain/THREE" >&2
+  moved=$(sum plain/THREE)
+  found "the drive, with the file system (control)" "$(by_id 1)" THREE
+  in_host_file '.storage.volume_groups.plain.size_gib = 6'
+  slow_writes "$(by_id 1)" 20M
+  start_run "to 6 GiB" cut-tool
+  until_host "pgrep -x blkdiscard && sleep 5" cut-tool
+  pid=$(vm_ssh pgrep -x blkdiscard)
+  vm_ssh "kill -KILL $pid"
+  ! wait "$run" || vm_die "the run went through without its overwrite"
+  grep -A3 "PLAY RECAP" "$HOST_VM_STATE/cut-tool.log" >&2
+  slow_writes "$(by_id 1)" infinity
+  left plain
+  found "the drive, after the cut" "$(by_id 1)" THREE
+  in_host_file '.storage.volume_groups.plain.size_gib = 12'
+  vm_ssh "systemd-run --quiet --unit=holds-it sh -c 'exec sleep infinity 3</dev/plain/stays'"
+  vm_ssh "lvs --noheadings -o lv_name,lv_attr plain" >&2
+  apply "the old size, with a volume of the group open" cut-tool-again
+  vm_ssh "systemctl stop holds-it"
+  left plain
+  found "the drive, after" "$(by_id 1)" THREE
+  unchanged THREE
+
+  vm_say "PROBE: the emptied extents start with a guest's md member"
+  in_host_file '.storage.volume_groups.plain.size_gib = 6'
+  volume plain FIVE 512 FIVE "$(by_id 1)-part1:2400-2527"
+  moved=$(sum plain/FIVE)
+  apply_until "to 6 GiB" probe-moved "Move extents off the end of the physical volume of plain"
+  vm_ssh "lvcreate -qqy -Wn -Zn -L 512m -n probe plain $(by_id 1)-part1:2400-2527; mdadm --create /dev/md/guest --run --level=1 --raid-devices=2 --metadata=1.2 /dev/plain/probe missing
+    udevadm settle; mdadm --stop /dev/md/guest; lvremove -qqy plain/probe; udevadm settle; grep ^md /proc/mdstat
+    echo control, md magic a92b4efc at 4 KiB of the emptied extents:; dd if=$(by_id 1)-part1 bs=1M skip=\$((1 + 2400 * 4)) count=1 iflag=direct status=none of=/run/start; od -An -tx4 -j4096 -N4 /run/start" >&2 || true
+  left plain
+  vm_ssh 'udevadm monitor --udev --property --subsystem-match=block >/run/mon.txt 2>&1 & echo $! >/run/mon.pid' >&2
+  apply "the same again" probe-again
+  vm_ssh 'kill $(cat /run/mon.pid); echo "events of the temporary volume: $(awk -v RS= "/DM_LV_NAME=autark8s-overwrite/" /run/mon.txt | grep -c ^UDEV), with a signature: $(awk -v RS= "/DM_LV_NAME=autark8s-overwrite/ && /ID_FS_TYPE=/" /run/mon.txt | grep -c ^UDEV)"; grep ^md /proc/mdstat' >&2 || true
+  left plain
+  found "the drive, after" "$(by_id 1)" FIVE
+  unchanged FIVE
+  in_host_file '.storage.volume_groups.plain.size_gib = 12'
+  apply "back to 12 GiB" cuts-back-3
+
+  vm_say "CUT 4: after the move; then the group is removed"
+  in_host_file '.storage.volume_groups.plain.size_gib = 6'
+  vm_ssh "lvs --noheadings -o seg_pe_ranges plain/THREE" >&2
+  volume plain FOUR 512 FOUR "$(by_id 1)-part1:2200-2327"
+  apply_until "to 6 GiB" cut-moved "Move extents off the end of the physical volume of plain"
+  left plain
+  in_host_file 'del(.storage.volume_groups.plain)'
+  apply "the group removed" cut-removed
+  for pid in STAYS THREE FOUR FIVE; do
+    found "the drive, after the removal" "$(by_id 1)" "$pid"
+  done
+}
+
+# vm_stop_run: kills the run on the workstation, and every process it started.
+vm_stop_run() {
+  local all=("$run") next=("$run")
+  while ((${#next[@]})); do
+    mapfile -t next < <(printf '%s\n' "${next[@]}" | xargs -I{} pgrep -P {})
+    all+=("${next[@]}")
+  done
+  kill -KILL "${all[@]}" 2>/dev/null || true
+  ! wait "$run" || vm_die "the run went through"
+  vm_say "the run on the workstation is gone"
 }
 
 case_mirror() {
