@@ -5,8 +5,11 @@
 package host
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -107,7 +110,7 @@ func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostrem
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
 	hasVMs := len(seen.VMs()) > 0
-	show(out, plan, seen, hasVMs)
+	show(out, env.Root(), plan, seen, hasVMs)
 	question := "take " + host + " out of the project?"
 	if hasVMs {
 		question = "is " + host + " off for good, and may it leave the project?"
@@ -164,7 +167,7 @@ func choice(vm hostremoval.VM, answer string) hostremoval.Choice {
 }
 
 // show prints what the plan does, cluster by cluster, then the files and, for a host with VMs, what happens if it starts again.
-func show(out io.Writer, plan hostremoval.Plan, seen hostremoval.Seen, hasVMs bool) {
+func show(out io.Writer, root string, plan hostremoval.Plan, seen hostremoval.Seen, hasVMs bool) {
 	for _, c := range plan.Done {
 		if c.To == "" {
 			fmt.Fprintf(out, "%s is not in its cluster's file: nothing to drop\n", c.VM)
@@ -198,6 +201,9 @@ func show(out io.Writer, plan hostremoval.Plan, seen hostremoval.Seen, hasVMs bo
 		}
 	}
 	for _, file := range plan.Files() {
+		if _, err := os.Lstat(filepath.Join(root, file)); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		fmt.Fprintf(out, "would delete %s\n", file)
 	}
 	if warning := seen.Warning(); warning != "" {
