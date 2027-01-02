@@ -97,7 +97,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ## How the settings are changed
 
-`admin`, `repo`, `observability`, `secret sync`, `dns`, `cluster add`, `cluster sync`, `cluster signal`, `cluster issuer`, `cluster dns`, `cluster component add` (for a component that needs LGTM), `cluster snapshot take`, `host` plays and the Ansible inventory generator take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. Those that change a setting, such as `admin add` and `dns zone add`, change it in memory and save it; `observability retention` saves it with the files that follow. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
+`admin`, `repo`, `observability`, `secret sync`, `dns`, `cluster add`, `cluster sync`, `cluster signal`, `cluster issuer`, `cluster dns`, `cluster component add` (for a component that needs LGTM), `cluster snapshot take`, `host` plays and the Ansible inventory generator take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. Those that change a setting, such as `admin add` and `dns zone add`, change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
 
 - **A command is refused for a fault in the sections it uses,** before its first write. The keys are `admins` and `clusters`, since every secret is encrypted to both.
 - **A field at the top of the file that the schema does not know refuses these commands.** It could be any section, misspelt: with `admns:` for `admins:`, `admin add` would lock the other admins out, and with `clustrs:` for `clusters:`, `secret sync` would drop the clusters' rules from `.sops.yaml`.

@@ -52,12 +52,13 @@ func (s stated) step(f files, saved func(model.Saved)) syncplan.Step {
 	}
 }
 
-// Next says what to do once a change of the cluster is stated.
-func Next(cluster string) output.Next {
-	return output.Next{
-		{Command: "autark8s cluster sync " + cluster},
-		{Action: "commit and push"},
+// Next says what to do once a change is stated: the sync of each cluster, in the order given, then one commit and push.
+func Next(clusters ...string) output.Next {
+	var next output.Next
+	for _, cluster := range clusters {
+		next = append(next, output.Instruction{Command: "autark8s cluster sync " + cluster})
 	}
+	return append(next, output.Instruction{Action: "commit and push"})
 }
 
 // part saves the change that the files hold, when they hold one; else it has the messages alone. saved gets what was written.

@@ -12,6 +12,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/output/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -100,6 +102,25 @@ func (r Run) Do(cmd *cobra.Command) error {
 		output.Show(view, r.Closing(ended))
 	}
 	return err
+}
+
+// Declared runs the one change of what the project states, and ends with next once it is made.
+func Declared(cmd *cobra.Command, p *model.Project, subject string, change syncplan.Part, next ...output.Part) error {
+	plan, err := syncplan.New(change)
+	if err != nil {
+		return err
+	}
+	report.Elsewhere(cmd.ErrOrStderr(), p)
+	return Run{
+		Plan: plan, Subject: subject, Nothing: "nothing changed",
+		Question: "make this change to " + subject + "?", Unchanged: "nothing changed",
+		Closing: func(ended syncplan.Results) []output.Part {
+			if ended.Err() != nil {
+				return nil
+			}
+			return next
+		},
+	}.Do(cmd)
 }
 
 // end says how each change ended.

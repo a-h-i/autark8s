@@ -150,7 +150,8 @@ The ingest's cluster has to know its tenants: Mimir takes an Alertmanager config
   - **Both leave a tenant with a config of its own alone,** and name the file. The config is the person's, and it alone decides whether the key is read. Rejected: reading whether it uses the key, as the command would have to understand a file a person wrote; adding the key all the same, which may do nothing.
   - **`add` takes only a tenant,** and `remove` any name in the Secret, so the key of a cluster that has left can go. A typing mistake is found at once and not at the sync.
   - **They refuse all or change all.** They are refused where no webhook could do anything: no ingest in the project, a cluster that does not run LGTM yet, or one that takes the stack in without an `apps/lgtm/` of its own.
-  - **`remove` writes the tenant's config in the same run.** A push before the next sync would otherwise leave a config that reads a webhook that is gone, and the tenant without an Alertmanager. The commands write the configs of the tenants they are given and nothing else that is derived: a sync names what a change does to stored data, such as a shorter period, and they do not.
+  - **`remove` needs its sync before the push.** The Secret is a file that Flux applies, so a push between the two leaves a config that reads a webhook that is gone. That tenant then has no Alertmanager until the sync is pushed. Nothing that is stored is lost, and `autark8s check` fails until the sync has run. The command says so in its last line, where the tenant's config reads the webhook. Rejected: writing the one config in the same run, the only generated file that no sync would write; marking the place as leaving, for the sync to take out, which is a state that nobody sees in the Secret.
+  - **Filling a webhook in changes no route.** The config sends nowhere until the sync writes it anew, so a push before that is harmless.
   - **The last `remove` deletes the file and its entry,** so the project is as before the first `add`. Those two and `list` need no age key; any other change of the file needs an admin's.
   - **Rejected: a setting in `autark8s.yaml` for Slack,** a second place to keep in step with the Secret.
 - **It is a component,** so the person's own patches apply after it and win.
@@ -294,13 +295,13 @@ How long telemetry is kept is a fact of the project, per tenant and per signal: 
 
 ### Stated by command
 
-`autark8s observability retention set|unset <scope>` changes the setting and every LGTM's derived folder in one run, and `list` shows each tenant's periods and who states them.
+`autark8s observability retention set|unset <scope>` changes the setting, as [a command that declares](../cluster-plans.md#a-command-that-declares), and `list` shows each tenant's periods and who states them.
 
 - **Choice: one command with a scope, not a second one under `cluster`.** `clusters` and `hosts` are `observability.retention` in `autark8s.yaml`, and any other scope is a cluster's own `telemetry.retention`. Both words are [reserved names](../the-project-model.md#names-of-clusters-hosts-and-vswitches), so no cluster has one.
-- **Choice: it writes the setting and the derived folders, and nothing else a sync would bring,** such as a password. A project can be far behind a sync, and a change of a period should not carry that along.
+- **It names one sync,** that of the ingest's cluster, or else of a cluster that runs LGTM. Any cluster's sync writes the periods of every LGTM, and names each that becomes shorter before it asks.
 - **What a sync would refuse beside a person's patch is refused before the setting is written.** The project would otherwise hold a period that stops every later sync.
 - **Choice: a cluster's period equal to the one it has anyway is still written.** It holds when the project's changes.
-- **Where no cluster runs LGTM the setting is written alone,** and the command says it has no effect.
+- **Where no cluster runs LGTM** the command says that the periods have no effect yet, and names no sync.
 - **`unset` leaves no empty section behind.** A signal that states no period, or the one given already, is named and left.
 - **`list` shows what the project states.** It looks at neither a person's own patch, which wins, nor the derived folders, which `autark8s check` compares. Its row `clusters` is every tenant without a period of its own, such as a writer from another project.
 

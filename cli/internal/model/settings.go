@@ -462,13 +462,19 @@ func (s *Settings) Save() error { return s.save(func() {}) }
 
 // SaveFile is Save, and gives the path it wrote.
 func (s *Settings) SaveFile() (Saved, error) {
-	if !s.Dirty() {
-		return Saved{}, nil
-	}
+	changes := s.Changes()
 	if err := s.Save(); err != nil {
 		return Saved{}, err
 	}
-	return Saved{Changed: []string{s.path}}, nil
+	return changes, nil
+}
+
+// Changes are the paths of what a Save would do.
+func (s *Settings) Changes() Saved {
+	if !s.Dirty() {
+		return Saved{}
+	}
+	return Saved{Changed: []string{s.path}}
 }
 
 // Dirty says there is a change to save.

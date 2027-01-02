@@ -20,14 +20,18 @@ type RetentionChange struct {
 	Was, Is  topology.Retention // the periods the scope states, before and after
 	Changed  []string           // the signals whose period changed
 	NoChange []string           // the signals whose period is stated already, or not stated
-	Files    *Files             // holds the change of the file that states them
+	// Settings or Cluster holds the change of the file that states them, and the other is nil.
+	Settings *Settings
+	Cluster  *Cluster
 }
 
 // periodsIn is where a scope's periods are stated.
 type periodsIn struct {
-	path []string
-	read func() (topology.Retention, error)
-	edit func(change func(root *yamledit.Node)) (*Files, error)
+	path     []string
+	read     func() (topology.Retention, error)
+	edit     func(change func(root *yamledit.Node)) error
+	settings *Settings
+	cluster  *Cluster
 }
 
 // SetRetention states the periods for the scope: a cluster, all clusters or the hosts. The scope's other periods stay.
@@ -70,6 +74,7 @@ func (p *Project) changeRetention(scope string, signals []string, changes func(t
 	if err != nil {
 		return done, err
 	}
+	done.Settings, done.Cluster = in.settings, in.cluster
 	if done.Was, err = in.read(); err != nil {
 		return done, err
 	}
@@ -81,10 +86,10 @@ func (p *Project) changeRetention(scope string, signals []string, changes func(t
 		}
 	}
 	if len(done.Changed) == 0 {
-		done.Is, done.Files = done.Was, p.NewFiles()
+		done.Is = done.Was
 		return done, nil
 	}
-	done.Files, err = in.edit(func(root *yamledit.Node) {
+	err = in.edit(func(root *yamledit.Node) {
 		for _, signal := range done.Changed {
 			edit(root, in.path, signal)
 		}
@@ -127,7 +132,12 @@ func (p *Project) periodsOf(scope string) (periodsIn, error) {
 				}
 				return clusters, err
 			},
-			edit: settings.editObservability,
+			edit: func(change func(root *yamledit.Node)) error {
+				settings.edit("observability", func() { change(settings.root) })
+				_, err := settings.text("observability")
+				return err
+			},
+			settings: settings,
 		}, nil
 	}
 	cluster, err := p.WholeCluster(scope)
@@ -135,23 +145,9 @@ func (p *Project) periodsOf(scope string) (periodsIn, error) {
 		return periodsIn{}, err
 	}
 	return periodsIn{
-		path: []string{"telemetry", "retention"},
-		read: cluster.retention,
-		edit: func(change func(root *yamledit.Node)) (*Files, error) {
-			return cluster.files, cluster.edit(change, "telemetry")
-		},
+		path:    []string{"telemetry", "retention"},
+		read:    cluster.retention,
+		edit:    func(change func(root *yamledit.Node)) error { return cluster.edit(change, "telemetry") },
+		cluster: cluster,
 	}, nil
-}
-
-// editObservability plans a change of the section observability, and gives the project file with it.
-func (s *Settings) editObservability(change func(root *yamledit.Node)) (*Files, error) {
-	s.edit("observability", func() { change(s.root) })
-	text, err := s.text("observability")
-	if err != nil {
-		return nil, err
-	}
-	files := s.project.NewFiles()
-	files.hold(s.path, s.raw)
-	files.Put(s.path, text)
-	return files, nil
 }

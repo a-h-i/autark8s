@@ -55,11 +55,16 @@ const noKeyExit = 128
 
 // decryptError is what sops's failure to read a file means.
 func decryptError(what string, err error) error {
+	return fmt.Errorf("decrypt %s: %w", what, keyError(err))
+}
+
+// keyError is sops's error, as ErrNoKey too where it found no key that opens the file.
+func keyError(err error) error {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == noKeyExit {
-		return fmt.Errorf("decrypt %s: %w: %w", what, ErrNoKey, err)
+		return fmt.Errorf("%w: %w", ErrNoKey, err)
 	}
-	return fmt.Errorf("decrypt %s: %w", what, err)
+	return err
 }
 
 // Field is a value for an encrypted file, at Key, a path from the top.
@@ -246,20 +251,31 @@ func Stage(ctx context.Context, env tool.Env, rel string, was []byte, fields ...
 	return stageChange(env, rel, was, func(s Staged) error { return setFields(ctx, env, s, fields) })
 }
 
-// StageWithout makes ready the encrypted file at rel in the project without the keys, each a path from the top. was is as for Stage.
-func StageWithout(ctx context.Context, env tool.Env, rel string, was []byte, keys ...[]string) (Staged, error) {
-	return stageChange(env, rel, was, func(s Staged) error {
-		for _, key := range keys {
-			path, err := keyPath(key)
-			if err != nil {
-				return err
-			}
-			if _, err := sops(ctx, env, nil, "--config", filepath.Join(env.Root(), sopsConfig), "unset", s.file(), path); err != nil {
-				return fmt.Errorf("take %s out of %s: %w", strings.Join(key, "."), rel, err)
-			}
+// Changed is was, the text of the encrypted file at rel, with the fields set as SetAll does and without the keys of gone, each a path
+// from the top. Nothing of the project is written. It gives ErrNoKey where no key here opens the file.
+func Changed(ctx context.Context, env tool.Env, rel string, was []byte, fields []Field, gone ...[]string) ([]byte, error) {
+	folder, err := os.MkdirTemp("", "autark8s-secret-*")
+	if err != nil {
+		return nil, err
+	}
+	s := Staged{rel: rel, target: rel, folder: folder}
+	defer s.Discard()
+	if err := os.WriteFile(s.file(), was, 0o600); err != nil {
+		return nil, err
+	}
+	if err := setFields(ctx, env, s, fields); err != nil {
+		return nil, err
+	}
+	for _, key := range gone {
+		path, err := keyPath(key)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	})
+		if _, err := sops(ctx, env, nil, "--config", filepath.Join(env.Root(), sopsConfig), "unset", s.file(), path); err != nil {
+			return nil, fmt.Errorf("take %s out of %s: %w", strings.Join(key, "."), rel, keyError(err))
+		}
+	}
+	return os.ReadFile(s.file())
 }
 
 // stageChange makes ready a copy of the file at rel, which was is the text of, and has change edit it.
@@ -314,7 +330,7 @@ func setField(ctx context.Context, env tool.Env, staged, rel string, f Field) er
 		return err
 	}
 	if _, err := sops(ctx, env, quoted, "--config", filepath.Join(env.Root(), sopsConfig), "set", "--value-stdin", staged, path); err != nil {
-		return fmt.Errorf("set %s in %s: %w", strings.Join(f.Key, "."), rel, err)
+		return fmt.Errorf("set %s in %s: %w", strings.Join(f.Key, "."), rel, keyError(err))
 	}
 	return nil
 }

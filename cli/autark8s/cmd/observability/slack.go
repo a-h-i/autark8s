@@ -16,12 +16,16 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/declare"
 	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -41,14 +45,14 @@ func slackAddCommand() *cobra.Command {
 		Use:   "add <tenant>...",
 		Short: "Give tenants a place for their Slack webhook",
 		Long: "Gives each tenant of the project's ingest an empty place in " + slackFileHelp + ", and makes and lists the file when there is none. A tenant is a cluster that sends, the ingest's own cluster, or `hosts`.\n\n" +
-			"Fill in each webhook with the `sops edit` the command prints, and sync the ingest's cluster: from then on the tenant's alerts go to its webhook. Until then they are sent nowhere, and `autark8s check` fails on the empty value.\n\n" +
+			"Fill in each webhook with the `sops edit` the command prints, run `autark8s cluster sync` for the ingest's cluster, and commit and push: from then on the tenant's alerts go to its webhook. Until then they are sent nowhere, and `autark8s check` fails on the empty value.\n\n" +
 			"A tenant that has a place already is named and left. When one can't get a place, none does. The command refuses a name that is no tenant, and a tenant with an Alertmanager config of its own, which decides where its alerts go. It refuses every tenant until the ingest's cluster runs LGTM with its own `apps/lgtm/`.\n\n" +
 			"Making the file needs no age key; adding to it needs an admin's. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example:           "  autark8s observability slack add production hosts",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: completion.Repeated(completion.SlackAddable),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return changeSlack(cmd, args, slackChange{entail.ForSlackAdd, "would give an empty place for its Slack webhook to: %s\n", "%s has a place for its Slack webhook already\n"})
+			return changeSlack(cmd, args, slackChange{entail.AddSlack, declare.SlackPlaces, declare.SlackPlacesNext})
 		},
 	}
 	interact.AddApply(cmd)
@@ -59,14 +63,15 @@ func slackRemoveCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove <tenant>...",
 		Short: "Stop sending tenants' alerts to Slack",
-		Long: "Takes each tenant's webhook out of " + slackFileHelp + ", and writes the tenants' Alertmanager configs that follow, so its alerts are sent nowhere and still show in Grafana. With the last webhook the file goes too. It also takes out the webhook of a cluster that has left the project.\n\n" +
+		Long: "Takes each tenant's webhook out of " + slackFileHelp + ". With the last webhook the file goes too. It also takes out the webhook of a cluster that has left the project.\n\n" +
+			"Run `autark8s cluster sync` for the ingest's cluster before you push. It writes the tenant's Alertmanager config anew, so that its alerts are sent nowhere and still show in Grafana. If you push first, the tenant has no Alertmanager until you push the sync: its config still reads the webhook.\n\n" +
 			"A name without a place in the file is named and left. The command refuses a tenant with an Alertmanager config of its own, which may read the webhook: change that config first, and take the webhook out with `sops edit`. When it refuses one, it changes none.\n\n" +
-			"Taking out the last webhook needs no age key; any other needs an admin's. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
+			"Taking out the last webhook needs no age key; any other needs an admin's. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example:           "  autark8s observability slack remove production",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: completion.Repeated(completion.SlackRemovable),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return changeSlack(cmd, args, slackChange{entail.ForSlackRemove, "would take out the Slack webhook of: %s\n", "%s has no place in the Slack webhooks\n"})
+			return changeSlack(cmd, args, slackChange{entail.RemoveSlack, declare.NoSlack, declare.NoSlackNext})
 		},
 	}
 	interact.AddApply(cmd)
@@ -85,71 +90,30 @@ func slackListCommand() *cobra.Command {
 	}
 }
 
-// slackChange is what a command does with the tenants' places in the Slack file. The formats take the names: those it would change,
-// and one that it leaves.
+// slackChange is what a command does with the tenants' places in the Slack file: it makes the change in memory, states it, and says what
+// is next.
 type slackChange struct {
-	plan         func(context.Context, tool.Env, project.Ingest, []string) (entail.SlackPlan, error)
-	would, leave string
+	apply func(context.Context, tool.Env, project.Ingest, []string) (entail.SlackChange, error)
+	state func(string, entail.SlackChange, func(model.Saved)) syncplan.Part
+	next  func(entail.SlackChange) []output.Part
 }
 
-func changeSlack(cmd *cobra.Command, names []string, change slackChange) error {
+func changeSlack(cmd *cobra.Command, names []string, c slackChange) error {
 	env, err := flags.ProjectEnv(cmd)
 	if err != nil {
 		return err
 	}
-	out, p := cmd.OutOrStdout(), model.Open(env.Root())
+	p := model.Open(env.Root())
 	ingest, err := readIngest(p)
 	if err != nil {
 		return err
 	}
-	files, err := change.plan(cmd.Context(), env, ingest, names)
+	change, err := c.apply(cmd.Context(), env, ingest, names)
 	if err != nil {
 		return err
 	}
-	report.Elsewhere(cmd.ErrOrStderr(), p)
-	for _, name := range files.Unchanged {
-		fmt.Fprintf(out, change.leave, printable.Name(name))
-	}
-	if len(files.Changed) > 0 {
-		fmt.Fprintf(out, change.would, strings.Join(files.Changed, ", "))
-	}
-	for _, c := range files.Changes {
-		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
-	}
-	now, toFill := files.Tenants, files.Tenants
-	now.Unfilled, toFill.Unknown = nil, nil
-	for _, line := range effects.Tenants(now) {
-		fmt.Fprintln(out, line)
-	}
-	if len(files.Changes) == 0 {
-		fmt.Fprintln(out, "nothing changed")
-		leftToFill(cmd, toFill)
-		return nil
-	}
-	yes, err := interact.New(cmd).Confirm("make these changes?", "nothing changed")
-	if err != nil || !yes {
-		return err
-	}
-	if err := report.Save(cmd.Context(), out, env, files.Plan); err != nil {
-		return err
-	}
-	if len(toFill.Unfilled) > 0 {
-		leftToFill(cmd, toFill)
-		return nil
-	}
-	fmt.Fprintln(out, "commit and push these files: Flux applies them")
-	return nil
-}
-
-// leftToFill names the tenants whose webhook a person still has to fill in.
-func leftToFill(cmd *cobra.Command, t entail.Tenants) {
-	if len(t.Unfilled) == 0 {
-		return
-	}
-	out := cmd.OutOrStdout()
-	fmt.Fprintln(out, "left for you:")
-	fmt.Fprintf(out, "  the alerts of %s go nowhere yet: fill in each webhook with `sops edit %s`\n", strings.Join(t.Unfilled, ", "), t.Slack)
-	fmt.Fprintf(out, "  then run `autark8s cluster sync %s`, and commit and push. `autark8s check` fails until each is filled in\n", t.Ingest)
+	saved := func(s model.Saved) { report.Saved(cmd.OutOrStdout(), env.Root(), s) }
+	return planrun.Declared(cmd, p, ingest.Cluster, c.state(env.Root(), change, saved), c.next(change)...)
 }
 
 func readIngest(p *model.Project) (project.Ingest, error) {
