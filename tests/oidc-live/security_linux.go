@@ -34,7 +34,7 @@ func (p *proof) signingKey(ns string) string {
 }
 
 func (p *proof) observer(folder string, args ...string) harness.Command {
-	command := []string{"podman", "run", "--rm", "--name", p.observerName, p.cgroup, "--network=host", "--pid=host", "--user=4242:4242", "--cap-drop=all", "--pull=never", "--security-opt=label=disable",
+	command := []string{"podman", "run", "--rm", "--name", p.observerName, p.cgroup, "--network=host", "--user=4242:4242", "--cap-drop=all", "--pull=never", "--security-opt=label=disable",
 		"--volume=" + p.work + "/s3helper:/s3helper:ro", "--volume=" + folder + ":/seen:ro", "--entrypoint=/s3helper", p.dnsImage}
 	return harness.Command{Args: append(command, args...)}
 }
@@ -67,7 +67,8 @@ func (p *proof) otherUser(before []string) {
 		expect("other user cannot read "+filepath.Base(dir), p.command(p.observer(dir, "read", "/seen")), 1, "permission denied")
 	}
 	for _, file := range []string{"environ", "maps", "root/etc"} {
-		expect("other user cannot read process "+file, p.command(p.observer(p.work, "read", "/proc/"+pid+"/"+file)), 1, "permission denied")
+		path := "/seen/" + file
+		expect("other user cannot read process "+file, p.command(p.observer("/proc/"+pid, "read", path)), 1, path+": permission denied")
 	}
 	p.noSecrets(etc, pid)
 }
