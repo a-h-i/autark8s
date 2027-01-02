@@ -2,7 +2,7 @@
 
 For a cluster whose API doesn't answer, or with a control plane that is down. There is time to run these read-only checks: nothing gets worse while you look.
 
-**Until these questions send you to a runbook,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: a logout or a reboot can delete a snapshot in the runtime folder.
+**Until these questions send you to a runbook,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in if you have a snapshot in the runtime folder: a logout or a reboot can delete it.
 
 ```mermaid
 flowchart TB
@@ -169,7 +169,7 @@ Every recovery needs `talos/<cluster>/secrets.sops.yaml` and an age key that dec
 
 ## No steps for your case yet
 
-Nobody has run a recovery for this case yet, so there are no steps we can vouch for. **Keep every VM, disk and snapshot,** leave running what runs, and start nothing that is off. Stay logged in: a logout can delete a snapshot in the runtime folder.
+Nobody has run a recovery for this case yet, so there are no steps we can vouch for. **Keep every VM, disk and snapshot,** leave running what runs, and start nothing that is off. Stay logged in if you have a snapshot in the runtime folder: a logout can delete it.
 
 When you have answered all the questions, you are welcome to tell us about your case in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), with your answers and the exact errors. Discussions are public: never post a snapshot, a secrets file, a kubeconfig, a talosconfig or any other secret there.
 
