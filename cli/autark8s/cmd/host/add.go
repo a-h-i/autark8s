@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/declare"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
@@ -100,7 +101,7 @@ func addCommand() *cobra.Command {
 			return planrun.Run{
 				Plan: plan, Subject: name, Question: "add " + name + "?", Unchanged: "nothing changed",
 				Closing: func(ended syncplan.Results) []output.Part {
-					parts := declare.Results(root, saved)
+					parts := filechange.Results(root, saved)
 					if ended.Err() != nil {
 						return parts
 					}

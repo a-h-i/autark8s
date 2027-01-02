@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -28,7 +29,7 @@ func Host(root string, h project.Host, added *model.Files, saved func(model.Save
 	}
 	s := stated{
 		title:   "Host " + h.Name,
-		changes: fileChanges(root, added.Changes()).with(filepath.ToSlash(topology.HostFile("", h.Name)), facts...),
+		changes: filechange.Of(root, added.Changes()).With(filepath.ToSlash(topology.HostFile("", h.Name)), facts...),
 	}
 	return s.part(h.Name, added.Dirty(), added, saved)
 }
