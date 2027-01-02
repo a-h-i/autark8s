@@ -216,6 +216,6 @@ func (v *View) LegacyList(subject string, count int, lines []string) {
 func (v *View) endList(count int) {
 	v.print(v.out, "\n")
 	if count > 1 {
-		v.print(v.out, "If a step fails, those after it are not started.\n\n")
+		v.print(v.out, "What needs a step that fails is held, and the rest goes on.\n\n")
 	}
 }

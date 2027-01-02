@@ -31,7 +31,7 @@ func TestPartsStayOnTheirLinesAndStreams(t *testing.T) {
 	if err := view.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := "\nproject: 3 changes\n\n 1. first\n 2. one?more    after 1\n      set config.key to (not known yet), in place of (secret)\n 3. two         after 1, 2\n\nIf a step fails, those after it are not started.\n\ncreated new?file\nnext: if ready: `run`\nnext: commit\nname  owner\na?b   -\n"
+	want := "\nproject: 3 changes\n\n 1. first\n 2. one?more    after 1\n      set config.key to (not known yet), in place of (secret)\n 3. two         after 1, 2\n\nWhat needs a step that fails is held, and the rest goes on.\n\ncreated new?file\nnext: if ready: `run`\nnext: commit\nname  owner\na?b   -\n"
 	if out.String() != want || diagnostics.String() != "warning: check?it\ngo? [y/N] " {
 		t.Fatalf("out %q, diagnostics %q", out.String(), diagnostics.String())
 	}

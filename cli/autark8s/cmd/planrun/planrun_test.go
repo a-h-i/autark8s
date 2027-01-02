@@ -62,7 +62,7 @@ func TestACommandNamesItsSubjectAndClosesWithItsOwnLinesInOrder(t *testing.T) {
 	if shown, ok := err.(*Shown); !ok || shown.Err != refused {
 		t.Errorf("got the error %#v", err)
 	}
-	want := "\nthe project: 2 changes\n\n 1. Settings\n 2. Files\n\nIf a step fails, those after it are not started.\n\n" +
+	want := "\nthe project: 2 changes\n\n 1. Settings\n 2. Files\n\nWhat needs a step that fails is held, and the rest goes on.\n\n" +
 		"run `autark8s cluster sync a`\nrun `autark8s host configure`\n"
 	if out.String() != want {
 		t.Errorf("standard output:\n%s\nwant:\n%s", out, want)

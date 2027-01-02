@@ -128,20 +128,46 @@ func TestDNSThatCannotBeReadEndsTheSyncAfterTheFilesAreNamed(t *testing.T) {
 	}
 }
 
-func TestDNSThatCannotBeChangedStopsTheFilesAndTheVMs(t *testing.T) {
+func TestDNSThatCannotBeChangedHoldsOnlyTheMachines(t *testing.T) {
 	p, fake := everythingProject(t)
 	p.runs(t, "v1.37.4", cp1, cp2, cp3, wk1)
 	state := fake.Read(t)
 	state.Refuse = []string{"api.ci.infra.example.com A"}
 	fake.Write(t, state)
-	files := p.files(t)
 	out, err := p.asTerminal(t, "y")
 	if err == nil || !strings.Contains(err.Error(), "the fake refuses api.ci.infra.example.com A") {
 		t.Errorf("got %v", err)
 	}
-	contains(t, out, "make these changes to ci? [y/N] ", "dns: made the zone ci.infra.example.com at main\n")
-	if calls := p.calls(t); p.files(t) != files || slices.Contains(calls, "tofu:apply") || strings.Contains(out, "commit and push") {
-		t.Errorf("it went on, ran %v:\n%s", calls, out)
+	contains(t, out, "make these changes to ci? [y/N] ", "dns: made the zone ci.infra.example.com at main\n",
+		"ci: 1 of 3 changes done\n", " 1. FAILED   DNS\n", " 2. done     Files: 1 written\n 3. held     Machines, by 1\n",
+		"Commit the files, and push them once the machines are made: Flux applies what is pushed.\nTo go on: fix what failed, then run `autark8s cluster sync ci` again.")
+	if calls := p.calls(t); slices.Contains(calls, "tofu:apply") || strings.Contains(p.read(t, "kubernetes/ci/cluster-vars.yaml"), "stale") {
+		t.Errorf("ran %v:\n%s", calls, out)
+	}
+}
+
+// Scenario 3 of the steps that go on.
+func TestAnUpgradeThatFailsHoldsOnlyTheMachines(t *testing.T) {
+	p, fake := everythingProject(t)
+	fake.AddZone(t, "example.com")
+	p.write(t, "topology/clusters/ci.yaml", p.read(t, "topology/clusters/ci.yaml")+"dns: { app_zones: [dev.example.com] }\n")
+	p.cluster().replay(t, "upgrade", "interrupted-at-a-kubelet")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.HasPrefix(err.Error(), "talosctl upgrade-k8s failed") {
+		t.Errorf("got %v", err)
+	}
+	contains(t, out, "      app zone dev.example.com made and delegated\n", "ci: 2 of 4 changes done\n\n 1. FAILED   Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n               talosctl upgrade-k8s failed",
+		" 2. done     DNS\n 3. done     Files: 1 written\n 4. held     Machines, by 1\n\n"+
+			"Commit the files, and push them once the machines are made: Flux applies what is pushed.\n"+wayOnCI)
+	if strings.Contains(out, "none of the plan") || strings.Count(out, "autark8s cluster upgrade ci") != 1 {
+		t.Errorf("got:\n%s", out)
+	}
+	calls := p.calls(t)
+	if !slices.Contains(calls, "upgrade:run") || slices.Contains(calls, "tofu:apply") || strings.Contains(p.read(t, "kubernetes/ci/cluster-vars.yaml"), "stale") {
+		t.Errorf("ran %v:\n%s", calls, out)
+	}
+	if _, made := zones(t, fake)["dev.example.com"]; !made {
+		t.Errorf("the app zone is not made: %v", zones(t, fake))
 	}
 }
 

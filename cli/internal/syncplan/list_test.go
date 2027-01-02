@@ -5,6 +5,7 @@
 package syncplan_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +56,35 @@ func TestStructuredStepsCanHaveNotesButCannotHideLines(t *testing.T) {
 	for _, mixed := range [][]syncplan.Step{{change, {ID: "old", Title: "old"}}, {{Lines: []string{"old"}, Changes: change.Changes}}} {
 		if _, err := syncplan.New(syncplan.Part{Steps: mixed}); err == nil || !strings.Contains(err.Error(), "cannot mix") {
 			t.Fatalf("mixed plan: %v", err)
+		}
+	}
+}
+
+func TestListsNameOnlyTheStepsThatCanHoldAChange(t *testing.T) {
+	for _, structured := range []bool{false, true} {
+		part := func(name string) syncplan.Part {
+			step := syncplan.Step{Title: name}
+			if structured {
+				step.Changes = []output.Change{{Action: output.Update, Name: name}}
+			}
+			return syncplan.Part{Name: name, Steps: []syncplan.Step{step}}
+		}
+		p, err := syncplan.New(syncplan.Part{
+			Parts: []syncplan.Part{part("last"), part("first"), part("second")},
+			After: map[string][]syncplan.Edge{"last": {{Part: "first", Once: syncplan.IsDone}, {Part: "second", Once: syncplan.HasEnded}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !structured {
+			if got := p.List(); !slices.Equal(got, []string{" 1. first", " 2. second", " 3. last    after 1"}) {
+				t.Fatalf("list %q", got)
+			}
+			continue
+		}
+		steps := p.Steps()
+		if len(steps) != 3 || steps[0].Name != "first" || steps[1].Name != "second" || steps[2].Name != "last" || !slices.Equal(steps[2].After, []int{1}) {
+			t.Fatalf("steps %+v", steps)
 		}
 	}
 }
