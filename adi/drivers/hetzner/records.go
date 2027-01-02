@@ -176,6 +176,8 @@ func (p *provider) Records(ctx context.Context, name string) ([]*adiv1.RecordSet
 	return sets, nil
 }
 
+const actionBatch = 25
+
 func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Change) error {
 	ctx, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
@@ -188,7 +190,7 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 		return err
 	}
 	var plan []mutation
-	replay := false
+	replayed := 0
 	for _, change := range changes {
 		target := sdk.Target(change)
 		h := held[key{target.Name, target.Type}]
@@ -196,21 +198,26 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 		if err != nil {
 			return err
 		}
-		replay = replay || len(steps) == 0
+		if len(steps) == 0 {
+			replayed++
+		}
 		plan = append(plan, steps...)
 	}
 	if z.Status == "updating" {
 		return sdk.Errorf(sdk.Unavailable, "Hetzner is publishing %s", name)
 	}
-	if replay {
+	if replayed > 0 {
 		var history struct{ Actions []action }
-		if err := p.api.call(ctx, "GET", fmt.Sprintf("/%d/actions?sort=id:desc&per_page=1", z.ID), nil, &history); err != nil {
+		path := fmt.Sprintf("/%d/actions?sort=id:desc&per_page=%d", z.ID, min(replayed, actionBatch))
+		if err := p.api.call(ctx, "GET", path, nil, &history); err != nil {
 			return err
 		}
-		if len(history.Actions) > 0 {
-			last := history.Actions[0]
-			if last.Status != "success" {
-				return sdk.Errorf(sdk.Unavailable, "latest Hetzner action %d for %s is %s (%s)", last.ID, name, last.Status, last.Error.Code)
+		if history.Actions == nil {
+			return sdk.Errorf(sdk.Unavailable, "missing Hetzner action history")
+		}
+		for _, act := range history.Actions {
+			if act.Status != "success" {
+				return sdk.Errorf(sdk.Unavailable, "Hetzner action %d for %s is %s (%s)", act.ID, name, act.Status, act.Error.Code)
 			}
 		}
 	}
@@ -218,7 +225,7 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 	for i, m := range plan {
 		if i > 0 {
 			prev := plan[i-1]
-			if len(pending) >= 25 || prev.method == "DELETE" && m.method != "DELETE" || strings.HasSuffix(prev.path, "/actions/change_ttl") {
+			if len(pending) >= actionBatch || prev.method == "DELETE" && m.method != "DELETE" || strings.HasSuffix(prev.path, "/actions/change_ttl") {
 				if err := p.api.wait(ctx, pending); err != nil {
 					return err
 				}

@@ -5,6 +5,7 @@
 package hetzner
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -125,13 +126,13 @@ func TestActions(t *testing.T) {
 		code sdk.Code
 		part string
 	}{
-		{`{"action":{"id":42,"status":"success"}}`, "", ""},
-		{`{"action":{"id":42,"status":"error","error":{"code":"protected"}}}`, sdk.Conflict, "protection"},
-		{`{"action":{"id":42,"status":"error","error":{"code":"locked"}}}`, sdk.Unavailable, "locked"},
-		{`{"action":{"id":42,"status":"error","error":{"code":"action_failed"}}}`, sdk.Internal, "action_failed"},
-		{`{"action":{"id":42,"status":"error","error":{"code":"service_error"}}}`, sdk.Unavailable, "service_error"},
-		{`{"action":{"id":43,"status":"success"}}`, sdk.Unavailable, "mismatched"},
-		{`{"action":{"id":42,"status":"unknown"}}`, sdk.Unavailable, "unknown"},
+		{`{"actions":[{"id":42,"status":"success"}]}`, "", ""},
+		{`{"actions":[{"id":42,"status":"error","error":{"code":"protected"}}]}`, sdk.Conflict, "protection"},
+		{`{"actions":[{"id":42,"status":"error","error":{"code":"locked"}}]}`, sdk.Unavailable, "locked"},
+		{`{"actions":[{"id":42,"status":"error","error":{"code":"action_failed"}}]}`, sdk.Internal, "action_failed"},
+		{`{"actions":[{"id":42,"status":"error","error":{"code":"service_error"}}]}`, sdk.Unavailable, "service_error"},
+		{`{"actions":[{"id":43,"status":"success"}]}`, sdk.Unavailable, "mismatched"},
+		{`{"actions":[{"id":42,"status":"unknown"}]}`, sdk.Unavailable, "unknown"},
 		{`{`, sdk.Unavailable, "incomplete"},
 	} {
 		tr := transport(func(req *http.Request) (*http.Response, error) {
@@ -141,7 +142,7 @@ func TestActions(t *testing.T) {
 			if req.URL.RequestURI() != "/v1/zones/actions?id=42" {
 				t.Fatalf("wrong poll %s", req.URL.Path)
 			}
-			return reply(200, strings.Replace(strings.TrimSuffix(tc.body, "}")+` ]}`, `"action":`, `"actions":[`, 1)), nil
+			return reply(200, tc.body), nil
 		})
 		err := open(t, driver("test", tr), "fixture").api.change(t.Context(), mutation{"POST", "/7/rrsets", nil})
 		if tc.code != "" {
@@ -397,4 +398,59 @@ func TestRelativeHostTargets(t *testing.T) {
 	if _, err := d.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account("fixture"), Zone: testZone, Changes: []*adiv1.Change{del}}); err != nil {
 		t.Errorf("deleting CNAME @ using listed value failed: %v", err)
 	}
+}
+
+func TestVisibleBeforePublished(t *testing.T) {
+	for _, status := range []string{"running", "error", "missing", "rate limit"} {
+		c := newCloud()
+		c.put(rrset{Name: "seen", Type: "A", Records: []record{{Value: "192.0.2.1"}}})
+		tr := transport(func(req *http.Request) (*http.Response, error) {
+			if req.Method != "GET" {
+				t.Fatal("resent a visible change")
+			}
+			if strings.HasSuffix(req.URL.Path, "/actions") {
+				if status == "missing" {
+					return reply(200, "{}"), nil
+				}
+				if status == "rate limit" {
+					return reply(429, ""), nil
+				}
+				if req.URL.Query().Get("per_page") != "2" {
+					t.Fatal("did not check both actions")
+				}
+				return reply(200, `{"actions":[{"id":43,"status":"success"},{"id":42,"status":"`+status+`"}]}`), nil
+			}
+			return c.RoundTrip(req)
+		})
+		set := &adiv1.RecordSet{Name: "seen.example.com", Type: "A", Ttl: 3600, Values: []string{"192.0.2.1"}}
+		err := open(t, driver("test", tr), "fixture").Apply(t.Context(), testZone, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: set}}, {Change: &adiv1.Change_Delete{Delete: &adiv1.RecordSet{Name: "gone.example.com", Type: "A", Values: []string{"192.0.2.2"}}}}})
+		wantFailure(t, err, sdk.Unavailable, status)
+	}
+}
+
+func TestIndependentChanges(t *testing.T) {
+	c := newCloud()
+	posts := 0
+	tr := transport(func(req *http.Request) (*http.Response, error) {
+		if req.Method == "POST" {
+			posts++
+			return reply(201, fmt.Sprintf(`{"action":{"id":%d,"status":"running"}}`, posts)), nil
+		}
+		if req.URL.Path == "/v1/zones/actions" {
+			ids := req.URL.Query()["id"]
+			slices.Sort(ids)
+			if posts != 2 || !slices.Equal(ids, []string{"1", "2"}) {
+				t.Fatalf("polled %v after %d writes", ids, posts)
+			}
+			return reply(200, `{"actions":[{"id":2,"status":"success"},{"id":1,"status":"error","error":{"code":"service_error"}}]}`), nil
+		}
+		return c.RoundTrip(req)
+	})
+	var changes []*adiv1.Change
+	for _, label := range []string{"one", "two"} {
+		set := &adiv1.RecordSet{Name: label + ".example.com", Type: "A", Ttl: 60, Values: []string{"192.0.2.1"}}
+		changes = append(changes, &adiv1.Change{Change: &adiv1.Change_Create{Create: set}})
+	}
+	err := open(t, driver("test", tr), "fixture").Apply(t.Context(), testZone, changes)
+	wantFailure(t, err, sdk.Unavailable, "service_error")
 }
