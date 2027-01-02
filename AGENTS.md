@@ -62,11 +62,11 @@ A script's header says what it does and how to call it. Read the header, not the
 
 [The process](docs/contributing/the-process.md#the-line-here) has the stations a piece of work passes. This is how agents run them:
 
-- **The line lead** (`flow:line-lead`) is the session that talks with the maintainer and sends work to the stations. Accept is the lead's own. Each other station has a skill from the `flow` plugin, which `.claude/settings.json` installs: `flow:discover`, `flow:plan-iterations`, `flow:specify`, `flow:build-iteration`, `flow:review`, `flow:validate` and `flow:improve`.
+- **The line lead** (`flow:line-lead`) is the session that talks with the maintainer, owns the design of its area, and sends work to the stations. Accept is the lead's own. Each other station has a skill from the `flow` plugin, which `.claude/settings.json` installs: `flow:discover`, `flow:plan-iterations`, `flow:specify`, `flow:build-iteration`, `flow:review`, `flow:validate` and `flow:improve`.
 - **Discover:** the lead settles with the maintainer what is wanted and why.
 - **Specify:** an agent that will not build the iteration writes its scenarios.
-- **Build:** a worker per iteration, briefed as `groundwork:handoff` says and started as `groundwork:orca-workers` says, opens the iteration's pull request as a draft and runs the live proof the iteration names.
-- **Review:** a second worker reviews the pull request as `flow:review` says, through the experts of `.agents/review-boards/roster.md` whose paths it touches. A tiny iteration, one file with no design change, takes a subagent as its reviewer.
+- **Build:** a worker per iteration, briefed as `groundwork:agent-team` and `groundwork:handoff` say and started as `groundwork:orca-workers` says, settles open design choices in a design talk with the lead when the change needs one, opens the iteration's pull request as a draft, and runs the live proof the iteration names. It is worth showing a sketch early to a lead whose area builds on it or knows that ground, because they see what a worker in one area can't and it costs least before there is code — no approval, and nothing waits on it.
+- **Review:** two readings meet at the pull request as `flow:review` says: a second worker checks correctness through the experts of `.agents/review-boards/roster.md` whose paths it touches, and the lead reads the design. A tiny iteration, one file with no design change, takes only a subagent for the correctness read.
 - **Accept:** the lead hands the iteration to the maintainer: what it does, what failed, and what was not checked. A minor one it merges itself ([What agents merge](#what-agents-merge)).
 - **Improve:** the boards in `.agents/` are the standing part of this station.
 - **Stopping the line** takes the shape `groundwork:handoff` gives.
