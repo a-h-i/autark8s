@@ -219,7 +219,7 @@ func (c SlackChange) withPlaces(ctx context.Context, env tool.Env, was []byte) (
 		fields = append(fields, s.field(name, ""))
 	}
 	text, err := secrets.Changed(ctx, env, c.File, was, fields)
-	return text, c.needsAdmin(err)
+	return text, c.notChanged(ctx, env, err)
 }
 
 // withoutPlaces is the Slack file, whose text was is, without the names that lose their place.
@@ -238,14 +238,21 @@ func (c SlackChange) withoutPlaces(ctx context.Context, env tool.Env, was []byte
 		}
 	}
 	text, err := secrets.Changed(ctx, env, c.File, was, nil, gone...)
-	return text, c.needsAdmin(err)
+	return text, c.notChanged(ctx, env, err)
 }
 
-func (c SlackChange) needsAdmin(err error) error {
+// notChanged is the error of a change of the Slack file, with the way out where the file itself can't be opened.
+func (c SlackChange) notChanged(ctx context.Context, env tool.Env, err error) error {
+	if err == nil {
+		return nil
+	}
 	if errors.Is(err, secrets.ErrNoKey) {
 		return fmt.Errorf("%s is not opened, and changing it takes an admin's key: an admin runs this. Nothing changed", c.File)
 	}
-	return unreadable(c.File, err)
+	if _, broken := secrets.Open(ctx, env, c.File); broken != nil {
+		return unreadable(c.File, broken)
+	}
+	return fmt.Errorf("%s is not changed: %w", c.File, err)
 }
 
 // readers are the changed names whose derived config sends to Slack.

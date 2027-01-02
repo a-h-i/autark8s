@@ -180,3 +180,26 @@ func TestAnotherKeyHolderChangesAFileThatStays(t *testing.T) {
 		t.Errorf("more than one line: %v", err)
 	}
 }
+
+func TestOnlyASlackFileThatCantBeOpenedIsToBeRestored(t *testing.T) {
+	root, env := slackProject(t)
+	seal(t, env, slackOfOps, "kind: Secret\nstringData: { app: hook, db: hook }\n")
+	good := read(t, root, slackOfOps)
+	changes := map[string]func() error{
+		"add":    func() error { _, err := AddSlack(context.Background(), env, toOps, []string{"hosts"}); return err },
+		"remove": func() error { _, err := RemoveSlack(context.Background(), env, toOps, []string{"app"}); return err },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			write(t, root, slackOfOps, strings.Replace(good, "data:", "data:AAAA", 1))
+			refuses(t, change(), slackOfOps+" can't be read", "restore it from git")
+			write(t, root, slackOfOps, good)
+			t.Setenv("TMPDIR", filepath.Join(root, "missing"))
+			err := change()
+			refuses(t, err, slackOfOps+" is not changed", "missing")
+			if strings.Contains(err.Error(), "restore") {
+				t.Errorf("sends the person to restore a file that is good: %v", err)
+			}
+		})
+	}
+}
