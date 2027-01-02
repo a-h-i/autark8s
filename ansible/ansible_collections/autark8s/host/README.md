@@ -10,10 +10,14 @@ The Ansible collection that installs a host and sets it up to run the VMs of aut
 
 ## Dry-run report
 
-When `ANSIBLE_CALLBACKS_ENABLED=autark8s.host.report` and `AUTARK8S_HOST_REPORT_DIR=<dir>` (or `-e host_report_dir=<dir>`) are set on a `--check` run of `autark8s.host.host`, the `autark8s.host.report` notification callback writes one `<dir>/<host>.json` file (mode `0600`, written to a temporary file and renamed) per host without changing stdout.
+When `ANSIBLE_CALLBACKS_ENABLED=autark8s.host.report` and `AUTARK8S_HOST_REPORT_DIR=<dir>` are set on a `--check` run of `autark8s.host.host`, the `autark8s.host.report` notification callback writes one `<dir>/<host>.json` file (mode `0600`, written to a temporary file and renamed) per host without changing stdout.
 
-- **Caller contract:** pass a fresh, empty directory for each run. A missing `<host>.json` file means the preview failed (never "no changes"), including against an older collection without this callback. If writing fails, the callback removes any older report for that host.
-- **Required parts:** `AUTARK8S_HOST_REPORT_REQUIRED_PARTS` defaults to `storage,network`. Missing `storage` always marks the report broken; missing `network` marks it broken unless the host ended early (for example when `autark8s-host` is not installed yet) or already failed.
+- **Caller contract:**
+  - Pass a fresh, empty directory for each run. If writing fails, the callback removes any older report for that host.
+  - Only `changes` say that a host has something to do.
+  - `incomplete` is shown to the operator as not checked. It never starts a step by itself. Its texts are for people and may be reworded, so a caller must not match on them.
+  - When `ok` is `false` (`errors` or `broken`), or `<host>.json` is missing (including against an older collection without this callback), nobody knows what would happen to the host, so the caller does not run its step.
+- **Required parts:** `storage` and `network`. Missing `storage` always marks the report broken; missing `network` marks it broken unless the host ended early (for example when `autark8s-host` is not installed yet) or already failed.
 - **Format (`format: 1`):**
 
 ```json
@@ -41,4 +45,4 @@ When `ANSIBLE_CALLBACKS_ENABLED=autark8s.host.report` and `AUTARK8S_HOST_REPORT_
 - **`broken`:** reasons the report itself cannot be trusted (callback exception, changed-task count differing from Ansible's stats, missing expected role fact, or missing required part).
 - **`changes`:** deduplicated list of `{action, kind, name, fields?, loses?}` entries. `fields` entries carry `name` and optional `was` and `is` strings. `loses` is `true` (omitted when false) on every change that erases or removes data. Classified tasks and `no_log` tasks read only allowlisted identifier fields and never record file contents, diffs, loop items or secrets; unclassified tasks fall back to `kind: "task"` under their task name; `no_log` tasks emit `kind: "hidden"` under their role name.
 - **`incomplete`:** plain-English reasons the preview may be missing non-destructive changes (missing `autark8s-host` packages, roles ended early before a unit or repository exists, commands skipped by check mode, or boot wiring not previewed). `incomplete` never hides data loss: closed LUKS volumes and unassembled arrays land in `errors`.
-- **Role marker:** roles attach `vars: { autark8s_host_report: { part, fact?, incomplete?, ends_host? } }` to existing `set_fact` or dry-run `debug` tasks. A `fact` must hold a `report` dict with `changes`, `incomplete`, `warnings` and `errors` (and optional `ends_host`).
+- **Role marker:** roles attach `vars: { autark8s_host_report: { part, fact?, incomplete?, ends_host? } }` to existing `set_fact` or dry-run `debug` tasks. A `fact` must hold a `report` dict with `changes`, `incomplete`, `warnings` and `errors`.

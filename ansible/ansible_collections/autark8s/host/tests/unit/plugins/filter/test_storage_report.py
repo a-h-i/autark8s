@@ -121,11 +121,13 @@ def test_closed_luks_with_another_vg_inside_fails_report_without_breaking_termin
     sc["drives"][B]["content"]["luks"]["open"] = False
     result = plan(sc, declared(check_mode=True))
     assert result["errors"] == []
+    assert any("would open it" in n for n in result["notes"])
     rep = result["report"]
     assert rep["changes"] == []
     assert rep["incomplete"] == []
-    assert any("data:" in e and "closed" in e for e in rep["errors"])
-    assert not any(e in rep["warnings"] for e in rep["errors"])
+    assert any("data:" in e and "open it on the host, then run the preview again" in e for e in rep["errors"])
+    assert not any("would open it" in e for e in rep["errors"])
+    assert rep["warnings"] == []
 
 
 def test_closed_luks_with_filesystem_inside_fails_report():
@@ -137,8 +139,8 @@ def test_closed_luks_with_filesystem_inside_fails_report():
     rep = result["report"]
     assert rep["changes"] == []
     assert rep["incomplete"] == []
-    assert any("data:" in e and "closed" in e for e in rep["errors"])
-    assert not any(e in rep["warnings"] for e in rep["errors"])
+    assert any("data:" in e and "open it on the host, then run the preview again" in e for e in rep["errors"])
+    assert rep["warnings"] == []
 
 
 def test_unassembled_array_in_check_mode_fails_report():
@@ -148,11 +150,13 @@ def test_unassembled_array_in_check_mode_fails_report():
     decl["check_mode"] = True
     result = plan(sc, decl)
     assert result["errors"] == []
+    assert any("would assemble it" in n for n in result["notes"])
     rep = result["report"]
     assert rep["changes"] == []
     assert rep["incomplete"] == []
-    assert any("hdd:" in e and "not assembled" in e for e in rep["errors"])
-    assert not any(e in rep["warnings"] for e in rep["errors"])
+    assert any("hdd:" in e and "assemble it on the host" in e and "run the preview again" in e for e in rep["errors"])
+    assert not any("would assemble it" in e for e in rep["errors"])
+    assert rep["warnings"] == []
 
 
 def test_degraded_array_is_a_warning_not_an_error_or_incomplete():

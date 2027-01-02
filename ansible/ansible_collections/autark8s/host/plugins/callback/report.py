@@ -24,14 +24,6 @@ options:
     default: ""
     env:
       - name: AUTARK8S_HOST_REPORT_DIR
-    vars:
-      - name: host_report_dir
-  required_parts:
-    description: Comma-separated role report parts required for a complete host report.
-    type: str
-    default: storage,network
-    env:
-      - name: AUTARK8S_HOST_REPORT_REQUIRED_PARTS
 """
 
 from ansible.plugins.callback import CallbackBase  # noqa: E402
@@ -71,9 +63,7 @@ class CallbackModule(CallbackBase):
     def set_options(self, task_keys=None, var_options=None, direct=None):
         super().set_options(task_keys=task_keys, var_options=var_options, direct=direct)
         self._report_dir = (self.get_option("report_dir") or "").strip()
-        raw_parts = self.get_option("required_parts") or ""
-        parts = tuple(p.strip() for p in raw_parts.split(",") if p.strip())
-        self._builder = HostReportBuilder(required_parts=parts)
+        self._builder = HostReportBuilder()
 
     def _active(self):
         return bool(self._report_dir and self._builder is not None)

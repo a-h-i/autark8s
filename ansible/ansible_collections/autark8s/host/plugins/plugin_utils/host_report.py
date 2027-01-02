@@ -42,7 +42,8 @@ _SERVICE_STATE_ACTIONS = {
 }
 
 
-def _field(name, was=None, is_=None):
+def report_field(name, was=None, is_=None):
+    """Returns one field entry for a report change."""
     out = {"name": str(name)}
     if was is not None:
         out["was"] = str(was)
@@ -51,13 +52,24 @@ def _field(name, was=None, is_=None):
     return out
 
 
-def _change(action, kind, name, fields=None, loses=False):
+def report_change(action, kind, name, fields=None, loses=False):
+    """Returns one normalized change entry for the host report."""
     out = {"action": str(action), "kind": str(kind), "name": str(name)}
     if fields:
-        out["fields"] = fields
+        out["fields"] = list(fields)
     if loses:
         out["loses"] = True
     return out
+
+
+def report_part(changes=(), incomplete=(), warnings=(), errors=()):
+    """Returns one role report part."""
+    return {
+        "changes": list(changes),
+        "incomplete": list(incomplete),
+        "warnings": list(warnings),
+        "errors": list(errors),
+    }
 
 
 def _is_no_log(task_no_log, result):
@@ -93,7 +105,7 @@ def _first_str(args, *keys):
 def _classify_module(module, args):
     if module in ("ansible.builtin.copy", "ansible.builtin.template"):
         dest = _first_str(args, "dest")
-        return [_change("write", "file", dest)] if dest else None
+        return [report_change("write", "file", dest)] if dest else None
 
     if module == "ansible.builtin.file":
         path = _first_str(args, "path", "dest", "name")
@@ -101,17 +113,17 @@ def _classify_module(module, args):
             return None
         state = str(args.get("state", "file"))
         if state == "absent":
-            return [_change("remove", "file", path)]
+            return [report_change("remove", "file", path)]
         if state == "directory":
-            return [_change("create", "directory", path)]
-        return [_change("update", "file", path)]
+            return [report_change("create", "directory", path)]
+        return [report_change("update", "file", path)]
 
     if module in ("ansible.builtin.lineinfile", "ansible.builtin.blockinfile"):
         path = _first_str(args, "path", "dest", "destfile", "name")
         if not path:
             return None
         action = "remove" if str(args.get("state", "present")) == "absent" else "update"
-        return [_change(action, "file", path)]
+        return [report_change(action, "file", path)]
 
     if module == "ansible.builtin.dnf":
         raw = args.get("name")
@@ -121,14 +133,14 @@ def _classify_module(module, args):
             return None
         state = str(args.get("state", "present"))
         action = "remove" if state == "absent" else ("update" if state == "latest" else "install")
-        return [_change(action, "package", pkg) for pkg in names]
+        return [report_change(action, "package", pkg) for pkg in names]
 
     if module == "ansible.builtin.yum_repository":
         name = _first_str(args, "name")
         if not name:
             return None
         action = "remove" if str(args.get("state", "present")) == "absent" else "write"
-        return [_change(action, "repository", name)]
+        return [report_change(action, "repository", name)]
 
     if module == "ansible.builtin.systemd_service":
         name = _first_str(args, "name")
@@ -136,13 +148,13 @@ def _classify_module(module, args):
         enabled = args.get("enabled")
         if not name:
             if args.get("daemon_reload"):
-                return [_change("reload", "service", "systemd")]
+                return [report_change("reload", "service", "systemd")]
             return None
         fields = []
         if state is not None:
-            fields.append(_field("state", is_=state))
+            fields.append(report_field("state", is_=state))
         if enabled is not None:
-            fields.append(_field("enabled", is_=str(enabled).lower() if isinstance(enabled, bool) else enabled))
+            fields.append(report_field("enabled", is_=str(enabled).lower() if isinstance(enabled, bool) else enabled))
         action = _SERVICE_STATE_ACTIONS.get(str(state)) if state is not None else None
         if not action:
             if enabled is True:
@@ -151,7 +163,7 @@ def _classify_module(module, args):
                 action = "disable"
             else:
                 action = "update"
-        return [_change(action, "service", name, fields)]
+        return [report_change(action, "service", name, fields)]
 
     if module == "ansible.posix.sysctl":
         name = _first_str(args, "name")
@@ -159,23 +171,23 @@ def _classify_module(module, args):
             return None
         state = str(args.get("state", "present"))
         action = "remove" if state == "absent" else "set"
-        fields = [_field("value", is_=args["value"])] if "value" in args else None
-        return [_change(action, "sysctl", name, fields)]
+        fields = [report_field("value", is_=args["value"])] if "value" in args else None
+        return [report_change(action, "sysctl", name, fields)]
 
     if module == "ansible.posix.authorized_key":
         user = _first_str(args, "user")
         if not user:
             return None
         action = "remove" if str(args.get("state", "present")) == "absent" else "update"
-        return [_change(action, "authorized_key", user)]
+        return [report_change(action, "authorized_key", user)]
 
     if module == "ansible.posix.selinux":
         fields = []
         if "state" in args:
-            fields.append(_field("state", is_=args["state"]))
+            fields.append(report_field("state", is_=args["state"]))
         if "policy" in args:
-            fields.append(_field("policy", is_=args["policy"]))
-        return [_change("set", "selinux", "selinux", fields)] if fields else None
+            fields.append(report_field("policy", is_=args["policy"]))
+        return [report_change("set", "selinux", "selinux", fields)] if fields else None
 
     if module == "community.general.seport":
         ports = args.get("ports")
@@ -190,8 +202,8 @@ def _classify_module(module, args):
         proto = _first_str(args, "proto")
         name = f"{proto}/{ports_str}" if proto else ports_str
         action = "remove" if str(args.get("state", "present")) == "absent" else "allow"
-        fields = [_field("setype", is_=args["setype"])] if "setype" in args else None
-        return [_change(action, "seport", name, fields)]
+        fields = [report_field("setype", is_=args["setype"])] if "setype" in args else None
+        return [report_change(action, "seport", name, fields)]
 
     if module == "community.libvirt.virt_pool":
         name = _first_str(args, "name")
@@ -202,9 +214,11 @@ def _classify_module(module, args):
         autostart = args.get("autostart")
         fields = []
         if state is not None:
-            fields.append(_field("state", is_=state))
+            fields.append(report_field("state", is_=state))
         if autostart is not None:
-            fields.append(_field("autostart", is_=str(autostart).lower() if isinstance(autostart, bool) else autostart))
+            fields.append(
+                report_field("autostart", is_=str(autostart).lower() if isinstance(autostart, bool) else autostart)
+            )
         if command:
             action = str(command)
         elif state == "active":
@@ -217,7 +231,7 @@ def _classify_module(module, args):
             action = "enable"
         else:
             action = "update"
-        return [_change(action, "storage_pool", name, fields)]
+        return [report_change(action, "storage_pool", name, fields)]
 
     return None
 
@@ -225,14 +239,14 @@ def _classify_module(module, args):
 def classify_changed_task(module, task_name, role, task_args, task_no_log, result):
     """Classifies one changed task or loop item into normalized changes, never leaking secrets."""
     if _is_no_log(task_no_log, result):
-        return [_change("change", "hidden", role or "hidden")]
+        return [report_change("change", "hidden", role or "hidden")]
     norm = module or ""
     safe = _safe_args(norm, task_args)
     if safe is not None:
         classified = _classify_module(norm, safe)
         if classified:
             return classified
-    return [_change("change", "task", task_name or norm or "unknown")]
+    return [report_change("change", "task", task_name or norm or "unknown")]
 
 
 def _change_key(change):
@@ -281,11 +295,11 @@ def _validate_change(raw):
     for f in raw.get("fields") or []:
         if not isinstance(f, Mapping) or not isinstance(f.get("name"), str) or not f["name"]:
             return None
-        fields.append(_field(f["name"], f.get("was"), f.get("is")))
+        fields.append(report_field(f["name"], f.get("was"), f.get("is")))
     loses = raw.get("loses", False)
     if not isinstance(loses, bool):
         return None
-    return _change(action, kind, name, fields, loses)
+    return report_change(action, kind, name, fields, loses)
 
 
 class _HostState:
@@ -351,8 +365,6 @@ class HostReportBuilder:
                 state.warnings.append(str(item))
             for item in report.get("errors") or []:
                 state.errors.append(str(item))
-            if report.get("ends_host"):
-                state.ended_early = True
         if "incomplete" in marker and marker["incomplete"]:
             state.incomplete.append(str(marker["incomplete"]))
         if marker.get("ends_host"):

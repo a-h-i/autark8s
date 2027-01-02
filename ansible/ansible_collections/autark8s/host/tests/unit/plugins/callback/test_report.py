@@ -458,6 +458,19 @@ def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp
           part: storage
           fact: storage_plan_result
 
+    - name: Emit network part
+      ansible.builtin.set_fact:
+        network_activation:
+          report:
+            changes: []
+            incomplete: []
+            warnings: []
+            errors: []
+      vars:
+        autark8s_host_report:
+          part: network
+          fact: network_activation
+
     - name: Write file with secret in content and name {SECRET}
       ansible.builtin.copy:
         content: "{{{{ planted_secret }}}}"
@@ -487,7 +500,6 @@ def test_real_ansible_playbook_check_mode_writes_report_and_keeps_secret_out(tmp
     env["ANSIBLE_COLLECTIONS_PATH"] = str(collection_root)
     env["ANSIBLE_CALLBACKS_ENABLED"] = "autark8s.host.report"
     env["AUTARK8S_HOST_REPORT_DIR"] = str(report_dir)
-    env["AUTARK8S_HOST_REPORT_REQUIRED_PARTS"] = "storage"
 
     ansible_playbook = Path(sys.executable).with_name("ansible-playbook")
     proc = subprocess.run(

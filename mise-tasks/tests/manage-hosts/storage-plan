@@ -3,6 +3,7 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/plugin_utils/host_report.py",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/storage/vars/main.yml",
 #MISE   "tests/scripts/fixtures/storage-plan/README.md",
 #MISE   "tests/scripts/fixtures/storage-plan/host-c-installed.capture.json",
