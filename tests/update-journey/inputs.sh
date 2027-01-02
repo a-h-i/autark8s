@@ -36,7 +36,8 @@ fill_secret() {
   for key in "$@"; do sops set "$file" "[\"stringData\"][\"$key\"]" "\"value-$key\""; done
 }
 
-# asked_secrets LOG COMMAND...: makes each Secret the CLI's output in LOG asks for, with COMMAND, and fills it.
+# asked_secrets LOG COMMAND...: makes each Secret the CLI's output in LOG asks for, with COMMAND, and fills it. It reads the line of
+# v0.2 and the command that later releases give.
 asked_secrets() {
   local log=$1 file name keys
   shift
@@ -47,7 +48,8 @@ asked_secrets() {
     "$@" "$name" "$file" $keys </dev/null
     # shellcheck disable=SC2086
     fill_secret "$file" $keys
-  done < <(sed -nE 's/^ +add +([^ ]+\.sops\.yaml): the Secret ([^,]+), with (.*)$/\1|\2|\3/p' "$log" | sort -u)
+  done < <(sed -nE -e 's/^ +add +([^ ]+\.sops\.yaml): the Secret ([^,]+), with (.*)$/\1|\2|\3/p' \
+    -e 's/^.*`autark8s secret new ([^ ]+\.sops\.yaml) (.+) --k8s-secret ([^ `]+)`$/\1|\3|\2/p' "$log" | sort -u)
 }
 
 # describe_host FILE: the hardware and the storage of the project's one host.
