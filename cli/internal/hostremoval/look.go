@@ -18,6 +18,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -84,14 +85,7 @@ func checkLinks(root string, clusters []string, host string) error {
 	if err != nil || one == "" {
 		return err
 	}
-	return fmt.Errorf("%s and %s are the same file: make them two files, then run the command again; nothing was changed", relative(root, one), relative(root, other))
-}
-
-func relative(root, path string) string {
-	if rel, err := filepath.Rel(root, path); err == nil {
-		return filepath.ToSlash(rel)
-	}
-	return path
+	return fmt.Errorf("%s and %s are the same file: make them two files, then run the command again; nothing was changed", project.FromRoot(root, one), project.FromRoot(root, other))
 }
 
 // checkNames refuses a name in the folder or the choices that no file can have, before any file is opened.

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/filechange"
@@ -20,15 +19,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
-
-// Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
-func Path(root, path string) string {
-	rel, err := filepath.Rel(root, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return filepath.ToSlash(path)
-	}
-	return filepath.ToSlash(rel)
-}
 
 // Elsewhere prints the warning line about the faults the command does not use, if there is one.
 func Elsewhere(w io.Writer, p *model.Project) {
@@ -40,14 +30,14 @@ func Elsewhere(w io.Writer, p *model.Project) {
 // Created prints a "created" line for each path.
 func Created(w io.Writer, root string, paths ...string) {
 	for _, path := range paths {
-		fmt.Fprintf(w, "created %s\n", Path(root, path))
+		fmt.Fprintf(w, "created %s\n", project.FromRoot(root, path))
 	}
 }
 
 // Changed prints a "changed" line for each path.
 func Changed(w io.Writer, root string, paths ...string) {
 	for _, path := range paths {
-		fmt.Fprintf(w, "changed %s\n", Path(root, path))
+		fmt.Fprintf(w, "changed %s\n", project.FromRoot(root, path))
 	}
 }
 

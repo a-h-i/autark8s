@@ -63,9 +63,9 @@ func pullCommand() *cobra.Command {
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "the hardware block of %s matches the server\n", report.Path(root, host.Path()))
+				fmt.Fprintf(cmd.OutOrStdout(), "the hardware block of %s matches the server\n", project.FromRoot(root, host.Path()))
 			}
-			return project.CheckCPUs(report.Path(root, host.Path()), stated.CPUs, cpus)
+			return project.CheckCPUs(project.FromRoot(root, host.Path()), stated.CPUs, cpus)
 		},
 	}
 }

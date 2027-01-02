@@ -6,7 +6,6 @@ package secret
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -48,7 +47,7 @@ func newCommand() *cobra.Command {
 			}
 			report.Created(cmd.OutOrStdout(), env.Root(), file)
 			if len(s.Keys) > 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "fill in its values with: mise exec -- sops edit %s\n", filepath.ToSlash(report.Path(env.Root(), file)))
+				fmt.Fprintf(cmd.OutOrStdout(), "fill in its values with: mise exec -- sops edit %s\n", project.FromRoot(env.Root(), file))
 			}
 			return nil
 		},
