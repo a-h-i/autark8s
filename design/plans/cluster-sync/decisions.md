@@ -24,6 +24,27 @@
 - **Decided (the maintainer, 2026-12-31).** DNS and the files go ahead when an upgrade fails, and the machines are held.
 - **Rejected:** stopping the whole sync, as it does today.
 
+### A run that is not done ends with how each change did
+
+- **Decided (the line lead, 2027-01-02):** `syncplan` draws [the end](../../cluster-plans.md#the-end-of-a-run) from the plan and the results, and `planrun` prints it to standard error, the reasons too. `main.go` does not print an error that is in it again.
+- **Decided (the line lead, 2027-01-02):** a plan of one step ends with its reason alone. Steps are counted, not lines, so that a zone on one line can still say `made, but not delegated`.
+- **Rejected:** each command draws its own end, or the trace's listener does as steps end, which has no number for what never started.
+- **Rejected:** the end on standard output. A script that keeps only standard error would not learn why.
+
+### A part with a title is one line of the list
+
+- **Decided (the line lead, 2027-01-02):** `Part.Title` makes one line of the steps in it, and their titles say how far it came. From outside, `After` names the titled part and never something in it, which keeps its steps together.
+- **Cost:** a zone below another also waits for the grant of the one above.
+- **Rejected:** one step that says how far it came, since nothing can be asked or held inside it. A key on each step that the list groups by, since nothing then keeps the steps of a line together.
+
+### One part can wait for another to have ended, done or not
+
+- **Decided (the line lead with Bram, 2027-01-02, from the discussion with the maintainer about branches):** an edge, `After`, has a condition: `done`, the default, or `ended`, which orders and never holds. DNS and files wait for Kubernetes to have ended.
+- **Why:** a choice between paths will be a third condition on the same edge, so there is one mechanism and not two.
+- **Rejected:** `Part.Follows` beside `After`, a second kind of order.
+- **Rejected:** the place in the list as the order, which breaks without a word once Kubernetes waits for a part listed later.
+- **Rejected:** refusing an `After` that goes against the list. Deletes could then not come after the machines.
+
 ### Each DNS action is a sub-plan with its own order
 
 - **Decided (the maintainer, 2026-12-31).** Making a zone, delegating it, granting it, and adding, changing and deleting a record are different sub-plans.

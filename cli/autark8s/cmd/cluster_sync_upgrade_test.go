@@ -330,7 +330,8 @@ func TestAPlanThatCannotBeAppliedAfterTheUpgradeIsNotMadeAgain(t *testing.T) {
 	if err == nil {
 		t.Fatal("the sync succeeded")
 	}
-	contains(t, out, "THE APPLY", "ci runs Kubernetes v1.37.4, but this plan was not applied in full: run `autark8s cluster sync ci` again, which shows a new one\n")
+	contains(t, out, "THE APPLY", " 1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n", " FAILED   Machines\n",
+		"To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n")
 	calls := p.calls(t)
 	if strings.Count(strings.Join(calls, " "), "tofu:plan") != 1 {
 		t.Errorf("ran %v", calls)

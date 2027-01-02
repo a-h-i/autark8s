@@ -25,7 +25,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
    - Expected: the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when a node is not `Ready`, `kubectl get nodes` fails, or a node reports no kubelet version; see [What is checked](#what-is-checked)), `upgraded <cluster> to Kubernetes <version>: now the plan's changes` and the apply.
    - A sync with nothing else to apply, because an earlier one wrote the version to the config ISOs, upgrades and ends at `upgraded <cluster> to Kubernetes <version>`.
    - A line `<node> (<ip>) runs Kubernetes <version>` on stderr means its kubelet reports a version other than the target, and the sync fails with none of the plan applied. Run the commands its last line names. If it fails at that node again, see [When it stops](#when-it-stops).
-   - `<cluster> runs Kubernetes <version>, but this plan was not applied in full`: sync again, which shows a new plan.
+   - `<n> of <m> changes done`, with `done` at the Kubernetes line: the upgrade is done, and a later change is not. Fix the reason below the line marked `FAILED`, or below one marked `held`, then sync again, which lists only what is left.
 
 3. **Check the nodes:**
 

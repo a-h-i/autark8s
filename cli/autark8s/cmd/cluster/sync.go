@@ -153,6 +153,9 @@ func traced(cmd *cobra.Command, path string, run func(*synctrace.Trace) error) e
 	fmt.Fprintf(cmd.ErrOrStderr(), "recording this sync in %s: what tools print is left out, but it names hosts, addresses and domains: read it before you send it\n", printable.Text(path))
 	ended := errors.New("the sync crashed")
 	defer func() {
+		if shown, ok := ended.(*planrun.Shown); ok {
+			ended = shown.Err
+		}
 		if fault := trace.End(ended); fault != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "the trace is not whole: %v\n", fault)
 		}
@@ -423,14 +426,7 @@ func (s *sync) gather(ctx context.Context) (found gathered, remove func(), err e
 
 // closing says what the steps that ended leave to do.
 func (s sync) closing(ended syncplan.Results) []syncplan.Message {
-	var left []syncplan.Message
-	if ended.Done(clustersync.FilesStep) {
-		left = append(left, syncplan.Message{Text: "commit and push these files: Flux applies them"})
-	}
-	if ended.Err() != nil && ended.Done(clustersync.KubernetesStep) {
-		left = append(left, syncplan.Message{Stderr: true, Text: fmt.Sprintf("%s runs Kubernetes %s, but this plan was not applied in full: run `autark8s cluster sync %s` again, which shows a new one", s.cluster, s.topology.KubernetesVersion, s.cluster)})
-	}
-	return left
+	return clustersync.Closing(s.cluster, ended, s.cmd.Context().Err() != nil)
 }
 
 // nameFiles names the files that would change.

@@ -123,7 +123,7 @@ func TestNoStepStartsOnceTheRunIsCancelled(t *testing.T) {
 	a := n.step("a")
 	a.Verify = func(context.Context) error { cancel(); return nil }
 	got := planOf(t, []Step{a, n.step("b", "a")}).Execute(ctx, nil)
-	if want := (Results{{"a", Done, nil}, {"b", Held, context.Canceled}}); !slices.Equal(got, want) {
+	if want := (Results{{"a", Done, nil}, {"b", NotStarted, context.Canceled}}); !slices.Equal(got, want) {
 		t.Errorf("ended %v, want %v", got, want)
 	}
 	if strings.Contains(strings.Join(n.calls, " "), " b") {

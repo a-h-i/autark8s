@@ -53,7 +53,6 @@ stateDiagram-v2
   [*] --> Waiting
   Waiting --> Running: needs met
   Waiting --> Held: a need is not done, or a guard refused
-  Waiting --> NotStarted: Ctrl-C
   Running --> Done: the command ended well, and verified
   Running --> Failed
   Running --> Unknown: interrupted or timed out
@@ -100,7 +99,7 @@ What a machine needs next depends on where it stands: on the old version, with t
 - **Only what was shown is run.** A branch is declared in the plan and shown with it. Middleware never adds a step.
 - **A command is not undone.** A cleanup, such as making a node schedulable again, is a step of its own. It also runs after Ctrl-C.
 - **Every step can be run again.** A new sync gathers again and carries on. After an upgrade that stopped, `cluster upgrade` comes first.
-- **When a step fails, those that depend on it are held and the others go on.** Sync then exits 1, and names what is done, what is held and the way on.
+- **When a step fails, those that depend on it are held and the others go on.** [What is said at the end](../../cluster-plans.md#the-end-of-a-run) is built.
 
 ## One run
 

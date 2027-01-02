@@ -45,6 +45,12 @@ func StopWith(ctx context.Context) { process = ctx }
 // Interrupted is the error of the process's context: not nil once a signal came.
 func Interrupted() error { return process.Err() }
 
+// Uncancelled is text without the words of a cancelled context, which say nothing to the operator.
+func Uncancelled(text string) string {
+	canceled := context.Canceled.Error()
+	return strings.ReplaceAll(strings.ReplaceAll(text, ": "+canceled, ""), canceled, "interrupted")
+}
+
 // AwaitCancel gives ctx a moment to be cancelled: the Ctrl-C that ended a tool can reach this process a little later.
 func AwaitCancel(ctx context.Context) {
 	select {

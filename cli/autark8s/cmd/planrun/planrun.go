@@ -43,8 +43,15 @@ func (noTrace) Planned(syncplan.Plan)   {}
 func (noTrace) Answered(string, string) {}
 func (noTrace) Step(syncplan.Result)    {}
 
+// Shown is the error of a run that has told the operator how it ended, this error included.
+type Shown struct{ Err error }
+
+func (s *Shown) Error() string { return s.Err.Error() }
+
+func (s *Shown) Unwrap() error { return s.Err }
+
 // Do previews the plan, lists it with its messages below, asks, and runs it after a yes. Its error is that of the preview, the question
-// or the first step that has one. A plan without a change shows its messages and asks nothing.
+// or the first step that has one: a Shown where the plan has several changes. A plan without a change shows its messages and asks nothing.
 func (r Run) Do(cmd *cobra.Command) error {
 	out, trace := cmd.OutOrStdout(), r.Trace
 	if trace == nil {
@@ -67,10 +74,20 @@ func (r Run) Do(cmd *cobra.Command) error {
 		return err
 	}
 	ended := r.Plan.Execute(cmd.Context(), trace.Step)
+	err = ended.Err()
+	if err != nil && r.Plan.Len() > 1 {
+		r.end(cmd, ended)
+		err = &Shown{err}
+	}
 	if r.Closing != nil {
 		show(cmd, r.Closing(ended))
 	}
-	return ended.Err()
+	return err
+}
+
+// end says how each change ended.
+func (r Run) end(cmd *cobra.Command, ended syncplan.Results) {
+	fmt.Fprintf(cmd.ErrOrStderr(), "\n%s: %d of %d changes done\n\n%s\n\n", r.Subject, ended.Count(syncplan.Done), r.Plan.Len(), strings.Join(r.Plan.Ended(ended), "\n"))
 }
 
 func (r Run) list(cmd *cobra.Command) {
