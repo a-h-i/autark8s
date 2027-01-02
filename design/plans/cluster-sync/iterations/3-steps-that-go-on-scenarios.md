@@ -102,7 +102,7 @@ Given a record with the cluster's marker that someone turned into an alias at th
   - `TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS`: the end says that the upgrade is done only where it was, and always names the next sync. Nothing else is changed, as before.
   - The step `cutoff` of the `upgrade` stage: its trace says that the machines were not started, and its end has both changes and both commands.
 - **What is said of the push after a failed apply:** `TestSyncWritesTheFilesWhenTheApplyFails`. The files are written, and the line says to commit them and to push once the machines are made.
-- **The list, and the line under it:** the transcripts of `TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream`, the tests of `cluster_sync_list_test.go`, `TestATraceTellsWhatASyncReadPlannedAndRan`, and the `upgrade` stage. `after` names only what holds.
+- **The list, and the line under it:** the transcripts of `TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream`, the tests of `cluster_sync_list_test.go`, `TestATraceTellsWhatASyncReadPlannedAndRan`, and the `upgrade` stage with its own test, `e2e-upgrade`. `after` names only what holds.
 
 ## Live proof
 
