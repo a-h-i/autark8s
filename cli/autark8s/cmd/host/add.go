@@ -91,7 +91,8 @@ func addCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			plan, err := syncplan.New(declare.Host(host, added, func(s model.Saved) { report.Saved(cmd.OutOrStdout(), root, s) }))
+			var saved model.Saved
+			plan, err := syncplan.New(declare.Host(root, host, added, func(written model.Saved) { saved = written }))
 			if err != nil {
 				return err
 			}
@@ -99,10 +100,11 @@ func addCommand() *cobra.Command {
 			return planrun.Run{
 				Plan: plan, Subject: name, Question: "add " + name + "?", Unchanged: "nothing changed",
 				Closing: func(ended syncplan.Results) []output.Part {
+					parts := declare.Results(root, saved)
 					if ended.Err() != nil {
-						return nil
+						return parts
 					}
-					return planrun.Messages(declare.NextForHost(name))
+					return append(parts, declare.NextForHost(name))
 				},
 			}.Do(cmd)
 		},

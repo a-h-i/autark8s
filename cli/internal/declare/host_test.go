@@ -8,37 +8,43 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
 func TestANewHostIsShownWithWhatWasReadOfIt(t *testing.T) {
 	drive := func(id string) project.Drive { return project.Drive{ID: id, CapacityGiB: 512, Type: "nvme"} }
+	field := func(name, is string) output.Field { return output.Field{Name: name, Is: output.Known(is)} }
+	read := []output.Field{field("address", "198.51.100.10"), field("region", "west"), field("CPUs", "2"), field("memory", "65536 MiB")}
 	for name, c := range map[string]struct {
-		cpus   []int
 		drives []project.Drive
-		line   string
+		fields []output.Field
 	}{
-		"no drives were read": {cpus: []int{0, 1}, line: "198.51.100.10 in west, 2 CPUs, 65536 MiB of memory"},
-		"one of each":         {cpus: []int{0}, drives: []project.Drive{drive("nvme-a")}, line: "198.51.100.10 in west, 1 CPU, 65536 MiB of memory, 1 drive"},
-		"more drives":         {cpus: []int{0, 1}, drives: []project.Drive{drive("nvme-a"), drive("nvme-b")}, line: "198.51.100.10 in west, 2 CPUs, 65536 MiB of memory, 2 drives"},
+		"no drives were read": {fields: read},
+		"drives were read":    {drives: []project.Drive{drive("nvme-a"), drive("nvme-b")}, fields: append(slices.Clone(read), field("drives", "2"))},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := project.Host{Name: "host-1", Region: "west", Address: "198.51.100.10", CPUs: c.cpus, Hardware: project.Hardware{MemoryMiB: 65536, Drives: c.drives}}
-			added, err := model.Open(t.TempDir()).AddHost(h)
+			root := t.TempDir()
+			h := project.Host{Name: "host-1", Region: "west", Address: "198.51.100.10", CPUs: []int{0, 1}, Hardware: project.Hardware{MemoryMiB: 65536, Drives: c.drives}}
+			added, err := model.Open(root).AddHost(h)
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, err := syncplan.New(Host(h, added, nil))
+			p, err := syncplan.New(Host(root, h, added, nil))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := []string{" 1. New host: topology/hosts/host-1.yaml", "      " + c.line}; !slices.Equal(p.List(), want) {
-				t.Errorf("lists %q, want %q", p.List(), want)
+			want := []output.Step{{Name: "Host host-1", Number: 1, Changes: []output.Change{
+				{Action: output.Add, Kind: output.File, Name: "topology/hosts/host-1.yaml", Fields: c.fields},
+			}}}
+			if got := p.Steps(); !reflect.DeepEqual(got, want) {
+				t.Errorf("steps %+v, want %+v", got, want)
 			}
 		})
 	}
@@ -51,7 +57,7 @@ func TestAHostFileThatAppearedIsRefusedBeforeTheQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := syncplan.New(Host(h, added, nil))
+	p, err := syncplan.New(Host(root, h, added, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

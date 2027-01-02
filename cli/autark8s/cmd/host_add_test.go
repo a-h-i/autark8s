@@ -118,7 +118,7 @@ func TestAddHostWritesTheHostFileAloneOnceItIsToldTo(t *testing.T) {
 	}
 	before := projectTree(t, root)
 	args := []string{"--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "west", "--cpus", "4", "--memory-mib", "65536"}
-	const plan = "\nhost-1: 1 change\n\n 1. New host: topology/hosts/host-1.yaml\n      198.51.100.10 in west, 4 CPUs, 65536 MiB of memory\n\n"
+	const plan = "\nhost-1: 1 change\n\n 1. Host host-1\n      create topology/hosts/host-1.yaml (address 198.51.100.10, region west, CPUs 4, memory 65536 MiB)\n\n"
 	out, err := run(t, args...)
 	if want := plan + "dry run: nothing changed; pass --apply to make the change\n"; err != nil || out != want {
 		t.Errorf("without --apply: %v, printed\n%s\nwant\n%s", err, out, want)
@@ -127,7 +127,7 @@ func TestAddHostWritesTheHostFileAloneOnceItIsToldTo(t *testing.T) {
 		t.Error("changed the project without --apply")
 	}
 	out, err = run(t, append(args, "--apply")...)
-	want := plan + "created topology/hosts/host-1.yaml\nnext, once the file says how the drives are used: `autark8s host install host-1`, which shows what it would erase, then asks\n"
+	want := plan + "created topology/hosts/host-1.yaml\nnext: once the file says how the drives are used: `autark8s host install host-1`\n"
 	if err != nil || out != want {
 		t.Errorf("with --apply: %v, printed\n%s\nwant\n%s", err, out, want)
 	}

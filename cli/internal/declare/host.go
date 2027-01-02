@@ -5,33 +5,35 @@
 package declare
 
 import (
-	"fmt"
 	"path/filepath"
+	"strconv"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Host states a new host with its starter file, which added holds. saved gets what was written.
-func Host(h project.Host, added *model.Files, saved func(model.Saved)) syncplan.Part {
-	line := fmt.Sprintf("%s in %s, %s, %d MiB of memory", h.Address, h.Region, counted(len(h.CPUs), "CPU"), h.Hardware.MemoryMiB)
-	if drives := len(h.Hardware.Drives); drives > 0 {
-		line += ", " + counted(drives, "drive")
+// Host states a new host of the project at root with its starter file, which added holds. saved gets what was written.
+func Host(root string, h project.Host, added *model.Files, saved func(model.Saved)) syncplan.Part {
+	facts := []output.Field{
+		{Name: "address", Is: output.Known(h.Address)},
+		{Name: "region", Is: output.Known(h.Region)},
+		{Name: "CPUs", Is: output.Known(strconv.Itoa(len(h.CPUs)))},
+		{Name: "memory", Is: output.Known(strconv.Itoa(h.Hardware.MemoryMiB) + " MiB")},
 	}
-	s := stated{title: "New host: " + filepath.ToSlash(topology.HostFile("", h.Name)), lines: []string{line}}
+	if drives := len(h.Hardware.Drives); drives > 0 {
+		facts = append(facts, output.Field{Name: "drives", Is: output.Known(strconv.Itoa(drives))})
+	}
+	s := stated{
+		title:   "Host " + h.Name,
+		changes: fileChanges(root, added.Changes()).with(filepath.ToSlash(topology.HostFile("", h.Name)), facts...),
+	}
 	return s.part(h.Name, added.Dirty(), added, saved)
 }
 
-// NextForHost says what to do once the host is stated.
-func NextForHost(name string) syncplan.Message {
-	return syncplan.Message{Text: "next, once the file says how the drives are used: `autark8s host install " + name + "`, which shows what it would erase, then asks"}
-}
-
-func counted(n int, thing string) string {
-	if n == 1 {
-		return "1 " + thing
-	}
-	return fmt.Sprintf("%d %ss", n, thing)
+// NextForHost is what to do once the host is stated.
+func NextForHost(name string) output.Next {
+	return output.Next{{Command: "autark8s host install " + name, Condition: "once the file says how the drives are used"}}
 }
