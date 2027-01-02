@@ -7,6 +7,7 @@ package clustersync
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/effects"
@@ -42,9 +43,11 @@ func filesTitle(changes []entail.Change) string {
 	return "Files: " + strings.Join(counts, ", ")
 }
 
-// fileCosts are what the changes to the files can cost: telemetry, and what a component takes with it.
+// fileCosts are what the changes to the files can cost: telemetry, the DNS of names, and what a component takes with it.
 func fileCosts(cluster string, files entail.Plan, volumes Volumes) []syncplan.Message {
-	said := warnings("", effects.Retention(files.Retention))
+	said := slices.Concat(
+		warnings("", effects.Retention(files.Retention)),
+		warnings("", effects.StoppedDNS(cluster, files)))
 	if files.RemovesTopoLVM {
 		lines := append(effects.TopoLVMRemoved(cluster), volumes.lines(cluster)...)
 		said = append(said, syncplan.Message{Text: lines[0], Lines: lines[1:], Warning: true})

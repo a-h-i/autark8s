@@ -7,7 +7,7 @@
 # shellcheck disable=SC2154
 
 # HAProxy's minor version is AlmaLinux 10's, which the hosts run.
-proxy_image=docker.io/library/haproxy:3.0-alpine@sha256:eec148bb95375dd4cc6392b0a6fa29923cbe176a617edbeda95aa65cf4886042
+proxy_image=docker.io/library/haproxy:3.0-alpine@sha256:64918ebfb847619ea5017d8fda99a4da860684a1f02e371b56ae4b686298f174
 
 # Every wait's limit, and the containers' own, is four times as long under the nightly's trace.
 slower=1

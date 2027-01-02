@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/cluster"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -51,6 +52,7 @@ func main() {
 	}
 	// A tool that had the terminal returns its bare exit error, and has said why itself.
 	exit, said := err.(*exec.ExitError)
+	_, shown := err.(*planrun.Shown)
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:
@@ -61,6 +63,8 @@ func main() {
 		os.Exit(interruptedCode)
 	case said:
 		os.Exit(exit.ExitCode())
+	case shown:
+		os.Exit(1)
 	default:
 		fmt.Fprintln(terminal.Stderr, "autark8s:", err)
 		os.Exit(1)

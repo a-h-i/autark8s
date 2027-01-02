@@ -117,7 +117,7 @@ func TestAWriterThatIsNotConfirmedChangesNothing(t *testing.T) {
 			p := newWriterProject(t)
 			before := projectTree(t, p.root)
 			out := p.must(t, tc.in, append([]string{"main"}, tc.args...)...)
-			contains(t, out, "would create "+writerFile, tc.says)
+			contains(t, out, writerFile+": new, encrypted", tc.says)
 			if after := projectTree(t, p.root); len(after) != len(before) || after[filepath.Join(p.root, writerCluster)] != before[filepath.Join(p.root, writerCluster)] {
 				t.Error("the project changed")
 			}
@@ -193,6 +193,29 @@ func TestAnIdentityAloneNeedsNoDriverThatDescribesItself(t *testing.T) {
 	p.hasWriterByHand(t)
 	os.Unsetenv("ADI_FAKE_DESCRIBES_fake")
 	p.must(t, noTerminal(), "main", "--writer", writerIdentity, "--apply")
+	if got := p.identity(t); got != writerIdentity {
+		t.Errorf("the identity is %q", got)
+	}
+}
+
+func TestAWriterSavedWithoutItsIdentityIsFinishedByRunningItAgainWithBoth(t *testing.T) {
+	p := newWriterProject(t)
+	topology := filepath.Join(p.root, "topology", "clusters")
+	if err := os.Chmod(topology, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(topology, 0o700) })
+	good := "{key_id: " + firstID + ", token: " + firstToken + "}"
+	args := []string{"main", "--writer", writerIdentity, "--credentials", "-", "--apply"}
+	out, err := p.add(t, strings.NewReader(good), args...)
+	if err == nil {
+		t.Skip("the folder takes a write as this user")
+	}
+	contains(t, out, "created "+writerFile, "run this command again with --writer "+writerIdentity+" and the credentials to finish")
+	if err := os.Chmod(topology, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p.must(t, strings.NewReader(good), args...)
 	if got := p.identity(t); got != writerIdentity {
 		t.Errorf("the identity is %q", got)
 	}

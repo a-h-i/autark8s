@@ -136,6 +136,9 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 			}
 			said[line] = true
 		}
+		for _, line := range effects.StoppedDNS(c.name, c.files) {
+			fmt.Fprintln(out, line)
+		}
 	}
 	files, err := entail.Join(shared, append([]entail.Plan{writers}, plans(clusters)...)...)
 	if err != nil {

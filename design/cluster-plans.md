@@ -9,8 +9,8 @@ How `autark8s cluster sync` and `autark8s cluster upgrade` are built: what they 
 | `cli/internal/declare`     | The strategies of the commands that declare, and the change of a topology file that they share                                       |
 | `cli/internal/effects`     | The words for what the files that follow from the topology do in a cluster, and for what they leave to the operator                  |
 | `cli/internal/synctrace`   | The trace of a sync, and the list of what may enter it                                                                               |
-| `cli/autark8s/cmd/planrun` | Showing a plan, the question, the run, and the closing lines, for any command with a plan                                            |
-| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the words of the question and the closing lines, the exit                                       |
+| `cli/autark8s/cmd/planrun` | Showing a plan, the question, the run, how it ended, and the closing lines, for any command with a plan                              |
+| `cli/autark8s/cmd/cluster` | The flags, the run's private folder, the words of the question                                                                       |
 
 A sync goes through them in this order:
 
@@ -71,7 +71,8 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 - **A preview that fails ends the command before the question.**
 - **A preview changes no version, and is not read-only:** `talosctl`'s dry run pulls the images and applies each control plane's machine config again.
 - **Only a command that ended well can make a step done.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check alone can't tell. `Verify` can still fail the step, and is not asked after a failure.
-- **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed` or `held`. It is held, and its command never starts, when a guard refuses, when a step it needs is not done, or after Ctrl-C.
+- **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed`, `held` or `not started`. It is held, and its command never starts, when a guard refuses or when a step it needs is not done. After Ctrl-C no command starts, and each step whose command was still to come is `not started`, whatever its guard answered.
+- **After a step that failed, the run waits a moment for Ctrl-C.** It ends the tool at once and can reach autark8s a little later, and the next step would start in between.
 - **Steps run one at a time, in the order given wherever their needs allow it.** Steps come in the order of their parts.
 - **A plan is made in one place and can't be changed afterwards.** What was previewed is what runs.
 - **Ctrl-C reads nothing more from the cluster.** Every read is under the run's context, so the list of what is done comes from what `talosctl` had shown.
@@ -93,7 +94,7 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 
 ## The run
 
-`planrun.Run` previews a plan, lists it, asks, runs it and ends with the closing lines. What differs between commands is given to it:
+`planrun.Run` previews a plan, lists it, asks, runs it, says [how each change ended](#the-end-of-a-run) where one is not done, and ends with the closing lines. What differs between commands is given to it:
 
 - **The subject** heads the list. It need not be a cluster.
 - **The question,** and what a no leaves.
@@ -101,6 +102,29 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 - **A trace,** or none.
 
 `cluster upgrade` asks without a list, so it previews and runs its plan itself.
+
+### The end of a run
+
+Where a plan has more than one change and one of them is not done, the run ends with how each did, by its number in the list:
+
+```text
+ci: 2 of 4 changes done
+
+ 1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
+ 2. done     DNS: app zone shop.example.net made and delegated
+ 3. FAILED   Files: 2 written
+               open kubernetes/ci/lb-pools.yaml: permission denied
+ 4. held     Machines, by 3
+
+To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.
+```
+
+- **All of it goes to standard error, the reasons too,** so a script that keeps only that learns why. The line on the files goes to standard output.
+- **While machines of the plan are not done, the files wait to be pushed:** "Commit the files, and push them once the machines are made". Flux would apply them before the nodes they need exist.
+- **A reason is said once.** The run returns it as a `planrun.Shown`, which `main.go` does not print again. It still exits 1, or 130 after Ctrl-C.
+- **A plan of one change ends with its reason as the command's error,** without a count and a list. Changes are counted, not the lines of the list.
+- **`syncplan.Plan.Ended` draws it,** a pure function of the results and of what held each step. One function says what holds a step, for the run and for the end, so the end knows nothing of how the order is declared. A step that its own guard held has its reason instead.
+- **The way on is in `clustersync.Closing`.** After an upgrade that failed it names `cluster upgrade`, then `cluster sync`.
 
 ## The plan of `cluster sync`
 
@@ -211,21 +235,22 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove` are built so, and are what to copy.
+A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove` are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
 | `declare`, such as `Signals`          | The strategy: the title and the lines of the change, every message on a step, and what it refuses        |
 | `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
+| `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |
 
 - **It shows the change of what is stated,** and gives no warning on what a sync will do with it: the sync says that, whichever command made the change.
 - **Its [messages](#messages) are about the statement itself,** such as that the project states no ingest. What is stated already is a step with a message and nothing to run.
-- **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions`.
+- **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions`.
 - **Saving checks again:** a file that changed since it was read is refused, and stays.
 - **An error cleans what it quotes from a file** where it is made: only what a plan shows is cleaned for it.
 - **It closes with the sync to run,** then the commit and the push.
 - **No `--verbose` and no `--trace`** where the change is a line of one file.
-- **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync.
+- **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync. [The DNS commands](dns.md#5-what-the-cluster-runs) have theirs.
 - **`autark8s check` finds a sync that was forgotten:** the files then don't follow from the topology.

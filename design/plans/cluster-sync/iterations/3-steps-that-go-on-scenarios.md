@@ -42,7 +42,8 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 And when the server takes changes again and I run sync again, then it lists 2, 4 and 5 alone, and makes them.
 
 - The numbers are those of the list. Where two steps fail, both are there with their reasons.
-- A sync where every step is done ends as it does today.
+- The end goes to standard error, the reasons too. The line on the files goes to standard output.
+- A sync where every step is done ends as it does today. So does one of a single change that fails: its reason is the error of the command.
 - After Ctrl-C no step starts. The same end then says `not started` for what is left.
 
 **Held by:** a command test.
@@ -89,7 +90,13 @@ Given a record with the cluster's marker that someone turned into an alias at th
 ## Tests that change, because the behaviour does
 
 - **What goes on after a failure:** `TestDNSThatCannotBeChangedStopsTheFilesAndTheVMs` and `TestAnUpgradeThatStopsLeavesThePlanAndTheNextSyncCarriesOn`. Both still hold that no VM changes.
-- **What is said of the push after a failed apply:** `TestSyncWritesTheFilesWhenTheApplyFails`.
+- **The end, where a change is not done:**
+  - `TestNoStepStartsOnceTheRunIsCancelled`: what is left after Ctrl-C is `not started`, and none of it was called.
+  - `TestACommandNamesItsSubjectAndClosesWithItsOwnLinesInOrder`: standard error has the count, each change and the reason, then the command's own line. The error is one that is not printed again.
+  - `TestAPlanThatCannotBeAppliedAfterTheUpgradeIsNotMadeAgain`: the end says that the upgrade is done and the machines failed, and names the next sync. OpenTofu still plans once.
+  - `TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS`: the end says that the upgrade is done only where it was, and always names the next sync. Nothing else is changed, as before.
+  - The step `cutoff` of the `upgrade` stage: its trace says that the machines were not started.
+- **What is said of the push after a failed apply:** `TestSyncWritesTheFilesWhenTheApplyFails`. The files are written, and the line says to commit them and to push once the machines are made.
 - **The list, and the line under it:** the transcripts of `TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream`, the tests of `cluster_sync_list_test.go`, and the `upgrade` stage.
 
 ## Live proof

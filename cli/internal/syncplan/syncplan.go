@@ -9,6 +9,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // Step is one change: a command and the queries around it. A part that is nil does nothing. One with Messages and no Run is no change:
@@ -89,8 +91,10 @@ const (
 	Running State = "running"
 	Done    State = "done"
 	Failed  State = "failed"
-	// Held is a step whose command was not started.
+	// Held is a step whose command was not started, for its guard or for a step it needs.
 	Held State = "held"
+	// NotStarted is a step whose command was still to come when the run was cancelled.
+	NotStarted State = "not started"
 )
 
 // Result is how the step with the ID ended, and why where it is not Done. A step that is held for one before it has no error.
@@ -116,6 +120,17 @@ func (r Results) Done(path string) bool {
 		found = true
 	}
 	return found
+}
+
+// Count is how many steps ended in the state.
+func (r Results) Count(state State) int {
+	n := 0
+	for _, one := range r {
+		if one.State == state {
+			n++
+		}
+	}
+	return n
 }
 
 // Err is the first error, or nil where every step is done.
@@ -145,27 +160,41 @@ func (p Plan) Execute(ctx context.Context, told func(Result)) Results {
 		told = func(Result) {}
 	}
 	var results Results
-	// undone are the steps of the plan that did not end well.
-	undone := map[string]bool{}
 	for _, s := range p.steps {
 		result := Result{ID: s.ID, State: Held}
-		if !slices.ContainsFunc(s.Needs, func(id string) bool { return undone[id] }) {
+		if err := ctx.Err(); err != nil {
+			result = Result{s.ID, NotStarted, err}
+		} else if len(s.heldBy(results)) == 0 {
 			told(Result{ID: s.ID, State: Running})
-			result = s.execute(ctx)
+			if result = s.execute(ctx); result.State == Failed {
+				tool.AwaitCancel(ctx)
+			}
 		}
-		undone[s.ID] = result.State != Done
 		results = append(results, result)
 		told(result)
 	}
 	return results
 }
 
-func (s Step) execute(ctx context.Context) Result {
-	if err := ctx.Err(); err != nil {
-		return Result{s.ID, Held, err}
+// heldBy are the places in the results of the steps that keep s from starting.
+func (s Step) heldBy(results Results) []int {
+	var places []int
+	for i, r := range results {
+		if r.State != Done && slices.Contains(s.Needs, r.ID) {
+			places = append(places, i)
+		}
 	}
-	if err := s.Guard(ctx); err != nil {
-		return Result{s.ID, Held, err}
+	return places
+}
+
+func (s Step) execute(ctx context.Context) Result {
+	refused := s.Guard(ctx)
+	// A guard whose read was cancelled has refused nothing.
+	if err := ctx.Err(); err != nil {
+		return Result{s.ID, NotStarted, err}
+	}
+	if refused != nil {
+		return Result{s.ID, Held, refused}
 	}
 	err := s.Run(ctx)
 	if err == nil {

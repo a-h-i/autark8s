@@ -57,16 +57,37 @@ func TestACommandNamesItsSubjectAndClosesWithItsOwnLinesInOrder(t *testing.T) {
 			return []syncplan.Message{{Text: "run `autark8s cluster sync a`"}, {Text: "it is not finished", Stderr: true}, {Text: "run `autark8s host configure`"}}
 		},
 	}.Do(cmd)
-	if !errors.Is(err, refused) {
-		t.Errorf("got the error %v", err)
+	if shown, ok := err.(*Shown); !ok || shown.Err != refused {
+		t.Errorf("got the error %#v", err)
 	}
 	want := "\nthe project: 2 changes\n\n 1. Settings\n 2. Files\n\nIf a step fails, those after it are not started.\n\n" +
 		"run `autark8s cluster sync a`\nrun `autark8s host configure`\n"
 	if out.String() != want {
 		t.Errorf("standard output:\n%s\nwant:\n%s", out, want)
 	}
-	if want := "it is not finished\n"; errOut.String() != want {
+	if want := "\nthe project: 1 of 2 changes done\n\n 1. done     Settings\n 2. FAILED   Files\n               the disk is full\n\nit is not finished\n"; errOut.String() != want {
 		t.Errorf("standard error %q, want %q", errOut, want)
+	}
+}
+
+func TestARunOfOneChangeAndOneThatIsAllDoneEndWithoutAList(t *testing.T) {
+	t.Parallel()
+	refused := errors.New("the disk is full")
+	broken := syncplan.Step{ID: "files", Title: "Files", Lines: []string{"a", "b"}, Run: func(context.Context) error { return refused }}
+	for name, c := range map[string]struct {
+		plan syncplan.Plan
+		want error
+	}{
+		"one change that fails": {plan(t, broken), refused},
+		"all done":              {plan(t, syncplan.Step{ID: "settings", Title: "Settings"}, syncplan.Step{ID: "files", Title: "Files"}), nil},
+	} {
+		cmd, _, errOut := command(t)
+		if err := (Run{Plan: c.plan, Subject: "ci", Question: "make these changes to ci?"}).Do(cmd); err != c.want {
+			t.Errorf("%s: got %#v, want %v", name, err, c.want)
+		}
+		if errOut.String() != "" {
+			t.Errorf("%s: standard error %q", name, errOut)
+		}
 	}
 }
 

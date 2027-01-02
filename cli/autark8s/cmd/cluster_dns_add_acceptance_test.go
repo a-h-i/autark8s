@@ -119,8 +119,8 @@ func (p writerProject) clusterDNS(t *testing.T, cluster string) (appZones []stri
 	return c.DNS.AppZones, c.DNS.Writers
 }
 
-// nothingToSync checks that the command left no file of ci for sync to write.
-func (p writerProject) nothingToSync(t *testing.T) {
+// synced writes the files that follow, as the sync after the command does, and gives what it says.
+func (p writerProject) synced(t *testing.T) string {
 	t.Helper()
 	t.Setenv("PATH", p.stubPath)
 	defer t.Setenv("PATH", p.realPath)
@@ -128,8 +128,28 @@ func (p writerProject) nothingToSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if strings.Contains(out, "would create") || strings.Contains(out, "would change") {
-		t.Errorf("the command left files to sync:\n%s", out)
+	return out
+}
+
+// changedSince checks that the files are all that changed in the project since before.
+func (p writerProject) changedSince(t *testing.T, before map[string]string, want ...string) {
+	t.Helper()
+	after := projectTree(t, p.root)
+	var changed []string
+	for path := range after {
+		if was, ok := before[path]; !ok || was != after[path] {
+			changed = append(changed, strings.TrimPrefix(path, p.root+"/"))
+		}
+	}
+	for path := range before {
+		if _, ok := after[path]; !ok {
+			changed = append(changed, strings.TrimPrefix(path, p.root+"/"))
+		}
+	}
+	slices.Sort(changed)
+	slices.Sort(want)
+	if !slices.Equal(changed, want) {
+		t.Errorf("the command changed %v, and not %v alone", changed, want)
 	}
 }
 
@@ -150,18 +170,16 @@ func (p writerProject) addsTheNewZones(t *testing.T) {
 		t.Errorf("the identity is %q", writers["main"])
 	}
 	p.holds(t, map[string]string{"key_id": firstID, "token": firstToken})
-	p.nothingToSync(t)
 }
 
 func TestScenarioAZoneNeitherTheProjectNorTheClusterHas(t *testing.T) {
 	p := newWriterProject(t)
 	shown := []string{
-		"would add dns.zones.example.net (provider: main)",
-		"would add dns.zones.apps.example.net (provider: main, parent: example.net)",
-		"would add apps.example.net to dns.app_zones in topology/clusters/ci.yaml",
-		"would set dns.writers.main to " + writerIdentity,
-		"would create " + writerFile,
-		"would create kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml",
+		"dns.zones.example.net: provider main\n",
+		"dns.zones.apps.example.net: provider main, parent example.net\n",
+		"dns.app_zones in topology/clusters/ci.yaml: apps.example.net added",
+		"dns.writers.main in topology/clusters/ci.yaml: none -> " + writerIdentity,
+		writerFile + ": new, encrypted",
 	}
 	p.atTerminal(t, []string{"y", "example.net", writerIdentity, "1", firstID, firstToken, "", "y"}, shown, "ci", "apps.example.net")
 	p.addsTheNewZones(t)
@@ -169,10 +187,12 @@ func TestScenarioAZoneNeitherTheProjectNorTheClusterHas(t *testing.T) {
 
 func TestScenarioTheSameFromAScript(t *testing.T) {
 	p := newWriterProject(t)
+	before := projectTree(t, p.root)
 	out := p.mustZoneAdd(t, strings.NewReader(`{"key_id":"`+firstID+`","token":"`+firstToken+`"}`),
 		"ci", "apps.example.net", "--provider", "main", "--parent", "example.net", "--writer", writerIdentity, "--credentials", "-", "--apply")
 	asksNothing(t, out)
-	contains(t, out, "next: `autark8s cluster sync ci`, then commit and push these files\n")
+	contains(t, out, "next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push\n")
+	p.changedSince(t, before, "autark8s.yaml", writerCluster, writerFile)
 	p.addsTheNewZones(t)
 }
 
@@ -181,7 +201,7 @@ func TestScenarioASecondZoneForAClusterThatHasItsWriter(t *testing.T) {
 	p.hasWriterByHand(t)
 	p.statesIdentity(t)
 	before := p.read(t, writerFile)
-	out := p.atTerminal(t, []string{"y", "y"}, []string{"would add staging.example.com to dns.app_zones", "reusing writer " + writerFile},
+	out := p.atTerminal(t, []string{"y", "y"}, []string{"dns.app_zones in topology/clusters/ci.yaml: staging.example.com added", "ci keeps the credentials in " + writerFile},
 		"ci", "staging.example.com", "--parent", "example.com")
 	if strings.Contains(out, "(hidden)") || strings.Contains(out, "writer identity") {
 		t.Errorf("it asked about the writer:\n%s", out)
@@ -215,7 +235,7 @@ func TestScenarioAZoneAnotherClusterHas(t *testing.T) {
 	_, before := statedDNS(t, p.root)
 	out := p.mustZoneAdd(t, strings.NewReader(`{"key_id":"`+secondID+`","token":"`+secondToken+`"}`),
 		"prod", "dev.example.com", "--credentials", "-", "--apply")
-	contains(t, out, "shared with: ci", "create kubernetes/prod/controllers/dns-main.sops.yaml")
+	contains(t, out, "shared with: ci", "kubernetes/prod/controllers/dns-main.sops.yaml: new")
 	if _, zones := statedDNS(t, p.root); !maps.Equal(zones, before) {
 		t.Errorf("the project states %v", zones)
 	}

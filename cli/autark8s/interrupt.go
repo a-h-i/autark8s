@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
 	"github.com/a-h-i/autark8s/cli/internal/terminal"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -61,6 +62,9 @@ func interruptible(parent context.Context) (ctx context.Context, ignored <-chan 
 
 // interruption says that the run that ended with err was interrupted, and what err adds; it is empty when the autark8s that update started has said it.
 func interruption(err error, changing bool) string {
+	if _, shown := err.(*planrun.Shown); shown {
+		return "interrupted"
+	}
 	exit, bare := err.(*exec.ExitError)
 	if bare && exit.ExitCode() == interruptedCode {
 		return ""
@@ -71,10 +75,9 @@ func interruption(err error, changing bool) string {
 		}
 		return "interrupted"
 	}
-	canceled := context.Canceled.Error()
-	text := strings.ReplaceAll(err.Error(), ": "+canceled, "")
-	if rest, ok := strings.CutPrefix(text, canceled); ok {
-		return "interrupted" + rest
+	text := tool.Uncancelled(err.Error())
+	if strings.HasPrefix(text, "interrupted") {
+		return text
 	}
-	return "interrupted: " + strings.ReplaceAll(text, canceled, "interrupted")
+	return "interrupted: " + text
 }
