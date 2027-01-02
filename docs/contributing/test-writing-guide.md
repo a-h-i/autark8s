@@ -38,6 +38,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
   | A script                                | Its script test ([§4](#4-script-tests))                                            |
   | A filter plugin of the host collection  | `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests))          |
   | An action plugin of the host collection | Its interface test in `tests/unit/plugins/action/` ([§6](#6-python-unit-tests))    |
+  | A program that a role puts on a host    | `tests/unit/roles/test_<role>.py` ([§6](#6-python-unit-tests))                     |
   | A module                                | An assertion in the module's `tests/*.tftest.hcl` ([§7](#7-opentofu-module-tests)) |
   | A check                                 | Its file and its two fixtures ([§8](#8-writing-a-check))                           |
 
