@@ -87,6 +87,10 @@ func live(t *testing.T, transport http.RoundTripper, token, name string) {
 	if z.Labels[owner] != "hetzner" {
 		t.Fatal("new zone lacks test label")
 	}
+	if name != testZone {
+		probeTiming(t, p.api, z)
+		return
+	}
 	conn := &stopwatch{ClientConnInterface: client.InProcess(d), took: map[string][]time.Duration{}}
 	t.Cleanup(func() { conn.report(t) })
 	t.Run("metadata", func(t *testing.T) {
@@ -259,4 +263,58 @@ func probeValues(t *testing.T, p *provider, z zone) {
 	if got := held[key{txt.Name, "TXT"}].set.GetValues(); !slices.Equal(got, texts) {
 		t.Errorf("TXT round trip got %q, want %q", got, texts)
 	}
+}
+
+func probeTiming(t *testing.T, a api, z zone) {
+	ctx := t.Context()
+	start := time.Now()
+	var ids []int64
+	for _, name := range []string{"*.adi-conformance", "adi-second", "adi-third"} {
+		var r struct{ Action action }
+		err := a.call(ctx, "POST", z.path(), rrset{Name: name, Type: "A", TTL: new(uint32(60)), Records: []record{{Value: "192.0.2.1"}}}, &r)
+		t.Log(time.Since(start), name, r.Action, err)
+		if err == nil {
+			ids = append(ids, r.Action.ID)
+		}
+		if len(ids) == 1 {
+			sets, e := a.list(ctx, z)
+			t.Log(time.Since(start), "listed", sets[key{name + "." + z.Name, "A"}].set, e)
+		}
+	}
+	for _, name := range []string{"%2A.adi-conformance", "*.adi-conformance"} {
+		var r struct{ RRSet rrset }
+		e := a.call(ctx, "GET", z.path()+"/"+name+"/A", nil, &r)
+		t.Log(time.Since(start), name, r.RRSet.Name, e)
+	}
+	for range 12 {
+		var r struct {
+			Actions []struct {
+				ID                                 int64
+				Status, Command, Started, Finished string
+			}
+		}
+		e := a.call(ctx, "GET", fmt.Sprintf("/%d/actions?sort=id:desc", z.ID), nil, &r)
+		t.Log(time.Since(start), r.Actions, e)
+		if e != nil {
+			break
+		}
+		done := true
+		for _, item := range r.Actions {
+			if item.Status == "running" {
+				done = false
+			}
+		}
+		if done {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	for _, name := range []string{"%2A.adi-conformance", "*.adi-conformance"} {
+		e := a.change(ctx, mutation{"DELETE", z.path() + "/" + name + "/A", nil})
+		t.Log(time.Since(start), "delete", name, e)
+		if e == nil {
+			break
+		}
+	}
+	t.Error("diagnostic run only")
 }
