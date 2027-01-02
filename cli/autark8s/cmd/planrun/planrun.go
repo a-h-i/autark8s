@@ -54,8 +54,7 @@ func (s *Shown) Error() string { return s.Err.Error() }
 
 func (s *Shown) Unwrap() error { return s.Err }
 
-// Do previews the plan, lists it with its messages below, asks, and runs it after a yes. Its error is that of the preview, the question
-// or the first step that has one: a Shown where the plan has several changes. A plan without a change shows its messages and asks nothing.
+// Do lists and previews the plan, shows its messages, asks, and runs it after a yes.
 func (r Run) Do(cmd *cobra.Command) error {
 	view := terminal.New(cmd.OutOrStdout(), cmd.ErrOrStderr())
 	trace := r.Trace
@@ -69,17 +68,21 @@ func (r Run) Do(cmd *cobra.Command) error {
 		}
 		return view.Err()
 	}
-	if err := r.Plan.Preview(cmd.Context()); err != nil {
-		return err
-	}
 	trace.Planned(r.Plan)
-	if steps := r.Plan.Steps(); steps != nil {
+	steps := r.Plan.Steps()
+	if steps != nil {
 		output.Plan{Subject: r.Subject, Steps: steps}.Accept(view)
-		output.Show(view, messageParts(r.Plan.Messages(), true))
 	} else {
 		view.LegacyList(r.Subject, r.Plan.Len(), r.Plan.List())
-		output.Show(view, Messages(r.Plan.Messages()...))
 	}
+	if err := view.Err(); err != nil {
+		return err
+	}
+	if err := r.Plan.Preview(cmd.Context()); err != nil {
+		view.Message(output.Message{Text: "No planned changes were applied.", Stderr: true})
+		return err
+	}
+	output.Show(view, messageParts(r.Plan.Messages(), steps != nil))
 	if err := view.Err(); err != nil {
 		return err
 	}

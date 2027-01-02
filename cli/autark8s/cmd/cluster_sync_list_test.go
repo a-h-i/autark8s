@@ -52,6 +52,7 @@ func TestSyncListsWhatItWillDoAndAsksOnce(t *testing.T) {
 		"",
 		"What needs a step that fails is held, and the rest goes on.",
 		"",
+		"waiting for talosctl's dry run, which pulls the images of Kubernetes v1.37.4 to every node of ci",
 		"this deletes volumes of ci:",
 		"    small-worker-1's data disk `fast` on h6",
 		"  make sure no valuable data is left on these disks before you apply",
@@ -80,8 +81,8 @@ func TestSyncNamesAChangeOfTheProjectsOwnResource(t *testing.T) {
 	contains(t, out, " 1. Machines\n      change module.own.hcloud_server.box\n      DELETE hcloud_firewall.mine[\"a\"], and make it again\n\n")
 }
 
-// Scenario 4: with --verbose everything the tools print comes before the same list.
-func TestVerboseShowsEverythingBeforeTheSameList(t *testing.T) {
+// Scenario 4: --verbose adds tool output around the same list.
+func TestVerboseShowsOpenTofuBeforeTheListAndTalosAfterIt(t *testing.T) {
 	quiet, err := withADataDiskGone(t).asTerminal(t, "n")
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, quiet)
@@ -91,10 +92,25 @@ func TestVerboseShowsEverythingBeforeTheSameList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	above, list, listed := strings.Cut(out, "\nci: 4 changes\n")
-	contains(t, above, "THE PLAN\n", "skipped in dry-run", "would change kubernetes/ci/cluster-vars.yaml\n", "dns: would make the zone ci.infra.example.com at main\n")
-	if _, same, _ := strings.Cut(quiet, "\nci: 4 changes\n"); !listed || list != same {
-		t.Errorf("the list differs:\n%s\nwithout --verbose:\n%s", list, same)
+	const start = "\nci: 4 changes\n"
+	const preview = "waiting for talosctl's dry run"
+	above, rest, listed := strings.Cut(out, start)
+	list, after, previewed := strings.Cut(rest, preview)
+	if !listed || !previewed {
+		t.Fatalf("the list does not precede the dry run:\n%s", out)
+	}
+	contains(t, above, "THE PLAN\n", "would change kubernetes/ci/cluster-vars.yaml\n", "dns: would make the zone ci.infra.example.com at main\n")
+	const warning = "this deletes volumes of ci:"
+	toolOutput, warnings, warned := strings.Cut(after, warning)
+	if !warned || strings.Contains(above+list+warnings, "skipped in dry-run") {
+		t.Errorf("the tool output is not between the list and the warnings:\n%s", out)
+	}
+	contains(t, toolOutput, "skipped in dry-run")
+	_, quietRest, quietListed := strings.Cut(quiet, start)
+	quietList, quietAfter, quietPreviewed := strings.Cut(quietRest, preview)
+	_, quietWarnings, quietWarned := strings.Cut(quietAfter, warning)
+	if !quietListed || !quietPreviewed || !quietWarned || list != quietList || warnings != quietWarnings {
+		t.Errorf("the list or warnings differ:\n%s\nwithout --verbose:\n%s", out, quiet)
 	}
 }
 

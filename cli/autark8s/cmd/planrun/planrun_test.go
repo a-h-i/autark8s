@@ -131,23 +131,46 @@ func TestTheMessagesOfAChangeStandBetweenTheListAndTheQuestion(t *testing.T) {
 	ran := false
 	err := Run{
 		Plan: plan(t, syncplan.Step{Title: "Files", Messages: []syncplan.Message{{Text: "older data is deleted"}},
-			Run: func(context.Context) error { ran = true; return nil }}),
+			Preview: func(context.Context) error { _, err := io.WriteString(out, "preview finished\n"); return err },
+			Run:     func(context.Context) error { ran = true; return nil }}),
 		Subject: "ci", Question: "make these changes to ci?", Unchanged: "nothing changed",
 	}.Do(cmd)
 	if err != nil || ran {
 		t.Errorf("got %v, ran %t", err, ran)
 	}
-	if want := "\nci: 1 change\n\n 1. Files\n\nolder data is deleted\nmake these changes to ci? [y/N] "; !strings.HasPrefix(out.String(), want) {
+	if want := "\nci: 1 change\n\n 1. Files\n\npreview finished\nolder data is deleted\nmake these changes to ci? [y/N] "; !strings.HasPrefix(out.String(), want) {
 		t.Errorf("standard output:\n%s\nwant it to start with:\n%s", out, want)
 	}
 }
 
-func TestABrokenPreviewStopsEvenApply(t *testing.T) {
+func TestABrokenListStopsEvenApply(t *testing.T) {
 	cmd, _, _ := command(t)
 	cmd.SetOut(brokenOutput{})
-	err := Run{Plan: plan(t, syncplan.Step{Title: "test", Run: func(context.Context) error { t.Error("ran without preview"); return nil }})}.Do(cmd)
+	err := Run{Plan: plan(t, syncplan.Step{
+		Title: "test",
+		Preview: func(context.Context) error {
+			t.Error("previewed a plan whose list could not be written")
+			return nil
+		},
+		Run: func(context.Context) error { t.Error("ran a plan whose list could not be written"); return nil },
+	})}.Do(cmd)
 	if !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestABrokenMessageStopsEvenApply(t *testing.T) {
+	cmd, out, _ := command(t)
+	cmd.SetErr(brokenOutput{})
+	var previewed bool
+	err := Run{Subject: "ci", Plan: plan(t, syncplan.Step{
+		Title:    "Files",
+		Messages: []syncplan.Message{{Text: "this deletes data", Stderr: true}},
+		Preview:  func(context.Context) error { previewed = true; return nil },
+		Run:      func(context.Context) error { t.Error("ran after a message could not be written"); return nil },
+	})}.Do(cmd)
+	if !errors.Is(err, io.ErrClosedPipe) || !previewed || out.String() != "\nci: 1 change\n\n 1. Files\n\n" {
+		t.Errorf("got %v, previewed %t, printed %q", err, previewed, out)
 	}
 }
 

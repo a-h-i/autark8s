@@ -17,7 +17,7 @@ A sync goes through them in this order:
 1. **Gather:** the gatherers read the DNS, the Kubernetes CA, OpenTofu's plan and the nodes' versions, and the answers become [the facts](#the-facts).
 2. **Refuse:** `Facts.Refusal` asks [the guards](#the-guards) about the facts as an upgrade leaves them.
 3. **Build:** `Sync` composes the parts that [the strategies](#a-strategy) give for the facts, and `syncplan.New` makes one plan of them. Neither reads anything, so a test gives them values.
-4. **Preview, list, ask, run:** [`planrun.Run`](#the-run) does this with the plan, and the command exits by the results.
+4. **List, preview, ask, run:** [`planrun.Run`](#the-run) does this with the plan, and the command exits by the results.
 
 `--check` and `--files-only` have no plan of steps.
 
@@ -81,7 +81,7 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 | `Run`     | after the yes                   | `talosctl upgrade-k8s`; where it stops, what this run finished, the check, and how to carry on                        |
 | `Verify`  | after a command that ended well | [the check once more](kubernetes-upgrades.md#after-a-successful-upgrade), which fails on a kubelet on another version |
 
-- **A preview that fails ends the command before the question.**
+- **A preview that fails ends the command before the question.** A run with a list leaves it visible and says that no planned changes were applied.
 - **A preview changes no version, and is not read-only:** `talosctl`'s dry run pulls the images and applies each control plane's machine config again.
 - **Only a command that ended well can make a step done.** An upgrade that stopped at the manifests shows every kubelet on the new version, so a check alone can't tell. `Verify` can still fail the step, and is not asked after a failure.
 - **The plan alone decides what runs next and how a step ended.** A step ends as `done`, `failed`, `held` or `not started`. It is held, and its command never starts, when a guard refuses or when a step it needs is not done. After Ctrl-C no command starts, and each step whose command was still to come is `not started`, whatever its guard answered.
@@ -109,12 +109,12 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 
 ## The run
 
-`planrun.Run` previews a plan, lists it, asks, runs it, says [how each change ended](#the-end-of-a-run) where one is not done, and ends with the closing lines. What differs between commands is given to it:
+`planrun.Run` prints and traces the list, previews the plan, shows the messages, asks, runs it, says [how each change ended](#the-end-of-a-run) where one is not done, and ends with the closing lines. What differs between commands is given to it:
 
 - **The subject** heads the list. It need not be a cluster.
 - **The question,** and what a no leaves.
 - **The closing parts** say what was done and what to do next, from how the steps ended. They come after the run, well or not.
-- **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the preview or question stops the run, even with `--apply`. Once the steps run, their outcome stands even if a reader closes its pipe. A write failure on one stream leaves the other available.
+- **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the list stops the run before the preview. A failed write of the messages or question also stops the run, even with `--apply`. Once the steps run, their outcome stands even if a reader closes its pipe. A write failure on one stream leaves the other available.
 - **A trace,** or none.
 
 `cluster upgrade` asks without a list, so it previews and runs its plan itself.
@@ -159,7 +159,7 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 
 ## The list
 
-Before the question a sync prints one numbered list of its steps, in the order they run, and nothing a tool prints:
+A sync prints one numbered list of its steps in the order they run, before any Kubernetes dry run. The list has only the steps and their details:
 
 ```text
 ci: 4 changes
@@ -178,13 +178,13 @@ What needs a step that fails is held, and the rest goes on.
 - **Rejected:** an ASCII graph. With hosts, DNS, machines and the bootstrap in it, most joins no longer fit the drawing.
 - **It is drawn from data by pure functions:** `syncplan.Plan.List` from the steps, `tofu.Plan.Lines` from OpenTofu's plan as JSON, and the titles and DNS lines in `clustersync` from `dns.Plan.Changes`. None reads what a tool prints for people.
 - **`after` names only what holds the step,** and of that the nearest. A step that waits for another only to have ended has no `after` for it: the numbers give the order.
-- **Files are counted.** `--verbose` names them, and so does a sync that ends before it has a plan, with `--files-only` as the way on.
+- **Files are counted.** `--verbose` names them. A failure to gather the DNS, Kubernetes CA or OpenTofu plan also names them, with `--files-only` as the way on. A version refusal names no files in the default output.
 - **DNS:** what becomes of a zone is one line. Each record that is written or changed, and each that is deleted, has its own.
 - **Machines:** a node is one line, whatever resources it is made of. `RESTART` marks a node that restarts, `START` a VM that is not running and would run again, whatever else changes on it, `BOOTSTRAP` a new etcd, `CUT OFF` a host whose VMs lose their way out until they restart, and `DELETE` what goes, the deletes last. An image on a host, such as a config ISO, holds no data, so it is made again or deleted in lower case.
 - **A change without words is named by its address in OpenTofu,** a resource of the project's own included, so none is hidden. What only keeps an order between the VMs, and an output that is saved, is named where there is nothing else.
-- **What can cost data follows the list, just above the question:** a period of telemetry that becomes shorter, TopoLVM or the trusted roots going away, each volume that is deleted or replaced, and a control plane whose etcd member is lost.
+- **What can cost data follows the dry run, just above the question:** a period of telemetry that becomes shorter, TopoLVM or the trusted roots going away, each volume that is deleted or replaced, and a control plane whose etcd member is lost.
 - **A tool's own output is held back and shown where the tool fails,** and so is a dry run that shows no step the command knows. OpenTofu's warnings are always shown, read from the log it writes as JSON: it prints them in the middle of the plan.
-- **`--verbose` shows all of it first,** then the same list. `--check` and `--files-only` take no `--verbose`.
+- **`--verbose` shows OpenTofu's whole plan before the list, and the dry run after it.** `--check` and `--files-only` take no `--verbose`.
 - **Before a slow read,** a line on standard error says what sync waits for.
 
 ## The trace
@@ -265,7 +265,7 @@ A command that declares changes what the project states, including the topology,
 
 - **It shows the change of what is stated,** and leaves to the sync what the sync will do with it. One warning both give: `selfsigned` becomes the default issuer of the cluster that receives the telemetry, since senders that don't trust its certificate then deliver nothing. `entail.SelfSignsIngest` decides it and `effects.SelfSignedIngest` words it, for both and for `observability set`, which writes every cluster's files. The command compares the default before and after its edit, the sync `CLUSTER_ISSUER` in the cluster's files with the one it writes.
 - **Its [messages](#messages) are about the statement itself,** such as that the project states no ingest. What is stated already is a step with a message and nothing to run.
-- **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions` and `CheckIssuers`. A name that the file could not hold is refused as it is given, before the edit, and so is a removal that leaves several issuers without their default.
+- **It refuses from the project alone, in the step's preview,** after the list and before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions` and `CheckIssuers`. A name that the file could not hold is refused as it is given, before the edit, and so is a removal that leaves several issuers without their default.
 - **Saving checks again:** a file that changed since it was read is refused, and stays.
 - **An error cleans what it quotes from a file** where it is made: only what a plan shows is cleaned for it.
 - **A cluster declaration closes with the sync to run,** then the commit and the push.
