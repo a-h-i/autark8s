@@ -81,7 +81,7 @@ func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(bin, "called")); err == nil {
@@ -95,7 +95,7 @@ func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
 		t.Errorf("the flags are not in the file:\n%s", given)
 	}
 
-	if _, err := run(t, "--project", root, "host", "add", "host-2", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware"); err != nil {
+	if _, err := run(t, "--project", root, "host", "add", "host-2", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware", "--apply"); err != nil {
 		t.Fatal(err)
 	}
 	read, err := os.ReadFile(filepath.Join(root, "topology", "hosts", "host-2.yaml"))
@@ -109,53 +109,37 @@ func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
 	}
 }
 
-func TestAddHostNamesThePasswordOnlyForAnIngestWithoutOne(t *testing.T) {
-	const install = "  autark8s host install host-1: shows what the install would erase, then installs\n"
-	for name, c := range map[string]struct {
-		ingest, password bool
-		names            bool
-	}{
-		"no ingest":                          {},
-		"no ingest, and a password":          {password: true},
-		"an ingest, and a password":          {ingest: true, password: true},
-		"an ingest, and no password for it ": {ingest: true, names: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root, _ := hostProject(t)
-			if c.ingest {
-				if out, err := run(t, "--project", root, "observability", "set", "--url", ingestOutside, "--apply"); err != nil {
-					t.Fatalf("%v\n%s", err, out)
-				}
-			}
-			if c.password {
-				writeFile(t, filepath.Join(root, hostsPasswordFile), hostsPassword)
-			}
-			out, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "west", "--cpus", "4", "--memory-mib", "65536")
-			if err != nil {
-				t.Fatalf("%v\n%s", err, out)
-			}
-			_, next, _ := strings.Cut(out, "next, once the file describes the host:\n")
-			if !strings.HasSuffix(next, install) {
-				t.Errorf("does not end with the install:\n%s", out)
-			}
-			if c.names {
-				names(t, next, "autark8s secret new "+hostsPasswordFile+" alloy_ingest_password", "sops edit "+hostsPasswordFile)
-			} else if strings.Contains(out, "alloy_ingest_password") || next != install {
-				t.Errorf("names more than the install:\n%s", out)
-			}
-		})
-	}
-}
-
-func TestAddHostWithoutAPassphraseWritesNoHostFile(t *testing.T) {
+func TestAddHostWritesTheHostFileAloneOnceItIsToldTo(t *testing.T) {
 	root, _ := hostProject(t)
-	stubTool(t, "sops", "#!/bin/sh\ncat >/dev/null\necho 'no key' >&2\nexit 1\n")
-	before := projectTree(t, root)
-	out, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "west", "--cpus", "4", "--memory-mib", "65536")
-	if err == nil || !strings.Contains(err.Error(), "no key") || !strings.Contains(err.Error(), "admin add") {
-		t.Fatalf("got %v\n%s", err, out)
+	stubTool(t, "sops", "#!/bin/sh\nexit 1\n")
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), "dns: { infra: { zone: infra.example.com } }\nobservability: { ingest: { cluster: mon } }\n")
+	if err := os.MkdirAll(filepath.Join(root, "topology", "hosts"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if after := projectTree(t, root); !maps.Equal(after, before) {
-		t.Errorf("changed the project:\n%s", out)
+	before := projectTree(t, root)
+	args := []string{"--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "west", "--cpus", "4", "--memory-mib", "65536"}
+	const plan = `
+host-1: 1 change
+
+ 1. New host: topology/hosts/host-1.yaml
+      198.51.100.10 in west, 4 CPUs, 65536 MiB of memory
+
+`
+	out, err := run(t, args...)
+	if want := plan + "dry run: nothing changed; pass --apply to make the change\n"; err != nil || out != want {
+		t.Errorf("without --apply: %v, printed\n%s\nwant\n%s", err, out, want)
+	}
+	if !maps.Equal(projectTree(t, root), before) {
+		t.Error("changed the project without --apply")
+	}
+	out, err = run(t, append(args, "--apply")...)
+	want := plan + "created topology/hosts/host-1.yaml\nnext, once the file says how the drives are used: `autark8s host install host-1`, which shows what it would erase, then asks\n"
+	if err != nil || out != want {
+		t.Errorf("with --apply: %v, printed\n%s\nwant\n%s", err, out, want)
+	}
+	after := projectTree(t, root)
+	delete(after, filepath.Join(root, "topology", "hosts", "host-1.yaml"))
+	if !maps.Equal(after, before) {
+		t.Error("wrote more than the host file")
 	}
 }

@@ -253,12 +253,13 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
+A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials. `host add` is the smallest one: a new file, and the command that carries it out is `host install`.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
 | `declare`, such as `Signals`          | The strategy gives the change, its messages and what it refuses                                          |
+| `stated.part` in `declare`            | The one step: its preview refuses, and its run saves the files that are held in memory                   |
 | `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
 | `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |

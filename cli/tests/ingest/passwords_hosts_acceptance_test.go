@@ -75,16 +75,8 @@ func TestPasswordsAcceptanceTheHostsGetTheirPassword(t *testing.T) {
 	t.Run("host add", func(t *testing.T) {
 		t.Parallel()
 		p := project.copied(t)
-		add := func(name, address string) string {
-			return p.must(t, "host", "add", name, "--address", address, "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536")
-		}
-		out := add("host-2", "198.51.100.12")
-		password := p.hostsPassword(t)
-		isMade(t, "the hosts", password, out)
-		p.accepts(t, map[string]string{strangersUser: strangersPassword, "hosts": password})
-		add("host-3", "198.51.100.13")
-		if p.hostsPassword(t) != password {
-			t.Error("a second host changed the hosts' password")
-		}
+		p.keepsSecrets(t, func() {
+			p.must(t, "host", "add", "host-2", "--address", "198.51.100.12", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply")
+		})
 	})
 }

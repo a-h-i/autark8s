@@ -82,7 +82,7 @@ project() {
   rm mise.toml
   yq -i '.dns.infra.zone = "infra.example.com"' autark8s.yaml
   autark8s admin add ada --age "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >/dev/null
-  autark8s host add host-1 --address 192.0.2.1 --region home --cpus 4 --memory-mib 65536 >/dev/null
+  autark8s host add host-1 --address 192.0.2.1 --region home --cpus 4 --memory-mib 65536 --apply >/dev/null
   mkdir -p ansible/inventory/host_vars
   cat >ansible/inventory/host_vars/host-1.yaml <<VARS
 ansible_host: 127.0.0.1

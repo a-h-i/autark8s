@@ -176,7 +176,7 @@ func TestHetznerAdd(t *testing.T) {
 	for _, mode := range []string{"hardware", "manual", "ordinary pull"} {
 		t.Run(mode, func(t *testing.T) {
 			f := robotAddProject(t)
-			args := []string{"host", "add", "atlas", "--address", "203.0.113.11"}
+			args := []string{"host", "add", "atlas", "--address", "203.0.113.11", "--apply"}
 			if mode == "ordinary pull" {
 				if err := os.Remove("accounts/hetzner-robot.sops.yaml"); err != nil {
 					t.Fatal(err)
@@ -215,8 +215,8 @@ func TestHetznerAdd(t *testing.T) {
 			if mode == "ordinary pull" && strings.Contains(host, "provider_id:") {
 				t.Error("pull added provider ID")
 			}
-			if !strings.Contains(files[filepath.Join(f.root, "ansible/inventory/host_vars/atlas.sops.yaml")], "luks_passphrase: ENC[stub]") {
-				t.Error("missing encrypted passphrase")
+			if _, made := files[filepath.Join(f.root, "ansible/inventory/host_vars/atlas.sops.yaml")]; made {
+				t.Error("host add made a passphrase")
 			}
 		})
 	}

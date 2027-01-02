@@ -28,7 +28,7 @@ eval "$(mise env -s bash)"
 PATH=$JOURNEY_CLI:$PATH
 
 autark8s admin add ada --age "$JOURNEY_AGE_RECIPIENT" --ssh "$JOURNEY_SSH_KEY"
-autark8s host add h1 --address 198.51.100.10 --region fsn1.hetzner --cpus 64 --memory-mib 262144
+autark8s host add h1 --address 198.51.100.10 --region fsn1.hetzner --cpus 64 --memory-mib 262144 --apply
 describe_host topology/hosts/h1.yaml
 autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 fill ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password

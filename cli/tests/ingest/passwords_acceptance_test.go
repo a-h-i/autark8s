@@ -410,7 +410,12 @@ func TestPasswordsAcceptanceAnIngestOutsideGetsNone(t *testing.T) {
 		names(t, p.must(t, "cluster", "sync", "ci", "--apply"), regexp.QuoteMeta(p.credential("ci")))
 		names(t, p.must(t, "observability", "set", "--url", ingestOutside, "--apply"), regexp.QuoteMeta(p.credential("ci")), regexp.QuoteMeta(hostsPasswordFile))
 	})
-	names(t, p.must(t, "host", "add", "host-2", "--address", "198.51.100.12", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"), regexp.QuoteMeta(hostsPasswordFile))
+	p.must(t, "host", "add", "host-2", "--address", "198.51.100.12", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536", "--apply")
+	_, err := p.says(t, noTerminal(), "host", "configure", "host-2")
+	if err == nil {
+		t.Fatal("configured a host without the password of an ingest outside the project")
+	}
+	names(t, err.Error(), regexp.QuoteMeta(hostsPasswordFile))
 	if p.hostsPassword(t) != "" {
 		t.Error("the hosts have a password")
 	}

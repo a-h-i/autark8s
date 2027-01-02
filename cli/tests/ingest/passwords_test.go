@@ -94,13 +94,13 @@ func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
 	}
 }
 
-func TestAHostIsNotAddedBesideAClusterNamedHosts(t *testing.T) {
+func TestTheHostsGetNoPasswordBesideAClusterNamedHosts(t *testing.T) {
 	t.Parallel()
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, map[string]string{"hosts": ciByHand})
 	p.renamed(t, "ci", "hosts")
 	p.unchanged(t, func() {
-		out, err := p.says(t, noTerminal(), "host", "add", "host-2", "--address", "198.51.100.12", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536")
+		out, err := p.says(t, noTerminal(), "host", "configure", "host-1", "--apply")
 		if err == nil || !strings.Contains(err.Error(), `"hosts" is a reserved name`) {
 			t.Errorf("%v\n%s", err, out)
 		}
