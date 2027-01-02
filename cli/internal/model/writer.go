@@ -121,12 +121,7 @@ func (c *Cluster) RemoveAppZone(name string) (AppZoneRemoval, error) {
 
 // removeIdentity takes the provider's entry out of dns.writers, and the map with its last one.
 func (c *Cluster) removeIdentity(provider string) error {
-	return c.edit(func(root *yamledit.Node) {
-		root.Get("dns", "writers", provider).Remove()
-		if len(root.Get("dns", "writers").Keys()) == 0 {
-			root.Get("dns", "writers").Remove()
-		}
-	}, "dns")
+	return c.edit(func(root *yamledit.Node) { root.Get("dns").Prune("writers", provider) }, "dns")
 }
 
 // ZonesAt are the zones the cluster writes its names in at the provider: its app zones there, and its own zone name when the provider serves the domain.

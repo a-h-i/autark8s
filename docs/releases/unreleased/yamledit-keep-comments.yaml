@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Commands that edit `autark8s.yaml` or a topology file under `topology/` keep comments on any scalar value they replace, such as `vlan`, `provider_id`, `default_issuer`, or `dns.writers`, instead of keeping them only on retention periods.
+custom:
+  Title: |-
+    CLI commands keep comments on replaced YAML values.

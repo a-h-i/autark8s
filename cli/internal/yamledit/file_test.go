@@ -422,6 +422,81 @@ func TestAKeyThatIsNotUTF8IsRefused(t *testing.T) {
 	}
 }
 
+func TestSetKeepsCommentsOnAReplacedScalar(t *testing.T) {
+	for name, c := range map[string]struct {
+		was, want string
+		change    func(*Node)
+	}{
+		"int":          {"vlan: 4000 # from the console\n", "vlan: 4012 # from the console\n", func(d *Node) { d.Set(4012, "vlan") }},
+		"string":       {"# head\ndefault_issuer: x # why\n", "# head\ndefault_issuer: company-ca # why\n", func(d *Node) { d.Set("company-ca", "default_issuer") }},
+		"bool":         {"flag: true # enabled\n", "flag: false # enabled\n", func(d *Node) { d.Set(false, "flag") }},
+		"null to text": {"note: # later\n", "note: now # later\n", func(d *Node) { d.Set("now", "note") }},
+	} {
+		f := parse(t, c.was)
+		c.change(f.Docs()[0])
+		if got := written(t, f); got != c.want {
+			t.Errorf("%s: wrote\n%s\nwant\n%s", name, got, c.want)
+		}
+	}
+	for name, c := range map[string]struct {
+		value any
+		want  string
+	}{
+		"list": {[]int{1}, "a: [1]\n"},
+		"map":  {map[string]int{"x": 1}, "a: {x: 1}\n"},
+	} {
+		f := parse(t, "a: 1 # note\n")
+		f.Docs()[0].Set(c.value, "a")
+		if got, want := read(t, written(t, f)), read(t, c.want); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestPruneRemovesTheValueAndEmptyMapsAlongItsPath(t *testing.T) {
+	for name, c := range map[string]struct {
+		was, want string
+		change    func(*Node)
+	}{
+		"empty ancestors": {
+			"keep: 1\na:\n  b:\n    c: 1\n",
+			"keep: 1\n",
+			func(d *Node) { d.Prune("a", "b", "c") },
+		},
+		"stops at non-empty map": {
+			"a:\n  keep: []\n  b:\n    c: 1\n",
+			"a:\n  keep: []\n",
+			func(d *Node) { d.Prune("a", "b", "c") },
+		},
+		"stops before receiver": {
+			"dns:\n  writers:\n    main: id\n",
+			"dns: {}\n",
+			func(d *Node) { d.Get("dns").Prune("writers", "main") },
+		},
+		"missing key leaves empty map alone": {
+			"a: {b: {}}\n",
+			"a: {b: {}}\n",
+			func(d *Node) { d.Prune("a", "b", "missing") },
+		},
+		"merge key keeps map": {
+			"base: &b {x: 1}\na: {<<: *b, own: 2}\n",
+			"base: &b {x: 1}\na: {<<: *b}\n",
+			func(d *Node) { d.Prune("a", "own") },
+		},
+	} {
+		f := parse(t, c.was)
+		c.change(f.Docs()[0])
+		if got := written(t, f); got != c.want {
+			t.Errorf("%s: wrote\n%s\nwant\n%s", name, got, c.want)
+		}
+	}
+	f := parse(t, "a: &p {logs: 40d}\nb: *p\n")
+	f.Docs()[0].Prune("b", "logs")
+	if _, err := f.Bytes(); err == nil || !strings.Contains(err.Error(), "alias") {
+		t.Errorf("aliased prune: %v", err)
+	}
+}
+
 func TestFilesAreReadAndWrittenFromManyGoroutinesAtOnce(t *testing.T) {
 	t.Parallel()
 	var wait sync.WaitGroup
