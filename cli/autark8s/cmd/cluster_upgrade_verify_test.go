@@ -84,7 +84,7 @@ func TestNoKubeletVersionIsNamedBeforeAnUpgradeOrAfterOneThatFails(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := said(t, "dry-run") + dryOnly; out != want {
+		if want := said(t, "dry-run") + upgradePlan + dryOnly; out != want {
 			t.Errorf("got:\n%s\nwant:\n%s", out, want)
 		}
 	})
@@ -147,7 +147,7 @@ func TestWhatTheReadAfterAnUpgradeFinds(t *testing.T) {
 			if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || err.Error() != c.wantErr) {
 				t.Errorf("got %v", err)
 			}
-			if want := said(t, "dry-run") + said(t, "upgrade") + c.lines; out != want {
+			if want := said(t, "dry-run") + upgradePlan + savedLine(t) + said(t, "upgrade") + c.lines + upgradeFailure(c.wantErr); out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})
@@ -167,7 +167,7 @@ func TestAnInterruptAfterAnUpgradeDropsTheReadAndStillSucceeds(t *testing.T) {
 	if took := time.Since(begun); took > 10*time.Second {
 		t.Errorf("it took %s", took)
 	}
-	if want := said(t, "dry-run") + said(t, "upgrade") + upgradedLine; out != want {
+	if want := said(t, "dry-run") + upgradePlan + savedLine(t) + said(t, "upgrade") + upgradedLine; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }

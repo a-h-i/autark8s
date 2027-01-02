@@ -106,7 +106,7 @@ e2e_upgrade_rests() {
 # e2e_upgrade_listed <output> <from> <to>: what the list of a sync that upgrades every node and changes its config lacks, or has too much.
 e2e_upgrade_listed() {
   local line
-  for line in " 1. Kubernetes $2 -> $3, one component and one node at a time" \
+  for line in " 1. etcd snapshot" "      create ./small-<time>.snap.zst.age" " 2. Kubernetes $2 -> $3, one component and one node at a time    after 1" \
     "      change the config of small-cp-1, small-cp-2, small-cp-3 and small-worker-1" \
     "What needs a step that fails is held, and the rest goes on."; do
     grep -qxF -- "$line" <<<"$1" || echo "missing: $line"
@@ -178,7 +178,7 @@ e2e_judge_upgrade_cutoff() {
   first=$(e2e_node_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail cutoff "it must list what is done on each node"
   grep -qF "the upgrade carries on from there once " "$log" || e2e_fail cutoff "it must say when the upgrade can carry on"
-  e2e_upgrade_ended cutoff "$log" " 1. FAILED        Kubernetes $E2E_BUILT -> $E2E_FROM, one component and one node at a time" " 2. not started   Machines" \
+  e2e_upgrade_ended cutoff "$log" " 1. done          etcd snapshot" " 2. FAILED        Kubernetes $E2E_BUILT -> $E2E_FROM, one component and one node at a time" " 3. not started   Machines" \
     "To go on: run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`. The sync lists only what is left."
   [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail cutoff "the interrupt must come before the kubelets"
   e2e_upgrade_patched no || e2e_fail cutoff "the patch must not be applied"
@@ -201,8 +201,8 @@ e2e_judge_upgrade_failed() {
   rendered=$(<"$file")
   echo '# e2e: a stale line' >>"$file"
   e2e_upgrade_interrupt failed "$log" talosctl sync --trace "$trace"
-  e2e_upgrade_ended failed "$log" "small: 1 of 3 changes done" " 1. FAILED   Kubernetes $E2E_BUILT -> $E2E_FROM, one component and one node at a time" \
-    " 2. done     Files: 1 written" " 3. held     Machines, by 1" \
+  e2e_upgrade_ended failed "$log" "small: 2 of 4 changes done" " 1. done     etcd snapshot" " 2. FAILED   Kubernetes $E2E_BUILT -> $E2E_FROM, one component and one node at a time" \
+    " 3. done     Files: 1 written" " 4. held     Machines, by 2" \
     "Commit the files, and push them once the machines are made: Flux applies what is pushed." \
     "To go on: fix what failed, then run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`. The sync lists only what is left."
   [[ $(<"$file") == "$rendered" ]] || e2e_fail failed "the file must be written"
@@ -251,7 +251,7 @@ e2e_judge_upgrade_sync() {
     e2e_fail sync "the sync with --verbose failed"
   }
   echo "$out"
-  grep -qF " 1. Kubernetes $E2E_FROM -> $E2E_TO, one component and one node at a time" <<<"$out" || e2e_fail sync "with --verbose it must list the upgrade too"
+  grep -qF " 2. Kubernetes $E2E_FROM -> $E2E_TO, one component and one node at a time    after 1" <<<"$out" || e2e_fail sync "with --verbose it must list the upgrade too"
   e2e_upgrade_changes "$out" || e2e_fail sync "the dry run must show each component's change on each node"
   sleep 60
   e2e_upgrade_run_at sync "$E2E_FROM"

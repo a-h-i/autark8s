@@ -38,14 +38,16 @@ func TestSyncListsWhatItWillDoAndAsksOnce(t *testing.T) {
 	}
 	contains(t, out, strings.Join([]string{
 		"",
-		"ci: 4 changes",
+		"ci: 5 changes",
 		"",
-		" 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time",
-		" 2. DNS",
+		" 1. etcd snapshot",
+		"      create ./ci-<time>.snap.zst.age",
+		" 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1",
+		" 3. DNS",
 		"      zone ci.infra.example.com made and delegated",
 		"      write api.ci.infra.example.com A 203.0.113.6",
-		" 3. Files: 1 written",
-		" 4. Machines    after 1, 2",
+		" 4. Files: 1 written",
+		" 5. Machines                                                               after 2, 3",
 		"      make small-worker-2 on h6",
 		"      change the config of small-worker-1",
 		"      DELETE small-worker-1's data disk `fast` on h6",
@@ -61,7 +63,7 @@ func TestSyncListsWhatItWillDoAndAsksOnce(t *testing.T) {
 	if n := strings.Count(out, "[y/N]"); n != 1 {
 		t.Errorf("asks %d questions:\n%s", n, out)
 	}
-	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "upgrade:run", "tofu:apply"}) {
+	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "snapshot", "upgrade:run", "tofu:apply"}) {
 		t.Errorf("ran %v", calls)
 	}
 }
@@ -91,9 +93,9 @@ func TestVerboseShowsEverythingBeforeTheSameList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	above, list, listed := strings.Cut(out, "\nci: 4 changes\n")
+	above, list, listed := strings.Cut(out, "\nci: 5 changes\n")
 	contains(t, above, "THE PLAN\n", "skipped in dry-run", "would change kubernetes/ci/cluster-vars.yaml\n", "dns: would make the zone ci.infra.example.com at main\n")
-	if _, same, _ := strings.Cut(quiet, "\nci: 4 changes\n"); !listed || list != same {
+	if _, same, _ := strings.Cut(quiet, "\nci: 5 changes\n"); !listed || list != same {
 		t.Errorf("the list differs:\n%s\nwithout --verbose:\n%s", list, same)
 	}
 }

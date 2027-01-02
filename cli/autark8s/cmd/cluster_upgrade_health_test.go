@@ -146,9 +146,9 @@ func TestAHealthyClusterHasNoFindingAndItsUpgradeIsConfirmed(t *testing.T) {
 	}{
 		"a no": {interact.AsTerminal(strings.NewReader("n\n")), nil, func(*testing.T) string { return questionLine + unchanged + "\n" }},
 		"a yes": {interact.AsTerminal(strings.NewReader("y\n")), nil, func(t *testing.T) string {
-			return questionLine + said(t, "upgrade") + confirmedLine + upgradedLine
+			return questionLine + savedLine(t) + said(t, "upgrade") + confirmedLine + upgradedLine
 		}},
-		"apply":       {noTerminal(), []string{"--apply"}, func(t *testing.T) string { return said(t, "upgrade") + confirmedLine + upgradedLine }},
+		"apply":       {noTerminal(), []string{"--apply"}, func(t *testing.T) string { return savedLine(t) + said(t, "upgrade") + confirmedLine + upgradedLine }},
 		"no terminal": {noTerminal(), nil, func(*testing.T) string { return dryOnly }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,7 +157,7 @@ func TestAHealthyClusterHasNoFindingAndItsUpgradeIsConfirmed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := said(t, "dry-run") + c.after(t); out != want {
+			if want := said(t, "dry-run") + upgradePlan + c.after(t); out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})
@@ -194,11 +194,11 @@ func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
 		after func(t *testing.T, lines, confirmed string) string
 	}{
 		"a no": {answer("n\n"), nil, []string{dryCall}, func(*testing.T, string, string) string { return questionLine + unchanged + "\n" }},
-		"a yes": {answer("y\n"), nil, []string{dryCall, upgradeCall}, func(t *testing.T, lines, confirmed string) string {
-			return questionLine + said(t, "upgrade") + lines + confirmed + upgradedLine
+		"a yes": {answer("y\n"), nil, []string{dryCall, "snapshot", upgradeCall}, func(t *testing.T, lines, confirmed string) string {
+			return questionLine + savedLine(t) + said(t, "upgrade") + lines + confirmed + upgradedLine
 		}},
-		"apply": {noTerminal, []string{"--apply"}, []string{dryCall, upgradeCall}, func(t *testing.T, lines, confirmed string) string {
-			return said(t, "upgrade") + lines + confirmed + upgradedLine
+		"apply": {noTerminal, []string{"--apply"}, []string{dryCall, "snapshot", upgradeCall}, func(t *testing.T, lines, confirmed string) string {
+			return savedLine(t) + said(t, "upgrade") + lines + confirmed + upgradedLine
 		}},
 		"no terminal": {noTerminal, nil, []string{dryCall}, func(*testing.T, string, string) string { return dryOnly }},
 	}
@@ -211,7 +211,7 @@ func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if want := said(t, "dry-run") + f.lines + halfwayLine + m.after(t, f.lines, f.confirmed); out != want {
+				if want := said(t, "dry-run") + f.lines + halfwayLine + upgradePlan + m.after(t, f.lines, f.confirmed); out != want {
 					t.Errorf("got:\n%s\nwant:\n%s", out, want)
 				}
 				if got := p.calls(t); !slices.Equal(got, m.calls) {
@@ -231,7 +231,7 @@ func TestUpgradeNamesNodesAsTheFileDoesAndByKubernetesWhereItDoesNot(t *testing.
 		t.Fatal(err)
 	}
 	// small-worker-1 is in the file and Kubernetes does not list it, which is no finding.
-	if want := said(t, "dry-run") + "joined-by-hand (10.32.1.99) is not Ready\n" + halfwayLine + dryOnly; out != want {
+	if want := said(t, "dry-run") + "joined-by-hand (10.32.1.99) is not Ready\n" + halfwayLine + upgradePlan + dryOnly; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
@@ -261,7 +261,7 @@ func TestAFaultThatAppearsAfterTheYesIsNamedWhenTheUpgradeFails(t *testing.T) {
 			if err == nil || err.Error() != talosFailed {
 				t.Errorf("got %v", err)
 			}
-			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed
+			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed + upgradeFailure(talosFailed)
 			if !strings.HasSuffix(out, want) || strings.Contains(out, halfwayLine) {
 				t.Errorf("the output does not end %q:\n%s", want, out)
 			}
@@ -273,9 +273,9 @@ func TestAFaultThatAppearsAfterTheYesIsNamedWhenTheUpgradeFails(t *testing.T) {
 			p.script(t, "upgrade", appears+p.output(t, "upgrade.out", cut(t, "upgrade", "waiting for kubelet restart", 2), 1)+"exec sleep 60\n")
 			out, err := p.upgrade(t, noTerminal(), "--apply")
 			if err == nil || !strings.HasPrefix(err.Error(), "the upgrade of small was stopped: kubelet on small-cp-2") {
-				t.Errorf("got %v", err)
+				t.Fatalf("got %v", err)
 			}
-			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed
+			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed + upgradeFailure(err.Error())
 			if !strings.HasSuffix(out, want) {
 				t.Errorf("the output does not end %q:\n%s", want, out)
 			}
@@ -290,7 +290,7 @@ func TestAFailedUpgradeTheCheckFindsNothingForReadsAsItDid(t *testing.T) {
 	if err == nil || err.Error() != talosFailed {
 		t.Errorf("got %v", err)
 	}
-	want := "  small-worker-1 (10.32.1.11): nothing\nrun `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n"
+	want := "  small-worker-1 (10.32.1.11): nothing\nrun `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n" + upgradeFailure(talosFailed)
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("the output does not end %q:\n%s", want, out)
 	}
@@ -369,7 +369,7 @@ func TestAReadThatFailsIsSaidAndChangesNothingElse(t *testing.T) {
 			if strings.HasPrefix(c.line, nodesUnread) {
 				confirmed = ""
 			}
-			if want := said(t, "dry-run") + c.line + "\n" + said(t, "upgrade") + c.line + "\n" + confirmed + upgradedLine; out != want {
+			if want := said(t, "dry-run") + c.line + "\n" + upgradePlan + savedLine(t) + said(t, "upgrade") + c.line + "\n" + confirmed + upgradedLine; out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})
@@ -385,7 +385,7 @@ func TestAReadThatFailsStandsBesideTheOtherFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := said(t, "dry-run") + etcdLine + etcdUnread + "talosctl failed\n" + workerLine + halfwayLine + dryOnly; out != want {
+	if want := said(t, "dry-run") + etcdLine + etcdUnread + "talosctl failed\n" + workerLine + halfwayLine + upgradePlan + dryOnly; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
@@ -419,7 +419,7 @@ func TestTheReadsRunAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := said(t, "dry-run") + dryOnly; out != want {
+	if want := said(t, "dry-run") + upgradePlan + dryOnly; out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
@@ -433,7 +433,7 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 		"before the question":    {"dry-run", "context canceled; no version changed", "", nil, []string{dryCall}},
 		"after a failed dry run": {"skipped-minor", talosFailed + "; no version changed", "", apply, []string{dryCall}},
 		"after a failed upgrade": {"upgrade-fails", talosFailed, "  small-worker-1 (10.32.1.11): nothing\n" +
-			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n", apply, []string{dryCall, upgradeCall}},
+			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n" + upgradeFailure(talosFailed), apply, []string{dryCall, "snapshot", upgradeCall}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newUpgradeProject(t)
@@ -542,7 +542,7 @@ func TestTheCheckPrintsOnStandardError(t *testing.T) {
 	if err := p.upgradeInto(t.Context(), &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
-	if want := etcdLine + halfwayLine + dryOnly; !strings.HasSuffix(errOut.String(), want) || strings.Contains(out.String(), "etcd") {
+	if want := etcdLine + halfwayLine + dryOnly; !strings.HasSuffix(errOut.String(), want) || out.String() != recording(t, "dry-run").Stdout+upgradePlan {
 		t.Errorf("standard error:\n%s\nstandard output:\n%s", &errOut, &out)
 	}
 }
@@ -603,13 +603,14 @@ func TestAClusterWithOneControlPlaneIsCheckedTheSameWay(t *testing.T) {
 		"name: small\nid: 1\napi_hostname: api.small.example.com\nkubernetes_version: v1.37.4\nhosts: [a]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n"+
 			"  controlplane:\n    role: controlplane\n    nodes:\n"+node("small-cp-1", "10")+
 			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "11"))
-	p.unhealthyEtcd(t, "10.32.1.10")
+	p.members(t, cp1)
+	p.afterDry(t, "10.32.1.10", p.output(t, "unhealthy.out", testdata(t, "talosctl-get-services-unhealthy.yaml"), 1))
 	p.script(t, "nodes", "exit 1\n")
 	out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("n\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := said(t, "dry-run") + "etcd is not healthy on small-cp-1 (10.32.1.10)\n" + nodesUnread + "kubectl failed\n" + halfwayLine + questionLine + unchanged + "\n"
+	want := said(t, "dry-run") + "etcd is not healthy on small-cp-1 (10.32.1.10)\n" + nodesUnread + "kubectl failed\n" + halfwayLine + upgradePlan + questionLine + unchanged + "\n"
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}

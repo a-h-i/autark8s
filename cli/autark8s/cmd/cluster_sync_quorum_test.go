@@ -15,10 +15,13 @@ func (p skewProject) omitsUpgrade(t *testing.T, want ...string) string {
 	p.staleFile(t)
 	out, err := p.sync(t, noTerminal(), "--apply")
 	calls := p.calls(t)
-	if err != nil || slices.Contains(calls, "upgrade:dry") || slices.Contains(calls, "upgrade:run") || !slices.Contains(calls, "tofu:apply") || !strings.Contains(out, "commit and push") {
+	if err != nil || slices.Contains(calls, "upgrade:dry") || slices.Contains(calls, "snapshot") || slices.Contains(calls, "upgrade:run") || !slices.Contains(calls, "tofu:apply") || !strings.Contains(out, "commit and push") {
 		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
 	}
 	contains(t, out, append(want, "this sync does not upgrade")...)
+	if strings.Contains(out, "etcd snapshot") {
+		t.Fatal("sync offered a snapshot without an upgrade")
+	}
 	if strings.Contains(out, held) {
 		t.Fatal("the read echoed the tool's output")
 	}

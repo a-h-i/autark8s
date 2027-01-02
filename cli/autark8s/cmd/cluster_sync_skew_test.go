@@ -338,13 +338,14 @@ func TestSyncAddsANodeWithinAMinorWithoutAnUpgrade(t *testing.T) {
 	}
 }
 
-// upgrades runs sync with --apply and requires the dry run, the upgrade and then the plan, in that order.
+// upgrades runs sync with --apply and requires the dry run, the snapshot, the upgrade and then the plan, in that order.
 func (p skewProject) upgrades(t *testing.T, want ...string) string {
 	t.Helper()
 	out, err := p.sync(t, noTerminal(), "--apply")
 	calls := p.calls(t)
-	dry, run, apply := slices.Index(calls, "upgrade:dry"), slices.Index(calls, "upgrade:run"), slices.Index(calls, "tofu:apply")
-	if err != nil || dry < 0 || run < dry || apply < run {
+	dry, snapshot := slices.Index(calls, "upgrade:dry"), slices.Index(calls, "snapshot")
+	run, apply := slices.Index(calls, "upgrade:run"), slices.Index(calls, "tofu:apply")
+	if err != nil || dry < 0 || snapshot < dry || run < snapshot || apply < run {
 		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
 	}
 	if strings.Contains(out, "also moves") || strings.Contains(out, "does not bring") || strings.Contains(out, held) {
@@ -361,7 +362,7 @@ func TestSyncFindsAnotherMinorInEachComponentAlone(t *testing.T) {
 			versions := slices.Repeat([]string{"v1.37.4"}, 4)
 			versions[i] = "v1.36.8"
 			p.components(t, cp1, versions...)
-			p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+			p.upgrades(t, wouldUpgrade)
 		})
 	}
 }
@@ -374,13 +375,13 @@ func TestSyncUpgradesAheadOfAReplacedMachineOfARunningNodeAcrossAMinor(t *testin
 func TestSyncUpgradesWhileANodeThePlanLeavesIsAMinorBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patched(cp1))
 	p.runs(t, "v1.37.3", cp1)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 and v1.37.3 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldSnapshot+" 2. Kubernetes v1.36.8 and v1.37.3 -> v1.37.4, one component and one node at a time    after 1\n")
 }
 
 func TestSyncUpgradesBeforeAnAddedNodeJoins(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldUpgrade)
 	if got := p.asked(t); slices.Contains(got, addresses[wk2]) {
 		t.Errorf("it asked the node that is not made yet: %v", got)
 	}
@@ -390,7 +391,7 @@ func TestSyncUpgradesBeforeAMadeNodeWithOneAPIServerStillBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.4", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
 	p.components(t, cp2, "v1.36.8", "v1.36.7", "v1.36.8", "v1.36.8")
-	p.upgrades(t, " 1. Kubernetes v1.36.7 and v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldSnapshot+" 2. Kubernetes v1.36.7 and v1.36.8 -> v1.37.4, one component and one node at a time    after 1\n")
 }
 
 // without is the way on a refusal names where no upgrade can run.
@@ -429,12 +430,12 @@ func TestSyncLetsALostNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
 func TestSyncFinishesAStoppedUpgradeBeforeAnAddedNode(t *testing.T) {
 	p := halfway(t, added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldUpgrade)
 }
 
 func TestSyncFinishesAStoppedUpgradeBeforeAConfigChange(t *testing.T) {
 	p := halfway(t, patchedAll()...)
-	p.upgrades(t, " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, wouldUpgrade)
 }
 
 func TestSyncOfMixedMinorsWithTheFileBehindHasTheUpgradeRunBeforeTheSync(t *testing.T) {
@@ -510,7 +511,7 @@ func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
 func TestSyncDecidesByTheNodesThatAnswerAndNamesThoseThatDoNot(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patchedAll()...)
 	p.silence(wk1)
-	p.upgrades(t, worker1Unread+"\n", " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n")
+	p.upgrades(t, worker1Unread+"\n", wouldUpgrade)
 }
 
 func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {

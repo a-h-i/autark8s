@@ -240,7 +240,7 @@ func TestUpgradeRunsTheDryRunThenTheUpgradeAndNamesSync(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := p.calls(t); !slices.Equal(got, []string{dryCall, upgradeCall}) {
+			if got := p.calls(t); !slices.Equal(got, []string{dryCall, "snapshot", upgradeCall}) {
 				t.Errorf("talosctl ran %q", got)
 			}
 			holds(t, out, "skipped in dry-run", `"10.32.1.11": successfully updated`)

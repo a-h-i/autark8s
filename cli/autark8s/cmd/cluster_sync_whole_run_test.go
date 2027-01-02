@@ -98,6 +98,9 @@ func TestASyncWithEveryKindOfChangePrintsTheSameOnEachStream(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if name == "sync-apply.txt" {
+				want = bytes.Replace(want, []byte("<snapshot>"), []byte(savedSnapshot(t, "ci")), 1)
+			}
 			if got := shown.text.String(); got != string(want) {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
@@ -156,8 +159,8 @@ func TestAnUpgradeThatFailsHoldsOnlyTheMachines(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "talosctl upgrade-k8s failed") {
 		t.Errorf("got %v", err)
 	}
-	contains(t, out, "      app zone dev.example.com made and delegated\n", "ci: 2 of 4 changes done\n\n 1. FAILED   Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n               talosctl upgrade-k8s failed",
-		" 2. done     DNS\n 3. done     Files: 1 written\n 4. held     Machines, by 1\n\n"+
+	contains(t, out, "      app zone dev.example.com made and delegated\n", "ci: 3 of 5 changes done\n\n 1. done     etcd snapshot\n 2. FAILED   Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n               talosctl upgrade-k8s failed",
+		" 3. done     DNS\n 4. done     Files: 1 written\n 5. held     Machines, by 2\n\n"+
 			"Commit the files, and push them once the machines are made: Flux applies what is pushed.\n"+wayOnCI)
 	if strings.Contains(out, "none of the plan") || strings.Count(out, "autark8s cluster upgrade ci") != 1 {
 		t.Errorf("got:\n%s", out)
@@ -239,7 +242,7 @@ func TestAFileToCreateThatAppearsDuringTheSyncIsRefusedBeforeTheDNS(t *testing.T
 			if slices.Contains(p.calls(t), "upgrade:run") != c.during {
 				t.Errorf("ran %v", p.calls(t))
 			}
-			if said := strings.Contains(out, " 1. done     Kubernetes v"); said != c.during {
+			if said := strings.Contains(out, " 2. done     Kubernetes v"); said != c.during {
 				t.Errorf("says that the upgrade is done: %t:\n%s", said, out)
 			}
 			contains(t, out, "To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n")

@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	wouldUpgrade   = " 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n"
+	wouldSnapshot  = " 1. etcd snapshot\n      create ./ci-<time>.snap.zst.age\n"
+	wouldUpgrade   = wouldSnapshot + " 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1\n"
 	afterAFailure  = "What needs a step that fails is held, and the rest goes on.\n"
 	upgradeAndMake = "upgrade ci to Kubernetes v1.37.4 and then make these changes? [y/N] "
 	nowThePlan     = "all 4 nodes of ci are Ready on Kubernetes v1.37.4\nupgraded ci to Kubernetes v1.37.4: now the plan's changes\n"
@@ -52,7 +53,7 @@ func lastLine(out string) string {
 func (p skewProject) untouched(t *testing.T, files string, dry bool) {
 	t.Helper()
 	calls := p.calls(t)
-	if slices.Contains(calls, "tofu:apply") || slices.Contains(calls, "upgrade:run") || slices.Contains(calls, "upgrade:dry") != dry {
+	if slices.Contains(calls, "tofu:apply") || slices.Contains(calls, "snapshot") || slices.Contains(calls, "upgrade:run") || slices.Contains(calls, "upgrade:dry") != dry {
 		t.Errorf("ran %v", calls)
 	}
 	if p.files(t) != files {
@@ -82,7 +83,7 @@ func TestOneSyncUpgradesAndThenAppliesThePlan(t *testing.T) {
 				t.Fatalf("%v:\n%s", err, out)
 			}
 			calls := p.calls(t)
-			if want := []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "upgrade:run", "tofu:apply"}; !slices.Equal(calls, want) {
+			if want := []string{"tofu:init", "tofu:plan", "tofu:show", "upgrade:dry", "snapshot", "upgrade:run", "tofu:apply"}; !slices.Equal(calls, want) {
 				t.Errorf("ran %v, want %v", calls, want)
 			}
 			if strings.Count(out, "[y/N]") != c.asked || c.asked == 1 && !strings.Contains(out, upgradeAndMake) {
@@ -135,7 +136,7 @@ func TestABumpAloneUpgradesWithinAMinorAndAcrossOne(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			p := on(t, version, "v1.36.8", bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1))
 			p.cluster().nodes(t, strings.ReplaceAll(testdata(t, "kubectl-get-nodes.json"), "v1.37.4", version))
-			out := p.upgrades(t, "ci: 2 changes\n\n 1. Kubernetes v1.36.8 -> "+version+", one component and one node at a time\n 2. Machines    after 1\n")
+			out := p.upgrades(t, "ci: 3 changes\n\n"+wouldSnapshot+" 2. Kubernetes v1.36.8 -> "+version+", one component and one node at a time    after 1\n 3. Machines                                                               after 2\n")
 			contains(t, out, "upgraded ci to Kubernetes "+version+": now the plan's changes\n")
 		})
 	}
@@ -148,12 +149,12 @@ func TestASyncWithNothingToApplyUpgradesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	contains(t, out, "ci: 1 change\n\n"+wouldUpgrade+"\n",
+	contains(t, out, "ci: 2 changes\n\n"+wouldUpgrade+"\n",
 		"upgrade ci to Kubernetes v1.37.4? [y/N] ", "upgraded ci to Kubernetes v1.37.4\n")
 	if strings.Contains(out, "plan's changes") || strings.Contains(out, "matches its topology") {
 		t.Errorf("got:\n%s", out)
 	}
-	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "upgrade:run"}) {
+	if calls := p.calls(t); !slices.Equal(calls, []string{"tofu:init", "tofu:plan", "upgrade:dry", "snapshot", "upgrade:run"}) {
 		t.Errorf("ran %v", calls)
 	}
 }
@@ -332,7 +333,7 @@ func TestAPlanThatCannotBeAppliedAfterTheUpgradeIsNotMadeAgain(t *testing.T) {
 	if err == nil {
 		t.Fatal("the sync succeeded")
 	}
-	contains(t, out, "THE APPLY", " 1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n", " FAILED   Machines\n",
+	contains(t, out, "THE APPLY", " 2. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time\n", " FAILED   Machines\n",
 		"To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n")
 	calls := p.calls(t)
 	if strings.Count(strings.Join(calls, " "), "tofu:plan") != 1 {

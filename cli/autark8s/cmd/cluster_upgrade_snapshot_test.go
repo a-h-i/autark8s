@@ -25,6 +25,20 @@ func (p upgradeProject) snapshotAnswer(t *testing.T) {
 	p.script(t, "snapshot", "cp "+p.answers+"/db \"$7\"\n")
 }
 
+const upgradePlan = "\nsmall: 2 changes\n\n 1. etcd snapshot\n      create ./small-<time>.snap.zst.age\n 2. Kubernetes v1.37.4, one component and one node at a time    after 1\n\n" + afterAFailure + "\n"
+
+func savedLine(t *testing.T) string {
+	t.Helper()
+	return "saved an etcd snapshot from small-cp-1 in " + savedSnapshot(t, "small") + "\n"
+}
+
+func upgradeFailure(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return "\nsmall: 1 of 2 changes done\n\n 1. done     etcd snapshot\n 2. FAILED   Kubernetes v1.37.4, one component and one node at a time\n               " + reason + "\n\n"
+}
+
 func savedSnapshot(t *testing.T, name string) string {
 	t.Helper()
 	paths, err := filepath.Glob(name + "-*.snap.zst.age")
@@ -141,4 +155,37 @@ func TestSyncTraceOmitsFailedSnapshotSourceReplies(t *testing.T) {
 		t.Error("the trace includes talosctl's error")
 	}
 	contains(t, trace, "step snapshot: failed", "step kubernetes: held")
+}
+
+func TestSyncWithOnlyAnUpgradeNamesTheWayOnFromEachFailure(t *testing.T) {
+	for name, c := range map[string]struct {
+		stop func(*testing.T, skewProject)
+		end  string
+	}{
+		"leader lost after the preview": {func(t *testing.T, p skewProject) {
+			u := p.cluster()
+			u.noLeader(t, cp1, cp2, cp3)
+			var later string
+			for _, node := range []string{cp1, cp2, cp3} {
+				file := "status-" + addresses[node]
+				later += u.becomes(t, file, p.stubbed(t, file))
+			}
+			u.members(t, cp1, cp2, cp3)
+			u.script(t, "dry", later+p.stubbed(t, "dry"))
+		}, "To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.\n"},
+		"partway through the upgrade": {func(t *testing.T, p skewProject) {
+			p.cluster().replay(t, "upgrade", "interrupted-at-a-kubelet")
+		}, wayOnCI},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newSkewProject(t, "v1.37.4")
+			p.runs(t, "v1.36.8", cp1, cp2, cp3, wk1)
+			c.stop(t, p)
+			out, err := p.sync(t, noTerminal(), "--apply")
+			if err == nil || !strings.HasSuffix(out, c.end) || strings.Contains(out, "--node ") {
+				t.Fatalf("got %v, want the run to end with %q", err, c.end)
+			}
+			contains(t, out, "of 2 changes done")
+		})
+	}
 }

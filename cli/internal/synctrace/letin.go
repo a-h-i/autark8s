@@ -51,7 +51,7 @@ var arguments = map[string][]string{
 var fields = []string{"certs", "os", "k8s", "crt", "key", "passphrase", "access_key_id", "secret_access_key", "data", "stringData", "username", "password"}
 
 // ownFiles are the files that sync makes in its private folder.
-var ownFiles = []string{"plan", "plan.log", "talosconfig", "kubeconfig", "snapshot"}
+var ownFiles = []string{"plan", "plan.log", "talosconfig", "talosconfig-etcd-backup", "kubeconfig", "snapshot"}
 
 var (
 	keyPath = regexp.MustCompile(`^(\["[^"\\]+"\])+$`)

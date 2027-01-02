@@ -78,6 +78,10 @@ func snapshotTakeCommand() *cobra.Command {
 			}
 			taken, err := etcdtake.Take(cmd.Context(), env, stated, node, here, recipients)
 			if err != nil {
+				var nodes etcdtake.NoLeader
+				if errors.As(err, &nodes) {
+					return fmt.Errorf("%w. To save it as it is, name the control plane: --node %s", err, nodes[0])
+				}
 				return err
 			}
 			fmt.Fprintf(cmd.ErrOrStderr(), "took a snapshot of %s from %s\n", args[0], taken.Node)
