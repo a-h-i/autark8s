@@ -83,7 +83,7 @@ A run keeps its [facts](../../cluster-plans.md#the-facts) in order already. What
 - **A guard can compare two:** a node that was `Ready` when the operator said yes, and is not now.
 - **The report** says what was there before and after, from what was read.
 - **A new snapshot shares what did not change** with the one before it, and holds only what was read again.
-- **Only [`--trace`](../../cluster-plans.md#the-trace) writes it to a file,** and sync never reads one back. It holds no secret, since `--verbose` and `--trace` can print it.
+- **Facts can hold [machine configurations](#machine-configuration) in memory.** Only `--trace` writes a view of the timeline to a file. Sync never reads it back. The list of fields allowed into the trace remains a second guard.
 
 ## The trace
 
@@ -224,10 +224,22 @@ Each node change names the node, host and role. A move deletes the node on one h
 
 - For the VM, system disk, each data disk and configuration, keep the action (made, changed, replaced, deleted or none) and values before and after. The values alone cannot identify a replacement.
 - Before is empty on creation and after is empty on deletion. Mark a value known only at apply time as unknown. Never treat it as empty or unchanged.
-- Keep only named fields, each from its first use. Full before and after values contain the machine configuration and its secrets.
+- Add fields when a reader first needs them. Keep the full machine configuration as one protected value.
 - Show unrecognised resources by address. A known resource still counts as changed if only an unread field changed. Show OpenTofu's own plan with `--verbose` without listing unread fields.
 
 Upgrades, guards, host configuration, leaving etcd and the dry run derive consequences as needed. A bridge change appears as an in-place VM change. Today the reader drops the bridge. With it, sync can infer a restart, downtime and host runs before and after. A VM leaving a host calls for cleanup there. A deleted volume means lost data.
+
+### Machine configuration
+
+Keep the full configurations before and after, secrets included, in memory only. Before comes from OpenTofu state, the last configuration it applied. Manual edits on the node are invisible.
+
+- The configuration has its own type. One method gives access to the value so every use can be found by name. Whether the type is generic is for the builder.
+- Every output of the type gives `(not shown)`. Test every `fmt` verb, including inside another struct or a wrapped error, JSON, YAML and log values. Plant a secret and check that none prints it.
+- Today the plan says only `change the config of cp-1`. The plan and trace will use a view listing changed paths such as `machine.kubelet.extraArgs`, never values.
+
+[Provider 0.12.0](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L830-L831) uses `auto`. [Talos 1.15.0](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go#L267-L291) treats that as `no-reboot`. Applying configuration never reboots the node. A VM or Talos image change can. A setting can restart the kubelet or API server, or wait for the next reboot.
+
+**Open for iteration 4.** Read Talos's source and try changes on a running cluster to learn which paths have each effect. Until then, list the changed paths without promising which components restart.
 
 ### Machines on a host that is not set up
 
@@ -405,7 +417,7 @@ An annotation on a node records intent: who is changing it, and towards which ve
 Iterations 1 and 2, the core and the new dry run, are [built](../../cluster-plans.md).
 
 3. **Independent steps go on** after one fails. Edges require `done` or `ended`. Each DNS action is a sub-plan.
-4. **Talos as a strategy.** First put `Machines()`, `Lines()` and `DeletedVolumes()` on [one set of node changes](#one-set-of-node-changes). Include only the fields they use. Keep behaviour and the dry run and guard tests unchanged.
+4. **Talos as a strategy.** First put `Machines()`, `Lines()` and `DeletedVolumes()` on [one set of node changes](#one-set-of-node-changes). Include only the fields they use and introduce the [protected configuration type](#machine-configuration) with its tests. Keep output, behaviour and the existing dry run and guard tests unchanged. The next change adds the view of changed paths.
 
    Add the availability check. Optional drain introduces named choices, `skipped` and the marker for our own cordon. Cover a blocked drain and a node that never returns. Add node phases, the target annotation and the etcd snapshot for both upgrades.
 

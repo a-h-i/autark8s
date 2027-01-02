@@ -99,6 +99,11 @@
 - **Decided (Ebbe and Bram, 2027-01-02):** share [one set of node changes](design.md#one-set-of-node-changes) across strategies and the dry run. It must also describe a new host before OpenTofu can plan.
 - **Rejected:** a fourth reader of resource addresses for hosts. `Machines()`, `Lines()` with its private `vms`, and `DeletedVolumes()` already interpret them separately.
 
+### Machine configuration in memory
+
+- **Decided (the maintainer, 2027-01-02):** keep both complete configurations in memory to tell what changed. The [type hides its value](design.md#machine-configuration) even in an error. The plan and trace show only changed paths.
+- **Rejected:** asking the node with `talosctl apply-config --dry-run` to predict restarts. In Talos 1.15.0, `auto` always reports “without a reboot” and the diff can contain secrets.
+
 ### OpenTofu's plan waits for a host that is not set up
 
 - **Decided (the maintainer, 2027-01-01):** the preview lists the VMs from topology and OpenTofu state, and the plan is made after the hosts' step and applied without a second question. It stops where it deletes a volume that the list did not name.
