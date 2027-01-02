@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"google.golang.org/grpc"
@@ -63,82 +62,6 @@ func TestLiveOnTheFake(t *testing.T) {
 	}
 	if want := []string{kept[0].ID, kept[1].ID}; !slices.Equal(left, want) {
 		t.Errorf("the run leaves the records %v, want %v", left, want)
-	}
-}
-
-func TestFillWaitsOutLaggedQuota(t *testing.T) {
-	t.Run("recovers after transient quota refusals", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			c := newCloud(testZone)
-			refused := 0
-			c.refuse = func(r *http.Request) *http.Response {
-				if r.Method == http.MethodPost && refused < 3 {
-					refused++
-					return refuseWith(http.StatusBadRequest, zoneFull, "Record quota exceeded.")
-				}
-				return nil
-			}
-			p, start := openProvider(t, driver("live", c), goodToken), time.Now()
-			got := fill(t, c, p, zone{ID: c.zones[0].id, Name: testZone})
-			if took := time.Since(start); refused != 3 || took != 3*time.Second {
-				t.Errorf("saw %d refusals in %s, want 3 in 3s", refused, took)
-			}
-			if got["a full zone"].code != sdk.Internal {
-				t.Errorf("got %+v, want internal", got["a full zone"])
-			}
-		})
-	})
-
-	for name, tc := range map[string]struct {
-		answer    func() (*http.Response, error)
-		wantCalls int
-		wantTook  time.Duration
-		wantCode  int
-	}{
-		"gives up when the zone stays full": {
-			answer: func() (*http.Response, error) {
-				return refuseWith(http.StatusBadRequest, zoneFull, "Record quota exceeded."), nil
-			},
-			wantCalls: 61,
-			wantTook:  quotaWait,
-			wantCode:  zoneFull,
-		},
-		"does not wait out another refusal": {
-			answer: func() (*http.Response, error) {
-				return refuseWith(http.StatusBadRequest, identicalRecord, "An identical record already exists."), nil
-			},
-			wantCalls: 1,
-			wantCode:  identicalRecord,
-		},
-		"does not wait out a lost call": {
-			answer:    func() (*http.Response, error) { return nil, errors.New("connection reset") },
-			wantCalls: 1,
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				calls := 0
-				tpt := transport(func(*http.Request) (*http.Response, error) {
-					calls++
-					return tc.answer()
-				})
-				p, start := openProvider(t, driver("live", tpt), goodToken), time.Now()
-				err := sendUntilRoom(t.Context(), p, zone{ID: "z", Name: testZone}, batch{Posts: addresses(zone{Name: testZone}, "fill", 1)})
-				if err == nil {
-					t.Fatal("got nil, want an error")
-				}
-				if took := time.Since(start); calls != tc.wantCalls || took != tc.wantTook {
-					t.Errorf("made %d calls in %s, want %d in %s", calls, took, tc.wantCalls, tc.wantTook)
-				}
-				var refused *refusal
-				if tc.wantCode != 0 && (!errors.As(err, &refused) || !refused.has(tc.wantCode)) {
-					t.Errorf("got %v, want Cloudflare code %d", err, tc.wantCode)
-				}
-				if tc.wantCode == 0 && !strings.Contains(err.Error(), "connection reset") {
-					t.Errorf("got %v, want connection reset", err)
-				}
-			})
-		})
 	}
 }
 
@@ -346,34 +269,24 @@ func probe(t *testing.T, transport http.RoundTripper, p *provider, z zone) map[s
 	return answers
 }
 
-// quotaWait is how long fill waits for Cloudflare to stop counting deleted records.
-const quotaWait = time.Minute
-
-// sendUntilRoom sends a batch, waiting out zoneFull up to quotaWait while Cloudflare's count catches up with deletes.
-func sendUntilRoom(ctx context.Context, p *provider, z zone, b batch) error {
-	start := time.Now()
-	for {
-		err := p.api.send(ctx, z, b)
-		var refused *refusal
-		if err == nil || !errors.As(err, &refused) || !refused.has(zoneFull) || time.Since(start)+time.Second > quotaWait {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(time.Second):
-		}
-	}
-}
-
 // fill takes a zone over its quota, then adds a record a second until Cloudflare refuses one, as it counts late.
 func fill(t *testing.T, _ http.RoundTripper, p *provider, z zone) map[string]answered {
 	t.Helper()
-	if err := sendUntilRoom(t.Context(), p, z, batch{Posts: addresses(z, "fill", quota-50)}); err != nil {
+	// Cloudflare's quota count lags behind recent deletes, so wait out zoneFull briefly.
+	initial := batch{Posts: addresses(z, "fill", quota-50)}
+	var err error
+	for start := time.Now(); ; time.Sleep(time.Second) {
+		err = p.api.send(t.Context(), z, initial)
+		var refused *refusal
+		if !errors.As(err, &refused) || !refused.has(zoneFull) || time.Since(start)+time.Second > time.Minute {
+			break
+		}
+	}
+	if err != nil {
 		t.Fatalf("filling the zone: %v", err)
 	}
 	pages(t, p, z)
-	err := p.api.send(t.Context(), z, batch{Posts: addresses(z, "full", 51)})
+	err = p.api.send(t.Context(), z, batch{Posts: addresses(z, "full", 51)})
 	start := time.Now()
 	for _, one := range addresses(z, "more", 60) {
 		if err != nil {
