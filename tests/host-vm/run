@@ -415,7 +415,7 @@ leave_marks() {
     [[ \$(virsh domstate gone) == 'shut off' ]]" >&2 || vm_die "can't fill the group $1"
 }
 
-# cut_while_overwriting <drive's by-id path> <log>: starts the run, slows its writes to that drive, and cuts the power in the overwrite.
+# cut_while_overwriting <drive's by-id path> <log> <MiB>: starts the run, slows its writes to that drive, and cuts the power once the overwrite wrote that much.
 cut_while_overwriting() {
   local run
   # Killing QEMU loses what a drive was never told to flush.
@@ -423,14 +423,14 @@ cut_while_overwriting() {
     || vm_die "can't slow the writes to $1"
   tree_play "$HOST_VM_STATE/tree-head" host "$2" --apply &
   run=$!
-  # The VM watches its own writes. 40 MiB are more than marks_on skips, and the rest of each overwrite then takes over two minutes.
-  vm_ssh "timeout 900 bash -s '$1'" <<'SH' || vm_die "the run didn't overwrite anything ($2)"
+  # The VM watches its own writes, and slows the rest of the overwrite to over two minutes.
+  vm_ssh "timeout 900 bash -s '$1' '$3'" <<'SH' || vm_die "the run didn't overwrite anything ($2)"
 set -euo pipefail
 written() { awk '{ print $7 }' "/sys/class/block/$(basename "$(readlink -e "$1")")/stat"; }
 until pgrep -x blkdiscard >/dev/null; do sleep 0.1; done
-systemctl set-property --runtime user.slice "IOWriteBandwidthMax=$1 1M"
 from=$(written "$1")
-until (($(written "$1") >= from + 40 * 2048)); do sleep 0.1; done
+until (($(written "$1") >= from + $2 * 2048)); do sleep 0.1; done
+systemctl set-property --runtime user.slice "IOWriteBandwidthMax=$1 1M"
 # A flush from user.slice would wait behind every slowed write, until the overwrite's end.
 systemd-run --quiet --wait --slice=system.slice sync "$1"
 SH
@@ -581,7 +581,7 @@ elif [[ $scenario == in-use ]]; then
   once=$(marks_on "$two")
   say "on the drive of plain before the shrink: $once"
   say "both groups to 1 GiB, each under a volume that reaches past the new end; the power is cut in the overwrite"
-  cut_while_overwriting "$two" "$HOST_VM_STATE/shrink-cut.log"
+  cut_while_overwriting "$two" "$HOST_VM_STATE/shrink-cut.log" 40
   took_steps "$HOST_VM_STATE/shrink-cut.log" pvmove overwrite_moved resize_pv resize_luks resize_partition
   marks=$(marks_on "$two")
   say "on the drive of plain after the cut: $marks"
@@ -625,7 +625,8 @@ elif [[ $scenario == in-use ]]; then
   grep -o 'remove_vg plain (first overwrites its volumes before, gone-system, kept, moved with zeros: [^)]*)' "$HOST_VM_STATE/overwrite-dry.log" >&2 \
     || vm_die "the dry run doesn't say which volumes it overwrites ($HOST_VM_STATE/overwrite-dry.log)"
   say "the power is cut while the volumes of plain are overwritten"
-  cut_while_overwriting "$two" "$HOST_VM_STATE/cut.log"
+  # The overwrite starts with the 96 MiB of plain/kept, which hold none of the marks.
+  cut_while_overwriting "$two" "$HOST_VM_STATE/cut.log" 160
   before=$marks
   marks=$(marks_on "$two")
   say "on the drive of plain after the cut: $marks"
