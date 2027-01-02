@@ -160,23 +160,31 @@ func (p Plan) Execute(ctx context.Context, told func(Result)) Results {
 		told = func(Result) {}
 	}
 	var results Results
-	// undone are the steps of the plan that did not end well.
-	undone := map[string]bool{}
 	for _, s := range p.steps {
 		result := Result{ID: s.ID, State: Held}
 		if err := ctx.Err(); err != nil {
 			result = Result{s.ID, NotStarted, err}
-		} else if !slices.ContainsFunc(s.Needs, func(id string) bool { return undone[id] }) {
+		} else if len(s.heldBy(results)) == 0 {
 			told(Result{ID: s.ID, State: Running})
 			if result = s.execute(ctx); result.State == Failed {
 				tool.AwaitCancel(ctx)
 			}
 		}
-		undone[s.ID] = result.State != Done
 		results = append(results, result)
 		told(result)
 	}
 	return results
+}
+
+// heldBy are the places in the results of the steps that keep s from starting.
+func (s Step) heldBy(results Results) []int {
+	var places []int
+	for i, r := range results {
+		if r.State != Done && slices.Contains(s.Needs, r.ID) {
+			places = append(places, i)
+		}
+	}
+	return places
 }
 
 func (s Step) execute(ctx context.Context) Result {

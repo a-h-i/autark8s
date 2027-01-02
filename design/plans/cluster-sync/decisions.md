@@ -37,10 +37,13 @@
 - **Cost:** a zone below another also waits for the grant of the one above.
 - **Rejected:** one step that says how far it came, since nothing can be asked or held inside it. A key on each step that the list groups by, since nothing then keeps the steps of a line together.
 
-### One part can follow another without needing it
+### One part can wait for another to have ended, done or not
 
-- **Decided (the line lead, 2027-01-02):** `Part.Follows`, beside `After`, orders and never holds. DNS and files follow Kubernetes that way.
-- **Rejected:** the place in the list as the order, which breaks without a word once Kubernetes waits for a part listed later. Refusing an `After` that goes against the list, since deletes could then not come after the machines. A condition on each `After`, of which only "ended" has a use.
+- **Decided (the line lead with Bram, 2027-01-02, from the discussion with the maintainer about branches):** an edge, `After`, has a condition: `done`, the default, or `ended`, which orders and never holds. DNS and files wait for Kubernetes to have ended.
+- **Why:** a choice between paths will be a third condition on the same edge, so there is one mechanism and not two.
+- **Rejected:** `Part.Follows` beside `After`, a second kind of order.
+- **Rejected:** the place in the list as the order, which breaks without a word once Kubernetes waits for a part listed later.
+- **Rejected:** refusing an `After` that goes against the list. Deletes could then not come after the machines.
 
 ### Each DNS action is a sub-plan with its own order
 

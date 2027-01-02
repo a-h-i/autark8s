@@ -121,7 +121,7 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 - **All of it goes to standard error, the reasons too,** so a script that keeps only that learns why. The line on committing the files goes to standard output, as what a run that is done says.
 - **A reason is said once.** The run returns it as a `planrun.Shown`, which `main.go` does not print again. It still exits 1, or 130 after Ctrl-C.
 - **A plan of one change ends with its reason as the command's error,** without a count and a list. Changes are counted, not the lines of the list.
-- **`by` is worked out from the plan and the results,** by `syncplan.Plan.Ended`, a pure function. A step that its own guard held has its reason instead.
+- **`syncplan.Plan.Ended` draws it,** a pure function of the results and of what held each step. One function says what holds a step, for the run and for the end, so the end knows nothing of how the order is declared. A step that its own guard held has its reason instead.
 - **The way on is in `clustersync.Closing`.** After an upgrade that failed it names `cluster upgrade`, then `cluster sync`.
 
 ## The plan of `cluster sync`

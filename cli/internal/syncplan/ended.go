@@ -6,7 +6,6 @@ package syncplan
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -29,8 +28,8 @@ func (p Plan) Ended(results Results) []string {
 	var lines []string
 	for i, r := range results {
 		line := fmt.Sprintf("%2d. %-*s   %s", i+1, width, word(r.State), printable.Text(p.steps[i].Title))
-		if by := p.heldBy(p.steps[i], results); r.State == Held && len(by) > 0 {
-			line += ", by " + strings.Join(by, ", ")
+		if r.State == Held {
+			line += by(p.steps[i].heldBy(results))
 		}
 		lines = append(lines, line)
 		if r.Err == nil || r.State == NotStarted {
@@ -43,13 +42,14 @@ func (p Plan) Ended(results Results) []string {
 	return lines
 }
 
-// heldBy are the numbers of the steps that s needs and that are not done.
-func (p Plan) heldBy(s Step, results Results) []string {
-	var numbers []string
-	for i, r := range results {
-		if r.State != Done && slices.Contains(s.Needs, r.ID) {
-			numbers = append(numbers, strconv.Itoa(i+1))
-		}
+// by names the steps at the places by their numbers in the list.
+func by(places []int) string {
+	if len(places) == 0 {
+		return ""
 	}
-	return numbers
+	var numbers []string
+	for _, place := range places {
+		numbers = append(numbers, strconv.Itoa(place+1))
+	}
+	return ", by " + strings.Join(numbers, ", ")
 }
