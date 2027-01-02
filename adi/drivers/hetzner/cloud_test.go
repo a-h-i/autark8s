@@ -1,0 +1,121 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package hetzner
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type cloud struct {
+	sets map[key]rrset
+	mode string
+}
+
+func newCloud() *cloud {
+	c := &cloud{sets: map[key]rrset{}, mode: "primary"}
+	c.put(rrset{Name: "@", Type: "SOA", Records: []record{{Value: "ns.example.com. hostmaster.example.com. 1 2 3 4 5"}}})
+	c.put(rrset{Name: "@", Type: "NS", Records: []record{{Value: "ns.example.com."}}})
+	return c
+}
+
+func (c *cloud) put(r rrset) {
+	if r.Protection.Change == nil {
+		r.Protection.Change = new(bool)
+	}
+	c.sets[key{r.Name, r.Type}] = r
+}
+
+func (c *cloud) RoundTrip(req *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	c.serve(w, req)
+	return w.Result(), nil
+}
+
+func (c *cloud) serve(w http.ResponseWriter, req *http.Request) {
+	if req.Header.Get("Authorization") != "Bearer fixture" {
+		w.WriteHeader(401)
+		return
+	}
+	path := strings.TrimPrefix(req.URL.Path, "/v1/zones/")
+	if path == testZone && req.Method == "GET" {
+		fmt.Fprintf(w, `{"zone":{"id":7,"name":"example.com","mode":%q,"ttl":3600,"status":"ok"}}`, c.mode)
+		return
+	}
+	if path == "7/rrsets" && req.Method == "GET" {
+		n, _ := strconv.Atoi(req.URL.Query().Get("page"))
+		size, _ := strconv.Atoi(req.URL.Query().Get("per_page"))
+		if n < 1 || size < 1 || size > 50 {
+			w.WriteHeader(400)
+			return
+		}
+		var all []rrset
+		for _, r := range c.sets {
+			all = append(all, r)
+		}
+		slices.SortFunc(all, func(a, b rrset) int { return strings.Compare(a.Name+"/"+a.Type, b.Name+"/"+b.Type) })
+		last := (len(all) + size - 1) / size
+		var next any
+		if n < last {
+			next = n + 1
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"rrsets": all[(n-1)*size : min(n*size, len(all))], "meta": map[string]any{"pagination": map[string]any{"page": n, "per_page": size, "next_page": next, "last_page": last, "total_entries": len(all)}}})
+		return
+	}
+	if !strings.HasPrefix(path, "7/rrsets") {
+		w.WriteHeader(404)
+		return
+	}
+	var body rrset
+	if req.Method == "POST" {
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			w.WriteHeader(400)
+			return
+		}
+	}
+	if path == "7/rrsets" {
+		for k := range c.sets {
+			if k.name == body.Name && (k.kind == body.Type || k.kind == "CNAME" || body.Type == "CNAME") {
+				w.WriteHeader(409)
+				return
+			}
+		}
+		c.put(body)
+	} else {
+		parts := strings.Split(path, "/")
+		k := key{parts[2], parts[3]}
+		r, exists := c.sets[k]
+		switch {
+		case !exists:
+			w.WriteHeader(404)
+			return
+		case req.Method == "GET":
+			_ = json.NewEncoder(w).Encode(map[string]any{"rrset": r})
+			return
+		case *r.Protection.Change:
+			w.WriteHeader(423)
+			fmt.Fprint(w, `{"error":{"code":"protected"}}`)
+			return
+		case req.Method == "DELETE":
+			delete(c.sets, k)
+		case strings.HasSuffix(path, "/actions/set_records"):
+			r.Records = body.Records
+			c.put(r)
+		case strings.HasSuffix(path, "/actions/change_ttl"):
+			r.TTL = body.TTL
+			c.put(r)
+		default:
+			w.WriteHeader(400)
+			return
+		}
+	}
+	w.WriteHeader(201)
+	fmt.Fprint(w, `{"action":{"id":42,"status":"success"}}`)
+}
