@@ -11,7 +11,9 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -39,11 +41,18 @@ func (u IngestUse) has(cluster string) bool {
 // cluster without what it needs. saved gets what was written.
 func Ingest(settings *model.Settings, change model.IngestChange, use IngestUse, resent model.Resent, saved func(model.Saved)) syncplan.Part {
 	return projectFile(settings, stated{
-		title:    "Observability: the project's ingest, in " + project.File,
-		lines:    []string{describeIngest(change.From, change.Was) + " -> " + describeIngest(use.Ingest, change.Is)},
+		title:    "Telemetry ingest",
+		changes:  append(filechange.Of(use.Root, settings.Changes()), ingestSetting(change.From, use.Ingest)),
 		messages: ingestMessages(settings.Dirty(), change, use, resent),
 		refuse:   func() error { return entail.CheckIngest(use.Root, use.Clusters, use.Ingest) },
 	}, saved)
+}
+
+func ingestSetting(was, is project.Ingest) output.Change {
+	var fields settingFields
+	fields.add("cluster", optional(was.Cluster), optional(is.Cluster))
+	fields.add("url", optional(was.URL), optional(is.URL))
+	return output.Change{Action: output.Update, Kind: output.Setting, Name: "observability.ingest", Fields: fields}
 }
 
 func ingestMessages(changed bool, change model.IngestChange, use IngestUse, resent model.Resent) []syncplan.Message {
@@ -58,6 +67,13 @@ func ingestMessages(changed bool, change model.IngestChange, use IngestUse, rese
 		return []syncplan.Message{{Text: text, Warning: true}}
 	}
 	var messages []syncplan.Message
+	if change.Was != change.Is {
+		text := "telemetry goes to " + change.Is
+		if change.Was != "" {
+			text += ", in place of " + change.Was
+		}
+		messages = append(messages, syncplan.Message{Text: text})
+	}
 	if line := effects.Resent(resent); line != "" {
 		messages = append(messages, syncplan.Message{Text: line, Warning: true})
 	}
@@ -83,38 +99,34 @@ func describeIngest(i project.Ingest, address string) string {
 
 // IngestNext says what to do once the ingest is stated in place of from: what sends nothing, what is left by hand, and the steps in
 // their order.
-func IngestNext(from project.Ingest, use IngestUse) ([]syncplan.Message, error) {
-	var said []syncplan.Message
+func IngestNext(from project.Ingest, use IngestUse) ([]output.Part, error) {
+	var said []output.Part
 	if use.Ingest.Stated() {
 		left, err := leftByIngest(use)
 		if err != nil {
 			return nil, err
 		}
 		for _, line := range left {
-			said = append(said, syncplan.Message{Text: line})
+			said = append(said, output.Message{Text: line})
 		}
 	}
 	syncs, err := ingestSyncs(from, use)
 	if err != nil {
 		return nil, err
 	}
-	var steps []string
+	next := Next(syncs...)
 	own := use.Ingest.Cluster
 	if own != "" && !use.has(own) {
-		steps = append(steps, "autark8s cluster add "+own)
+		next = slices.Insert(next, 0, output.Instruction{Command: "autark8s cluster add " + own})
 	}
-	for _, cluster := range syncs {
-		steps = append(steps, "autark8s cluster sync "+cluster)
-	}
-	steps = append(steps, push)
 	if len(use.Hosts) > 0 {
-		configure := "autark8s host configure " + strings.Join(use.Hosts, " ")
+		configure := output.Instruction{Command: "autark8s host configure " + strings.Join(use.Hosts, " ")}
 		if own != "" {
-			configure = "Once Flux has applied it: " + configure
+			configure.Condition = "once Flux has applied it"
 		}
-		steps = append(steps, configure)
+		next = append(next, configure)
 	}
-	return append(said, inOrder(steps)), nil
+	return append(said, next), nil
 }
 
 // ingestSyncs are the clusters whose syncs carry the ingest out, each once: the ingest's own, then the others that send. Where there is

@@ -28,15 +28,16 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.unchanged(t, func() {
-		saysAll(t, p.must(t, "observability", "set", "--url", ingestOutside), "nowhere -> "+ingestOutside+", outside the project\n", "--apply")
+		saysAll(t, p.must(t, "observability", "set", "--url", ingestOutside), "set observability.ingest.url to "+ingestOutside+"\n", "telemetry goes to "+ingestOutside+"\n", "--apply")
 	})
 	p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply")
 	p.bringsUpLGTM(t, "mon")
 
 	p.onlyChanges(t, func() {
 		saysAll(t, p.must(t, "observability", "set", "--cluster", "later", "--apply"),
-			ingestOutside+", the cluster mon -> https://later."+ingestZone+", the cluster later\n",
-			"mon still runs LGTM", "1. autark8s cluster add later\n")
+			"set observability.ingest.cluster to later, in place of mon\n", "remove observability.ingest.url, which was "+ingestOutside+"\n",
+			"telemetry goes to https://later."+ingestZone+", in place of "+ingestOutside+"\n",
+			"mon still runs LGTM", "next: `autark8s cluster add later`\n")
 	}, "autark8s.yaml")
 	p.states(t, map[string]any{"cluster": "later"})
 
@@ -128,7 +129,7 @@ func TestAnIngestWithoutAnAddressCanBeGivenOne(t *testing.T) {
 		project["observability"] = map[string]any{"ingest": map[string]any{"cluster": "mon"}}
 		delete(project["dns"].(map[string]any)["infra"].(map[string]any), "zone")
 	})
-	saysAll(t, p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply"), "the cluster mon -> "+ingestOutside+", the cluster mon\n")
+	saysAll(t, p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply"), "set observability.ingest.url to "+ingestOutside+"\n", "telemetry goes to "+ingestOutside+"\n")
 	p.states(t, map[string]any{"cluster": "mon", "url": ingestOutside})
 }
 
@@ -194,7 +195,7 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 		zone    = "dns: { infra: { zone: infra.example.com } }\n"
 		grammar = "\" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
 		badURL  = "autark8s.yaml: observability.ingest.url must be https://<host>[/<path>], with no port, query or trailing slash"
-		old     = "      https://Mon_1.infra.example.com, the cluster Mon_1 -> "
+		old     = "      remove observability.ingest.cluster, which was Mon_1\n"
 	)
 	project := func(t *testing.T, observability string) string {
 		t.Helper()
@@ -211,11 +212,11 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 		refused       string // the whole error
 	}{
 		"unset": {"{ ingest: { cluster: Mon_1 } }", []string{"unset"},
-			old + "nowhere\n", ""},
+			old, ""},
 		"set an address": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--url", "https://x.example.com"},
-			old + "https://x.example.com, outside the project\n", ""},
+			old + "      set observability.ingest.url to https://x.example.com\n", ""},
 		"an old name that could act on a terminal": {`{ ingest: { cluster: "a\u001b[2J" } }`, []string{"unset"},
-			"      https://a?[2J.infra.example.com, the cluster a?[2J -> nowhere\n", ""},
+			"      remove observability.ingest.cluster, which was a?[2J\n", ""},
 		"a new bad name": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--cluster", "2ci"}, "", "\"2ci" + grammar},
 		"base_remote_url beside it": {"{ base_remote_url: https://x.example.com, ingest: { cluster: 1ci } }", []string{"unset"}, "",
 			"this project has not moved to observability.ingest:\n  autark8s.yaml has observability.base_remote_url"},

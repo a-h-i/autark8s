@@ -8,7 +8,6 @@ package declare
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -60,18 +59,6 @@ func Next(clusters ...string) output.Next {
 		next = append(next, output.Instruction{Command: "autark8s cluster sync " + cluster})
 	}
 	return append(next, output.Instruction{Action: "commit and push"})
-}
-
-// push is the step that has Flux apply what the syncs wrote.
-const push = "Commit and push."
-
-// inOrder numbers the steps that are left.
-func inOrder(steps []string) syncplan.Message {
-	next := syncplan.Message{Text: "next:"}
-	for i, step := range steps {
-		next.Lines = append(next.Lines, fmt.Sprintf("%d. %s", i+1, step))
-	}
-	return next
 }
 
 // part saves the change that the files hold, when they hold one; else it has the messages alone. saved gets what was written.

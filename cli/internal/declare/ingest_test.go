@@ -8,11 +8,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -48,6 +50,7 @@ func statesNoSignals(t *testing.T, root string) {
 }
 
 func TestWhatIsLeftOnceTheIngestIsStated(t *testing.T) {
+	push := output.Instruction{Action: "commit and push"}
 	password := map[string]string{project.HostsSecrets: "alloy_ingest_password: ENC[x]\n"}
 	for name, c := range map[string]struct {
 		signals  string
@@ -55,22 +58,22 @@ func TestWhatIsLeftOnceTheIngestIsStated(t *testing.T) {
 		from, to project.Ingest
 		hosts    []string
 		said     []string
-		steps    []string
+		next     output.Next
 	}{
 		"the ingest sends too, and is named once": {"[logs]", nil, outside, inCI, []string{"host-1", "host-2"}, nil,
-			[]string{"1. autark8s cluster sync ci", "2. Commit and push.", "3. Once Flux has applied it: autark8s host configure host-1 host-2"}},
+			output.Next{{Command: "autark8s cluster sync ci"}, push, {Command: "autark8s host configure host-1 host-2", Condition: "once Flux has applied it"}}},
 		"a cluster that is not there yet": {"[logs]", nil, outside, project.Ingest{Cluster: "later"}, nil, nil,
-			[]string{"1. autark8s cluster add later", "2. autark8s cluster sync ci", "3. Commit and push."}},
+			output.Next{{Command: "autark8s cluster add later"}, {Command: "autark8s cluster sync ci"}, push}},
 		"an address, with a password for the hosts": {"[logs]", password, inCI, outside, []string{"host-1"}, nil,
-			[]string{"1. autark8s cluster sync ci", "2. Commit and push.", "3. autark8s host configure host-1"}},
+			output.Next{{Command: "autark8s cluster sync ci"}, push, {Command: "autark8s host configure host-1"}}},
 		"an address, and hosts without a password": {"[logs]", nil, inCI, outside, []string{"host-1"}, []string{"make the password the hosts send with"},
-			[]string{"1. autark8s cluster sync ci", "2. Commit and push.", "3. autark8s host configure host-1"}},
+			output.Next{{Command: "autark8s cluster sync ci"}, push, {Command: "autark8s host configure host-1"}}},
 		"away from a cluster with LGTM and no signals": {"[]", map[string]string{appsOfCI: platformLGTM}, inCI, outside, nil, []string{"ci still runs LGTM, under the new address, and is not the ingest: "},
-			[]string{"1. autark8s cluster sync ci", "2. Commit and push."}},
+			output.Next{{Command: "autark8s cluster sync ci"}, push}},
 		"a cluster that states no signals": {"", nil, outside, inCI, nil, []string{"ci states no signals and sends nothing: autark8s cluster signal add ci <signal>"},
-			[]string{"1. autark8s cluster sync ci", "2. Commit and push."}},
+			output.Next{{Command: "autark8s cluster sync ci"}, push}},
 		"none": {"[]", nil, outside, project.Ingest{}, nil, nil,
-			[]string{"1. autark8s cluster sync ci", "2. Commit and push."}},
+			output.Next{{Command: "autark8s cluster sync ci"}, push}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := sending(t, c.signals, c.files)
@@ -82,10 +85,13 @@ func TestWhatIsLeftOnceTheIngestIsStated(t *testing.T) {
 				t.Fatal(err)
 			}
 			last := len(next) - 1
-			if !slices.Equal(next[last].Lines, c.steps) {
-				t.Errorf("steps %q, want %q", next[last].Lines, c.steps)
+			if !reflect.DeepEqual(next[last], c.next) {
+				t.Errorf("next is %+v, want %+v", next[last], c.next)
 			}
-			if !slices.EqualFunc(next[:last], c.said, func(m syncplan.Message, want string) bool { return strings.HasPrefix(m.Text, want) }) {
+			if !slices.EqualFunc(next[:last], c.said, func(p output.Part, want string) bool {
+				m, ok := p.(output.Message)
+				return ok && strings.HasPrefix(m.Text, want)
+			}) {
 				t.Errorf("says %+v, want %q", next[:last], c.said)
 			}
 		})
