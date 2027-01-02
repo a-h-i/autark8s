@@ -12,6 +12,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/clusterhealth"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+	"github.com/a-h-i/autark8s/cli/internal/wait"
 )
 
 // SendLimit is how long sending the snapshot may take, and StartLimit how long etcd then has to start; a test shortens them.
@@ -32,18 +33,20 @@ func (t Talos) Recover(ctx context.Context, target Target, plain string) error {
 	if sent != nil && ctx.Err() == nil && notTaken(sent) {
 		return fmt.Errorf("%s did not take the snapshot, and nothing changed: %w", target.Name, sent)
 	}
-	for end := time.Now().Add(StartLimit); ctx.Err() == nil && time.Now().Before(end); {
+	starting, stop := context.WithTimeout(ctx, StartLimit)
+	defer stop()
+	err := wait.Until(starting, askEvery, func() (bool, error) {
 		if clusterhealth.EtcdHealth(ctx, t.env, t.config, []string{target.Address})[0].Healthy {
-			return nil
+			return true, nil
 		}
 		membership, err := t.get(ctx, target.Address, "etcdmembershipstatus")
 		if err == nil && refusedSince(target.said, membership.Error) {
-			return fmt.Errorf("etcd refused the snapshot, and %s waits for one again: %s", target.Name, membership.Error)
+			return true, fmt.Errorf("etcd refused the snapshot, and %s waits for one again: %s", target.Name, membership.Error)
 		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(askEvery):
-		}
+		return false, nil
+	})
+	if err != context.DeadlineExceeded && err != context.Canceled {
+		return err
 	}
 	why := fmt.Errorf("etcd on %s did not start within %s", target.Name, upgrade.Lasting(StartLimit))
 	if ctx.Err() != nil {

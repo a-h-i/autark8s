@@ -48,7 +48,7 @@ func EtcdHealth(ctx context.Context, env tool.Env, talosconfig string, addresses
 	return answers
 }
 
-// Unread says why a read under ctx gave nothing: the limit, or else what failed.
+// Unread reports AnswerLimit if the deadline expired and the given failure otherwise.
 func Unread(ctx context.Context, failed string) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf("no answer within %s", AnswerLimit)
