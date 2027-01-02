@@ -59,6 +59,11 @@ root=$(cd -- "$module/.." && pwd -P)
   exit 2
 }
 
+[[ $EUID -ne 0 && -n ${XDG_RUNTIME_DIR:-} ]] || {
+  echo "oidc-live: run as yourself with a user session" >&2
+  exit 1
+}
+
 state=$root/.cache/oidc-live
 work=$state/work
 engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
@@ -86,16 +91,10 @@ source "$module/tests/lib/image.sh"
 
 # shellcheck source=tests/live-logs.sh
 source "$root/tests/live-logs.sh"
-live_logs oidc-live || die "could not open private logs"
 
 # Run the proof and its cleanup under separate watched scopes.
 scoped() {
-  local status=0
-  "$root/scripts/test-slice" --run "$work/oidc-live" "$1" > >(tee -a "$logs/report" >&"$report") &
-  watcher=$!
-  wait "$watcher" || status=$?
-  watcher=
-  return "$status"
+  run_reported "$root/scripts/test-slice" --run "$work/oidc-live" "$1"
 }
 
 # shellcheck disable=SC2329 # The signal traps call it.
@@ -105,6 +104,8 @@ interrupted() {
     kill -TERM "$watcher" 2>/dev/null || true
     wait "$watcher" || true
   fi
+  if [[ -n ${stream:-} ]]; then exec {stream}>&-; fi
+  if [[ -n ${writer:-} ]]; then wait "$writer" || true; fi
   exit "$1"
 }
 
@@ -150,7 +151,6 @@ cleanup() {
   finish_logs "$status"
 }
 
-[[ $EUID -ne 0 && -n ${XDG_RUNTIME_DIR:-} ]] || die "run as yourself with a user session"
 require_store
 for tool in go python3 curl base64 nft openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen "$qemu"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
@@ -163,7 +163,13 @@ existing=$(networks_left) && [[ -z $existing ]] || die "cannot confirm that no n
 anchor=$(anchor_of "$UID")
 [[ ! -e $anchor ]] || die "your root is in the trust store: remove it first, with autark8s-dev ca rm"
 [[ ! -e $state/state ]] || die "previous engine state remains at $state/state"
-mkdir -p "$state" && mkdir -m 0700 "$work" || die "$work could not be made"
+sudo_fresh || die "sudo refused"
+trap sudo_fresh_stop EXIT
+live_logs oidc-live || die "could not open private logs"
+mkdir -p "$state" && mkdir -m 0700 "$work" || {
+  sudo_fresh_stop
+  die "$work could not be made"
+}
 started=false
 trap cleanup EXIT
 trap 'interrupted 130' INT
@@ -184,7 +190,6 @@ began=$(date '+%Y-%m-%d %H:%M:%S')
 observer=autark8s-dev-oidc-observer-${logs##*-}
 activate=${activate_now[*]}
 export state engine_socket engined group cli_bin module dns_image image server_description anchor began observer activate
-sudo_fresh || die "sudo refused"
 pause_engine || die "cannot stop the installed engine"
 started=true
 export LC_ALL=C

@@ -33,3 +33,18 @@ finish_logs() {
   ((status != 0)) || status=1
   exit "$status"
 }
+
+run_reported() {
+  local stream status=0
+  exec {stream}> >(tee -a "$logs/report" >&"$report") || return 1
+  writer=$!
+  "$@" >&"$stream" &
+  watcher=$!
+  exec {stream}>&-
+  stream=
+  wait "$watcher" || status=$?
+  watcher=
+  wait "$writer" || status=1
+  writer=
+  return "$status"
+}
