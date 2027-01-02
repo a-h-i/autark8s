@@ -9,7 +9,7 @@ The dev platform makes a server on your machine, as a virtual machine, with a Gi
 
 You need Fedora, AlmaLinux 10, Debian 13 or Ubuntu 26.04 on `x86_64`, with more than 32 GiB of memory, 20 GiB of it free, and 30 GiB of free disk.
 
-The dev platform is for local development. Do not install it on a machine you share with people you do not trust: a member of the group `autark8s-dev`, which step 1 adds you to, can make OpenSSL-based programs of every user, root included, accept a [false certificate for a public site](../../dev-platform/README.md#the-ca).
+The dev platform is for local development. Do not install it on a machine you share with people you do not trust: a member of the group `autark8s-dev`, which step 1 adds you to, can make OpenSSL-based programs and Java 17 of every user, root included, accept a [false certificate for a public site](../../dev-platform/README.md#the-ca).
 
 ## 1. Install the dev platform
 
