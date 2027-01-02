@@ -38,11 +38,11 @@ func TestObservabilityAcceptanceOnePush(t *testing.T) {
 		names(t, out, regexp.QuoteMeta("ci states no signals and sends nothing: autark8s cluster signal add ci <signal>"))
 		syncList(t, out, "mon", "dev", "prod")
 		inOrder(t, out, `\[y/N\]`,
-			`1\. autark8s cluster sync mon`,
-			`2\. autark8s cluster sync dev`,
-			`3\. autark8s cluster sync prod`,
-			`4\. Commit and push\.`,
-			`5\. Once Flux has applied it: autark8s host configure host-1\s*$`)
+			"`autark8s cluster sync mon`",
+			"`autark8s cluster sync dev`",
+			"`autark8s cluster sync prod`",
+			"commit and push",
+			"once Flux has applied it: `autark8s host configure host-1`\\s*$")
 	}, "autark8s.yaml")
 	p.states(t, map[string]any{"cluster": "mon"})
 	out := p.syncs(t, "mon")
