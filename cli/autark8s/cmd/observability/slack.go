@@ -21,6 +21,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/effects"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -92,8 +93,8 @@ func slackListCommand() *cobra.Command {
 // is next.
 type slackChange struct {
 	apply func(context.Context, tool.Env, project.Ingest, []string) (entail.SlackChange, error)
-	state func(entail.SlackChange, func(model.Saved)) syncplan.Part
-	next  func(entail.SlackChange) syncplan.Message
+	state func(string, entail.SlackChange, func(model.Saved)) syncplan.Part
+	next  func(entail.SlackChange) []output.Part
 }
 
 func changeSlack(cmd *cobra.Command, names []string, c slackChange) error {
@@ -111,7 +112,7 @@ func changeSlack(cmd *cobra.Command, names []string, c slackChange) error {
 		return err
 	}
 	saved := func(s model.Saved) { report.Saved(cmd.OutOrStdout(), env.Root(), s) }
-	return runDeclared(cmd, p, ingest.Cluster, c.state(change, saved), c.next(change))
+	return runDeclared(cmd, p, ingest.Cluster, c.state(env.Root(), change, saved), c.next(change)...)
 }
 
 func readIngest(p *model.Project) (project.Ingest, error) {

@@ -144,7 +144,7 @@ func TestAPeriodThatIsStatedAlreadyOrNotStatedIsNamedAndLeft(t *testing.T) {
 		t.Error("the cluster's file changed")
 	}
 	p.says(t, []string{"set", "ci", "logs=14d", "metrics=7d", "--apply"},
-		"ci: states this period for logs already\n", "metrics=14d logs=14d -> metrics=7d logs=14d\n")
+		"ci: states this period for logs already\n", "set telemetry.retention.metrics to 7d, in place of 14d\n")
 	p.says(t, []string{"list", "ci"}, "ci: metrics 7 days (cluster), logs 14 days (cluster), ")
 }
 

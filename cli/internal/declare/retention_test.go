@@ -7,11 +7,13 @@ package declare
 import (
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -64,19 +66,29 @@ func drop(scope string, signals ...string) func(*model.Project) (model.Retention
 
 func TestAChangeOfPeriodsIsOneStepThatWritesTheFileThatStatesThem(t *testing.T) {
 	for name, c := range map[string]struct {
-		scope, file string
-		change      func(*model.Project) (model.RetentionChange, error)
-		line        string
+		scope, stated, file, key string
+		change                   func(*model.Project) (model.RetentionChange, error)
+		fields                   []output.Field
 	}{
-		"every cluster": {"clusters", project.File, keep("clusters", topology.Retention{"logs": "7d"}), "no period -> logs=7d"},
-		"one cluster":   {"ci", ciFile, keep("ci", topology.Retention{"logs": "7d", "metrics": "60d"}), "no period -> metrics=60d logs=7d"},
+		"every cluster": {"clusters", "", project.File, "observability.retention.clusters", keep("clusters", topology.Retention{"logs": "7d"}),
+			[]output.Field{{Name: "logs", Is: output.Known("7d")}}},
+		"the hosts, one of two": {"hosts", ", retention: { hosts: { logs: 2y, audit: 1y } }", project.File, "observability.retention.hosts", keep("hosts", topology.Retention{"logs": "1y", "audit": "1y"}),
+			[]output.Field{{Name: "logs", Was: output.Known("2y"), Is: output.Known("1y")}}},
+		"every period of the hosts": {"hosts", ", retention: { hosts: { logs: 2y, audit: 1y } }", project.File, "observability.retention.hosts", drop("hosts", "audit", "logs"),
+			[]output.Field{{Name: "logs", Was: output.Known("2y")}, {Name: "audit", Was: output.Known("1y")}}},
+		"one cluster": {"ci", "", ciFile, "telemetry.retention", keep("ci", topology.Retention{"logs": "7d", "metrics": "60d"}),
+			[]output.Field{{Name: "metrics", Is: output.Known("60d")}, {Name: "logs", Is: output.Known("7d")}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := sending(t, "[logs]", nil)
+			root := sending(t, "[logs]", map[string]string{project.File: "observability: { ingest: { url: https://ingest.example.com }" + c.stated + " }\n" + projectRest})
 			before := contents(t, root)
 			plan, _, saved := retaining(t, root, c.scope, c.change)
-			if got, want := plan.List(), []string{" 1. Retention: the periods of " + c.scope + ", in " + c.file, "      " + c.line}; !slices.Equal(got, want) {
-				t.Errorf("lists %q, want %q", got, want)
+			want := []output.Step{{Name: "Retention for " + c.scope, Number: 1, Changes: []output.Change{
+				{Action: output.Update, Kind: output.File, Name: c.file},
+				{Action: output.Update, Kind: output.Setting, Name: c.key, Fields: c.fields},
+			}}}
+			if got := plan.Steps(); !reflect.DeepEqual(got, want) {
+				t.Errorf("shows %+v, want %+v", got, want)
 			}
 			if err := plan.Preview(t.Context()); err != nil {
 				t.Fatal(err)
@@ -95,23 +107,25 @@ func TestAChangeOfPeriodsIsOneStepThatWritesTheFileThatStatesThem(t *testing.T) 
 }
 
 func TestTheSyncThatAChangeOfPeriodsNames(t *testing.T) {
-	const inForce = "next: `autark8s cluster sync ci`, which makes the files that follow, then commit and push"
+	push := output.Instruction{Action: "commit and push"}
+	inForce := output.Next{{Command: "autark8s cluster sync ci"}, push}
 	lgtm := map[string]string{appsOfCI: platformLGTM}
 	for name, c := range map[string]struct {
-		settings   string
-		files      map[string]string
-		next, says string
+		settings string
+		files    map[string]string
+		next     output.Next
+		says     string
 	}{
 		"the ingest's cluster":               {toCI, lgtm, inForce, ""},
 		"an LGTM beside an ingest elsewhere": {toOutside, lgtm, inForce, ""},
-		"no LGTM":                            {toCI, nil, "next: commit and push", NoLGTM},
+		"no LGTM":                            {toCI, nil, output.Next{push}, NoLGTM},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{project.File: c.settings, entryOfCI: "kind: Kustomization\n"}
 			maps.Copy(files, c.files)
 			plan, sync, _ := retaining(t, sending(t, "[logs]", files), "ci", keep("ci", topology.Retention{"logs": "7d"}))
-			if got := RetentionNext(sync).Text; got != c.next {
-				t.Errorf("next is %q, want %q", got, c.next)
+			if got := RetentionNext(sync); !slices.Equal(got, c.next) {
+				t.Errorf("next is %+v, want %+v", got, c.next)
 			}
 			var says []string
 			for _, m := range plan.Messages() {

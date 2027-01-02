@@ -6,20 +6,18 @@ package declare
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 )
 
 // SlackPlaces gives tenants an empty place for their Slack webhook, once that was done in memory. saved gets what was written.
-func SlackPlaces(c entail.SlackChange, saved func(model.Saved)) syncplan.Part {
-	s := stated{title: "Slack: an empty place for the webhook of " + named(c.Changed) + ", in " + c.File}
-	if c.Keys == nil {
-		s.lines = []string{"the file is new, and the kustomization beside it lists it"}
-	}
+func SlackPlaces(root string, c entail.SlackChange, saved func(model.Saved)) syncplan.Part {
+	s := slackPlaces(root, "Empty places for Slack webhooks", c, model.ListChange{Is: c.Changed, Changed: c.Changed})
 	for _, name := range c.Unchanged {
 		text := printable.Name(name) + " has a place for its Slack webhook already"
 		if !c.Keys[name] {
@@ -31,16 +29,14 @@ func SlackPlaces(c entail.SlackChange, saved func(model.Saved)) syncplan.Part {
 }
 
 // SlackPlacesNext says what to do once the places are there.
-func SlackPlacesNext(c entail.SlackChange) syncplan.Message {
-	return syncplan.Message{Text: fmt.Sprintf("next: fill in the webhook of %s with `sops edit %s`, then run `autark8s cluster sync %s`, then commit and push. `autark8s check` fails while one is empty", named(c.Changed), c.File, c.Ingest)}
+func SlackPlacesNext(c entail.SlackChange) []output.Part {
+	fill := output.Instruction{Action: fmt.Sprintf("fill in the webhook of %s with `sops edit %s`: `autark8s check` fails until then", printable.Enumerate(c.Changed), c.File)}
+	return []output.Part{append(output.Next{fill}, Next(c.Ingest)...)}
 }
 
 // NoSlack takes names out of the Slack webhooks, once that was done in memory. saved gets what was written.
-func NoSlack(c entail.SlackChange, saved func(model.Saved)) syncplan.Part {
-	s := stated{title: "Slack: the webhook of " + named(c.Changed) + " is taken out of " + c.File}
-	if len(c.Changed) == len(c.Keys) {
-		s.lines = []string{"the file goes with its last webhook, and so does its entry in the kustomization beside it"}
-	}
+func NoSlack(root string, c entail.SlackChange, saved func(model.Saved)) syncplan.Part {
+	s := slackPlaces(root, "Slack webhooks", c, model.ListChange{Changed: c.Changed})
 	for _, name := range c.Unchanged {
 		s.messages = append(s.messages, syncplan.Message{Text: printable.Name(name) + " has no place in the Slack webhooks"})
 	}
@@ -48,21 +44,18 @@ func NoSlack(c entail.SlackChange, saved func(model.Saved)) syncplan.Part {
 }
 
 // NoSlackNext says what to do once the webhooks are gone, and what a push before the sync would do.
-func NoSlackNext(c entail.SlackChange) syncplan.Message {
+func NoSlackNext(c entail.SlackChange) []output.Part {
+	parts := []output.Part{Next(c.Ingest)}
 	if len(c.Cut) == 0 {
-		return Next(c.Ingest)
+		return parts
 	}
 	has := "has"
 	if len(c.Cut) > 1 {
 		has = "have"
 	}
-	return syncplan.Message{Text: fmt.Sprintf("Run autark8s cluster sync %s before you push. If you push first, %s %s no Alertmanager until you push the sync.", c.Ingest, named(c.Cut), has)}
+	return append(parts, output.Message{Warning: true, Text: fmt.Sprintf("if you push before that sync, %s %s no Alertmanager until you push the sync", printable.Enumerate(c.Cut), has)})
 }
 
-func named(names []string) string {
-	var shown []string
-	for _, name := range names {
-		shown = append(shown, printable.Name(name))
-	}
-	return strings.Join(shown, ", ")
+func slackPlaces(root, title string, c entail.SlackChange, tenants model.ListChange) stated {
+	return stated{title: title, changes: append(filechange.Of(root, c.Files.Changes()), listChange("the Slack webhooks", tenants))}
 }

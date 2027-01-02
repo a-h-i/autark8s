@@ -6,12 +6,13 @@ package declare
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -41,8 +42,7 @@ func RetentionSync(p *model.Project, root string, ingest project.Ingest) (string
 // sync is what RetentionSync gives, and saved gets what was written.
 func Retention(root, scope string, change model.RetentionChange, ingest project.Ingest, sync string, saved func(model.Saved)) syncplan.Part {
 	s := stated{
-		title:    "Retention: the periods of " + scope,
-		lines:    []string{statedPeriods(change.Was) + " -> " + statedPeriods(change.Is)},
+		title:    "Retention for " + scope,
 		messages: retentionMessages(scope, change, sync),
 		refuse: func() error {
 			periods, err := entail.ReadPeriods(root)
@@ -52,11 +52,13 @@ func Retention(root, scope string, change model.RetentionChange, ingest project.
 			return entail.CheckPeriods(root, periods.Stating(scope, change.Is), ingest)
 		},
 	}
+	periods := output.Change{Action: output.Update, Kind: output.Setting, Name: "observability.retention." + scope, Fields: changedPeriods(change)}
 	if change.Cluster != nil {
-		s.title += ", in " + filepath.ToSlash(topology.ClusterFile("", scope))
+		periods.Name = "telemetry.retention"
+		s.changes = append(filechange.Of(root, change.Cluster.Files().Changes()), periods)
 		return clusterTopology(change.Cluster, s, saved)
 	}
-	s.title += ", in " + project.File
+	s.changes = append(filechange.Of(root, change.Settings.Changes()), periods)
 	return projectFile(change.Settings, s, saved)
 }
 
@@ -76,23 +78,17 @@ func retentionMessages(scope string, change model.RetentionChange, sync string) 
 }
 
 // RetentionNext says what to do once periods are stated. sync is what RetentionSync gives.
-func RetentionNext(sync string) syncplan.Message {
+func RetentionNext(sync string) output.Next {
 	if sync == "" {
-		return syncplan.Message{Text: "next: commit and push"}
+		return output.Next{{Action: "commit and push"}}
 	}
 	return Next(sync)
 }
 
-// statedPeriods is the periods for a person, as they are written.
-func statedPeriods(periods topology.Retention) string {
-	var stated []string
+func changedPeriods(change model.RetentionChange) []output.Field {
+	var fields settingFields
 	for _, signal := range topology.SignalNames() {
-		if periods[signal] != "" {
-			stated = append(stated, signal+"="+periods[signal])
-		}
+		fields.add(signal, optional(change.Was[signal]), optional(change.Is[signal]))
 	}
-	if len(stated) == 0 {
-		return "no period"
-	}
-	return strings.Join(stated, " ")
+	return fields
 }
