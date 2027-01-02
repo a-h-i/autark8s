@@ -48,7 +48,11 @@ SPEC
     rpmbuild -bb --define "_topdir $fixture/rpmbuild" "$fixture/pkg.spec" >/dev/null
     mkdir -p "$fixture/tree"
     cp "$fixture"/rpmbuild/RPMS/noarch/*.rpm "$fixture/tree/"
+    mkdir "$fixture/unsigned"
+    cp "$fixture"/tree/*.rpm "$fixture/unsigned/"
     packaging/sign-rpm-repo "$fixture/tree" "$fixture"/tree/*.rpm
+    # With no package named, only the metadata is signed.
+    packaging/sign-rpm-repo "$fixture/unsigned"
   ' bash "/src/${fixture#"$repo"/}" >"$BATS_FILE_TMPDIR/fixture.log" 2>&1 || {
     cat "$BATS_FILE_TMPDIR/fixture.log" >&2
     return 1
@@ -85,6 +89,12 @@ verify() { # TREE KEY, as paths under the checkout
   verify "$tree" "$fixture/key.pub"
   [ "$status" -eq 1 ]
   [[ "$output" == *"verify-rpm-repo: /src/${tree#"$repo"/}: rpm refuses a package's signature"* ]]
+}
+
+@test "a package with no signature is refused, naming the tree, though the metadata is signed" {
+  verify "$fixture/unsigned" "$fixture/key.pub"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"verify-rpm-repo: /src/${fixture#"$repo"/}/unsigned: rpm refuses a package's signature"* ]]
 }
 
 @test "a repomd.xml.asc that doesn't match repomd.xml is refused, naming the tree" {
