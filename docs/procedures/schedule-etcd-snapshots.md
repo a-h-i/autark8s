@@ -92,7 +92,7 @@ Every admin with an age key in `autark8s.yaml` can. For other keys, list them un
 
 ## When the snapshots stop
 
-`EtcdSnapshotMissing` fires when, for two hours, the last run that was due has not succeeded, or none was started, or the cluster's metrics don't arrive. Look at the last runs and what they printed:
+`EtcdSnapshotMissing` fires when, for two hours, the last run that was due has not succeeded, or none was started, or the cluster's metrics don't arrive, or the CronJob is suspended (though Flux resets `suspend: false`). Look at the last runs and what they printed:
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
