@@ -45,8 +45,8 @@ func TestTheSyncAFailedIssuersStepAsksForIsAccepted(t *testing.T) {
 	if _, err := runWith(t, root, opts, update.Continue); err == nil || !strings.HasSuffix(err.Error(), "run --continue again:\n  "+strings.Join(synced, "\n  ")) {
 		t.Fatalf("got %v, want a refusal that names %v", err, synced)
 	}
-	// The sync also writes the folders of the ingest's LGTM, which are new and stop no update.
-	git(t, root, append([]string{"add", "kubernetes/a/apps/lgtm", "kubernetes/a/configs/platform-monitoring/lgtm"}, synced...)...)
+	// The sync also writes the folders of the ingest's LGTM and the password of the hosts, which are new and stop no update.
+	git(t, root, append([]string{"add", "kubernetes/a/apps/lgtm", "kubernetes/a/configs/platform-monitoring/lgtm", "ansible/inventory/group_vars"}, synced...)...)
 	if res, err := runWith(t, root, opts, update.Continue); err != nil || !strings.Contains(res.out, "committed v0.2.4") {
 		t.Fatalf("%v\n%s", err, res.out)
 	}

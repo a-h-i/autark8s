@@ -72,7 +72,7 @@ certificates:
 
 ## `observability.ingest`
 
-Optional. Where every host and cluster sends its metrics, logs and traces ([the ingest](../concepts/the-observability-ingest.md)): a cluster of this project, or an address outside it. State it with `autark8s observability set`, which also writes the files of every cluster that follow from it.
+Optional. Where every host and cluster sends its metrics, logs and traces ([the ingest](../concepts/the-observability-ingest.md)): a cluster of this project, or an address outside it. State it with `autark8s observability set`, which changes this key alone and names the `autark8s cluster sync` of each cluster to run after it.
 
 ```yaml
 observability:
@@ -90,8 +90,8 @@ observability:
 - **The named cluster need not exist yet.** The others send to an address that is not up, and keep trying.
 - **`autark8s observability set` states the whole ingest.** To keep an explicit ingest URL, pass it again with `--url <url>`.
 - **`url`** is `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash.
-- **What each cluster runs of Alloy** follows from this key, from the cluster's [`telemetry.signals`](topology.md#telemetrysignals-what-a-cluster-sends) and from its credential ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)). After an edit by hand, run `autark8s cluster sync <cluster>` for each cluster: the `cluster-files` check names those that are behind.
-- **`autark8s observability unset`** takes the key out, and the clusters' Alloy with it. A host goes on sending until its next `autark8s host configure`.
+- **What each cluster runs of Alloy** follows from this key, from the cluster's [`telemetry.signals`](topology.md#telemetrysignals-what-a-cluster-sends) and from its credential ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)). After a change, by command or by hand, run `autark8s cluster sync <cluster>` for each cluster: the `cluster-files` check names those that are behind.
+- **`autark8s observability unset`** takes the key out. Each cluster's Alloy goes with its next sync. A host goes on sending until its next `autark8s host configure`.
 
 ## `observability.retention`
 

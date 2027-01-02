@@ -43,11 +43,11 @@ func TestObservabilitySetListsAWrongNameBesideTheOtherReasons(t *testing.T) {
 	t.Parallel()
 	p := newIngestProject(t, []string{"ci", "mon"})
 	p.replaceFile(t, "topology/clusters/ci.yaml", "name: ci", "name: other")
-	p.replaceFile(t, "topology/clusters/mon.yaml", "name: mon", "name: mon\nmax_pods: 0")
+	p.edit(t, "topology/clusters/mon.yaml", func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{"pictures"}} })
 	p.unchanged(t, func() {
 		_, err := p.says(t, noTerminal(), "observability", "set", "--url", ingestOutside, "--apply")
 		const wrong = "topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong\n"
-		if err == nil || !strings.HasPrefix(err.Error(), wrong) || !strings.Contains(err.Error(), "topology/clusters/mon.yaml:\n  - at '/max_pods'") || !strings.HasSuffix(err.Error(), "\nnothing changed") {
+		if err == nil || !strings.HasPrefix(err.Error(), wrong) || !strings.Contains(err.Error(), "topology/clusters/mon.yaml:\n  - at '/telemetry/signals/0'") {
 			t.Errorf("got %v", err)
 		}
 	})
@@ -68,7 +68,7 @@ func TestObservabilityRefusesAnUnknownSectionAndChangesNothing(t *testing.T) {
 }
 
 // The driver is not installed, so asking it is an error of its own.
-func TestObservabilityJudgesEveryClusterBeforeItAsksADNSDriver(t *testing.T) {
+func TestASyncJudgesTheTopologyBeforeItAsksADNSDriver(t *testing.T) {
 	t.Parallel()
 	p := newSendingProject(t)
 	p.edit(t, "autark8s.yaml", func(c map[string]any) {
@@ -76,13 +76,13 @@ func TestObservabilityJudgesEveryClusterBeforeItAsksADNSDriver(t *testing.T) {
 		dns["providers"] = map[string]any{"public": map[string]any{"driver": "absent", "credentials": "dns/public.sops.yaml"}}
 		dns["infra"].(map[string]any)["provider"] = "public"
 	})
-	unset := []string{"observability", "unset", "--apply"}
-	if _, err := p.says(t, noTerminal(), unset...); err == nil || !strings.Contains(err.Error(), "autark8s-dns-absent") {
+	sync := []string{"cluster", "sync", "mon", "--files-only"}
+	if _, err := p.says(t, noTerminal(), sync...); err == nil || !strings.Contains(err.Error(), "autark8s-dns-absent") {
 		t.Fatalf("without a fault it does not ask the driver: %v", err)
 	}
 	p.replaceFile(t, "topology/clusters/mon.yaml", "name: mon", "name: mon\nmax_pods: 0")
 	p.unchanged(t, func() {
-		_, err := p.says(t, noTerminal(), unset...)
+		_, err := p.says(t, noTerminal(), sync...)
 		if err == nil || !strings.Contains(err.Error(), "at '/max_pods'") || strings.Contains(err.Error(), "autark8s-dns-absent") {
 			t.Errorf("got %v, want the fault in mon alone", err)
 		}

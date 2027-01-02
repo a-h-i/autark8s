@@ -60,7 +60,7 @@ func TestAStackReadyButForItsListWaitsForAnAdminsKey(t *testing.T) {
 	})
 	admin()
 	p.must(t, "cluster", "sync", "mon", "--files-only")
-	p.accepts(t, map[string]string{"ci": ciByHand})
+	p.accepts(t, map[string]string{"ci": ciByHand, "hosts": p.hostsPassword(t)})
 }
 
 func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
@@ -72,21 +72,21 @@ func TestAListThatIsThereGetsItsWritersWhileTheStackWaits(t *testing.T) {
 	p.set(t, ingestList, `["stringData"][".htpasswd"]`, "me:"+hashed("mine")+"\n")
 	p.syncs(t, "mon")
 	p.hasLines(t, "mon", 0, 0)
-	p.accepts(t, map[string]string{"me": "mine", "ci": ciByHand})
+	p.accepts(t, map[string]string{"me": "mine", "ci": ciByHand, "hosts": p.hostsPassword(t)})
 }
 
-func TestAStackBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
+func TestAStackGetsItsListWithTheHostsAndThenAClusterAddedLater(t *testing.T) {
 	t.Parallel()
 	p := newPasswordProject(t, "mon")
 	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
 	p.hasGateway(t, "mon")
 	p.syncs(t, "mon")
 	p.fillsIn(t, "mon")
-	asks(t, "a sync before any writer", p.syncs(t, "mon"), theList)
-	p.must(t, ingestClusterArgs("ci")...)
 	names(t, p.syncs(t, "mon"), `(?m)^created `+regexp.QuoteMeta(ingestList)+`$`)
 	p.hasLines(t, "mon", 1, 1)
-	p.accepts(t, map[string]string{"ci": p.passwordOf(t, "ci")})
+	p.accepts(t, map[string]string{"hosts": p.hostsPassword(t)})
+	p.must(t, ingestClusterArgs("ci")...)
+	p.accepts(t, map[string]string{"hosts": p.hostsPassword(t), "ci": p.passwordOf(t, "ci")})
 	for _, made := range []string{ingestList, p.credential("ci")} {
 		if got := readYAML(t, p.path(made))["type"]; got != "Opaque" {
 			t.Errorf("%s has the type %v, want Opaque, as `autark8s secret new` writes it", made, got)
@@ -133,23 +133,22 @@ func (p ingestProject) renamed(t *testing.T, from, to string) {
 	p.must(t, "secret", "sync")
 }
 
-func TestASetThatBrokeOffIsFinishedByTheNext(t *testing.T) {
+func TestACommandThatBrokeOffIsFinishedByTheNext(t *testing.T) {
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
-	set := []string{"observability", "set", "--cluster", "mon", "--apply"}
+	ingests := []string{"cluster", "sync", "mon", "--files-only"}
 
 	t.Run("at the ingest's list", func(t *testing.T) {
 		p := project.copied(t)
 		restore := sopsThat(t, `case " $* " in *" set "*ingest-htpasswd*) echo broke off >&2; exit 1 ;; esac`)
 		p.keepsSecrets(t, func() {
-			if out, err := p.says(t, noTerminal(), set...); err == nil || !strings.Contains(err.Error(), "broke off") {
+			if out, err := p.says(t, noTerminal(), ingests...); err == nil || !strings.Contains(err.Error(), "broke off") {
 				t.Fatalf("%v\n%s", err, out)
 			}
 		})
 		restore()
-		p.must(t, set...)
-		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": p.passwordOf(t, "ci"), "hosts": p.hostsPassword(t)})
-		p.runs(t, "ci", remoteAlloy)
+		p.must(t, ingests...)
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "hosts": p.hostsPassword(t)})
 	})
 	configure, sync := []string{"host", "configure", "host-1", "--apply"}, []string{"cluster", "sync", "ci", "--files-only"}
 	for name, c := range map[string]struct {
@@ -157,10 +156,12 @@ func TestASetThatBrokeOffIsFinishedByTheNext(t *testing.T) {
 		file, broken string
 		args         []string
 	}{
-		"at the list, before the hosts' password":  {hostsPasswordFile, ingestList, configure},
-		"at the hosts' password, after the list":   {hostsPasswordFile, hostsPasswordFile, configure},
-		"at the list, before a cluster's password": {project.credential("ci"), ingestList, sync},
-		"at a cluster's password, after the list":  {project.credential("ci"), project.credential("ci"), sync},
+		"at the list, before the hosts' password":         {hostsPasswordFile, ingestList, configure},
+		"at the hosts' password, after the list":          {hostsPasswordFile, hostsPasswordFile, configure},
+		"a sync, at the list, before the hosts' password": {hostsPasswordFile, ingestList, ingests},
+		"a sync, at the hosts' password, after the list":  {hostsPasswordFile, hostsPasswordFile, ingests},
+		"at the list, before a cluster's password":        {project.credential("ci"), ingestList, sync},
+		"at a cluster's password, after the list":         {project.credential("ci"), project.credential("ci"), sync},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if os.Geteuid() == 0 {
@@ -191,18 +192,6 @@ func TestASetThatBrokeOffIsFinishedByTheNext(t *testing.T) {
 			p.accepts(t, want)
 		})
 	}
-
-	t.Run("before the settings have the new address", func(t *testing.T) {
-		t.Parallel()
-		p := project.copied(t)
-		p.hasCredential(t, "ci", "ci", ciByHand)
-		p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
-		p.hasIngest(t, map[string]any{"url": movedTo})
-		out := p.must(t, "observability", "set", "--url", movedTo, "--apply")
-		if got := credentialsNamed(out, []string{p.credential("ci")}); len(got) != 1 {
-			t.Errorf("does not name the credential of ci:\n%s", out)
-		}
-	})
 }
 
 func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
@@ -636,7 +625,7 @@ func TestTwoWritersWithOneUserStopTheCommand(t *testing.T) {
 		file     string
 		commands [][]string
 	}{
-		"hosts": {hostsPasswordFile, [][]string{{"observability", "set", "--cluster", "mon", "--apply"}, {"host", "configure", "host-1", "--apply"}}},
+		"hosts": {hostsPasswordFile, [][]string{{"cluster", "sync", "mon", "--files-only"}, {"host", "configure", "host-1", "--apply"}}},
 		"prod":  {project.credential("prod"), [][]string{{"cluster", "sync", "prod", "--files-only"}, {"cluster", "sync", "mon", "--files-only"}}},
 	} {
 		t.Run(user, func(t *testing.T) {

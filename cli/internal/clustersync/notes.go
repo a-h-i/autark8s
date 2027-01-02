@@ -54,6 +54,9 @@ func alloyNotes(cluster string, files entail.Plan) []syncplan.Message {
 	if line := effects.Resent(files.Resent); line != "" {
 		said = append(said, warnings("", []string{line})...)
 	}
+	if line := effects.HostsPassword(files.Passwords); line != "" {
+		said = append(said, information("alloy: ", []string{line})...)
+	}
 	return append(said, warnings("alloy: ", effects.Passwords(files.Passwords))...)
 }
 

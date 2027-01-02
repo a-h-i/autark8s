@@ -168,14 +168,13 @@ e2e_full_waits() {
   done
 }
 
-# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets, and the tenants' webhooks. The commands make the hosts' password and the ingest's list.
+# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets, and the tenants' webhooks. The sync makes the hosts' password and the ingest's list.
 e2e_full_observability() {
   local p=$E2E_PROJECT bucket endpoint layer
   for bucket in "${F_BUCKETS[@]}"; do
     autark8s-dev bucket add "$bucket" --namespace "$E2E_NS" >/dev/null
   done
-  e2e_adopter autark8s observability set --cluster small --apply | tee "$E2E_WORK/ingest-set.out"
-  e2e_full_waits "$E2E_WORK/ingest-set.out"
+  e2e_adopter autark8s observability set --cluster small --apply
   e2e_adopter autark8s cluster sync small --files-only | tee "$E2E_WORK/ingest-waits.out"
   e2e_full_waits "$E2E_WORK/ingest-waits.out"
   endpoint=$(e2e_s3 .endpoint)

@@ -253,7 +253,7 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials. `observability retention set` and `unset` change either file, and `observability slack add` and `remove` the places in an encrypted Secret. `host add` is the smallest one: a new file, and the command that carries it out is `host install`.
+A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials. `observability set` and `unset` change `autark8s.yaml`, `observability retention set` and `unset` change either file, and `observability slack add` and `remove` the places in an encrypted Secret. `host add` is the smallest one: a new file, and the command that carries it out is `host install`.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |

@@ -28,32 +28,29 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.unchanged(t, func() {
-		out := p.must(t, "observability", "set", "--url", ingestOutside)
-		saysAll(t, out, "the project sends its telemetry to: nowhere", "it would send it to:                 "+ingestOutside, "would change autark8s.yaml", "--apply")
+		saysAll(t, p.must(t, "observability", "set", "--url", ingestOutside), "nowhere -> "+ingestOutside+", outside the project\n", "--apply")
 	})
-
-	out := p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply")
-	saysAll(t, out, "autark8s host configure host-1", "mon does not run LGTM yet", "autark8s cluster sync mon")
-	if n := strings.Count(out, "generated/observability-vars.yaml"); n > 2 {
-		t.Errorf("names the shared settings %d times:\n%s", n, out)
-	}
+	p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply")
 	p.bringsUpLGTM(t, "mon")
 
-	out = p.must(t, "observability", "set", "--cluster", "later", "--apply")
-	saysAll(t, out, ingestOutside+", the cluster mon", "https://later."+ingestZone+", the cluster later",
-		"autark8s cluster add later", "mon still runs LGTM", "created "+p.credential("mon"), "the ingest learns the password of mon once later runs LGTM")
+	p.onlyChanges(t, func() {
+		saysAll(t, p.must(t, "observability", "set", "--cluster", "later", "--apply"),
+			ingestOutside+", the cluster mon -> https://later."+ingestZone+", the cluster later\n",
+			"mon still runs LGTM", "1. autark8s cluster add later\n")
+	}, "autark8s.yaml")
 	p.states(t, map[string]any{"cluster": "later"})
 
+	p.sendsByHand(t, "ci")
+	p.unchanged(t, func() {
+		saysAll(t, p.must(t, "observability", "set", "--cluster", "later", "--apply"), "autark8s.yaml states this already: telemetry goes to https://later."+ingestZone+", the cluster later\n")
+	})
+
 	p.must(t, "observability", "set", "--cluster", "ci", "--apply")
-	p.runs(t, "ci", noAlloy)
 	p.takesLineOut(t, appsOf("mon"))
 	p.takesLineOut(t, alertsOf("mon"))
 	p.bringsUpLGTM(t, "ci")
 	p.runs(t, "ci", localAlloy)
 	p.must(t, "observability", "set", "--cluster", "later", "--apply")
-
-	out = p.must(t, "observability", "set", "--cluster", "later")
-	saysAll(t, out, "states https://later."+ingestZone+", the cluster later already", "autark8s cluster add later")
 
 	for want, args := range map[string][]string{
 		"at least one of the flags": {"set"},
@@ -67,44 +64,6 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
-	t.Parallel()
-	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
-	p.hostsHavePassword(t, hostsByHand)
-	const configure = "configure the hosts, which send there from then on: autark8s host configure host-1"
-	left := func(out string) []string {
-		_, list, _ := strings.Cut(out, "left for you:\n")
-		var lines []string
-		for line := range strings.Lines(list) {
-			lines = append(lines, strings.TrimSpace(line))
-		}
-		return lines
-	}
-	// Each want is how a line starts.
-	is := func(when string, got []string, want ...string) {
-		t.Helper()
-		if !slices.EqualFunc(got, want, strings.HasPrefix) {
-			t.Errorf("%s leaves:\n%s\nwant:\n%s", when, strings.Join(got, "\n"), strings.Join(want, "\n"))
-		}
-	}
-	set := func(args ...string) []string {
-		t.Helper()
-		return left(p.must(t, append([]string{"observability", "set", "--apply"}, args...)...))
-	}
-
-	is("a new ingest", set("--cluster", "mon"), configure,
-		"mon does not run LGTM yet", "infra:envoy-gateway", lgtmOf("mon")+grafanasKey, lgtmOf("mon")+theStore, lgtmOf("mon")+theStoreRoute, lgtmOf("mon")+theStoresKey, lgtmOf("mon")+theSwitch,
-		"kubernetes/settings/operator-oidc-vars.yaml", lgtmOf("mon")+"alertmanager-egress.yaml")
-	p.bringsUpLGTM(t, "mon")
-	is("the same ingest", set("--cluster", "mon"), configure)
-	is("the address it has already", set("--cluster", "mon", "--url", "https://mon."+ingestZone), configure)
-	p.states(t, map[string]any{"cluster": "mon", "url": "https://mon." + ingestZone})
-	is("another cluster", set("--cluster", "ci"), configure,
-		"ci does not run LGTM yet", "mon still lists an LGTM, and a project runs one at a time: take `lgtm`, or your folder that takes it in, out of "+appsOf("mon"),
-		"infra:envoy-gateway", lgtmOf("ci")+grafanasKey, lgtmOf("ci")+theStore, lgtmOf("ci")+theStoreRoute, lgtmOf("ci")+theStoresKey, lgtmOf("ci")+theSwitch,
-		"kubernetes/settings/operator-oidc-vars.yaml", lgtmOf("ci")+"alertmanager-egress.yaml")
 }
 
 func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
@@ -122,6 +81,9 @@ func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
 		{[]string{"--url", ingestOutside}, []string{"mon", "ci", "prod"}},
 	} {
 		out := p.must(t, append(append([]string{"observability", "set"}, c.args...), "--apply")...)
+		for _, cluster := range []string{"mon", "ci", "prod"} {
+			p.syncs(t, cluster)
+		}
 		if strings.Contains(out, replace) != (len(c.names) > 0) {
 			t.Errorf("%v:\n%s", c.args, out)
 		}
@@ -153,28 +115,10 @@ func TestSyncSaysWhatKeepsAClusterFromItsAlloy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"cluster", "sync", "ci", "--files-only"}, {"observability", "set", "--url", ingestOutside, "--apply"}} {
-		saysAll(t, p.must(t, args...), "ci lists Alloy itself in "+p.own("ci"))
-	}
+	saysAll(t, p.must(t, "cluster", "sync", "ci", "--files-only"), "ci lists Alloy itself in "+p.own("ci"))
 	if after, _ := os.ReadFile(p.path(p.own("ci"))); string(after) != string(before) {
 		t.Errorf("changed a kustomization that lists Alloy itself:\n%s", after)
 	}
-}
-
-// writtenFiles is what the project's files hold, by their path in it, without git's own and the edited autark8s.yaml.
-func (p ingestProject) writtenFiles(t *testing.T) map[string]string {
-	t.Helper()
-	files := map[string]string{}
-	for path, content := range projectTree(t, p.root) {
-		rel, err := filepath.Rel(p.root, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if rel != "autark8s.yaml" && rel != ".git" && !strings.HasPrefix(rel, ".git/") {
-			files[rel] = content
-		}
-	}
-	return files
 }
 
 func TestAnIngestWithoutAnAddressCanBeGivenOne(t *testing.T) {
@@ -184,7 +128,7 @@ func TestAnIngestWithoutAnAddressCanBeGivenOne(t *testing.T) {
 		project["observability"] = map[string]any{"ingest": map[string]any{"cluster": "mon"}}
 		delete(project["dns"].(map[string]any)["infra"].(map[string]any), "zone")
 	})
-	saysAll(t, p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply"), "sends its telemetry to: the cluster mon\n")
+	saysAll(t, p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply"), "the cluster mon -> "+ingestOutside+", the cluster mon\n")
 	p.states(t, map[string]any{"cluster": "mon", "url": ingestOutside})
 }
 
@@ -192,7 +136,7 @@ func TestAClusterThatStatesNoSignalsIsNamed(t *testing.T) {
 	t.Parallel()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.edit(t, "topology/clusters/ci.yaml", func(c map[string]any) { delete(c, "telemetry") })
-	saysAll(t, p.must(t, "observability", "set", "--url", ingestOutside, "--apply"), "ci runs no Alloy: it states no signals", "topology/clusters/ci.yaml")
+	saysAll(t, p.must(t, "observability", "set", "--url", ingestOutside, "--apply"), "ci states no signals and sends nothing: autark8s cluster signal add ci <signal>\n")
 	saysAll(t, p.must(t, "cluster", "sync", "ci", "--files-only"), "ci runs no Alloy: it states no signals")
 	p.runs(t, "ci", noAlloy)
 	p.edit(t, "topology/clusters/ci.yaml", func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{}} })
@@ -201,19 +145,17 @@ func TestAClusterThatStatesNoSignalsIsNamed(t *testing.T) {
 	}
 }
 
-func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
+func TestAnIngestEditedByHandIsBroughtInByTheSyncs(t *testing.T) {
 	t.Parallel()
 	byHand := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	byHand.hostsHavePassword(t, hostsByHand)
-	command := byHand.copied(t)
 	for _, step := range []struct {
 		name   string
 		ingest map[string]any
-		args   []string
 	}{
-		{"stated", map[string]any{"cluster": "mon"}, []string{"set", "--cluster", "mon"}},
-		{"changed", map[string]any{"url": ingestOutside}, []string{"set", "--url", ingestOutside}},
-		{"dropped", nil, []string{"unset"}},
+		{"stated", map[string]any{"cluster": "mon"}},
+		{"changed", map[string]any{"url": ingestOutside}},
+		{"dropped", nil},
 	} {
 		byHand.edit(t, "autark8s.yaml", func(project map[string]any) {
 			delete(project, "observability")
@@ -230,19 +172,6 @@ func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
 			byHand.must(t, "cluster", "sync", cluster, "--files-only")
 		}
 		byHand.passesCheck(t)
-
-		command.must(t, append(append([]string{"observability"}, step.args...), "--apply")...)
-		got, want := byHand.writtenFiles(t), command.writtenFiles(t)
-		for path := range want {
-			if _, ok := got[path]; !ok {
-				t.Errorf("%s: by hand there is no %s", step.name, path)
-			}
-		}
-		for path := range got {
-			if got[path] != want[path] {
-				t.Errorf("%s: %s is not as the command writes it", step.name, path)
-			}
-		}
 	}
 }
 
@@ -265,7 +194,7 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 		zone    = "dns: { infra: { zone: infra.example.com } }\n"
 		grammar = "\" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
 		badURL  = "autark8s.yaml: observability.ingest.url must be https://<host>[/<path>], with no port, query or trailing slash"
-		sends   = "the project sends its telemetry to: https://Mon_1.infra.example.com, the cluster Mon_1\n"
+		old     = "      https://Mon_1.infra.example.com, the cluster Mon_1 -> "
 	)
 	project := func(t *testing.T, observability string) string {
 		t.Helper()
@@ -278,15 +207,15 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 	for name, c := range map[string]struct {
 		observability string
 		args          []string
-		first         string // the first three lines of what it shows
+		step          string // the line of its step
 		refused       string // the whole error
 	}{
 		"unset": {"{ ingest: { cluster: Mon_1 } }", []string{"unset"},
-			sends + "it would send it to:                 nowhere\nwould change autark8s.yaml\n", ""},
+			old + "nowhere\n", ""},
 		"set an address": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--url", "https://x.example.com"},
-			sends + "it would send it to:                 https://x.example.com, outside the project\nwould change autark8s.yaml\n", ""},
+			old + "https://x.example.com, outside the project\n", ""},
 		"an old name that could act on a terminal": {`{ ingest: { cluster: "a\u001b[2J" } }`, []string{"unset"},
-			"the project sends its telemetry to: https://a?[2J.infra.example.com, the cluster a?[2J\nit would send it to:                 nowhere\nwould change autark8s.yaml\n", ""},
+			"      https://a?[2J.infra.example.com, the cluster a?[2J -> nowhere\n", ""},
 		"a new bad name": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--cluster", "2ci"}, "", "\"2ci" + grammar},
 		"base_remote_url beside it": {"{ base_remote_url: https://x.example.com, ingest: { cluster: 1ci } }", []string{"unset"}, "",
 			"this project has not moved to observability.ingest:\n  autark8s.yaml has observability.base_remote_url"},
@@ -301,11 +230,10 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 			if err != nil {
 				said = err.Error()
 			}
-			shown := strings.SplitAfterN(out, "\n", 4)
 			switch {
 			case c.refused == "":
-				if got := strings.Join(shown[:min(3, len(shown))], ""); got != c.first {
-					t.Errorf("shows %q, %v; want %q", out, err, c.first)
+				if err != nil || !strings.Contains(out, c.step) {
+					t.Errorf("shows %q, %v; want %q", out, err, c.step)
 				}
 			case name == "base_remote_url beside it":
 				if !strings.HasPrefix(said, c.refused) {

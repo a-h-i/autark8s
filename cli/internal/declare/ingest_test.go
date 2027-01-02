@@ -1,0 +1,116 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package declare
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/syncplan"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+var (
+	outside = project.Ingest{URL: "https://ingest.example.com"}
+	inCI    = project.Ingest{Cluster: "ci"}
+)
+
+// usedBy is what the ingest concerns in the project at root, whose cluster is ci.
+func usedBy(t *testing.T, root string, ingest project.Ingest, hosts ...string) IngestUse {
+	t.Helper()
+	c, err := model.Open(root).Cluster("ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci, err := c.Read("telemetry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return IngestUse{Root: root, Ingest: ingest, Clusters: []topology.Cluster{ci}, Hosts: hosts}
+}
+
+// statesNoSignals takes what ci sends out of its topology file.
+func statesNoSignals(t *testing.T, root string) {
+	t.Helper()
+	path := filepath.Join(root, ciFile)
+	stated, _, _ := strings.Cut(contents(t, root)[ciFile], "telemetry:")
+	if err := os.WriteFile(path, []byte(stated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWhatIsLeftOnceTheIngestIsStated(t *testing.T) {
+	password := map[string]string{project.HostsSecrets: "alloy_ingest_password: ENC[x]\n"}
+	for name, c := range map[string]struct {
+		signals  string
+		files    map[string]string
+		from, to project.Ingest
+		hosts    []string
+		said     []string
+		steps    []string
+	}{
+		"the ingest sends too, and is named once": {"[logs]", nil, outside, inCI, []string{"host-1", "host-2"}, nil,
+			[]string{"1. autark8s cluster sync ci", "2. Commit and push.", "3. Once Flux has applied it: autark8s host configure host-1 host-2"}},
+		"a cluster that is not there yet": {"[logs]", nil, outside, project.Ingest{Cluster: "later"}, nil, nil,
+			[]string{"1. autark8s cluster add later", "2. autark8s cluster sync ci", "3. Commit and push."}},
+		"an address, with a password for the hosts": {"[logs]", password, inCI, outside, []string{"host-1"}, nil,
+			[]string{"1. autark8s cluster sync ci", "2. Commit and push.", "3. autark8s host configure host-1"}},
+		"an address, and hosts without a password": {"[logs]", nil, inCI, outside, []string{"host-1"}, []string{"make the password the hosts send with"},
+			[]string{"1. autark8s cluster sync ci", "2. Commit and push.", "3. autark8s host configure host-1"}},
+		"away from a cluster with LGTM and no signals": {"[]", map[string]string{appsOfCI: platformLGTM}, inCI, outside, nil, []string{"ci still runs LGTM, under the new address, and is not the ingest: "},
+			[]string{"1. autark8s cluster sync ci", "2. Commit and push."}},
+		"a cluster that states no signals": {"", nil, outside, inCI, nil, []string{"ci states no signals and sends nothing: autark8s cluster signal add ci <signal>"},
+			[]string{"1. autark8s cluster sync ci", "2. Commit and push."}},
+		"none": {"[]", nil, outside, project.Ingest{}, nil, nil,
+			[]string{"1. autark8s cluster sync ci", "2. Commit and push."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := sending(t, c.signals, c.files)
+			if c.signals == "" {
+				statesNoSignals(t, root)
+			}
+			next, err := IngestNext(c.from, usedBy(t, root, c.to, c.hosts...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := len(next) - 1
+			if !slices.Equal(next[last].Lines, c.steps) {
+				t.Errorf("steps %q, want %q", next[last].Lines, c.steps)
+			}
+			if !slices.EqualFunc(next[:last], c.said, func(m syncplan.Message, want string) bool { return strings.HasPrefix(m.Text, want) }) {
+				t.Errorf("says %+v, want %q", next[:last], c.said)
+			}
+		})
+	}
+}
+
+func TestAnIngestThatTakesWhatAClusterNeedsIsRefusedAndWritesNothing(t *testing.T) {
+	root := sending(t, "[logs]", map[string]string{appsOfCI: platformLGTM, entryOfCI: "kind: Kustomization\n"})
+	settings, err := model.Open(root).Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := settings.UnsetIngest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := contents(t, root)
+	plan, err := syncplan.New(Ingest(settings, change, usedBy(t, root, project.Ingest{}), model.Resent{}, func(model.Saved) { t.Error("saved") }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Preview(t.Context()); err == nil || !strings.Contains(err.Error(), "the cluster ci runs LGTM,") {
+		t.Errorf("got %v", err)
+	}
+	if !maps.Equal(before, contents(t, root)) {
+		t.Error("a file changed")
+	}
+}

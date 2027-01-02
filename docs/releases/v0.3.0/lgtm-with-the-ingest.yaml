@@ -1,7 +1,7 @@
 component: Breaking
 kind: cluster
 body: |-
-  Stating the project's ingest brings its LGTM. `autark8s observability set --cluster <cluster>` and every `autark8s cluster sync` of that cluster write the folder of LGTM with its starter files where there is none, and list it once nothing it waits for is missing: the shared gateway, each file the folder's kustomization names, the values in its secrets, your object store in place of the example, and the list of the ingest's users. Until then the commands name each missing thing, nothing is listed, and the cluster's other apps build as before ([Observability](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md)).
+  Stating the project's ingest brings its LGTM. State it with `autark8s observability set --cluster <cluster>`. Every `autark8s cluster sync` of that cluster then writes the folder of LGTM with its starter files where there is none, and lists it once nothing it waits for is missing: the shared gateway, each file the folder's kustomization names, the values in its secrets, your object store in place of the example, and the list of the ingest's users. Until then the sync names each missing thing, nothing is listed, and the cluster's other apps build as before ([Observability](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md)).
 
   - **`autark8s cluster component add <cluster> app:lgtm` is refused,** and names `observability set`.
   - **A cluster that runs LGTM already sees no change.** No command changes a file of yours in its folder, and none takes an LGTM out.

@@ -1,9 +1,10 @@
 component: Changed
 kind: cli
 body: |-
-  These commands change only what the project states, and no longer write the files that follow from it. Each shows its change, asks, and names the sync that writes them:
+  These commands change only what the project states, and no longer write the files that follow from it. Each shows its change, asks, and names the syncs that write them:
 
   - `autark8s cluster signal add` and `remove` change the cluster's topology file. `cluster sync` writes the files of Alloy, makes the cluster's password for the ingest, and gives the warnings on what goes, such as the alert rules of a cluster that loses its last signal.
+  - `autark8s observability set` and `unset` change `observability.ingest` in `autark8s.yaml`. They end with the syncs to run, the ingest's cluster first, then the commit and the push, and the hosts to configure last. `cluster sync` writes each cluster's files, makes its password, and adds LGTM or names what it waits for. The sync of the ingest's cluster now also makes the password of the hosts. Both commands have been stable since v0.2.4: a script that runs them with `--apply` has to run the syncs they name before it commits.
   - `autark8s observability retention set` and `unset` change `autark8s.yaml`, or the topology file of one cluster. `cluster sync` writes the periods for every LGTM, and names the data that a shorter period deletes. These commands are new in v0.3.0: nobody who comes from a stable release has to act.
   - `autark8s observability slack add` and `remove` change the Secret of the Slack webhooks and its entry. `cluster sync` writes the tenants' Alertmanager configs. After `slack remove`, run it before you push: until its files are pushed, the tenant has no Alertmanager. These commands are new in v0.3.0 too.
 
@@ -12,4 +13,4 @@ custom:
   Title: |-
     A command that changes a setting no longer writes the files that follow: run the sync after it.
   Action: |-
-    in a script that runs one of these commands with `--apply` and commits, run `autark8s cluster sync <cluster> --files-only` before the commit.
+    in a script that runs one of these commands with `--apply` and commits, run `autark8s cluster sync <cluster> --files-only` before the commit, for each cluster the command names.

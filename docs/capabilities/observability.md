@@ -85,13 +85,15 @@ Name the cluster as the project's ingest:
 autark8s observability set --cluster <cluster>
 ```
 
-It gives each other cluster an Alloy that sends here, with a password it makes (step 6). For this cluster it writes the stack's folders, `kubernetes/<cluster>/apps/lgtm/` and `kubernetes/<cluster>/configs/platform-monitoring/lgtm/`, and names each thing the stack still waits for. Steps 2 to 4 go through them. Then sync, and the stack is listed, with the cluster's own Alloy, which writes to the stores beside it:
+It changes `autark8s.yaml` alone, and ends with the syncs to run, in their order. Start with this cluster's:
 
 ```sh
 autark8s cluster sync <cluster>
 ```
 
-Commit and push, and Flux brings it up.
+It writes the stack's folders, `kubernetes/<cluster>/apps/lgtm/` and `kubernetes/<cluster>/configs/platform-monitoring/lgtm/`, makes the password of the hosts, and names each thing the stack still waits for. Steps 2 to 4 go through them. Then sync again, and the stack is listed, with the cluster's own Alloy, which writes to the stores beside it.
+
+Sync each other cluster that `observability set` named. Each gets an Alloy that sends here, with a password the sync makes (step 6). Only then commit and push, and Flux brings it all up. Configure the hosts last.
 
 **The stack waits for:**
 
@@ -171,7 +173,7 @@ The ingest accepts one user per tenant, with the password that tenant's Alloy se
 
 ### The clusters
 
-Every other cluster sends with a credential, `controllers/alloy/alloy-ingest.sops.yaml` in its folder. `autark8s observability set`, `cluster add` and `cluster sync` make it when it is missing or empty:
+Every other cluster sends with a credential, `controllers/alloy/alloy-ingest.sops.yaml` in its folder. `autark8s cluster add` and `cluster sync` make it when it is missing or empty:
 
 ```sh
 autark8s cluster sync <cluster>
@@ -201,7 +203,7 @@ A host runs Alloy once the project states an ingest. Configure each host:
 autark8s host configure <host>...
 ```
 
-- **`alloy_ingest_password`,** in `ansible/inventory/group_vars/hosts.sops.yaml`, is the one password all hosts share, for the user `hosts`. `autark8s observability set`, `host install` and `host configure` make it when there is none. Commit and push it with the ingest's list.
+- **`alloy_ingest_password`,** in `ansible/inventory/group_vars/hosts.sops.yaml`, is the one password all hosts share, for the user `hosts`. The sync of the ingest's cluster makes it when there is none, and so do `host install` and `host configure`. Commit and push it with the ingest's list before you configure the hosts: the ingest refuses them until Flux has applied the list.
 - **For an ingest outside the project** you put in the password you were given: `autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password`, then the `sops edit` command it prints. `host install` and `host configure` stop until it is there.
 - **The address** is the ingest's.
 - Change the file with `sops edit`, never in an editor.
@@ -209,10 +211,10 @@ autark8s host configure <host>...
 
 ### Another ingest, or none
 
-- **Move it:** `autark8s observability set --cluster <other>` or `--url <url>` shows the old and the new address and writes every cluster's files. Before it asks, it names every password the new address will be sent. Whoever runs that address can read them: replace one it is not to have before you push.
-- **Stop sending:** `autark8s observability unset`. Take LGTM out first: its listener needs the ingest's name. The credentials' files and the hosts' password stay in the project. A host goes on sending until `autark8s host configure` runs on it, which stops its Alloy.
+- **Move it:** `autark8s observability set --cluster <other>` or `--url <url>` shows the old and the new address, and changes `autark8s.yaml` alone. Before it asks, it names every password the new address will be sent. Whoever runs that address can read them: replace one it is not to have before you push.
+- **Stop sending:** `autark8s observability unset`, which changes `autark8s.yaml` alone too. Take LGTM out first: its listener needs the ingest's name. The credentials' files and the hosts' password stay in the project. A host goes on sending until `autark8s host configure` runs on it, which stops its Alloy.
 
-Each command ends with what is left for you, such as the hosts to configure.
+Each command ends with the steps that carry it out: run every `autark8s cluster sync` it names, commit and push once, and then configure the hosts. Until you have pushed, each cluster sends as before.
 
 ## Where to go next
 
