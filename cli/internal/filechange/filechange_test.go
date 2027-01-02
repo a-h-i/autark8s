@@ -35,3 +35,20 @@ func TestChangesNameEveryFileFromTheProjectsRoot(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestTheFilesCreatedInANamedFolderAreOneChange(t *testing.T) {
+	root := t.TempDir()
+	in := func(path string) string { return filepath.Join(root, filepath.FromSlash(path)) }
+	saved := model.Saved{
+		Created: []string{in("apps/zot/a.yaml"), in("apps/zot/b/c.yaml"), in("apps/zot-two/a.yaml")},
+		Changed: []string{in("apps/zot/old.yaml")},
+	}
+	want := Changes{
+		{Action: output.Add, Kind: output.Folder, Name: "apps/zot/"},
+		{Action: output.Add, Kind: output.File, Name: "apps/zot-two/a.yaml"},
+		{Action: output.Update, Kind: output.File, Name: "apps/zot/old.yaml"},
+	}
+	if got := Of(root, saved, "apps/zot", "apps/radar"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

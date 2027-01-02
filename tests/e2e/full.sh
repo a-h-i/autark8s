@@ -65,7 +65,7 @@ e2e_full_cluster() {
   network=${gateway%.*}
   e2e_adopter autark8s vswitch add public --vlan 4000 --cluster small --subnet "$network.$((${gateway##*.} - 1))/28=$gateway"
   e2e_adopter autark8s vswitch address add public small "$network.$((${gateway##*.} + 1))/32"
-  e2e_adopter autark8s cluster component add small infra:envoy-gateway
+  e2e_adopter autark8s cluster component add small infra:envoy-gateway --apply
   e2e_adopter autark8s cluster signal add small traces --apply
   e2e_service dns | jq '.key | {tsig_key_name: .name, tsig_secret: .secret, tsig_algorithm: .algorithm}' \
     | e2e_adopter autark8s cluster dns writer add small main --credentials - --apply

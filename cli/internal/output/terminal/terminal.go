@@ -72,16 +72,29 @@ func (v *View) Result(r output.Result) {
 }
 
 func (v *View) Next(next output.Next) {
-	for _, step := range next {
-		text := step.Action
-		if step.Command != "" {
-			text = "`" + step.Command + "`"
-		}
-		if step.Condition != "" {
-			text = step.Condition + ": " + text
-		}
-		fmt.Fprintf(&v.out, "next: %s\n", printable.Text(text))
+	if len(next) == 1 {
+		fmt.Fprintf(&v.out, "next: %s\n", instruction(next[0]))
+		return
 	}
+	for i, step := range next {
+		if i == 0 {
+			fmt.Fprintln(&v.out, "next:")
+		}
+		fmt.Fprintf(&v.out, "%2d. %s\n", i+1, instruction(step))
+	}
+}
+
+func instruction(step output.Instruction) string {
+	var texts []string
+	for _, text := range []string{step.Condition, step.Action} {
+		if text != "" {
+			texts = append(texts, text)
+		}
+	}
+	if step.Command != "" {
+		texts = append(texts, "`"+step.Command+"`")
+	}
+	return printable.Text(strings.Join(texts, ": "))
 }
 
 func (v *View) Table(table output.Table) {
@@ -130,7 +143,7 @@ func together(a, b output.Change) bool {
 
 func named(kind, name string) string {
 	switch kind {
-	case output.File, output.Setting, output.List, "":
+	case output.File, output.Folder, output.Setting, output.List, "":
 		return name
 	default:
 		return kind + " " + name
@@ -141,7 +154,7 @@ func (v *View) detail(text string) { fmt.Fprintf(&v.out, "      %s\n", printable
 
 func (v *View) change(c output.Change, name string) {
 	verb := verbs[c.Action].plan
-	if c.Kind == output.File && c.Action == output.Add {
+	if (c.Kind == output.File || c.Kind == output.Folder) && c.Action == output.Add {
 		verb = "create"
 	}
 	if c.Loses {

@@ -9,9 +9,9 @@
       "cluster": "production",
       "steps": {
         "command": {
-          "sentence": "Run one command to add Zot to production. It prints the files it created and the next steps to fill in.",
-          "cmd": "autark8s cluster component add production app:zot",
-          "stdout": "created kubernetes/production/apps/zot/helmrelease-patch.yaml\ncreated kubernetes/production/apps/zot/kustomization.yaml\ncreated kubernetes/production/apps/zot/networkpolicy.yaml\ncreated kubernetes/production/apps/zot/push-patch.yaml\ncreated kubernetes/production/apps/zot/registries-patch.yaml\ncreated kubernetes/production/apps/zot/sync-credentials-patch.yaml\ncreated kubernetes/production/apps/zot/zot-egress.yaml\nchanged kubernetes/production/apps/kustomization.yaml\nbefore production applies it:\n  add     kubernetes/production/apps/zot/zot-sync-credentials.sops.yaml: the Secret zot/zot-sync-credentials, with credentials.json\n  change  kubernetes/production/apps/zot/helmrelease-patch.yaml: the cache's volume size\n  change  kubernetes/production/apps/zot/registries-patch.yaml: the registries it caches\na secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>"
+          "sentence": "Run one command to add Zot to production. It lists what it will add, creates the files and prints what to fill in.",
+          "cmd": "autark8s cluster component add production app:zot --apply",
+          "stdout": "\nproduction: 1 change\n\n 1. Component app:zot\n      create kubernetes/production/apps/zot/\n      update kubernetes/production/apps/kustomization.yaml\n\ncreated kubernetes/production/apps/zot/\nchanged kubernetes/production/apps/kustomization.yaml\nnext:\n 1. add the Secret zot/zot-sync-credentials: `autark8s secret new kubernetes/production/apps/zot/zot-sync-credentials.sops.yaml credentials.json --k8s-secret zot/zot-sync-credentials`\n 2. in kubernetes/production/apps/zot/helmrelease-patch.yaml, set the cache's volume size\n 3. in kubernetes/production/apps/zot/registries-patch.yaml, set the registries it caches\n 4. commit and push, and Flux applies it"
         },
         "diff": {
           "sentence": "Your repository gets one line in the apps kustomization and Zot's starter patch files—no vendored chart.",
@@ -103,8 +103,8 @@
       "steps": {
         "command": {
           "sentence": "Enable CloudNativePG on ci with one command. No starter secrets are needed for the operator.",
-          "cmd": "autark8s cluster component add ci infra:cloudnative-pg",
-          "stdout": "changed kubernetes/ci/configs/kustomization.yaml\nchanged kubernetes/ci/controllers/kustomization.yaml"
+          "cmd": "autark8s cluster component add ci infra:cloudnative-pg --apply",
+          "stdout": "\nci: 1 change\n\n 1. Component infra:cloudnative-pg\n      update kubernetes/ci/configs/kustomization.yaml and kubernetes/ci/controllers/kustomization.yaml\n\nchanged kubernetes/ci/configs/kustomization.yaml\nchanged kubernetes/ci/controllers/kustomization.yaml\nnext: commit and push, and Flux applies it"
         },
         "diff": {
           "sentence": "Two lines change in your repository, pointing at the versioned platform base for the controller and its alerts.",

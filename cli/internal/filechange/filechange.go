@@ -6,6 +6,9 @@
 package filechange
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -14,15 +17,28 @@ import (
 // Changes are changes of files, in the order of the save.
 type Changes []output.Change
 
-// Of names the files of s from the project's root.
-func Of(root string, s model.Saved) Changes {
+// Of names the files of s from the project's root. The files created in one of the folders, also named from the root, are one change of
+// that folder, named with a closing slash.
+func Of(root string, s model.Saved, folders ...string) Changes {
 	var all Changes
 	add := func(action output.Action, paths []string) {
 		for _, path := range paths {
 			all = append(all, output.Change{Action: action, Kind: output.File, Name: project.FromRoot(root, path)})
 		}
 	}
-	add(output.Add, s.Created)
+	for _, path := range s.Created {
+		c := output.Change{Action: output.Add, Kind: output.File, Name: project.FromRoot(root, path)}
+		for _, folder := range folders {
+			if strings.HasPrefix(c.Name, folder+"/") {
+				c.Kind, c.Name = output.Folder, folder+"/"
+				break
+			}
+		}
+		if c.Kind == output.Folder && slices.ContainsFunc(all, func(o output.Change) bool { return o.Name == c.Name }) {
+			continue
+		}
+		all = append(all, c)
+	}
 	add(output.Update, s.Changed)
 	add(output.Remove, s.Removed)
 	return all
@@ -49,9 +65,9 @@ func (c Changes) Replacing(name string) Changes {
 }
 
 // Results are the files that were written or removed, named as Of names them.
-func Results(root string, s model.Saved) []output.Part {
+func Results(root string, s model.Saved, folders ...string) []output.Part {
 	var parts []output.Part
-	for _, c := range Of(root, s) {
+	for _, c := range Of(root, s, folders...) {
 		parts = append(parts, output.Result{Action: c.Action, Kind: c.Kind, Name: c.Name})
 	}
 	return parts

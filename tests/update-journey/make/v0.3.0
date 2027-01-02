@@ -62,7 +62,7 @@ yq -i '.telemetry.signals = ["metrics", "logs", "audit", "traces"]' topology/clu
 sync_files
 
 # The ingest's cluster gets LGTM once it has the gateway and what the folder of LGTM waits for.
-autark8s cluster component add obs infra:envoy-gateway
+autark8s cluster component add obs infra:envoy-gateway --apply
 lgtm=kubernetes/obs/apps/lgtm
 use_store
 lgtm_secret() {
@@ -79,7 +79,7 @@ said=$(mktemp)
 trap 'rm -f "$said"' EXIT
 for cluster in "${clusters[@]}"; do
   declare -n components=components_$cluster
-  for component in "${components[@]}"; do autark8s cluster component add "$cluster" "$component"; done
+  for component in "${components[@]}"; do autark8s cluster component add "$cluster" "$component" --apply; done
 done | tee "$said"
 asked_secrets "$said" autark8s secret new --k8s-secret
 # A project of before has a Slack webhook for each tenant; here it is a choice.

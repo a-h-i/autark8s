@@ -73,17 +73,20 @@ func TestComponentAddGivesTheClustersFilesTheEntriesAndKeepsTheirData(t *testing
 				layers + "controllers/kustomization.yaml": "kind: Kustomization\nresources: [our-operator, ../../autark8s/controllers/cloudnative-pg]\npatches: [{ path: ours.yaml, target: { kind: Deployment } }]\n",
 				layers + "configs/kustomization.yaml":     "kind: Kustomization\nresources: [../../autark8s/configs/cloudnative-pg]\n",
 			},
-			"changed " + layers + "configs/kustomization.yaml\nchanged " + layers + "controllers/kustomization.yaml\n",
+			"\nci: 1 change\n\n 1. Component infra:cloudnative-pg\n      update kubernetes/ci/configs/kustomization.yaml and kubernetes/ci/controllers/kustomization.yaml\n\n" +
+				"changed " + layers + "configs/kustomization.yaml\nchanged " + layers + "controllers/kustomization.yaml\n" +
+				"next: commit and push, and Flux applies it\n",
 		},
 		"infra:image-automation": {
 			map[string]string{
 				layers + "configs/kustomization.yaml": "kind: Kustomization\nresources: [../../autark8s/configs/image-automation, flux-image-automation.sops.yaml]\n",
 				layers + "ci.autark8s.yaml":           ciEntry + "  components: [flux-system/image-automation]\n",
 			},
-			"changed " + layers + "configs/kustomization.yaml\nchanged " + layers + "ci.autark8s.yaml\n" +
-				"before ci applies it:\n" +
-				"  add     kubernetes/ci/configs/flux-image-automation.sops.yaml: the Secret flux-system/flux-image-automation, with githubAppID githubAppInstallationID githubAppPrivateKey\n" +
-				"a secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>\n",
+			"\nci: 1 change\n\n 1. Component infra:image-automation\n      update kubernetes/ci/configs/kustomization.yaml and kubernetes/ci/ci.autark8s.yaml\n\n" +
+				"changed " + layers + "configs/kustomization.yaml\nchanged " + layers + "ci.autark8s.yaml\n" +
+				"next:\n" +
+				" 1. add the Secret flux-system/flux-image-automation: `autark8s secret new kubernetes/ci/configs/flux-image-automation.sops.yaml githubAppID githubAppInstallationID githubAppPrivateKey --k8s-secret flux-system/flux-image-automation`\n" +
+				" 2. commit and push, and Flux applies it\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -92,7 +95,7 @@ func TestComponentAddGivesTheClustersFilesTheEntriesAndKeepsTheirData(t *testing
 			for file, text := range c.want {
 				want[filepath.Join(root, file)] = text
 			}
-			add := []string{"--project", root, "cluster", "component", "add", "ci", name}
+			add := []string{"--project", root, "cluster", "component", "add", "ci", name, "--apply"}
 			if out, err := run(t, add...); err != nil || out != c.out {
 				t.Errorf("%v, printed:\n%s\nwant:\n%s", err, out, c.out)
 			}
@@ -103,6 +106,31 @@ func TestComponentAddGivesTheClustersFilesTheEntriesAndKeepsTheirData(t *testing
 			}
 			if !maps.Equal(got, projectTree(t, root)) {
 				t.Error("a second time changed a file")
+			}
+		})
+	}
+}
+
+func TestComponentAddListsWhatItWouldWriteAndWaitsForApply(t *testing.T) {
+	const list = "      update kubernetes/ci/apps/kustomization.yaml\n"
+	for name, c := range map[string]struct{ folder, lines string }{
+		"a new folder of starter files": {"", "      create kubernetes/ci/apps/zot/\n" + list},
+		"a folder that is there":        {"kubernetes/ci/apps/zot/mine.yaml", list},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := componentProject(t)
+			writeFile(t, filepath.Join(root, "kubernetes/ci/apps/kustomization.yaml"), "kind: Kustomization\nresources: []\n")
+			if c.folder != "" {
+				writeFile(t, filepath.Join(root, c.folder), "{}\n")
+			}
+			before := projectTree(t, root)
+			out, err := run(t, "--project", root, "cluster", "component", "add", "ci", "app:zot")
+			want := "\nci: 1 change\n\n 1. Component app:zot\n" + c.lines + "\ndry run: nothing changed; pass --apply to make the change\n"
+			if err != nil || out != want {
+				t.Errorf("%v, printed:\n%s\nwant:\n%s", err, out, want)
+			}
+			if !maps.Equal(before, projectTree(t, root)) {
+				t.Error("changed the project without --apply")
 			}
 		})
 	}

@@ -62,7 +62,7 @@ func TestGenerateDeterministicAndRealOutputs(t *testing.T) {
 	if zot.ID != "add-an-app" || zot.Cluster != "production" {
 		t.Fatalf("unexpected first flow: %s (%s)", zot.ID, zot.Cluster)
 	}
-	if !strings.Contains(zot.Steps.Command.Stdout, "kubernetes/production/apps/zot/kustomization.yaml") {
+	if !strings.Contains(zot.Steps.Command.Stdout, "created kubernetes/production/apps/zot/\n") {
 		t.Fatalf("expected zot stdout, got: %s", zot.Steps.Command.Stdout)
 	}
 	if len(zot.Steps.Diff.Files) == 0 || zot.Steps.Diff.Patch == "" {
@@ -251,7 +251,7 @@ func TestRunScenarioRejectsEmptyDiff(t *testing.T) {
 		Label:     "No-op",
 		Summary:   "No-op scenario",
 		Cluster:   "production",
-		Args:      []string{"cluster", "component", "add", "production", "app:forgejo"},
+		Args:      []string{"cluster", "component", "add", "production", "app:forgejo", "--apply"},
 		Sentences: ScenarioSentences{Command: "c", Diff: "d", Push: "p", Cluster: "k"},
 		PushCmd:   "git push",
 	}

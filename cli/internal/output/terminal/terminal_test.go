@@ -24,7 +24,9 @@ func TestPartsStayOnTheirLinesAndStreams(t *testing.T) {
 		output.Message{Text: "check\rit", Warning: true, Stderr: true},
 		output.Question{Text: "go?"},
 		output.Result{Action: output.Add, Kind: "file", Name: "new\tfile"},
-		output.Next{{Command: "run", Condition: "if ready"}, {Action: "commit"}},
+		output.Next{{Command: "run", Condition: "if ready"}, {Action: "commit"}, {Command: "go", Action: "start", Condition: "then"}},
+		output.Next{{Action: "stop", Command: "halt"}},
+		output.Next{},
 		output.Table{Header: []string{"name", "owner"}, Rows: [][]string{{"a\nb", ""}}},
 	}
 	for _, part := range parts {
@@ -33,7 +35,7 @@ func TestPartsStayOnTheirLinesAndStreams(t *testing.T) {
 	if err := view.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := "\nproject: 3 changes\n\n 1. first\n 2. one?more    after 1\n      set config.key to (not known yet), in place of (secret)\n 3. two         after 1, 2\n\nWhat needs a step that fails is held, and the rest goes on.\n\ncreated new?file\nnext: if ready: `run`\nnext: commit\nname  owner\na?b   -\n"
+	want := "\nproject: 3 changes\n\n 1. first\n 2. one?more    after 1\n      set config.key to (not known yet), in place of (secret)\n 3. two         after 1, 2\n\nWhat needs a step that fails is held, and the rest goes on.\n\ncreated new?file\nnext:\n 1. if ready: `run`\n 2. commit\n 3. then: start: `go`\nnext: stop: `halt`\nname  owner\na?b   -\n"
 	if out.String() != want || diagnostics.String() != "warning: check?it\ngo? [y/N] " {
 		t.Fatalf("out %q, diagnostics %q", out.String(), diagnostics.String())
 	}

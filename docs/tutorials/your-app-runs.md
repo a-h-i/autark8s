@@ -25,7 +25,7 @@ node_pools:
 
 The cluster keeps 10 GiB of every such disk free, so 16 leaves enough for a database of 5.
 
-The cluster also needs something that knows how to run Postgres: CloudNativePG, one of the parts autark8s can add. This command only writes files; your next push installs it:
+The cluster also needs something that knows how to run Postgres: CloudNativePG, one of the parts autark8s can add. This command asks, then only writes files; your next push installs it:
 
 ```sh
 autark8s cluster component add demo infra:cloudnative-pg

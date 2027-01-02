@@ -92,7 +92,7 @@ func TestAnAddedIssuerReachesTheClusterWithTheSync(t *testing.T) {
 	out, err := runIn(t, yes, "--project", p.root, "cluster", "issuer", "add", "ci", "selfsigned")
 	want := "\nci: 1 change\n\n 1. Certificate issuers of ci\n      update topology/clusters/ci.yaml\n      add selfsigned to certificates.issuers\n\n" +
 		"make this change to ci? [y/N] changed topology/clusters/ci.yaml\n" +
-		"next: `autark8s cluster sync ci`\nnext: commit and push\n"
+		"next:\n 1. `autark8s cluster sync ci`\n 2. commit and push\n"
 	if err != nil || out != want {
 		t.Fatalf("%v, says:\n%s\nwant:\n%s", err, out, want)
 	}
@@ -128,7 +128,7 @@ func TestAClusterMovesToAnotherIssuerWithOneSync(t *testing.T) {
 		if strings.Contains(asked, warning) != warns {
 			t.Errorf("%v warns before the question: %v, want %v\n%s", args, !warns, warns, out)
 		}
-		contains(t, out, "next: `autark8s cluster sync ci`")
+		contains(t, out, "1. `autark8s cluster sync ci`")
 		after := projectTree(t, p.root)
 		delete(before, filepath.Join(p.root, file))
 		delete(after, filepath.Join(p.root, file))

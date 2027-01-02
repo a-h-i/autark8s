@@ -75,7 +75,7 @@ func (p ingestProject) bringsUpLGTM(t *testing.T, cluster string) string {
 func (p ingestProject) hasGateway(t *testing.T, cluster string) {
 	t.Helper()
 	if !slices.ContainsFunc(listed(t, filepath.Dir(p.path(p.own(cluster)))), func(entry string) bool { return strings.HasSuffix(entry, "autark8s/controllers/envoy-gateway") }) {
-		p.must(t, "cluster", "component", "add", cluster, theGateway)
+		p.must(t, "cluster", "component", "add", cluster, theGateway, "--apply")
 	}
 }
 
@@ -843,7 +843,7 @@ func TestLGTMAcceptanceComponentAdd(t *testing.T) {
 	}
 	added := func(t *testing.T, p ingestProject) {
 		t.Helper()
-		p.must(t, radar...)
+		p.must(t, append(slices.Clone(radar), "--apply")...)
 		if !slices.Contains(listed(t, filepath.Dir(p.path(appsOf("mon")))), "radar") {
 			t.Error("Radar is not among the apps of mon")
 		}

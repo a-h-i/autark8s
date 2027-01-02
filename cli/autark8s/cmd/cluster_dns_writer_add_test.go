@@ -121,7 +121,7 @@ func TestAWriterThatIsNotConfirmedChangesNothing(t *testing.T) {
 			if after := projectTree(t, p.root); len(after) != len(before) || after[filepath.Join(p.root, writerCluster)] != before[filepath.Join(p.root, writerCluster)] {
 				t.Error("the project changed")
 			}
-			if strings.Contains(out, "warning: delete ") || strings.Contains(out, "next: ") {
+			if strings.Contains(out, "warning: delete ") || strings.Contains(out, "next:") {
 				t.Errorf("it goes on as if the writer was added:\n%s", out)
 			}
 		})

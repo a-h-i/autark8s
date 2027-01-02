@@ -16,8 +16,8 @@ func TestAProjectUpdatedToV030HasANewProjectsAlertsAndKeepsItsOwn(t *testing.T) 
 	const last = "v0.2.6"
 	root := newProject(t, last, "a")
 	addLGTM(t, root, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "infra:actions-runner-controller")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:arc-runners")
+	autark8s(t, "--project", root, "cluster", "component", "add", "a", "infra:actions-runner-controller", "--apply")
+	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:arc-runners", "--apply")
 	own := map[string]string{
 		"kubernetes/a/configs/platform-monitoring/lgtm/hosts/alloy.yaml":                     "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n",
 		"kubernetes/a/configs/platform-monitoring/arc-runners/alloy-logs-stopped-patch.yaml": "",
