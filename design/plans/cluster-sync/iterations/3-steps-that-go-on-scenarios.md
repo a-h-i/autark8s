@@ -112,7 +112,7 @@ Given a record with the cluster's marker that someone turned into an alias at th
 
 ## Left out
 
-- **A look at whether the hosts are set up.** Iteration 5 sets them up as a step. Until then the runbooks run `host configure` first.
+- **A look at whether the hosts are set up.** Iteration 6 sets them up as a step. Until then the runbooks run `host configure` first.
 - **Commit, push and branches,** which come with their own iterations.
 
 ## Also in this iteration
