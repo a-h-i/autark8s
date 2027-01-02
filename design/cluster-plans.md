@@ -117,20 +117,21 @@ What the operator is told of a change belongs to the strategy that makes it, so 
 - **The input session** can carry answers buffered during earlier questions. `interact` decides when to ask and reads the answer. A failed write of the preview or question stops the run, even with `--apply`. Once the steps run, their outcome stands even if a reader closes its pipe. A write failure on one stream leaves the other available.
 - **A trace,** or none.
 
-`cluster upgrade` asks without a list, so it previews and runs its plan itself.
+Both upgrade commands use `planrun.Run`. Each shows the snapshot in the list and names the saved file once it exists.
 
 ### The end of a run
 
 Where a plan has more than one change and one of them is not done, the run ends with how each did, by its number in the list:
 
 ```text
-ci: 2 of 4 changes done
+ci: 3 of 5 changes done
 
- 1. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
- 2. FAILED   DNS: change api.ci.infra.example.com A to 203.0.113.6, 203.0.113.7, from 203.0.113.6
+ 1. done     etcd snapshot
+ 2. done     Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
+ 3. FAILED   DNS: change api.ci.infra.example.com A to 203.0.113.6, 203.0.113.7, from 203.0.113.6
                main: the server refused the update
- 3. done     Files: 2 written
- 4. held     Machines, by 2
+ 4. done     Files: 2 written
+ 5. held     Machines, by 3
 
 To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists only what is left.
 ```
@@ -146,28 +147,32 @@ To go on: fix what failed, then run `autark8s cluster sync ci` again. It lists o
 
 | Step         | It is there when                                                                                         | Its command                                                       |
 | ------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `snapshot`   | Kubernetes will run                                                                                      | saves an encrypted etcd snapshot in the current folder            |
 | `kubernetes` | [only the upgrade keeps the cluster from its file](kubernetes-upgrades.md#what-sync-does-with-a-version) | the upgrade of `cluster upgrade`, with sync's words on the way on |
 | `dns`        | the DNS has a change                                                                                     | makes it at the providers                                         |
 | `files`      | a file has a change                                                                                      | writes the files                                                  |
 | `vms`        | OpenTofu's plan has a change                                                                             | applies the saved plan, with a certificate made just before       |
 
+- **Kubernetes needs a saved snapshot.** Before the question both commands check the admins' age keys and try creating and removing an empty file in the current folder. After a yes, `etcdtake.Take` chooses a control plane and saves the snapshot as for `cluster snapshot take`. A failure holds Kubernetes and therefore Machines. The way on is the same command, which takes a new snapshot.
 - **The DNS waits for the upgrade to have ended, and the files for the DNS,** done or not. So an upgrade comes first, and a failure stops neither.
   - **The files come after the DNS because of [its guard](#the-files-of-a-sync),** which refuses where a file to create is there already. Written first, the sync's own files would hold the DNS and the machines. The order can go once that guard no longer covers the files of another step.
 - **The machines need the upgrade and the DNS.** A node made on the newer version can't join an older API server, and OpenTofu reaches the control planes through the API's name. They don't need the files, which Flux reads once they are pushed.
-- **`cluster sync` and `cluster upgrade` share the upgrade** and differ in what is around it.
-- **A lost node or a missing or unverified etcd quorum leaves out the `kubernetes` step.** Sync says why and goes on with changes the version policy allows. The `vms` step makes a lost node again.
+- **`cluster sync` and `cluster upgrade` share the snapshot and upgrade** and differ in what is around it.
+- **A lost node or a missing or unverified etcd quorum leaves out `snapshot` and `kubernetes`.** Sync says why and goes on with changes the version policy allows. The `vms` step makes a lost node again.
 
 ## The list
 
 Before the question a sync prints one numbered list of its steps, in the order they run, and nothing a tool prints:
 
 ```text
-ci: 4 changes
+ci: 5 changes
 
- 1. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time
- 2. DNS: app zone shop.example.net made and delegated
- 3. Files: 2 written
- 4. Machines                                             after 1, 2
+ 1. etcd snapshot
+      create ./ci-<time>.snap.zst.age
+ 2. Kubernetes v1.36.8 -> v1.37.4, one component and one node at a time    after 1
+ 3. DNS: app zone shop.example.net made and delegated
+ 4. Files: 2 written
+ 5. Machines                                                               after 2, 3
       make worker-2 on host-4
       change the config of worker-1
       DELETE worker-1's data disk `fast` on host-1
@@ -247,7 +252,7 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## The plan of `cluster upgrade`
 
-- **It always has the Kubernetes step, and asks nothing about an upgrade being due.** After a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
+- **After verifying quorum it always plans the snapshot and Kubernetes, even when no upgrade looks due.** After a stop, every machine config can name the file's version while a kubelet or the manifests are behind, and this command is then the way on.
 - **The command holds the private folder,** with the admin certificate of 12 hours, and removes it however the run ends.
 - **The step prints as it goes,** since an upgrade takes long and the operator follows it. Where `talosctl`'s output goes, and who shows its messages, is given to it.
 

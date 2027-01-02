@@ -9,7 +9,7 @@ How a running cluster moves to a newer Kubernetes version, and why. The steps ar
 - **Nothing else upgrades:** `talos_cluster` ignores changes of `kubernetes_version`, and `talos_machine` ignores the component images' tags.
   - **Why not the provider's upgrade,** which an OpenTofu apply runs: it has no dry run, and it would be a way to upgrade with none of the checks. Reopen if `ignore_changes` is found to break a control plane's recovery.
 - **The file states the version.** Both take it from `kubernetes_version` and pass it as `--to`, whose default is a newer minor. There is no flag: it would let the file and the cluster disagree.
-- **They refuse only what `talosctl` refuses:** a lower patch and the next minor go through `cluster upgrade`. The version is the operator's choice, and the dry run shows it before anything changes. Sync never runs an upgrade to an older version.
+- **`talosctl` checks the target version.** A lower patch and the next minor go through `cluster upgrade`. The version is the operator's choice, and the dry run shows it before anything changes. Sync never runs an upgrade to an older version.
 - **A sync follows `cluster upgrade`.** The upgrade changes the nodes' machine configs, and the sync writes the version into each node's config ISO, which a node installed from its ISO starts on. It restarts nothing.
 
 ## The policy it follows
@@ -32,12 +32,18 @@ What the two commands do with a version, start to end:
 ```mermaid
 flowchart TD
   bump["kubernetes_version changes in the cluster's file"] --> up["autark8s cluster upgrade"]
-  up --> dry["Dry run of talosctl upgrade-k8s: Talos supports it, no minor skipped, nothing removed, images pulled"]
+  up --> majority{"Healthy majority of etcd voters verified?"}
+  majority -- no --> refuse
+  majority -- yes --> folder{"Admin age key and writable folder?"}
+  folder -- no --> refuse
+  folder -- yes --> dry["Dry run of talosctl upgrade-k8s: Talos supports it, no minor skipped, nothing removed, images pulled"]
   dry -- fails --> stop1["Nothing changed. Check of etcd and the nodes, exit 1"]
   dry -- passes --> check["Check of etcd and the nodes: reports, never refuses"]
   check --> ask{"Go on? A question, or --apply"}
   ask -- no --> stop2["Nothing changed, exit 0"]
-  ask -- yes --> api["API server, on each control plane in turn"]
+  ask -- yes --> snapshot["Save an encrypted etcd snapshot"]
+  snapshot -- fails --> retry["Exit 1. Repeat the same command. Sync still makes DNS and files and holds VMs"]
+  snapshot -- saved --> api["API server, on each control plane in turn"]
   api --> cm["Controller manager, then scheduler"]
   cm --> kubelet["Kubelet, on each node in turn"]
   kubelet --> read["Read once more: every node Ready on the file's version?"]
@@ -57,7 +63,7 @@ flowchart TD
   policy -- no --> refuse["Refuses the whole plan, exit 1"]
   due -- yes --> can{"No node lost, and etcd quorum verified?"}
   can -- no --> policy
-  can -- yes --> dry
+  can -- yes --> folder
   read -- "yes, from a sync" --> apply["Applies the plan it showed"]
 ```
 
@@ -77,7 +83,7 @@ The command says in its own words, with the node's name from the cluster's file,
 
 - **When:** in either command, after the dry run, whether that passed or failed, after an upgrade that failed or was stopped at the limit, and [after one that succeeded](#after-a-successful-upgrade). Not after an interrupt.
 - **After a run that failed or was stopped at the limit,** a node that is not `Ready` also gets a link to the runbook for a host that is gone for good, on the website's line of the CLI's release, or `latest` from a build that is not a release. It is one line for all of them, and a node the cluster's file does not have does not count.
-- **It reports and never refuses.** Before an upgrade and after a failed one it changes neither the exit code nor what is upgraded: the question follows, and `--apply` goes on. A refusal would refuse what `talosctl` does not.
+- **This check only warns.** Both commands have already checked quorum before the dry run. One unhealthy member beside a majority still gets a warning.
 - **One check returns what it read, and one place words it.** Every point runs the same check, so a question such as "is a kubelet behind?" is asked of what was read, and the wording can't drift between the points. There is no interface for the wording while text is its only format.
 - **It reads structured output, never text made for people,** and no message of it holds a line of `talosctl`'s or `kubectl`'s. A read that fails is a `could not read` line with a reason of the command's own, and counts as no finding.
 - **etcd** is the `Service` resources of each control plane (`talosctl get services`). A service that does not run has none, so the list is read whole: asking for `etcd` by name would turn its absence into an error to interpret. Talos asks etcd every 20 seconds and gives it 15 to answer, so a fault younger than about half a minute is missed, and without quorum every member fails.
@@ -135,8 +141,8 @@ A sync judges its whole plan before it lists it and asks. It never splits it.
 - **An interrupt stops the sync:** nothing of its plan starts after it.
 - **A lost node** is one the cluster had whose VM is gone, with its disk or without, and that the plan makes or starts again: the plan creates the VM or system disk and no `talos_machine`. The upgrade fails on it while Kubernetes lists it, so sync starts none. A node new to the file is not lost.
   - With its disk kept, it starts on what the disk holds, whatever version that is.
-- **Sync needs a healthy majority of etcd voters before the dry run.** `talosctl etcd members` lists the voters, including those whose machines have gone. The readable lists must agree. `talosctl etcd status` identifies the local member. A healthy service counts only when the status names a leader. Sync counts each voting ID once and excludes learners. If even the voters of unknown health could not give a majority, sync reports lost quorum. If their health would decide it, sync says it could not verify quorum.
-- **Without a voter list, sync still checks for loss.** [Talos 1.15.0 asks for a leader](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go#L2073-L2075) and [etcd needs quorum to answer](https://github.com/etcd-io/etcd/blob/v3.7.5/server/etcdserver/server.go#L1675-L1679). A [learner refuses the list](https://github.com/etcd-io/etcd/blob/v3.7.5/server/etcdserver/api/v3rpc/util.go#L143-L152). Sync reports lost quorum only when no control plane names a leader and either at least one status answers or every control plane shows its etcd is down. Otherwise quorum is unverified. In both cases sync names what it found and leaves out the upgrade.
+- **Both commands need a healthy majority of etcd voters before the dry run.** `talosctl etcd members` lists the voters, including those whose machines have gone. The readable lists must agree. `talosctl etcd status` identifies the local member. A healthy service counts only when the status names a leader. The check counts each voting ID once and excludes learners. If even the voters of unknown health could not give a majority, the check reports lost quorum. If their health would decide it, the check says it could not verify quorum.
+- **Without a voter list, both commands still check for loss.** [Talos 1.15.0 asks for a leader](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go#L2073-L2075) and [etcd needs quorum to answer](https://github.com/etcd-io/etcd/blob/v3.7.5/server/etcdserver/server.go#L1675-L1679). A [learner refuses the list](https://github.com/etcd-io/etcd/blob/v3.7.5/server/etcdserver/api/v3rpc/util.go#L143-L152). The check reports lost quorum only when no control plane names a leader and either at least one status answers or every control plane shows its etcd is down. Otherwise quorum is unverified. In both cases sync names what it found and leaves out both the snapshot and the upgrade. `cluster upgrade` stops with the same reason.
 - **A dry run that fails can have its fix in the plan.** A setting the new minor removed, taken out of a patch, changes a machine config, so sync upgrades first, the nodes still run the setting, and the dry run fails again. Where the plan changes a machine config beyond the version and the nodes that answer run one version, sync says to set `kubernetes_version` back to it, sync, then set it forward and sync again. It says "if one of them fixes what talosctl said": the line rests on the plan and the versions, never on `talosctl`'s words, so it shows for a dry run that failed for any reason. It is left out on a Ctrl-C. `cluster upgrade` has no plan that waits, so it has no such line.
 - **A node taken out of the file that Kubernetes still lists** makes the dry run fail. Sync then names it and says to delete the node object, which it never does itself.
 - **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk it has, so it is not made ([one exception](#what-it-does-not-hold)).
