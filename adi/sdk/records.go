@@ -169,7 +169,7 @@ func canonicalSet(zone string, set *adiv1.RecordSet) (*adiv1.RecordSet, error) {
 	}
 	values := make([]string, 0, len(set.GetValues()))
 	for _, value := range set.GetValues() {
-		v, err := canonicalValue(kind, value)
+		v, err := CanonicalValue(kind, value)
 		if err != nil {
 			return nil, Errorf(InvalidArgument, "%s %s: %q %v", kind, name, value, err)
 		}
@@ -214,7 +214,7 @@ func listedSet(set *adiv1.RecordSet) *adiv1.RecordSet {
 	kind := strings.ToUpper(set.GetType())
 	values := make([]string, 0, len(set.GetValues()))
 	for _, value := range set.GetValues() {
-		if v, err := canonicalValue(kind, value); err == nil {
+		if v, err := CanonicalValue(kind, value); err == nil {
 			value = v
 		}
 		values = append(values, value)
@@ -241,7 +241,8 @@ func canonicalName(name string) (string, error) {
 	return canonical, nil
 }
 
-func canonicalValue(kind, value string) (string, error) {
+// CanonicalValue checks a value of an uppercase record type and returns its ADI spelling.
+func CanonicalValue(kind, value string) (string, error) {
 	fields := strings.Fields(value)
 	switch kind {
 	case "A", "AAAA":

@@ -4,6 +4,7 @@
 #MISE   "scripts/traced",
 #MISE   "mise.lock",
 #MISE   "tests/kind/lib.sh",
+#MISE   "tests/kind/save-logs",
 #MISE   "tests/kind/flux-policy.yaml",
 #MISE   "tests/kind/requests-policy.yaml",
 #MISE   "kubernetes/configs/security/**",
@@ -76,7 +77,7 @@ kubectl -n metrics-server patch certificate metrics-server --subresource=status 
   '[{"op":"add","path":"/status/conditions/-","value":{"type":"Issuing","status":"True","reason":"KindTest","message":"renew","lastTransitionTime":"'"$(date -u +%FT%TZ)"'"}}]'
 eventually 60 "cert-manager issues a new one" a_new_one_is_issued
 # The kubelet writes a changed Secret into a pod within about a minute, or at once when the pod changes.
-kubectl -n metrics-server annotate pods --all kind-test=renewed >/dev/null
+quiet kubectl -n metrics-server annotate pods --all kind-test=renewed
 eventually 240 "each replica serves the new certificate" each_replica_serves_the_new_one
 step "no replica was restarted for it"
 diff <(echo "$started") <(replicas) >"$work/last" || exit 1

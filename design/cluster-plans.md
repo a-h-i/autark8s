@@ -235,7 +235,7 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 ## A command that declares
 
-A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove` are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
+A command that declares changes what the project states, `autark8s.yaml` or a file of the topology, and nothing that follows from it. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials.
 
 | Part                                  | Does                                                                                                     |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -245,9 +245,9 @@ A command that declares changes what the project states, `autark8s.yaml` or a fi
 | `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |
 
-- **It shows the change of what is stated,** and gives no warning on what a sync will do with it: the sync says that, whichever command made the change.
+- **It shows the change of what is stated,** and leaves to the sync what the sync will do with it. One warning both give: `selfsigned` becomes the default issuer of the cluster that receives the telemetry, since senders that don't trust its certificate then deliver nothing. `entail.SelfSignsIngest` decides it and `effects.SelfSignedIngest` words it, for both and for `observability set`, which writes every cluster's files. The command compares the default before and after its edit, the sync `CLUSTER_ISSUER` in the cluster's files with the one it writes.
 - **Its [messages](#messages) are about the statement itself,** such as that the project states no ingest. What is stated already is a step with a message and nothing to run.
-- **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions`.
+- **It refuses from the project alone, in the step's preview,** so before the question. No DNS driver, `sops` or `tofu` runs, but for a command that takes credentials: the provider's driver says which ones to ask for, and `sops` encrypts them in memory, both before the plan. A rule that the files plan has too is one function of `entail` that both call, such as `CheckAdditions` and `CheckIssuers`. A name that the file could not hold is refused as it is given, before the edit, and so is a removal that leaves several issuers without their default.
 - **Saving checks again:** a file that changed since it was read is refused, and stays.
 - **An error cleans what it quotes from a file** where it is made: only what a plan shows is cleaned for it.
 - **It closes with the sync to run,** then the commit and the push.

@@ -11,6 +11,8 @@
 # Tests for packaging/publish-deb and the scripts it runs, in a fixture repository whose one unit
 # (fixtures/deb-unit) has a deb, signed with a key made for the run. The target is a local folder, or a stub `aws` over one.
 
+load ../../../tests/scripts/fake_aws
+
 setup_file() {
   local repo fixture
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -116,35 +118,9 @@ verify() { # TREE [KEY]
   run images/debian-build-tools/run --base packaging/verify-deb-repo "$1" trixie "${2:-$key}"
 }
 
-# bucket: makes the target s3://deb, the folder bucket/ behind a stub `aws`, which writes each upload to the file
-# uploads. STOP_AT makes the upload of that number fail, and UNREADABLE every read.
+# bucket: makes the target s3://deb, the folder bucket/ behind a stub `aws` of fake_aws.
 bucket() {
-  mkdir -p bin
-  cat >bin/aws <<'AWS'
-#!/usr/bin/env bash
-[[ $1 == s3 && $AWS_MAX_ATTEMPTS == 10 && -n $AWS_DEFAULT_REGION && "$*" == *"--endpoint-url https://r2.example"* ]] || exit 2
-case $2 in
-  sync)
-    [[ -z ${UNREADABLE-} ]] || { echo "fatal error: Could not connect to the endpoint URL" >&2; exit 1; }
-    from=bucket/${3#s3://deb/}
-    [[ ! -d $from ]] || (cd "$from" && find . -type f) | sed 's|^\./||' | while read -r file; do
-      [[ $5 != --exclude || $file == "$8" ]] || continue
-      mkdir -p "$(dirname "$4/$file")"
-      cp "$from/$file" "$4/$file"
-    done
-    ;;
-  cp)
-    [[ $(($(wc -l <uploads) + 1)) != "${STOP_AT-}" ]] || exit 1
-    echo "${4#s3://deb/}" >>uploads
-    mkdir -p "$(dirname "bucket/${4#s3://deb/}")"
-    cp "$3" "bucket/${4#s3://deb/}"
-    ;;
-esac
-AWS
-  chmod +x bin/aws
-  : >uploads
-  PATH=$tree/bin:$PATH
-  export R2_ENDPOINT=https://r2.example
+  fake_aws deb
   unset PUBLISH_TARGET
 }
 
@@ -174,6 +150,18 @@ AWS
   publish
   [ "$status" -eq 0 ]
   [[ ! -s uploads ]]
+}
+
+@test "what a host asks for by a fixed name is cached for minutes, and what never changes for a year" {
+  built v1
+  bucket
+  publish
+  [ "$status" -eq 0 ]
+  [[ $(grep -v ': public, max-age=31536000, immutable$' cached | LC_ALL=C sort) == "autark8s.asc: public, max-age=300
+debian/dists/trixie/InRelease: public, max-age=300
+debian/dists/trixie/main/binary-amd64/Packages.xz: public, max-age=300
+debian/dists/trixie/main/binary-amd64/Packages: public, max-age=300" ]]
+  grep -q '/publish-test_1_all.deb: public, max-age=31536000, immutable$' cached
 }
 
 @test "a release taken out of the file gets no new package, and its suite stays as it was" {

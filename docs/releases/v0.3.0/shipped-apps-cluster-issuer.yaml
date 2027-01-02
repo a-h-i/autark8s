@@ -6,4 +6,4 @@ custom:
   Title: |-
     Shipped apps use the cluster's certificate issuer.
   Action: |-
-    choose `certificates.default_issuer` when several issuers are listed or you supply your own. If you keep `letsencrypt-dns01` outside `kubernetes/<cluster>/`, for example in `kubernetes/base/` alongside a sole listed `selfsigned`, update can miss it. Add `default_issuer: letsencrypt-dns01` under `certificates:` in `topology/clusters/<cluster>.yaml` and run `autark8s cluster sync <cluster> --files-only`.
+    choose the default with `autark8s cluster issuer default <cluster> <issuer>` when several issuers are listed or you supply your own. If you keep `letsencrypt-dns01` outside `kubernetes/<cluster>/`, for example in `kubernetes/base/` alongside a sole listed `selfsigned`, update can miss it. Run `autark8s cluster issuer default <cluster> letsencrypt-dns01`, then `autark8s cluster sync <cluster> --files-only`.

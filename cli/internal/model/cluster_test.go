@@ -85,14 +85,14 @@ func TestSignalsAreChangedInMemoryAndSavedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (SignalChange{Was: []string{"logs", "traces"}, Is: []string{"metrics", "logs", "traces"}, Changed: []string{"metrics"}, NoChange: []string{"logs"}}); !reflect.DeepEqual(added, want) {
+	if want := (ListChange{Was: []string{"logs", "traces"}, Is: []string{"metrics", "logs", "traces"}, Changed: []string{"metrics"}, NoChange: []string{"logs"}}); !reflect.DeepEqual(added, want) {
 		t.Errorf("added %+v, want %+v", added, want)
 	}
 	removed, err := c.RemoveSignals("traces", "audit")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (SignalChange{Was: added.Is, Is: []string{"metrics", "logs"}, Changed: []string{"traces"}, NoChange: []string{"audit"}}); !reflect.DeepEqual(removed, want) {
+	if want := (ListChange{Was: added.Is, Is: []string{"metrics", "logs"}, Changed: []string{"traces"}, NoChange: []string{"audit"}}); !reflect.DeepEqual(removed, want) {
 		t.Errorf("removed %+v, want %+v", removed, want)
 	}
 	if !maps.Equal(before, files(t, root)) {
@@ -110,11 +110,11 @@ func TestSignalsAreChangedInMemoryAndSavedOnce(t *testing.T) {
 func TestTheLastSignalLeavesAnEmptyListAndTheFirstMakesOne(t *testing.T) {
 	root := clusterProject(t, "")
 	for _, step := range []struct {
-		change func(*Cluster) (SignalChange, error)
+		change func(*Cluster) (ListChange, error)
 		want   []any
 	}{
-		{func(c *Cluster) (SignalChange, error) { return c.AddSignals("logs") }, []any{"logs"}},
-		{func(c *Cluster) (SignalChange, error) { return c.RemoveSignals("logs") }, []any{}},
+		{func(c *Cluster) (ListChange, error) { return c.AddSignals("logs") }, []any{"logs"}},
+		{func(c *Cluster) (ListChange, error) { return c.RemoveSignals("logs") }, []any{}},
 	} {
 		c := openCluster(t, root)
 		if _, err := step.change(c); err != nil {
@@ -319,11 +319,11 @@ func TestPeriodsThatCannotBeAddedAreRefused(t *testing.T) {
 func TestSignalsChangeBesideThePeriods(t *testing.T) {
 	kept := map[string]any{"logs": "7d"}
 	for states, c := range map[string]struct {
-		change func(*Cluster) (SignalChange, error)
+		change func(*Cluster) (ListChange, error)
 		want   []any
 	}{
-		"telemetry: { retention: { logs: 7d } }\n":                  {func(c *Cluster) (SignalChange, error) { return c.AddSignals("metrics", "logs") }, []any{"metrics", "logs"}},
-		"telemetry: { signals: [logs], retention: { logs: 7d } }\n": {func(c *Cluster) (SignalChange, error) { return c.RemoveSignals("logs") }, []any{}},
+		"telemetry: { retention: { logs: 7d } }\n":                  {func(c *Cluster) (ListChange, error) { return c.AddSignals("metrics", "logs") }, []any{"metrics", "logs"}},
+		"telemetry: { signals: [logs], retention: { logs: 7d } }\n": {func(c *Cluster) (ListChange, error) { return c.RemoveSignals("logs") }, []any{}},
 	} {
 		root := clusterProject(t, states)
 		ci := openCluster(t, root)

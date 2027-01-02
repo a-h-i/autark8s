@@ -2,7 +2,7 @@
 
 Reads a server's hardware over SSH and writes what the repo needs to install it as a [host](../concepts/hosts-clusters-and-nodes.md).
 
-- **Needs:** the server running a Linux, any distribution, that you reach over SSH as `root` with your key, and its main IPv4 address on the NIC that carries its default route. A provider's image, an installed system or a [rescue system](../concepts/rescue-system.md) all do. The project has an admin with an age key, which the host's passphrase is encrypted to ([the quickstart](../quickstart.md#1-start-a-project), step 1).
+- **Needs:** the server running a Linux, any distribution, that you reach over SSH as `root` with your key, and its main IPv4 address on the network card that carries its default route, or on a bridge that the card is in. A provider's image, an installed system or a [rescue system](../concepts/rescue-system.md) all do. The project has an admin with an age key, which the host's passphrase is encrypted to ([the quickstart](../quickstart.md#1-start-a-project), step 1).
 - **Leaves:** `topology/hosts/<host>.yaml` with a `storage` block, the host's passphrase, and the server's key trusted by your SSH client.
 
 Run every command from the repo root. `<host>` is the host's name, `<ip>` its main IPv4 address and `<region>` where it is, such as `fsn1.hetzner`.
@@ -28,7 +28,7 @@ Then read the hardware:
 autark8s host add <host> --address <ip> --region <region> --read-hardware
 ```
 
-It reads the server over SSH and changes nothing there. It writes `topology/hosts/<host>.yaml`: the address, every CPU, the memory, the uplink's MAC (plus its prefix and gateway when present) and every drive by its stable name. A CD-ROM, such as a cloud-init seed, is not a drive. When the server's address is on a bridge, as Proxmox sets it up, the MAC is that of the network card in it; a bridge with several cards, or with a bond, gets no `uplink`, and the command says why. [docs/project/topology.md](../project/topology.md) has every field.
+It reads the server over SSH and changes nothing there. It writes `topology/hosts/<host>.yaml`: the address, every CPU, the memory, the uplink's MAC (plus its prefix and gateway when present) and every drive by its stable name. A CD-ROM, such as a cloud-init seed, is not a drive. When the default route goes through a bridge, as Proxmox sets it up, the MAC is that of the one direct physical network card in it; a bridge with none (such as a bond or VLAN) or several gets no `uplink`, and the command says why. [docs/project/topology.md](../project/topology.md) has every field.
 
 **At Hetzner, through Robot**
 
