@@ -51,20 +51,22 @@ func TestClusterAddListsTheClusterAndWaitsForApply(t *testing.T) {
 	before := projectTree(t, root)
 	args := slices.DeleteFunc(clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1"), func(arg string) bool { return arg == "--apply" })
 	out, err := run(t, append([]string{"--project", root}, args...)...)
-	want := `
-ci: 1 change
-
- 1. New cluster: topology/clusters/ci.yaml
-      a control plane node on host-1
-      the API of ci is at k8s.ci.infra.example.com
-      talos/ci/: its keys, its Talos secrets and its patch folders
-      tofu/clusters/ci/: its OpenTofu root and the state's passphrase
-      kubernetes/ci/: its layers and its Flux entry, at the platform's v0.0.1
-      autark8s.yaml and .sops.yaml: its age key
-      autark8s.yaml: its state's bucket, as the default of the next clusters
-
-dry run: nothing changed; pass --apply to make the change
-`
+	want := strings.Join([]string{
+		"",
+		"ci: 1 change",
+		"",
+		" 1. New cluster: topology/clusters/ci.yaml",
+		"      a control plane node on host-1",
+		"      the API of ci is at k8s.ci.infra.example.com",
+		"      talos/ci/: its keys, its Talos secrets and its patch folders",
+		"      tofu/clusters/ci/: its OpenTofu root and the state's passphrase",
+		"      kubernetes/ci/: its layers and its Flux entry, at the platform's v0.0.1",
+		"      autark8s.yaml and .sops.yaml: its age key",
+		"      autark8s.yaml: its state's bucket, as the default of the next clusters",
+		"",
+		"dry run: nothing changed; pass --apply to make the change",
+		"",
+	}, "\n")
 	if err != nil || out != want {
 		t.Errorf("%v, printed:\n%s\nwant:\n%s", err, out, want)
 	}
