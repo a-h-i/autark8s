@@ -102,6 +102,14 @@ func TestMoveProvidersGivesARootTheVersionsOfTheWantedLock(t *testing.T) {
 			map[string]string{"main.tf": moduleCall, "own.tf": "resource \"random_id\" \"a\" {}\n", versionsFile: behind},
 			ProviderMove{Behind: talosOnly, Unlocked: both, Files: []MovedFile{{rel + versionsFile, current}}},
 		},
+		"no lock file, and a module of the adopter": {
+			map[string]string{"main.tf": moduleCall, "own.tf": "module \"own\" {\n  source = \"./own\"\n}\n", versionsFile: behind},
+			ProviderMove{Behind: talosOnly, Unlocked: both, Files: []MovedFile{{rel + versionsFile, current}}},
+		},
+		"no lock file, and a provider of the adopter that only versions.tf states": {
+			map[string]string{"main.tf": moduleCall, versionsFile: needs(`"1.4.1"`, `"0.12.0"`, ownNeed)},
+			ProviderMove{Behind: talosOnly, Unlocked: both, Files: []MovedFile{{rel + versionsFile, needs(`"1.4.1"`, `"0.13.0"`, ownNeed)}}},
+		},
 		"a lock file without one of them": {
 			map[string]string{"main.tf": moduleCall, versionsFile: behind, providerLock: short},
 			ProviderMove{Behind: talosOnly, Unlocked: talosOnly, Files: []MovedFile{{rel + versionsFile, current}}},
@@ -117,6 +125,13 @@ func TestMoveProvidersGivesARootTheVersionsOfTheWantedLock(t *testing.T) {
 		"JSON that requires providers": {
 			map[string]string{"main.tf": moduleCall, "own.tf.json": `{"terraform": {"required_providers": {}}}`, versionsFile: behind, providerLock: oldLock},
 			ProviderMove{Left: "own.tf.json may state them too, and is JSON or does not parse", Behind: talosOnly},
+		},
+		"JSON that requires none": {
+			map[string]string{"main.tf": moduleCall, "own.tf.json": `{"output": {"a": {"value": 1}}}`, versionsFile: behind, providerLock: oldLock},
+			ProviderMove{Behind: talosOnly, Files: []MovedFile{
+				{rel + versionsFile, current},
+				{rel + providerLock, short + "\n" + lockEntry(talosAddress, "0.13.0", "newtalos")},
+			}},
 		},
 		"a lock file that does not parse": {
 			map[string]string{"main.tf": moduleCall, versionsFile: behind, providerLock: "<<<<<<< ours\n"},

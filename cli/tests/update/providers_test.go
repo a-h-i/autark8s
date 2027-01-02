@@ -50,7 +50,7 @@ func TestTheUpdateGivesEveryRootTheProvidersOfANewOne(t *testing.T) {
 		versionsOfA: withOwn(versions), lockOfA: lock + "\n" + ownLock,
 		versionsOfB: versionsB, lockOfB: lock,
 	})
-	if strings.Contains(res.out, "provider") {
+	if strings.Contains(res.out, "provider") || strings.Contains(res.out, "does not lock") {
 		t.Errorf("printed:\n%s", res.out)
 	}
 	if got := git(t, root, "log", "--format=%s", "-1", "--", lockOfA); !strings.Contains(got, "v0.2.2") {
@@ -87,6 +87,48 @@ func TestTheUpdateSaysWhatToDoWhereItLeavesARootsProviders(t *testing.T) {
 		if !strings.Contains(res.out, part) {
 			t.Errorf("did not print %q:\n%s", part, res.out)
 		}
+	}
+}
+
+func TestTheUpdateWritesNoLockFileThatGitIgnores(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.0", "a", "b")
+	versions, old := read(t, root, versionsOfA), onOldProviders(read(t, root, lockOfA))
+	oldB := onOldProviders(read(t, root, versionsOfB))
+	if err := os.Remove(filepath.Join(root, lockOfA)); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "rm", "--quiet", "--cached", lockOfB)
+	commitFiles(t, root, map[string]string{
+		".gitignore": read(t, root, ".gitignore") + "\n.terraform.lock.hcl\n",
+		versionsOfA:  onOldProviders(versions), versionsOfB: oldB,
+	})
+	write(t, root, lockOfB, old)
+
+	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+
+	assertFiles(t, root, map[string]string{versionsOfA: versions, versionsOfB: oldB, lockOfB: old})
+	if _, err := os.Stat(filepath.Join(root, lockOfA)); !os.IsNotExist(err) {
+		t.Errorf("wrote a lock file that git ignores: %v", err)
+	}
+	if want := "left the providers in tofu/clusters/b as they are: git does not track .terraform.lock.hcl; the modules need carlpett/sops "; !strings.Contains(res.out, want) {
+		t.Errorf("did not print %q:\n%s", want, res.out)
+	}
+}
+
+func TestTheUpdateNamesAProviderTheLockFileLacks(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.0", "a")
+	lock, talos, _ := strings.Cut(read(t, root, lockOfA), "provider \"registry.opentofu.org/siderolabs/talos\"")
+	version := strings.Split(talos, `"`)[1]
+	commitFiles(t, root, map[string]string{lockOfA: lock})
+
+	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+
+	assertFiles(t, root, map[string]string{lockOfA: lock})
+	want := "tofu/clusters/a/.terraform.lock.hcl does not lock siderolabs/talos " + version + ": run `tofu -chdir=tofu/clusters/a init -backend=false` and commit the file\n"
+	if !strings.Contains(res.out, want) {
+		t.Errorf("did not print %q:\n%s", want, res.out)
 	}
 }
 
