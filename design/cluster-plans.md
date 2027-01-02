@@ -260,6 +260,7 @@ A command that declares changes what the project states, including the topology,
 | `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
 | `declare`, such as `Signals`          | The strategy gives the change, its messages and what it refuses                                          |
 | `stated.part` in `declare`            | The one step: its preview refuses, and its run saves the files that are held in memory                   |
+| `filechange`                          | The changes of the plan and the results after it, both from what a save gives: every file, by its path   |
 | `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
 | `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
 | `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |
