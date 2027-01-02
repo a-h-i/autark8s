@@ -73,7 +73,7 @@ func TestComponentAddGivesTheClustersFilesTheEntriesAndKeepsTheirData(t *testing
 				layers + "controllers/kustomization.yaml": "kind: Kustomization\nresources: [our-operator, ../../autark8s/controllers/cloudnative-pg]\npatches: [{ path: ours.yaml, target: { kind: Deployment } }]\n",
 				layers + "configs/kustomization.yaml":     "kind: Kustomization\nresources: [../../autark8s/configs/cloudnative-pg]\n",
 			},
-			"\nci: 1 change\n\n 1. Component infra:cloudnative-pg, in kubernetes/ci/\n      configs/kustomization.yaml: lists it\n      controllers/kustomization.yaml: lists it\n\n" +
+			"\nci: 1 change\n\n 1. Component infra:cloudnative-pg\n      update kubernetes/ci/configs/kustomization.yaml and kubernetes/ci/controllers/kustomization.yaml\n\n" +
 				"changed " + layers + "configs/kustomization.yaml\nchanged " + layers + "controllers/kustomization.yaml\n" +
 				"next: commit and push, and Flux applies it\n",
 		},
@@ -82,12 +82,11 @@ func TestComponentAddGivesTheClustersFilesTheEntriesAndKeepsTheirData(t *testing
 				layers + "configs/kustomization.yaml": "kind: Kustomization\nresources: [../../autark8s/configs/image-automation, flux-image-automation.sops.yaml]\n",
 				layers + "ci.autark8s.yaml":           ciEntry + "  components: [flux-system/image-automation]\n",
 			},
-			"\nci: 1 change\n\n 1. Component infra:image-automation, in kubernetes/ci/\n      configs/kustomization.yaml: lists it\n      ci.autark8s.yaml: lists it\n\n" +
+			"\nci: 1 change\n\n 1. Component infra:image-automation\n      update kubernetes/ci/configs/kustomization.yaml and kubernetes/ci/ci.autark8s.yaml\n\n" +
 				"changed " + layers + "configs/kustomization.yaml\nchanged " + layers + "ci.autark8s.yaml\n" +
-				"before you push:\n" +
-				"  add     kubernetes/ci/configs/flux-image-automation.sops.yaml: the Secret flux-system/flux-image-automation, with githubAppID githubAppInstallationID githubAppPrivateKey\n" +
-				"  a secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>\n" +
-				"next: commit and push, and Flux applies it\n",
+				"next:\n" +
+				" 1. add the Secret flux-system/flux-image-automation: `autark8s secret new kubernetes/ci/configs/flux-image-automation.sops.yaml githubAppID githubAppInstallationID githubAppPrivateKey --k8s-secret flux-system/flux-image-automation`\n" +
+				" 2. commit and push, and Flux applies it\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -113,9 +112,9 @@ func TestComponentAddGivesTheClustersFilesTheEntriesAndKeepsTheirData(t *testing
 }
 
 func TestComponentAddListsWhatItWouldWriteAndWaitsForApply(t *testing.T) {
-	const list = "      apps/kustomization.yaml: lists it\n"
+	const list = "      update kubernetes/ci/apps/kustomization.yaml\n"
 	for name, c := range map[string]struct{ folder, lines string }{
-		"a new folder of starter files": {"", "      apps/zot/: 7 starter files, yours to edit\n" + list},
+		"a new folder of starter files": {"", "      create kubernetes/ci/apps/zot/\n" + list},
 		"a folder that is there":        {"kubernetes/ci/apps/zot/mine.yaml", list},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -126,7 +125,7 @@ func TestComponentAddListsWhatItWouldWriteAndWaitsForApply(t *testing.T) {
 			}
 			before := projectTree(t, root)
 			out, err := run(t, "--project", root, "cluster", "component", "add", "ci", "app:zot")
-			want := "\nci: 1 change\n\n 1. Component app:zot, in kubernetes/ci/\n" + c.lines + "\ndry run: nothing changed; pass --apply to make the change\n"
+			want := "\nci: 1 change\n\n 1. Component app:zot\n" + c.lines + "\ndry run: nothing changed; pass --apply to make the change\n"
 			if err != nil || out != want {
 				t.Errorf("%v, printed:\n%s\nwant:\n%s", err, out, want)
 			}

@@ -93,7 +93,7 @@ A step has an ID, the steps of its part that it needs, one command, and what com
 
 ## Messages
 
-`cli/internal/output` gives a visitor the whole plan, a message, a question, a result, a table or the next instructions in order. The plan carries the subject and all the numbered steps, so the terminal can align the dependencies. The terminal view groups matching neighbours, keeps losses and individual setting keys separate, labels warnings and cleans each value with `printable`. A warning can go to either stream. The bridge for plans with `Lines` keeps their own wording and numbered list.
+`cli/internal/output` gives a visitor the whole plan, a message, a question, a result, a table or the next instructions in order. The plan carries the subject and all the numbered steps, so the terminal can align the dependencies. The terminal view groups matching neighbours, keeps losses and individual setting keys separate, numbers the next instructions when there are several, labels warnings and cleans each value with `printable`. A warning can go to either stream. The bridge for plans with `Lines` keeps their own wording and numbered list.
 
 What the operator is told of a change belongs to the strategy that makes it, so every command that uses the strategy says the same. Such a command prints no message of its own about a change.
 
@@ -255,15 +255,15 @@ A guard is a small pure function with one rule. It takes the facts, and lets a s
 
 A command that declares changes what the project states, including the topology, `autark8s.yaml`, tool pins and supplied credentials. A sync carries it out. `cluster signal add` and `remove`, and `cluster issuer add`, `remove` and `default`, are built so, and are what to copy. `cluster dns add` and `remove` and `cluster dns writer add` and `remove` are too, and also take credentials. `host add` is the smallest one: a new file, and the command that carries it out is `host install`.
 
-| Part                                  | Does                                                                                                     |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                 |
-| `declare`, such as `Signals`          | The strategy gives the change, its messages and what it refuses                                          |
-| `stated.part` in `declare`            | The one step: its preview refuses, and its run saves the files that are held in memory                   |
-| `filechange`                          | The changes of the plan and the results after it, both from what a save gives: every file, by its path   |
-| `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run  |
-| `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both          |
-| `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines |
+| Part                                  | Does                                                                                                                                                 |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model.Cluster`, such as `AddSignals` | Edits the file in memory, and says what the edit changed                                                                                             |
+| `declare`, such as `Signals`          | The strategy gives the change, its messages and what it refuses                                                                                      |
+| `stated.part` in `declare`            | The one step: its preview refuses, and its run saves the files that are held in memory                                                               |
+| `filechange`                          | The changes of the plan and the results after it, both from what a save gives: every file by its path, and a folder the strategy names as one change |
+| `declare.clusterTopology`             | The one step, in a part named after the cluster: it saves what the cluster holds, or has nothing to run                                              |
+| `declare.projectFile`                 | The same for `autark8s.yaml`, in a part that comes before the cluster's in a plan that has both                                                      |
+| `cli/autark8s/cmd/planrun`            | Lists the plan, asks, and runs it, as for a sync. The command gives it the subject and the closing lines                                             |
 
 - **The preview groups each file with the settings it changes.** A list names only the members that join or leave. Each is an unnamed field of `output.List` with only `Is` or only `Was`, respectively. A setting names its parent and gives the key as a field. For a default issuer the field shows what the file states, while messages explain which issuer the cluster will use. A writer’s credentials appear only as a file, before the topology file when both change.
 - **It shows the change of what is stated,** and leaves to the sync what the sync will do with it. One warning both give: `selfsigned` becomes the default issuer of the cluster that receives the telemetry, since senders that don't trust its certificate then deliver nothing. `entail.SelfSignsIngest` decides it and `effects.SelfSignedIngest` words it, for both and for `observability set`, which writes every cluster's files. The command compares the default before and after its edit, the sync `CLUSTER_ISSUER` in the cluster's files with the one it writes.
@@ -275,5 +275,5 @@ A command that declares changes what the project states, including the topology,
 - **`dns provider add` gathers its inputs before the plan.** It holds the original files while it [installs the driver in a copy](dns.md#5-what-the-cluster-runs), reports its capabilities, asks for values and seals credentials. `declare.Provider` describes the staged changes in one step. The preview checks both the staged files and the project settings. After confirmation the new file comes first, the lock precedes the pin, and the settings are checked again and saved last. A partial failure lists the writes and gives retry advice. Only success brings the reminder to delete readable credentials and the next commands, with writer repairs before cluster syncs.
 - **No `--verbose` and no `--trace`** where the change is a line of one file.
 - **A push before the sync leaves the cluster as it was.** This is the rule to check first for a new command. It holds where Flux reads only what a sync writes, as it does for the topology. Where the stated fact is itself a file that Flux applies, such as a Secret, the command needs an answer of its own for the time between the push and the sync. [The DNS commands](dns.md#5-what-the-cluster-runs) have theirs.
-- **`cluster component add` states by the files that Flux applies,** so the push carries it out, and no sync. It closes with the secrets to add and the values to change before the push. A layer whose secret is missing does not build, and `autark8s check` fails on it.
+- **`cluster component add` states by the files that Flux applies,** so the push carries it out, and no sync. It closes with the secrets to add, the values to change and then the push. A layer whose secret is missing does not build, and `autark8s check` fails on it.
 - **`autark8s check` finds a sync that was forgotten:** the files then don't follow from the topology.

@@ -5,12 +5,12 @@
 package declare
 
 import (
-	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -19,48 +19,30 @@ import (
 // already gives no step. saved gets what was written.
 func Component(root string, c *model.Cluster, name string, saved func(model.Saved)) syncplan.Part {
 	s := stated{
-		title: "Component " + name + ", in " + filepath.ToSlash(topology.KubernetesDir("", c.Name())) + "/",
-		lines: componentLines(topology.KubernetesDir(root, c.Name()), name, c.Files().Changes()),
+		title:   "Component " + name,
+		changes: filechange.Of(root, c.Files().Changes(), StarterFolders(c.Name(), name)...),
 	}
 	return s.part(c.Name(), c.Files().Dirty(), c, saved)
 }
 
-// componentLines are a line for each new folder of starter files, then one for each file that lists the component, as paths in folder.
-func componentLines(folder, name string, planned model.Saved) []string {
-	var lines []string
+// StarterFolders are the folders of starter files the component gives the cluster, from the project's root.
+func StarterFolders(cluster, name string) []string {
+	var folders []string
 	found, _ := component.Find(name)
 	for _, starter := range found.Starters {
-		files := 0
-		for _, path := range planned.Created {
-			if strings.HasPrefix(path, filepath.Join(folder, filepath.FromSlash(starter.To))+string(filepath.Separator)) {
-				files++
-			}
-		}
-		if files > 0 {
-			lines = append(lines, fmt.Sprintf("%s/: %s, yours to edit", starter.To, counted(files, "starter file")))
-		}
+		folders = append(folders, filepath.ToSlash(topology.KubernetesDir("", cluster))+"/"+starter.To)
 	}
-	for _, path := range planned.Changed {
-		lines = append(lines, strings.TrimPrefix(filepath.ToSlash(path), filepath.ToSlash(folder)+"/")+": lists it")
-	}
-	return lines
+	return folders
 }
 
-// NextForComponent says what to do once the component is stated: what a person adds and changes first, then the push.
-func NextForComponent(todo component.Guidance) []syncplan.Message {
-	var lines []string
+// NextForComponent is what to do once the component is stated: what a person adds and changes first, then the push.
+func NextForComponent(todo component.Guidance) output.Next {
+	var next output.Next
 	for _, s := range todo.Secrets {
-		lines = append(lines, fmt.Sprintf("  add     %s: the Secret %s, with %s", s.File, s.Name, s.Keys))
+		next = append(next, output.Instruction{Action: "add the Secret " + s.Name, Command: "autark8s secret new " + s.File + " " + s.Keys + " --k8s-secret " + s.Name})
 	}
 	for _, ch := range todo.Changes {
-		lines = append(lines, fmt.Sprintf("  change  %s: %s", ch.File, ch.What))
+		next = append(next, output.Instruction{Action: "in " + ch.File + ", set " + ch.What})
 	}
-	if len(todo.Secrets) > 0 {
-		lines = append(lines, "  a secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>")
-	}
-	next := syncplan.Message{Text: "next: commit and push, and Flux applies it"}
-	if len(lines) == 0 {
-		return []syncplan.Message{next}
-	}
-	return []syncplan.Message{{Text: "before you push:", Lines: lines}, next}
+	return append(next, output.Instruction{Action: "commit and push, and Flux applies it"})
 }

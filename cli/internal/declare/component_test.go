@@ -9,24 +9,20 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
-	"github.com/a-h-i/autark8s/cli/internal/syncplan"
+	"github.com/a-h-i/autark8s/cli/internal/output"
 )
 
 func TestWhatAComponentNeedsIsSaidBeforeThePush(t *testing.T) {
-	next := syncplan.Message{Text: "next: commit and push, and Flux applies it"}
-	change := component.Change{File: "kubernetes/ci/apps/a/size.yaml", What: "the volume's size"}
-	for name, c := range map[string]struct {
-		todo component.Guidance
-		want []syncplan.Message
-	}{
-		"nothing": {want: []syncplan.Message{next}},
-		"a value alone": {component.Guidance{Changes: []component.Change{change}}, []syncplan.Message{
-			{Text: "before you push:", Lines: []string{"  change  kubernetes/ci/apps/a/size.yaml: the volume's size"}}, next}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := NextForComponent(c.todo); !reflect.DeepEqual(got, c.want) {
-				t.Errorf("says %+v, want %+v", got, c.want)
-			}
-		})
+	got := NextForComponent(component.Guidance{
+		Secrets: []component.Secret{{File: "kubernetes/ci/apps/a/s3.sops.yaml", Name: "a/s3", Keys: "id key"}},
+		Changes: []component.Change{{File: "kubernetes/ci/apps/a/size.yaml", What: "the volume's size"}},
+	})
+	want := output.Next{
+		{Action: "add the Secret a/s3", Command: "autark8s secret new kubernetes/ci/apps/a/s3.sops.yaml id key --k8s-secret a/s3"},
+		{Action: "in kubernetes/ci/apps/a/size.yaml, set the volume's size"},
+		{Action: "commit and push, and Flux applies it"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("says %+v, want %+v", got, want)
 	}
 }

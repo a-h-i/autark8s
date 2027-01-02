@@ -14,9 +14,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/planrun"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/declare"
+	"github.com/a-h-i/autark8s/cli/internal/filechange"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/output"
 	"github.com/a-h-i/autark8s/cli/internal/syncplan"
@@ -55,7 +55,8 @@ func componentAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			plan, err := syncplan.New(declare.Component(root, c, args[1], func(s model.Saved) { report.Saved(cmd.OutOrStdout(), root, s) }))
+			var saved model.Saved
+			plan, err := syncplan.New(declare.Component(root, c, args[1], func(written model.Saved) { saved = written }))
 			if err != nil {
 				return err
 			}
@@ -69,9 +70,10 @@ func componentAddCommand() *cobra.Command {
 				Question: "add " + args[1] + " to " + args[0] + "?", Unchanged: "nothing changed",
 				Closing: func(ended syncplan.Results) []output.Part {
 					if ended.Err() != nil {
-						return nil
+						return filechange.Results(root, saved)
 					}
-					return planrun.Messages(declare.NextForComponent(todo)...)
+					parts := filechange.Results(root, saved, declare.StarterFolders(args[0], args[1])...)
+					return append(parts, declare.NextForComponent(todo))
 				},
 			}.Do(cmd)
 		},

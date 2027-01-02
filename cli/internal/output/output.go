@@ -45,6 +45,7 @@ const (
 
 const (
 	File    = "file"
+	Folder  = "folder"
 	Setting = "setting"
 	// Each unnamed field of a List is a member, with only Is when it joins and only Was when it goes.
 	List = "list"
@@ -111,7 +112,7 @@ type Table struct {
 // Next lists instructions in the order to follow.
 type Next []Instruction
 
-// Instruction is a command or an action, optionally conditional.
+// Instruction is an action, the command that does it, or both, optionally conditional.
 type Instruction struct {
 	Command, Action, Condition string
 }
