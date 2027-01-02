@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  When an SSH proxy stayed open after ssh exited, preparing the installer, checking which system answered after the jump or following a wipe could stall and then report a timeout. These steps now use the answer ssh gave.
+custom:
+  Title: |-
+    `host install` and `host wipe` no longer wait for a lingering SSH proxy.

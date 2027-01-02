@@ -4,18 +4,19 @@
 
 """Action plugin: fires the install's jump on the workstation and returns the verdict reached from which system answers."""
 
+import io
 import subprocess
 import time
 
 from ansible.errors import AnsibleActionFail
 from ansible.plugins.action import ActionBase
-
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import (
     ARGUMENTS,
     SSH_ENDED,
     check_arguments,
     jump,
 )
+from ansible_collections.autark8s.host.plugins.plugin_utils.ssh import run as run_ssh
 
 RUN_TIMEOUT = 120
 
@@ -23,18 +24,15 @@ RUN_TIMEOUT = 120
 def _run(argv):
     """Runs one ssh command and returns (exit code, stdout, stderr); a command that hangs ends as ssh's 255."""
     try:
-        done = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            stdin=subprocess.DEVNULL,
-            timeout=RUN_TIMEOUT,
-            check=False,
-        )
+        done = run_ssh(argv, stdin=subprocess.DEVNULL, timeout=RUN_TIMEOUT)
     except subprocess.TimeoutExpired:
         return SSH_ENDED, "", f"ssh did not finish in {RUN_TIMEOUT} seconds"
-    return done.returncode, done.stdout, done.stderr
+    return done.returncode, _text(done.stdout), _text(done.stderr)
+
+
+def _text(raw):
+    with io.TextIOWrapper(io.BytesIO(raw), errors="replace") as stream:
+        return stream.read()
 
 
 class ActionModule(ActionBase):
