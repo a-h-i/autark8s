@@ -4,6 +4,10 @@
 - name: Decide from observed state and the profiles this run changed
   ansible.builtin.set_fact:
     network_activation: "{{ network_observed | autark8s.host.network_plan(network_declared, network_preflight, network_changed) }}"
+  vars:
+    autark8s_host_report:
+      part: network
+      fact: network_activation
 
 - name: Show what differs and the steps that fix it
   ansible.builtin.debug:

@@ -236,7 +236,13 @@ def test_observe_reads_checkpoints_the_default_route_and_the_files():
 
 def test_preflight_finds_the_uplink_by_its_permanent_mac():
     result = network_preflight(healthy(), declared(bridge()))
-    assert result == {"uplink": "eno1", "uplink_uuid": "uuid-Wired", "kept": [], "problems": []}
+    assert result == {
+        "uplink": "eno1",
+        "uplink_uuid": "uuid-Wired",
+        "kept": [],
+        "problems": [],
+        "report": {"changes": [], "incomplete": [], "warnings": [], "errors": []},
+    }
 
 
 def test_preflight_matches_the_mac_in_any_case():
@@ -514,6 +520,45 @@ def test_switch_leaves_an_uplink_on_a_saved_profile_that_fits_its_card(mac):
 def test_switch_to_the_saved_profile_with_the_hosts_address(active, profile, modify):
     got = switch(active, saved("other", addresses="192.0.2.7/24"), profile)
     assert (got["needed"], got["modify"], got["uuid"], got["problems"]) == (True, modify, "uuid-uplink", [])
+
+
+@pytest.mark.parametrize(
+    "profile, expected_fields",
+    [
+        (
+            saved(mac=UPLINK_MAC.upper(), interface="enp9s0"),
+            [{"name": "interface", "was": "enp9s0", "is": "none"}],
+        ),
+        (
+            saved(interface="eno1"),
+            [
+                {"name": "mac", "was": "none", "is": UPLINK_MAC},
+                {"name": "interface", "was": "eno1", "is": "none"},
+            ],
+        ),
+        (
+            saved(mac=OLD_MAC),
+            [{"name": "mac", "was": OLD_MAC.lower(), "is": UPLINK_MAC}],
+        ),
+    ],
+    ids=["clears interface only", "sets mac and clears interface", "updates mac only"],
+)
+def test_switch_report_lists_only_changed_profile_fields(profile, expected_fields):
+    got = switch(on_initramfs(), profile)
+    assert got["report"]["changes"] == [
+        {
+            "action": "update",
+            "kind": "network_profile",
+            "name": "uplink",
+            "fields": expected_fields,
+        },
+        {
+            "action": "switch",
+            "kind": "uplink",
+            "name": "eno1",
+            "fields": [{"name": "profile", "was": "Wired Connection", "is": "uplink"}],
+        },
+    ]
 
 
 @pytest.mark.parametrize("profiles", [[], [saved(mac=UPLINK_MAC)], [saved(mac=OLD_MAC)]])
@@ -796,6 +841,7 @@ UNTOUCHED = {
     "lines": [],
     "notes": [],
     "problems": [],
+    "report": {"changes": [], "incomplete": [], "warnings": [], "errors": []},
 }
 
 
@@ -824,6 +870,19 @@ def test_unlock_takes_the_cards_name_out_and_adds_its_mac():
         "args": NEW,
         "change": True,
         "lines": [f"{LUKS} ro rd.neednet=1 psi=1 {NEW}"],
+        "report": {
+            "changes": [
+                {
+                    "action": "update",
+                    "kind": "kernel_args",
+                    "name": "unlock",
+                    "fields": [{"name": "address", "is": HOST}, {"name": "mac", "is": UPLINK_MAC}],
+                }
+            ],
+            "incomplete": [],
+            "warnings": [],
+            "errors": [],
+        },
     }
 
 
@@ -917,7 +976,7 @@ def test_unlock_leaves_an_unencrypted_host_with_a_static_address_alone():
 @pytest.mark.parametrize("line", ["ip=dhcp", "ip=eno1:dhcp", "ip=[2001:db8::2]::[2001:db8::1]:64::eno1:none"])
 def test_unlock_leaves_a_line_of_another_form_alone_and_says_so(line):
     got = unlock(everywhere(line))
-    assert {**got, "notes": []} == UNTOUCHED
+    assert {**got, "notes": [], "report": {**got["report"], "warnings": []}} == UNTOUCHED
     assert len(got["notes"]) == 1
     assert line in got["notes"][0]
 
@@ -975,3 +1034,77 @@ def test_a_line_the_generator_reads_otherwise_is_a_problem(printed):
     got = network_unlock_problems(printed, UPLINK_MAC, HOST)
     assert len(got) == 1
     assert got[0].startswith("the host's nm-initrd-generator")
+
+
+def test_unlock_report_omits_cmdline_contents_while_keeping_file_and_remedy():
+    from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import MARKER_VAR, HostReportBuilder
+
+    canary = "CANARY_SECRET_CMDLINE_42"
+    got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=f"{NEW} agent.token={canary}"))
+    assert canary in got["notes"][0]
+
+    builder = HostReportBuilder(required_parts=())
+    builder.on_ok(
+        host="host-1",
+        task_id="unlock",
+        module="ansible.builtin.set_fact",
+        task_name="network : unlock",
+        role="network",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "network_unlock", "fact": "network_unlock"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {"network_unlock": got}},
+    )
+    report = builder.build("host-1")
+    serialized = json.dumps(report)
+    assert report["ok"] is True
+    assert canary not in serialized
+    assert any("/etc/kernel/cmdline" in w and "grubby --info=DEFAULT" in w for w in report["warnings"])
+
+    non_static = unlock(everywhere(f"ip=dhcp:{canary}"))
+    assert canary in non_static["notes"][0]
+    assert canary not in json.dumps(non_static["report"])
+    assert any("non-static ip=" in w for w in non_static["report"]["warnings"])
+
+    wrong_ip = unlock(everywhere(f"{OLD}:{canary}".replace(HOST, "198.51.100.99")))
+    assert canary in wrong_ip["problems"][0]
+    assert canary not in json.dumps(wrong_ip["report"])
+    assert any("198.51.100.99" in e and "grubby --update-kernel=ALL" in e for e in wrong_ip["report"]["errors"])
+
+    canary_tail = "CANARY_TAIL_TOKEN"
+    canary_host = "CANARY_HOSTNAME"
+    matching = unlock(everywhere(f"ip={HOST}::198.51.100.1:255.255.255.0:{canary_host}:eno1:none:{canary_tail}"))
+    assert matching["change"] is True
+    assert canary_tail in matching["args"]
+    assert canary_host in matching["args"]
+
+    ok_builder = HostReportBuilder(required_parts=())
+    ok_builder.on_ok(
+        host="host-1",
+        task_id="unlock-ok",
+        module="ansible.builtin.set_fact",
+        task_name="network : unlock",
+        role="network",
+        task_args={},
+        task_vars={MARKER_VAR: {"part": "network_unlock", "fact": "network_unlock"}},
+        task_no_log=False,
+        changed=False,
+        result={"ansible_facts": {"network_unlock": matching}},
+    )
+    ok_report = ok_builder.build("host-1")
+    ok_serialized = json.dumps(ok_report)
+    assert ok_report["ok"] is True
+    assert canary_tail not in ok_serialized
+    assert canary_host not in ok_serialized
+    assert ok_report["changes"] == [
+        {
+            "action": "update",
+            "kind": "kernel_args",
+            "name": "unlock",
+            "fields": [
+                {"name": "address", "is": HOST},
+                {"name": "mac", "is": UPLINK_MAC},
+            ],
+        }
+    ]

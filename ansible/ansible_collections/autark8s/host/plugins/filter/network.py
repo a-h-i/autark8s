@@ -8,6 +8,23 @@ import json
 import os
 import re
 
+from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
+    report_change,
+    report_field,
+    report_part,
+)
+
+
+def _with_report(result, changes=(), warnings=None, errors=None):
+    """Attaches a normalized report part to a finished network filter result."""
+    result["report"] = report_part(
+        changes=changes,
+        warnings=result.get("warnings") or result.get("notes") or () if warnings is None else warnings,
+        errors=result.get("problems") or () if errors is None else errors,
+    )
+    return result
+
+
 PREFIX = "autark8s-"
 OWN_TYPES = ("bridge", "vlan")
 MAX_IFNAME = 15
@@ -242,7 +259,7 @@ def network_preflight(observed, declared):
         if c["device"] and c["device"] not in devices:
             problems.append(f"the profile {c['name']} is active on {c['device']}, which ip doesn't list")
     kept = _leftovers(observed, declared)[0]
-    return {"uplink": uplink, "uplink_uuid": uplink_uuid, "kept": kept, "problems": problems}
+    return _with_report({"uplink": uplink, "uplink_uuid": uplink_uuid, "kept": kept, "problems": problems})
 
 
 def network_saved_cards(observed):
@@ -263,22 +280,22 @@ def _has_address(profile, address):
     return any(a.strip().split("/")[0] == address for a in profile.get("ipv4.addresses", "").split(","))
 
 
-def network_uplink_switch(observed, declared, preflight, saved, cmdline):
-    """Whether the uplink has to change to its saved profile, which one that is, and whether it needs the card's MAC first."""
+def _uplink_switch(observed, declared, preflight, saved, cmdline):
     result = {"needed": False, "modify": False, "uuid": preflight["uplink_uuid"], "changes": [], "problems": []}
+    report_changes = []
     uplink, address = preflight["uplink"], declared["ansible_host"]
     mac = observed["devices"][uplink]["perm_mac"]
     profiles = [_saved_profile(printed) for printed in saved]
     active = _active_on(observed, uplink)[0]
     on_runtime_profile = active["filename"].startswith(RUNTIME_DIR)
     if on_runtime_profile and REPLACED_CARD_ARG not in cmdline.split():
-        return result
+        return result, report_changes
     if on_runtime_profile:
         found = [p for p in profiles if _has_address(p, address)]
     else:
         found = [p for p in profiles if p["connection.uuid"] == active["uuid"]]
         if not found:
-            return result
+            return result, report_changes
     if len(found) != 1:
         names = ", ".join(f"{p['connection.id']} ({p['connection.uuid']})" for p in found or profiles) or "none"
         if found:
@@ -294,28 +311,56 @@ def network_uplink_switch(observed, declared, preflight, saved, cmdline):
             f"the uplink {uplink} runs on {active['name']}, a profile that is gone after a reboot, and {what}. "
             f"What to do: on the host, {todo}, then run this again"
         )
-        return result
+        return result, report_changes
     profile = found[0]
     named = profile.get("802-3-ethernet.mac-address", "").lower()
     if not on_runtime_profile and named in ("", mac):
-        return result
+        return result, report_changes
     if profile["connection.autoconnect"] != "yes":
         result["problems"].append(
             f"the uplink's saved profile {profile['connection.id']} doesn't come up by itself at a boot. What to do: on the host, "
             f"`nmcli connection modify uuid {profile['connection.uuid']} connection.autoconnect yes`, then run this again"
         )
-        return result
+        return result, report_changes
     result["needed"] = True
     result["uuid"] = profile["connection.uuid"]
-    result["modify"] = named != mac or profile.get("connection.interface-name", "") not in ("", uplink)
+    iface = profile.get("connection.interface-name", "")
+    result["modify"] = named != mac or iface not in ("", uplink)
     if result["modify"]:
         result["changes"].append(
             f"puts the uplink's MAC {mac} in the profile {profile['connection.id']}, which names {named or 'no MAC'}"
         )
+        fields = []
+        if named != mac:
+            fields.append(report_field("mac", named or "none", mac))
+        if iface:
+            fields.append(report_field("interface", iface, "none"))
+        report_changes.append(
+            report_change(
+                "update",
+                "network_profile",
+                profile["connection.id"],
+                fields,
+            )
+        )
     result["changes"].append(
         f"switches the uplink {uplink} from the profile {active['name']} to {profile['connection.id']}"
     )
-    return result
+    report_changes.append(
+        report_change(
+            "switch",
+            "uplink",
+            uplink,
+            [report_field("profile", active["name"], profile["connection.id"])],
+        )
+    )
+    return result, report_changes
+
+
+def network_uplink_switch(observed, declared, preflight, saved, cmdline):
+    """Whether the uplink has to change to its saved profile, which one that is, and whether it needs the card's MAC first."""
+    result, report_changes = _uplink_switch(observed, declared, preflight, saved, cmdline)
+    return _with_report(result, report_changes)
 
 
 def network_switch_verify(observed, declared, uuid):
@@ -425,14 +470,46 @@ def network_plan(observed, declared, preflight, changed=None):
         f"{k['name']} is kept, stripped of its addresses, because ports are still attached: {', '.join(k['ports'])}"
         for k in kept
     ]
-    return {
-        "needed": bool(steps),
-        "steps": steps,
-        "files": files,
-        "differences": differences,
-        "warnings": warnings,
-        "timeout": 60 + 20 * len(steps),
-    }
+    vlan_ports = {b["port"] for b in declared["bridges"] if b["port"]}
+    return _with_report(
+        {
+            "needed": bool(steps),
+            "steps": steps,
+            "files": files,
+            "differences": differences,
+            "warnings": warnings,
+            "timeout": 60 + 20 * len(steps),
+        },
+        network_plan_changes(steps, vlan_ports),
+    )
+
+
+def network_plan_changes(steps, vlan_ports=()):
+    """Returns normalized report changes for network_plan steps."""
+    ports_set = set(vlan_ports)
+    out = []
+    for step in steps or []:
+        action = step["action"]
+        target = step["target"]
+        if action == "strip":
+            fields = [report_field("ports", is_=", ".join(step["ports"]))] if step.get("ports") else None
+            out.append(report_change("strip", "bridge", target, fields))
+        elif action == "delete":
+            out.append(report_change("remove", "network_profile", target))
+        elif action == "reapply":
+            fields = []
+            if step.get("port"):
+                fields.append(report_field("port", is_=step["port"]))
+            if step.get("ports"):
+                fields.append(report_field("ports", is_=", ".join(step["ports"])))
+            out.append(report_change("reapply", "bridge", target, fields))
+        elif action == "up":
+            kind = "vlan" if target in ports_set else "bridge"
+            fields = [report_field("profile", is_=step["profile"])] if step.get("profile") else None
+            out.append(report_change("activate", kind, target, fields))
+        else:
+            raise ValueError(f"unknown network step action: {action!r}")
+    return out
 
 
 def network_verify(observed, declared, preflight):
@@ -473,8 +550,7 @@ def _default_args(text):
     return [v for v in bare if v.strip()]
 
 
-def network_unlock_line(read, mac, address):
-    """The arguments by which the initramfs finds the uplink by its MAC, and whether a place that holds arguments lacks them."""
+def _unlock_line(read, mac, address):
     result = {
         "args": None,
         "remove": [],
@@ -484,11 +560,13 @@ def network_unlock_line(read, mac, address):
         "notes": [],
         "problems": [],
     }
+    report_notes = []
+    report_problems = []
     entries = re.findall(r'^args="(.*)"$', read["entries"], re.MULTILINE)
     entry_args = [arg for line in entries for arg in line.split()]
     unlocks = any(_OPENS_A_VOLUME.fullmatch(arg) for arg in entry_args)
     if not unlocks or not any(arg.startswith("ip=") for arg in entry_args):
-        return result
+        return result, report_notes, report_problems
     cmdline = read["cmdline"]
     places = entries + _default_args(read["default_grub"]) + ([cmdline] if cmdline is not None else [])
     network = [[arg for arg in line.split() if _is_network(arg)] for line in places]
@@ -499,7 +577,11 @@ def network_unlock_line(read, mac, address):
             f"The kernels' command lines hold {' '.join(old)}, which this role doesn't change. "
             "If that names a network card, a change of hardware can end the remote unlock."
         )
-        return result
+        report_notes.append(
+            "The kernels' command lines hold non-static ip= arguments, which this role doesn't change. "
+            "If that names a network card, a change of hardware can end the remote unlock."
+        )
+        return result, report_notes, report_problems
 
     bootif = f"BOOTIF=01-{mac.lower().replace(':', '-')}"
     # The host's own address, and no card.
@@ -511,13 +593,21 @@ def network_unlock_line(read, mac, address):
             f"the kernels' command lines hold different networks: run the right one of {commands} on the host, "
             "then run this again"
         )
+        report_problems.append(
+            "the kernels' command lines hold different networks: update them with grubby --update-kernel=ALL "
+            "on the host, then run this again"
+        )
     elif others:
         result["problems"].append(
             f"the kernels' command lines give the initramfs {', '.join(others)}, and the host has {address}: "
             f"if the gateway and the netmask are right, run {commands} on the host, then run this again"
         )
+        report_problems.append(
+            f"the kernels' command lines give the initramfs {', '.join(others)}, and the host has {address}: "
+            "update them with grubby --update-kernel=ALL on the host, then run this again"
+        )
     if result["problems"]:
-        return result
+        return result, report_notes, report_problems
 
     wanted = [new[0], bootif]
     result["args"] = " ".join(wanted)
@@ -531,11 +621,30 @@ def network_unlock_line(read, mac, address):
                 "/etc/kernel/cmdline names no root=, so a kernel installed later may not boot. It has options of its own "
                 f"({' '.join(own)}), so this role leaves it: add the root= and the args that grubby --info=DEFAULT prints."
             )
+            report_notes.append(
+                "/etc/kernel/cmdline names no root= and has options of its own, so this role leaves it: "
+                "add the root= and the args that grubby --info=DEFAULT prints."
+            )
     result["change"] = result["rebuild_cmdline"] or any(sorted(args) != sorted(wanted) for args in network)
     result["lines"] = sorted(
         {" ".join([arg for arg in line.split() if not _is_network(arg)] + wanted) for line in entries}
     )
-    return result
+    return result, report_notes, report_problems
+
+
+def network_unlock_line(read, mac, address):
+    """The arguments by which the initramfs finds the uplink by its MAC, and whether a place that holds arguments lacks them."""
+    result, report_notes, report_problems = _unlock_line(read, mac, address)
+    changes = []
+    if result["change"]:
+        fields = [
+            report_field("address", is_=address),
+            report_field("mac", is_=mac.lower()),
+        ]
+        if result["remove"]:
+            fields.append(report_field("remove", was=" ".join(result["remove"])))
+        changes.append(report_change("update", "kernel_args", "unlock", fields))
+    return _with_report(result, changes, warnings=report_notes, errors=report_problems)
 
 
 def network_unlock_problems(printed, mac, address):

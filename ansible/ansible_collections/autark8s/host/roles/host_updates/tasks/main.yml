@@ -25,6 +25,15 @@
     - autark8s-host-updates.timer
   register: host_updates_units
 
+- name: Say what a dry run can't show before the host updates units are written
+  ansible.builtin.debug:
+    msg: A dry run writes nothing, so enabling and starting the host updates timer is not shown until the units are written.
+  vars:
+    autark8s_host_report:
+      part: host_updates
+      incomplete: the host updates units are not written yet; enabling and starting the timer were not previewed
+  when: ansible_check_mode and host_updates_units is changed
+
 # A dry run has not written the units.
 - name: Run the timer
   when: not (ansible_check_mode and host_updates_units is changed)

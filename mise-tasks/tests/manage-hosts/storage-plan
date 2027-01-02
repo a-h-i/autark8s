@@ -3,6 +3,7 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/plugin_utils/host_report.py",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/storage/vars/main.yml",
 #MISE   "tests/scripts/fixtures/storage-plan/README.md",
 #MISE   "tests/scripts/fixtures/storage-plan/host-c-installed.capture.json",
@@ -24,7 +25,14 @@ setup() {
   # What a tool looks for in the working folder is not looked for in the repository.
   cd "$BATS_TEST_TMPDIR" || return
   fx=$repo/tests/scripts/fixtures/storage-plan
-  planner=$repo/ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py
+  py=$BATS_TEST_TMPDIR/py/ansible_collections/autark8s/host/plugins
+  mkdir -p "$py/filter" "$py/plugin_utils"
+  ln -s "$repo/ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py" "$py/filter/storage_plan.py"
+  ln -s "$repo/ansible/ansible_collections/autark8s/host/plugins/plugin_utils/host_report.py" "$py/plugin_utils/host_report.py"
+}
+
+planner() {
+  PYTHONPATH=$BATS_TEST_TMPDIR/py python3 -P -m ansible_collections.autark8s.host.plugins.filter.storage_plan "$@"
 }
 
 # errors, actions: the plan's refusals, or its actions as "<action> <target>", one per line.
@@ -42,7 +50,7 @@ no_errors() {
 }
 
 @test "the fixtures README lists exactly the observation keys the planner knows" {
-  run python3 -I "$planner" --keys
+  run planner --keys
   [ "$status" -eq 0 ]
   known=$(sort <<<"$output")
   listed=$(sed -n 's/^| `\([^`]*\)` *|.*/\1/p' "$fx/README.md" | sort)
@@ -52,7 +60,7 @@ no_errors() {
 
 @test "the role observes with exactly the keys the planner knows" {
   role=$(yq '.storage_commands | keys | .[]' "$repo/ansible/ansible_collections/autark8s/host/roles/storage/vars/main.yml" | sort)
-  known=$(python3 -I "$planner" --keys | grep -v : | sort)
+  known=$(planner --keys | grep -v : | sort)
   [ -n "$role" ]
   [ "$role" = "$known" ]
 }
@@ -75,7 +83,7 @@ no_errors() {
   cp "$fx/host-c.declared.json" "$BATS_TEST_TMPDIR/decl.json"
   yq -i -p json -o json 'del(.storage.volume_groups.vms)' "$BATS_TEST_TMPDIR/decl.json"
   cp "$fx/host-c-installed.capture.json" "$BATS_TEST_TMPDIR/obs.json"
-  run python3 -I "$planner" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
+  run planner "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
   no_errors
   [ "$(actions)" = "" ]
 }

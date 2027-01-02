@@ -12,6 +12,12 @@ import sys
 import uuid as uuidlib
 import xml.etree.ElementTree as ET
 
+from ansible_collections.autark8s.host.plugins.plugin_utils.host_report import (
+    report_change,
+    report_field,
+    report_part,
+)
+
 KEYS = {
     "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,START,LOG-SEC,MOUNTPOINTS",
     "findmnt": "findmnt --json -o TARGET,SOURCE,FSTYPE",
@@ -205,6 +211,7 @@ class Observation:
 
     def __init__(self, observed, declared):
         self.errors = []
+        self.report_error_text = {}
         self.cmds = (observed or {}).get("commands", {})
         self.declared = declared
         self.check_mode = bool(declared.get("check_mode"))
@@ -556,7 +563,11 @@ class Observation:
             try:
                 self.moved[uuid] = moved_ranges(vg.get("vg_tags") or "")
             except ValueError as e:
-                self.errors.append(f"the volume group {vg['vg_name']}: {e}. Look at it with `vgs -o vg_tags`")
+                msg = f"the volume group {vg['vg_name']}: {e}. Look at it with `vgs -o vg_tags`"
+                self.errors.append(msg)
+                self.report_error_text[msg] = (
+                    f"the volume group {vg['vg_name']} has an invalid overwrite tag. Look at it with `vgs -o vg_tags`"
+                )
                 self.moved[uuid] = []
             lvs = [x for x in self.lvs if x.get("vg_uuid") == uuid]
             named = [lv for lv in lvs if lv["lv_name"] == OVERWRITE_VOLUME]
@@ -1014,11 +1025,14 @@ class Planner:
         self.sys_hold = []
         self.held_asks = []
         self.errors = list(obs.errors)
+        self._report_error_text = dict(obs.report_error_text)
         self.notes = []
         self.actions = []
         self.unwritten = set()
 
     def plan(self):
+        self.unknown_notes = set()
+        self.unknown_errors = []
         if not self.errors:
             self._declaration()
             self._protect()
@@ -1037,13 +1051,37 @@ class Planner:
             self.guard(self.actions)
         self._copies()
         if self.errors:
-            return {"errors": self.errors, "actions": [], "notes": self.notes}
+            return {
+                "errors": self.errors,
+                "actions": [],
+                "notes": self.notes,
+                "report": self._report([]),
+            }
+        ordered = self._ordered()
         return {
             "errors": [],
-            "actions": self._ordered(),
+            "actions": ordered,
             "notes": self.notes,
             "root_vg_uuid": self.root_vg_uuid,
+            "report": self._report(ordered),
         }
+
+    def _report(self, actions):
+        """Returns the storage role's report part: changes, incomplete, warnings and errors."""
+        errors = [self._report_error_text.get(e, e) for e in self.errors] + list(self.unknown_errors)
+        warnings = [n for n in self.notes if n not in self.unknown_notes]
+        if errors:
+            return report_part(warnings=warnings, errors=errors)
+        try:
+            changes = storage_changes(actions)
+        except ValueError as exc:
+            return report_part(warnings=warnings, errors=[str(exc)])
+        incomplete = []
+        if self.o.check_mode and (
+            actions or getattr(self, "stacks", []) or getattr(self, "root_luks", None) or self.mirrored
+        ):
+            incomplete.append("how the host unlocks and boots from its drives was not previewed")
+        return report_part(changes=changes, incomplete=incomplete, warnings=warnings)
 
     def _copies(self):
         """Names the devices that share an identity: a refusal when an action touches one, or anything else is refused."""
@@ -1706,6 +1744,8 @@ class Planner:
                     f"the LUKS volume on {top} is closed; would open it; its contents are unknown until then",
                     f"the LUKS volume on {top} is still closed after prepare: open it by hand, or take {v} out of "
                     "the host file",
+                    f"the LUKS volume on {top} is closed, so its contents are unknown; open it on the host, then run "
+                    "the preview again",
                 )
                 return st
             if len(mappers) > 1:
@@ -1766,9 +1806,14 @@ class Planner:
             st["replaces"].append(f)
         elif o.devs[dev].get("mixed"):
             st["replaces"].append(f"mixed signatures ({', '.join(o.devs[dev]['mixed'])})")
+        tables = sorted({t for t, _ in o.signs.get(dev) or []} & TABLE_SIGNS, key=str.lower)
+        if tables:
+            st["replaces"].append(f"a partition table ({', '.join(tables)})")
 
-    def _unknown(self, st, note, error):
+    def _unknown(self, st, note, error, preview_error):
         if self.o.check_mode:
+            self.unknown_notes.add(f"{st['vg']}: {note}")
+            self.unknown_errors.append(f"{st['vg']}: {preview_error}")
             self._hold(st, note)
         else:
             self.errors.append(f"{st['vg']}: {error}")
@@ -1836,6 +1881,8 @@ class Planner:
                 "unknown until then",
                 f"the array {a} is on its drives but still not assembled after prepare: assemble it by hand "
                 "(mdadm --assemble --scan)",
+                f"the array {a} is on its drives but not assembled, so its contents are unknown; assemble it on the "
+                "host (mdadm --assemble --scan), then run the preview again",
             )
             return None
         info = o.md[md]
@@ -1932,6 +1979,8 @@ class Planner:
             "unknown until then",
             f"the array {st['vg']} is on its partitions but still not assembled after prepare: assemble it by hand "
             "(mdadm --assemble --scan)",
+            f"the array {st['vg']} is on its partitions but not assembled, so its contents are unknown; assemble it on "
+            "the host (mdadm --assemble --scan), then run the preview again",
         )
 
     # --- Removal: everything on hardware drives that no kept layer accounts for.
@@ -2017,6 +2066,11 @@ class Planner:
                 )
                 continue
             md = [n for n, m in o.md.items() if m["uuid"] == e["uuid"]]
+            if o.check_mode and not md:
+                self.unknown_errors.append(
+                    f"the array {e['name']} would be removed and is not assembled, so its contents are unknown; "
+                    "assemble it on the host (mdadm --assemble --scan), then run the preview again"
+                )
             warnings = self._unwritten_members(e, md[0]) if md else {}
             self._act(
                 "stop_array",
@@ -2157,8 +2211,14 @@ class Planner:
                 drop = shlex.quote("/^" + re.sub(r"([\\.\[\]*^$/])", r"\\\1", fields[0]) + "[[:space:]]/d")
                 for a in erased:
                     if dev == a["target"] or src.lower() == (a["uuid"] or "").lower():
-                        self.errors.append(
+                        msg = (
                             f'/etc/crypttab line "{line.strip()}" outside the storage role\'s block opens '
+                            f"{a['target']}, which the run would erase. If nothing needs that volume, delete the line "
+                            f"on the host and run again: sed -i {drop} /etc/crypttab"
+                        )
+                        self.errors.append(msg)
+                        self._report_error_text[msg] = (
+                            f"/etc/crypttab entry {fields[0]} outside the storage role's block opens "
                             f"{a['target']}, which the run would erase. If nothing needs that volume, delete the line "
                             f"on the host and run again: sed -i {drop} /etc/crypttab"
                         )
@@ -3297,8 +3357,121 @@ def storage_resolve(reading, ref):
     return out
 
 
+def _ref_kind(ref):
+    """Returns the report kind for a storage device reference."""
+    if "array" in ref:
+        return "array"
+    if "on" in ref:
+        return "luks"
+    if "number" in ref:
+        return "partition"
+    return "drive"
+
+
+def _storage_changes_for(action):
+    """Maps one storage_plan action dict into one or more normalized report changes."""
+    kind_action = action["action"]
+    target = action["target"]
+    if kind_action == "add_to_devices_file":
+        name = ref_name(action["at"]) if action.get("at") else target
+        return [report_change("update", "physical_volume", name, [report_field("devices_file", "unlisted", "listed")])]
+    if kind_action == "retire_pool":
+        if action.get("undefine"):
+            return [report_change("remove", "storage_pool", target, loses=True)]
+        return [report_change("stop", "storage_pool", target)]
+    if kind_action == "remove_vg":
+        fields = [report_field("overwrites", is_=action["overwrites"])] if action.get("overwrites") else None
+        return [report_change("remove", "volume_group", target, fields, loses=True)]
+    if kind_action == "close_luks":
+        on = action.get("at", {}).get("on") if isinstance(action.get("at"), dict) else None
+        fields = [report_field("on", was=ref_name(on))] if on else None
+        return [report_change("close", "luks", target, fields)]
+    if kind_action == "erase_luks":
+        where = ref_name(action["at"]) if action.get("at") else target
+        fields = [report_field("keyfile", was=f"/etc/luks/{action['keyfile']}.key")] if action.get("keyfile") else None
+        return [report_change("erase", "luks", where, fields, loses=True)]
+    if kind_action == "stop_array":
+        members = ", ".join(ref_name(m) for m in action.get("members") or [])
+        fields = [report_field("members", was=members)] if members else None
+        return [report_change("stop", "array", target, fields, loses=True)]
+    if kind_action == "delete_partition":
+        where = f"partition {action['number']} of {action['drive']}"
+        return [report_change("remove", "partition", where, loses=True)]
+    if kind_action == "wipe_drive":
+        drive = action.get("drive") or target
+        held = ", ".join(action.get("holds") or []) or "nothing"
+        return [report_change("wipe", "drive", drive, [report_field("holds", was=held)], loses=True)]
+    if kind_action == "drop_overwrite":
+        return [
+            report_change(
+                "remove",
+                "logical_volume",
+                OVERWRITE_VOLUME,
+                [report_field("volume_group", is_=action.get("vg") or target)],
+            )
+        ]
+    if kind_action == "resume_pvmove":
+        return [report_change("resume", "volume_group", target, [report_field("operation", is_="pvmove")])]
+    if kind_action == "pvmove":
+        dest = ", ".join(action.get("dest") or [])
+        return [report_change("move", "volume_group", target, [report_field("extents", action.get("source"), dest)])]
+    if kind_action == "overwrite_moved":
+        size = gib(action["size"]) if action.get("size") else "nothing left; only the record goes"
+        return [report_change("overwrite", "volume_group", target, [report_field("size", is_=size)])]
+    if kind_action == "resize_pv":
+        size = f"{action['size']} bytes" if action.get("size") else "fill"
+        fields = [report_field("direction", is_=action["direction"]), report_field("size", is_=size)]
+        return [report_change("resize", "physical_volume", target, fields)]
+    if kind_action == "resize_luks":
+        size = f"{action['size']} sectors" if action.get("size") else "fill"
+        fields = [report_field("direction", is_=action["direction"]), report_field("size", is_=size)]
+        return [report_change("resize", "luks", target, fields)]
+    if kind_action == "resize_partition":
+        at = action.get("at") or {}
+        where = f"partition {at['number']} of {at['drive']}" if "number" in at else target
+        fields = [
+            report_field("direction", is_=action["direction"]),
+            report_field("end_sector", is_=action["end"]),
+        ]
+        return [report_change("resize", "partition", where, fields)]
+    if kind_action == "create_partition":
+        where = f"partition {action['number']} of {action['drive']}"
+        fields = [
+            report_field("volume_group", is_=action["vg"]),
+            report_field("sectors", is_=f"{action['start']}-{action['end']}"),
+        ]
+        if action.get("new_table"):
+            fields.append(report_field("table", is_="gpt"))
+        return [report_change("create", "partition", where, fields)]
+    if kind_action == "create_array":
+        members = ", ".join(ref_name(m) for m in action.get("members") or [])
+        fields = [report_field("members", is_=members)] if members else None
+        return [report_change("create", "array", target, fields)]
+    if kind_action in ("format_luks", "create_vg"):
+        at = action["at"]
+        where = ref_name(at)
+        out = [
+            report_change("erase", _ref_kind(at), where, [report_field("holds", was=item)], loses=True)
+            for item in action.get("replaces") or []
+        ]
+        created_kind = "luks" if kind_action == "format_luks" else "volume_group"
+        out.append(report_change("create", created_kind, target, [report_field("on", is_=where)]))
+        return out
+    if kind_action == "open_luks":
+        return [report_change("open", "luks", target, [report_field("on", is_=ref_name(action["at"]))])]
+    raise ValueError(f"unknown storage action: {kind_action!r}")
+
+
+def storage_changes(actions):
+    """Returns normalized report changes for a storage_plan action list."""
+    out = []
+    for action in actions or []:
+        out.extend(_storage_changes_for(action))
+    return out
+
+
 def storage_plan(observed, declared):
-    """Returns {errors, actions, notes} for a host."""
+    """Returns {errors, actions, notes, report} for a host."""
     return Planner(Observation(observed, declared), declared).plan()
 
 

@@ -27,6 +27,23 @@
       check_mode: false
       when: autark8s_repo_required | length > 0
 
+    - name: Record what packages a dry run would install
+      ansible.builtin.set_fact:
+        autark8s_repo_dry_run_report:
+          report:
+            changes: >-
+              {{ ([{'action': 'install', 'kind': 'package', 'name': 'autark8s-host'}]
+              + (autark8s_repo_missing | map('community.general.dict_kv', 'name')
+              | map('combine', {'action': 'install', 'kind': 'package'}) | list))
+              if autark8s_repo_host.rc != 0 else [] }}
+            incomplete: []
+            warnings: []
+            errors: []
+      vars:
+        autark8s_host_report:
+          part: autark8s_repo
+          fact: autark8s_repo_dry_run_report
+
     - name: Say that a run would install only autark8s-host
       ansible.builtin.debug:
         msg: >-
@@ -40,9 +57,28 @@
           A dry run installs nothing, and {{ inventory_hostname }} lacks
           {{ autark8s_repo_missing | join(', ') if autark8s_repo_required | length > 0
           else 'autark8s-host, whose requirements its package repositories do not give yet' }}.
-          {{ 'Nothing more is shown until a run with --apply installs them: the roles use them.'
-          if autark8s_repo_dry_run_ends | bool else 'A run with --apply installs them.' }}
-      when: autark8s_repo_host.rc != 0 and (autark8s_repo_required | length == 0 or autark8s_repo_missing | length > 0)
+          A run with --apply installs them.
+      when:
+        - not (autark8s_repo_dry_run_ends | bool)
+        - autark8s_repo_host.rc != 0
+        - autark8s_repo_required | length == 0 or autark8s_repo_missing | length > 0
+
+    - name: Say which packages a run would install before ending the dry run
+      ansible.builtin.debug:
+        msg: >-
+          A dry run installs nothing, and {{ inventory_hostname }} lacks
+          {{ autark8s_repo_missing | join(', ') if autark8s_repo_required | length > 0
+          else 'autark8s-host, whose requirements its package repositories do not give yet' }}.
+          Nothing more is shown until a run with --apply installs them: the roles use them.
+      vars:
+        autark8s_host_report:
+          part: autark8s_repo
+          incomplete: autark8s-host and its required packages are not installed yet; roles that depend on them were not previewed
+          ends_host: true
+      when:
+        - autark8s_repo_dry_run_ends | bool
+        - autark8s_repo_host.rc != 0
+        - autark8s_repo_required | length == 0 or autark8s_repo_missing | length > 0
 
     - name: End the dry run of a host without a package its roles use
       ansible.builtin.meta: end_host

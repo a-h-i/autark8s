@@ -66,15 +66,17 @@ flowchart TB
       n3["Look for autark8s-host, which requires every package a host needs"]:::step
       n5["Read what autark8s-host requires"]:::step
       n6["Look for each package it requires"]:::step
-      n7[/"Say that a run would install only autark8s-host"/]:::inform
-      n8[/"Say which packages a run would install"/]:::inform
-      n9(["End the dry run of a host without a package its roles use"]):::stop
+      n7["Record what packages a dry run would install"]:::step
+      n8[/"Say that a run would install only autark8s-host"/]:::inform
+      n9[/"Say which packages a run would install"/]:::inform
+      n10[/"Say which packages a run would install before ending the dry run"/]:::inform
+      n11(["End the dry run of a host without a package its roles use"]):::stop
     end
   end
-  n10["Install the autark8s package signing key"]:::step
-  n11["Add the autark8s package repository"]:::step
-  n12["Enable EPEL, which has some of a host's packages"]:::step
-  n13["Install every package a host needs"]:::step
+  n12["Install the autark8s package signing key"]:::step
+  n13["Add the autark8s package repository"]:::step
+  n14["Enable EPEL, which has some of a host's packages"]:::step
+  n15["Install every package a host needs"]:::step
   s4(("Start")):::step
   s4 -->|"dry run"| n3
   n3 --> n5
@@ -86,6 +88,8 @@ flowchart TB
   n10 --> n11
   n11 --> n12
   n12 --> n13
+  n13 --> n14
+  n14 --> n15
 ```
 
 ## storage
@@ -349,15 +353,16 @@ flowchart TB
   subgraph p3 ["Keep the boot loaders of a host with both"]
     n4["Install the programs that check the boot loaders and repair the one of BIOS"]:::step
     n5["Install the unit that runs them at each boot"]:::step
-    n6["Run it at each boot"]:::step
-    n7[/"Say which boot loaders are not current, and that --apply repairs them"/]:::inform
-    n8["Put the files of UEFI's boot loader back from their packages"]:::step
-    subgraph p9 ["Repair the boot loader of BIOS where it is not current, and check them all again"]
-      n10["Run the unit"]:::step
+    n6[/"Say what a dry run can't show before the boot loaders' unit is installed"/]:::inform
+    n7["Run it at each boot"]:::step
+    n8[/"Say which boot loaders are not current, and that --apply repairs them"/]:::inform
+    n9["Put the files of UEFI's boot loader back from their packages"]:::step
+    subgraph p10 ["Repair the boot loader of BIOS where it is not current, and check them all again"]
+      n11["Run the unit"]:::step
     end
-    subgraph p11 ["If a task fails"]
-      n12["Read what the unit said"]:::step
-      n13{{"Fail with what the unit said"}}:::refuse
+    subgraph p12 ["If a task fails"]
+      n13["Read what the unit said"]:::step
+      n14{{"Fail with what the unit said"}}:::refuse
     end
   end
   n1 --> n2
@@ -366,9 +371,10 @@ flowchart TB
   n5 --> n6
   n6 --> n7
   n7 --> n8
-  n8 -->|"not a dry run"| n10
-  n10 -.->|"a task fails"| n12
-  n12 --> n13
+  n8 --> n9
+  n9 -->|"not a dry run"| n11
+  n11 -.->|"a task fails"| n13
+  n13 --> n14
 ```
 
 ## libvirt
@@ -744,10 +750,12 @@ flowchart TB
   n1["Install dnf needs-restarting"]:::step
   n2["Install the program that looks whether the host is due"]:::step
   n3["Write the units that run it"]:::step
-  n4["Run the timer"]:::step
+  n4[/"Say what a dry run can't show before the host updates units are written"/]:::inform
+  n5["Run the timer"]:::step
   n1 --> n2
   n2 --> n3
   n3 --> n4
+  n4 --> n5
 ```
 
 ## selinux
