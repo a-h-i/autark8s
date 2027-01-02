@@ -6,7 +6,7 @@
 - **You lose:** every disk on the host. If etcd has lost quorum, also the writes that the control plane you keep never received. If no control plane of a cluster is left, also what changed since the last snapshot, or without one all that lived only in the cluster. An app whose volume was on the host needs its data from its own backup.
 - **Time:** about 25 minutes for one small cluster, most of it `host configure`.
 
-**If a result is not what a step says, stop there.** Change nothing more, keep the server off, and keep every VM, disk and snapshot that is left. Stay logged in if you have a snapshot in the runtime folder: a logout can delete it. In step 1, if another host doesn't answer, don't start or unlock it: go to [the host doesn't answer](../troubleshooting/control-plane-failed.md#the-host-doesnt-answer). If that one is gone for good too, this page takes out both. For anything else, and from step 2 on, there are no steps yet.
+**If a result is not what a step says, stop there.** Change nothing more, keep the server off, and keep every VM, disk and snapshot that is left. Stay logged in: a logout can delete a snapshot in the runtime folder. In step 1, if another host doesn't answer, don't start or unlock it: go to [the host doesn't answer](../troubleshooting/control-plane-failed.md#the-host-doesnt-answer). If that one is gone for good too, this page takes out both. For anything else, and from step 2 on, there are no steps yet.
 
 `<host>` is the dead host, each in turn if there are several, and `<cluster>` a cluster that had a VM on it. Run every command from the project's root, in one shell.
 
