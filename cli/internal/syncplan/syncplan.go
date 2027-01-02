@@ -93,7 +93,7 @@ const (
 	Failed  State = "failed"
 	// Held is a step whose command was not started, for its guard or for a step it needs.
 	Held State = "held"
-	// NotStarted is a step that was still to come when the run was cancelled.
+	// NotStarted is a step whose command was still to come when the run was cancelled.
 	NotStarted State = "not started"
 )
 
@@ -188,8 +188,13 @@ func (s Step) heldBy(results Results) []int {
 }
 
 func (s Step) execute(ctx context.Context) Result {
-	if err := s.Guard(ctx); err != nil {
-		return Result{s.ID, Held, err}
+	refused := s.Guard(ctx)
+	// A guard whose read was cancelled has refused nothing.
+	if err := ctx.Err(); err != nil {
+		return Result{s.ID, NotStarted, err}
+	}
+	if refused != nil {
+		return Result{s.ID, Held, refused}
 	}
 	err := s.Run(ctx)
 	if err == nil {

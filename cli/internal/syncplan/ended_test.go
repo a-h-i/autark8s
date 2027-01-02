@@ -52,6 +52,32 @@ func TestTheEndSaysHowEachChangeEnded(t *testing.T) {
 	}
 }
 
+func TestACommandIsNotCalledOnceItsStepIsCancelled(t *testing.T) {
+	for name, guard := range map[string]error{"as the step starts": nil, "during a guard that passes": nil, "during a guard whose read fails": errBroken} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			n := &noted{}
+			a := n.step("a")
+			told := func(r Result) {
+				if r.State == Running {
+					cancel()
+				}
+			}
+			if name != "as the step starts" {
+				told = nil
+				a.Guard = func(context.Context) error { cancel(); return guard }
+			}
+			got := planOf(t, []Step{a, n.step("b")}).Execute(ctx, told)
+			if want := (Results{{"a", NotStarted, context.Canceled}, {"b", NotStarted, context.Canceled}}); !slices.Equal(got, want) {
+				t.Errorf("ended %v, want %v", got, want)
+			}
+			if slices.Contains(n.calls, "run a") {
+				t.Errorf("called %q", n.calls)
+			}
+		})
+	}
+}
+
 // Ctrl-C reaches a tool at once, and the run a little later.
 func TestNoStepStartsAfterOneThatCtrlCEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
