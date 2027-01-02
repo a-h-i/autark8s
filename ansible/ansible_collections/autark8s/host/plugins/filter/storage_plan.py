@@ -134,19 +134,11 @@ def md_written(mdstat, array):
     return {"/dev/" + name for name, marks in members if not {"(F)", "(S)"} & set(re.findall(r"\([A-Z]\)", marks))}
 
 
-# What stays on a member that an array to remove doesn't write to, by what the run erases on the array.
-STAYS = {
-    "erase_luks": "its LUKS keys aren't erased there, and it still opens with the old key or passphrase",
-    "remove_vg": "what the array held isn't overwritten there, and can still be read",
-    None: "what the array held isn't erased there, and can still be read, with the old key or passphrase if it was encrypted",
-}
-
-
-def unwritten_warning(array, member, erased):
-    """Says what stays on a member that an array to remove doesn't write to, and what to do about it."""
+def unwritten_warning(array, member):
+    """Says what can stay on a member that an array to remove doesn't write to, and what to do about it."""
     return (
-        f"the array {array} doesn't write to {member}: {STAYS[erased]}. A new volume on that space can hold it too. Before the "
-        "drive leaves the host, and only once nothing on the host uses any of it, wipe it whole or destroy it: "
+        f"the array {array} doesn't write to {member}: any copy of the array's data there isn't erased, and can still be read, "
+        "with the old key or passphrase if it was encrypted. A new volume on that space can hold it too. Before the drive leaves the host, and only once nothing on the host uses any of it, wipe it whole or destroy it: "
         "docs/troubleshooting/host-storage.md"
     )
 
@@ -2028,10 +2020,7 @@ class Planner:
         o = self.o
         above = {md} | set(o.descendants(md))
         erasing = [a for a in self.actions if a["action"] in ("remove_vg", "erase_luks") and above & set(a["devs"])]
-        erased = next((kind for kind in STAYS if kind in [a["action"] for a in erasing]), None)
-        warnings = {
-            m: unwritten_warning(array["suffix"], ref_name(ref), erased) for m in array["devices"] if (ref := o.ref(m))
-        }
+        warnings = {m: unwritten_warning(array["suffix"], ref_name(ref)) for m in array["devices"] if (ref := o.ref(m))}
         unwritten = [m for m in array["devices"] if m in warnings and m not in o.md[md]["written"]]
         self.notes += [warnings[m] for m in unwritten]
         self.unwritten |= set(unwritten)
@@ -2849,7 +2838,7 @@ def storage_describe(action):
     """Returns one line saying what an action does, for the shown plan."""
     a = action
     not_on = f", but not on {', '.join(a['misses'])}" if a.get("misses") else ""
-    keeps = "keeps what the array held" if a.get("keeps_data") else ""
+    keeps = "keeps any copy of the array's data" if a.get("keeps_data") else ""
     extra = {
         "remove_vg": lambda: a.get("overwrites") and a["overwrites"] + not_on,
         "erase_luks": lambda: not_on.removeprefix(", "),

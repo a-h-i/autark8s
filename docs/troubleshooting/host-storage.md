@@ -80,10 +80,10 @@ ssh root@<ip> 'mdadm /dev/md/<array> --re-add /dev/disk/by-id/<absent id> && mda
   - **When the run is cut off or the overwrite fails,** the group stays. Run again: it starts from the beginning. An overwrite that had begun goes on without the run, and until it ends (`pgrep -x blkdiscard` on the host prints nothing), a new run stops at `Activate the volume groups`, with `Device or resource busy`.
   - **A volume that was deleted from the group before** isn't overwritten: the group no longer knows where it was. `autark8s cluster sync` overwrites a VM's disk when it deletes it.
 - An encrypted group shows no overwrite: its keys are destroyed, which takes seconds.
-- **`the array <array> doesn't write to <drive>`:** the run removes a mirror, and that drive failed in it earlier, or is only a spare in it. The line names a partition when the mirror had only that. The run goes ahead, but what it overwrites or erases on the mirror doesn't reach that drive. `actions` and `erases` say `but not on <drive>`, and the end of the run prints the same as a `WARNING`.
-  - **Without encryption,** what the group's volumes held when the drive dropped out can still be read there, by whoever gets the drive and by a VM whose disk is put on that space.
-  - **With encryption,** it still opens with the group's old keyfile or the host's passphrase.
-  - **While the host uses any of that drive, don't wipe it.** It may hold the system, or the same run may have made a new volume group on it. What the mirror held stays there, and a new volume on that space can read it, until the drive is out of use.
+- **`the array <array> doesn't write to <drive>`:** the run removes a mirror, and that drive failed in it earlier, or is only a spare in it. The line names a partition when the mirror had only that. The run goes ahead, but what it overwrites or erases on the mirror doesn't reach any copy of the mirror's data there. A spare that never took part in the mirror holds none, but the run can't tell. `actions` and `erases` say `but not on <drive>`, and the end of the run prints the same as a `WARNING`.
+  - **Without encryption,** what the group's volumes held when the drive dropped out can still be read in that copy, by whoever gets the drive and by a VM whose disk is put on that space.
+  - **With encryption,** the copy still opens with the group's old keyfile or the host's passphrase.
+  - **While the host uses any of that drive, don't wipe it.** It may hold the system, or the same run may have made a new volume group on it. Any copy of the mirror's data stays there, and a new volume on that space can read it, until the drive is out of use.
   - **Before the drive leaves the host, wipe it whole.** First take it out of the host file, apply that, and check that both commands show nothing on it: `wipefs` prints nothing at all, and `lsblk` only the drive itself. Then overwrite it, which takes about 11 hours for 6 TB on a hard disk:
 
     ```sh

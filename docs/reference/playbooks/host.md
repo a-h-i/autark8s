@@ -842,9 +842,9 @@ Runs only when not a dry run.
 
 From `roles/storage/tasks/data_left.yml`.
 
-Names each drive that the run took out of use with what it held still on it.
+Names each drive that can still hold a copy of what a removed array held.
 
 ```mermaid
 flowchart TB
-  n1[/"Warn about a drive that keeps its data"/]:::inform
+  n1[/"Warn about a drive that can still hold data"/]:::inform
 ```

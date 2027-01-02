@@ -251,7 +251,8 @@ class Render:
                 exp += [f"MD_DEVICE_{tag}_ROLE={i}", f"MD_DEVICE_{tag}_DEV={a.get('detail_paths', {}).get(m, m)}"]
             self.out["mdadm-detail:" + os.path.basename(dev)] = dict(rc=0, stdout="\n".join(exp) + "\n")
             marked = [
-                f"{os.path.basename(m)}[{i}]{'(F)' if m in a.get('failed', []) else ''}" for i, m in enumerate(inside)
+                f"{os.path.basename(m)}[{i}]{'(F)' if m in a.get('failed', []) else '(S)' if m in a.get('spare', []) else ''}"
+                for i, m in enumerate(inside)
             ]
             mdstat += f"{os.path.basename(dev)} : active {a.get('level', 'raid1')} {' '.join(marked)}\n"
             self.out["md-degraded:" + os.path.basename(dev)] = dict(rc=0, stdout=f"{a.get('degraded', 0)}\n")
@@ -2602,10 +2603,7 @@ def test_an_array_member_that_holds_something_else_is_wiped_and_another_array_on
             "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
         },
         "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
-        "warnings": {
-            DEV_C: f"the array old doesn't write to {C}: what the array held isn't erased there, and can still be "
-            f"read, with the old key or passphrase if it was encrypted. {WIPE_IT}"
-        },
+        "warnings": {DEV_C: STILL_READABLE.replace("hdd", "old").replace(D, C)},
         "devs": ["/dev/md5", DEV_C],
     }
     assert [line.split()[:2] for line in storage_erases(result["actions"])][0] == ["stop_array", "/dev/md5"]
@@ -2644,15 +2642,8 @@ WIPE_IT = (
     "A new volume on that space can hold it too. Before the drive leaves the host, and only once nothing on the host uses any of it, "
     "wipe it whole or destroy it: docs/troubleshooting/host-storage.md"
 )
-STILL_OPENS = (
-    f"the array hdd doesn't write to {D}: its LUKS keys aren't erased there, and it still opens with the old key or "
-    f"passphrase. {WIPE_IT}"
-)
 STILL_READABLE = (
-    f"the array hdd doesn't write to {D}: what the array held isn't overwritten there, and can still be read. {WIPE_IT}"
-)
-STILL_THERE = (
-    f"the array hdd doesn't write to {D}: what the array held isn't erased there, and can still be read, with the old key "
+    f"the array hdd doesn't write to {D}: any copy of the array's data there isn't erased, and can still be read, with the old key "
     f"or passphrase if it was encrypted. {WIPE_IT}"
 )
 
@@ -2666,14 +2657,14 @@ def test_removing_an_encrypted_mirror_with_a_failed_member_says_which_drive_stil
     sc = hdd_built()
     sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D])
     result = plan(sc, **NO_HDD)
-    assert (result["errors"], result["notes"]) == ([], [STILL_OPENS])
+    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE])
     assert hdd_lines(result) == [
         "retire_pool hdd",
         "remove_vg hdd",
         f"erase_luks {HDD_MD} (but not on {D})",
         f"stop_array {HDD_MD}",
         f"wipe_drive {C} (holds linux_raid_member)",
-        f"wipe_drive {D} (holds linux_raid_member, and keeps what the array held)",
+        f"wipe_drive {D} (holds linux_raid_member, and keeps any copy of the array's data)",
     ]
 
 
@@ -2701,10 +2692,10 @@ def hdd_on_partitions():
 
 def test_a_failed_member_on_the_system_drive_is_named_by_its_partition_and_the_drive_is_wiped_only_once_unused():
     result = plan(hdd_on_partitions(), declared(("data", {"on": B, "encrypted": True})))
-    assert (result["errors"], result["notes"]) == ([], [STILL_OPENS.replace(D, f"partition 4 of {A}")])
+    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE.replace(D, f"partition 4 of {A}")])
     assert [x for x in storage_erases(result["actions"]) if A in x] == [
         f"erase_luks {HDD_MD} (but not on partition 4 of {A})",
-        f"delete_partition {A}:4 (keeps what the array held)",
+        f"delete_partition {A}:4 (keeps any copy of the array's data)",
     ]
 
 
@@ -2713,9 +2704,9 @@ def test_a_failed_drive_that_gets_a_new_volume_group_in_the_same_plan_is_wiped_o
     sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D])
     later = declared(("later", {"on": D, "encrypted": False}), hardware_drives=[A, B, C, D])
     result = plan(sc, later)
-    assert (result["errors"], result["notes"]) == ([], [STILL_OPENS])
+    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE])
     assert [storage_describe(a) for a in result["actions"] if D in storage_describe(a)][1:] == [
-        f"wipe_drive {D} (holds linux_raid_member, and keeps what the array held)",
+        f"wipe_drive {D} (holds linux_raid_member, and keeps any copy of the array's data)",
         f"create_vg later (on {D})",
     ]
 
@@ -2725,7 +2716,19 @@ def test_a_drive_wiped_with_the_partition_that_failed_says_that_it_keeps_its_dat
     sc["arrays"]["hdd"]["failed"] = [DEV_B + "p1"]
     result = plan(sc, declared(("vms", {"on": A, "size_gib": 100, "encrypted": True})))
     assert [x for x in storage_erases(result["actions"]) if x.startswith("wipe_drive")] == [
-        f"wipe_drive {B} (holds a gpt partition table, partition 1: linux_raid_member, and keeps what the array held)"
+        f"wipe_drive {B} (holds a gpt partition table, partition 1: linux_raid_member, and keeps any copy of the array's data)"
+    ]
+
+
+def test_a_spare_of_a_whole_mirror_is_warned_of_without_saying_that_it_holds_a_copy():
+    sc = hdd_built()
+    sc["drives"][B]["content"] = {"md": "hdd"}
+    sc["arrays"]["hdd"].update(spare=[DEV_B])
+    result = plan(sc, **NO_HDD)
+    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE.replace(D, B)])
+    assert [x for x in storage_erases(result["actions"]) if B in x] == [
+        f"erase_luks {HDD_MD} (but not on {B})",
+        f"wipe_drive {B} (holds linux_raid_member, and keeps any copy of the array's data)",
     ]
 
 
@@ -2747,7 +2750,7 @@ def test_a_mirror_whose_group_a_stopped_run_already_erased_still_says_which_driv
     sc = hdd_built()
     sc["arrays"]["hdd"].update(degraded=1, failed=[DEV_D], content={})
     result = plan(sc, **NO_HDD)
-    assert (result["errors"], result["notes"]) == ([], [STILL_THERE])
+    assert (result["errors"], result["notes"]) == ([], [STILL_READABLE])
 
 
 # The line of a mirror in /proc/mdstat on AlmaLinux 10, recorded with its second member in each state.

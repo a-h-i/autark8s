@@ -46,7 +46,7 @@
     - selinux
     - alloy
   post_tasks:
-    - name: Warn again at the end about the drives that keep their data
+    - name: Warn again at the end about the drives that can still hold data
       ansible.builtin.include_role:
         name: storage
         tasks_from: data_left
