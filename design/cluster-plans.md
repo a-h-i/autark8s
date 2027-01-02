@@ -60,7 +60,7 @@ A strategy is a function from the facts to a `syncplan.Part`, which is data. A p
 
 A step has an ID, the steps of its part that it needs, one command, and what comes before and after it.
 
-**The change belongs to the step that runs it.** A strategy gives `syncplan.Step` a title and `Changes`. Each change names the action, the kind of object and its name. Fields give the old and new values. The zero value means absent. A known value can be empty, an unknown one is pending, and `output.Secret()` accepts no text. Each object whose contents are lost has its own change marked `Loses`.
+**The change belongs to the step that runs it.** A strategy gives `syncplan.Step` a title and `Changes`. Each change names the action, the kind of object and its name. Fields give the old and new values. The zero value means absent. A known value can be empty, an unknown one is pending, and `output.Secret()` accepts no text. Each object whose data the project cannot restore has its own change marked `Loses`. Replacing a credentials file does not carry that mark. Git keeps the committed versions.
 
 **One plan uses one form.** Sync and some declarations give the title and `Lines` instead. `syncplan.New` refuses both forms on one step or different forms on runnable steps of one plan. A step that only carries messages counts as neither.
 

@@ -20,6 +20,7 @@ import (
 
 // Provider is the change staged for one DNS account and the domain it may serve.
 type Provider struct {
+	Root         string
 	Name         string
 	Change       model.ProviderChange
 	Infra        model.InfraChange
@@ -34,8 +35,8 @@ func (p Provider) Part(settings *model.Settings, staged *model.Files, saved func
 		return syncplan.Part{}, err
 	}
 	s := stated{
-		title:    "DNS provider " + p.Name + " in " + project.File,
-		changes:  p.changes(staged.Changes()),
+		title:    "DNS provider " + p.Name,
+		changes:  p.changes(staged.Changes(), settings.Dirty()),
 		messages: p.messages(statedDNS),
 	}
 	return s.part(project.File, staged.Dirty() || settings.Dirty(), providerFiles{staged, settings}, saved), nil
@@ -70,7 +71,7 @@ func (f providerFiles) Save() (model.Saved, error) {
 	return saved, fmt.Errorf("%w\n%s does not state the provider yet: run the same command again", err, project.File)
 }
 
-func (p Provider) changes(files model.Saved) []output.Change {
+func (p Provider) changes(files model.Saved, settingsChanged bool) []output.Change {
 	var changes []output.Change
 	driver := dns.Executable(p.Change.Is.Driver)
 	pin := output.Field{Name: driver, Is: output.Known(p.Pinned)}
@@ -78,17 +79,22 @@ func (p Provider) changes(files model.Saved) []output.Change {
 		pin = output.Field{Name: "driver", Is: output.Known(driver)}
 	}
 	credentials := p.Change.Is.Credentials
-	for _, path := range slices.Backward(files.Changed) {
-		name := filepath.Base(path)
-		if name == "mise.toml" || name == "mise.lock" {
+	for _, name := range []string{"mise.toml", "mise.lock"} {
+		if slices.Contains(files.Changed, filepath.Join(p.Root, name)) {
 			changes = append(changes, output.Change{Action: output.Update, Kind: output.File, Name: name, Fields: []output.Field{pin}})
 		}
 	}
-	if len(files.Created) > 0 {
+	path := filepath.Join(p.Root, credentials)
+	switch {
+	case slices.Contains(files.Created, path):
 		changes = append(changes, output.Change{Action: output.Add, Kind: output.File, Name: credentials})
-	} else if slices.ContainsFunc(files.Changed, func(path string) bool { return filepath.Base(path) == filepath.Base(credentials) }) {
-		changes = append(changes, output.Change{Action: output.Replace, Kind: output.File, Name: credentials, Loses: true})
+	case slices.Contains(files.Changed, path):
+		changes = append(changes, output.Change{Action: output.Replace, Kind: output.File, Name: credentials})
 	}
+	if !settingsChanged {
+		return changes
+	}
+	changes = append(changes, output.Change{Action: output.Update, Kind: output.File, Name: project.File})
 	provider := output.Change{Action: output.Add, Kind: output.Setting, Name: "dns.providers." + p.Name, Fields: p.fields()}
 	if p.Change.Replaced {
 		provider.Action = output.Update

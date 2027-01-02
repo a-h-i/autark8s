@@ -37,7 +37,7 @@ type Action string
 
 const (
 	Add     Action = "add"
-	Update  Action = "change"
+	Update  Action = "update"
 	Replace Action = "replace"
 	Remove  Action = "remove"
 	Restart Action = "restart"
@@ -53,7 +53,7 @@ type Change struct {
 	Action     Action
 	Kind, Name string
 	Fields     []Field
-	// Loses marks the object whose contents will be lost.
+	// Loses marks data that nothing in the project can bring back.
 	Loses bool
 }
 

@@ -1,7 +1,7 @@
 component: Changed
 kind: cli
 body: |-
-  `autark8s dns provider add` shows the files and settings it will change in one numbered step. Replacing a credentials file marks the loss of its previous contents. Commands using the shared plan stop before applying changes if they cannot print the preview, even with `--apply`.
+  `autark8s dns provider add` shows the files and settings it will change in one numbered step. Commands using the shared plan stop before applying changes if they cannot print the preview, even with `--apply`.
 custom:
   Title: |-
     `autark8s dns provider add` previews the change as a plan.

@@ -31,7 +31,7 @@ func TestPartsStayOnTheirLinesAndStreams(t *testing.T) {
 	if err := view.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := "\nproject: 3 changes\n\n 1. first\n 2. one?more    after 1\n      would set config.key to (not known yet), in place of (secret)\n 3. two         after 1, 2\n\nIf a step fails, those after it are not started.\n\ncreated new?file\nnext: if ready: `run`\nnext: commit\nname  owner\na?b   -\n"
+	want := "\nproject: 3 changes\n\n 1. first\n 2. one?more    after 1\n      set config.key to (not known yet), in place of (secret)\n 3. two         after 1, 2\n\nIf a step fails, those after it are not started.\n\ncreated new?file\nnext: if ready: `run`\nnext: commit\nname  owner\na?b   -\n"
 	if out.String() != want || diagnostics.String() != "warning: check?it\ngo? [y/N] " {
 		t.Fatalf("out %q, diagnostics %q", out.String(), diagnostics.String())
 	}
@@ -41,6 +41,10 @@ func TestOnlyMatchingChangesWithoutLossShareALine(t *testing.T) {
 	var out bytes.Buffer
 	view := terminal.New(&out, &out)
 	view.Plan(output.Plan{Subject: "project", Steps: []output.Step{{Name: "cleanup", Number: 1, Changes: []output.Change{
+		{Action: output.Update, Kind: "machine config", Name: "a"},
+		{Action: output.Update, Kind: "machine config", Name: "b"},
+		{Action: output.Update, Kind: "machine config", Name: "c"},
+		{Action: output.Restart, Kind: "node", Name: "a"},
 		{Action: output.Remove, Kind: "node", Name: "a"},
 		{Action: output.Remove, Kind: "node", Name: "b"},
 		{Action: output.Remove, Kind: "volume", Name: "a"},
@@ -48,10 +52,12 @@ func TestOnlyMatchingChangesWithoutLossShareALine(t *testing.T) {
 		{Action: output.Remove, Kind: "volume", Name: "c", Loses: true},
 	}}}})
 	want := "\nproject: 1 change\n\n 1. cleanup\n" +
-		"      would remove node a and node b\n" +
-		"      would remove volume a\n" +
-		"      would remove volume b (previous contents lost)\n" +
-		"      would remove volume c (previous contents lost)\n\n"
+		"      update machine config of a, b and c\n" +
+		"      RESTART node a\n" +
+		"      remove node a and b\n" +
+		"      remove volume a\n" +
+		"      LOSES DATA: remove volume b\n" +
+		"      LOSES DATA: remove volume c\n\n"
 	if out.String() != want {
 		t.Fatalf("got %q, want %q", out.String(), want)
 	}

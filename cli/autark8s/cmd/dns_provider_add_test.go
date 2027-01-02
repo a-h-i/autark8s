@@ -70,7 +70,7 @@ func TestProviderAddWithADriverThatCannotMakeZones(t *testing.T) {
 	args := []string{"main", "--driver", "route53", "--setting", "account=one", "--credentials", "-"}
 	p.refused(t, pipedCredentials, append(args, "--infra-parent", "example.com"), "the driver of main can't make zones", "omit --infra-parent")
 	// No parent is asked for: the answers are the type, the three fields, the domain and the last yes.
-	out := p.person(t, []string{"would set dns.infra.provider to main"}, []string{"1", firstID, firstToken, "", "", "", "y"}, args[:5]...)
+	out := p.person(t, []string{"      set dns.infra.provider to main"}, []string{"1", firstID, firstToken, "", "", "", "y"}, args[:5]...)
 	contains(t, out, "can't make zones", "can't grant a cluster's writer its zones", "make sure infra.example.com exists at main")
 }
 
@@ -143,7 +143,7 @@ func TestProviderAddShowsTheDomainsZoneThatMovesWithTheDomain(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	out := p.script(t, pipedCredentials, append(args, "other")...)
-	contains(t, out, "would set dns.zones.infra.example.com.provider to other, in place of main")
+	contains(t, out, "      set dns.zones.infra.example.com.provider to other, in place of main")
 	if got := p.dns(t); got.Infra.Provider != "other" || got.Zones["infra.example.com"].Provider != "other" {
 		t.Errorf("the project states %+v", got)
 	}
@@ -190,6 +190,6 @@ func TestProviderAddListsThePlanBeforeReadingABufferedYes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	contains(t, out, " 1. DNS provider main in autark8s.yaml", "changed autark8s.yaml", "warning: delete "+file)
+	contains(t, out, "the project: 1 change\n\n 1. DNS provider main\n", "changed autark8s.yaml", "warning: delete "+file)
 	p.holds(t, "dns/main.sops.yaml", map[string]string{"key_id": firstID, "token": firstToken})
 }

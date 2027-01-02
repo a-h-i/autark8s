@@ -288,10 +288,10 @@ func (a *providerAdd) use(driver *dns.Driver) error {
 		if a.domain.parent != "" {
 			return fmt.Errorf("the driver of %s %w: make the zone of your domain there yourself and omit --infra-parent", a.name, dns.ErrNoZones)
 		}
-		a.view.Message(output.Message{Text: fmt.Sprintf("info: %s can't make zones: make each zone at %s yourself", dns.Executable(driver.Name), a.name)})
+		a.view.Message(output.Message{Text: fmt.Sprintf("%s can't make zones: make each zone at %s yourself", dns.Executable(driver.Name), a.name)})
 	}
 	if !driver.Has(sdk.WriterGrants) {
-		a.view.Message(output.Message{Text: fmt.Sprintf("info: %s can't grant a cluster's writer its zones: give its credentials their rights at %s yourself", dns.Executable(driver.Name), a.name)})
+		a.view.Message(output.Message{Text: fmt.Sprintf("%s can't grant a cluster's writer its zones: give its credentials their rights at %s yourself", dns.Executable(driver.Name), a.name)})
 	}
 	return a.view.Err()
 }
@@ -403,7 +403,7 @@ func (a *providerAdd) plan(env tool.Env, installed dns.Installed, driver *dns.Dr
 	}
 
 	a.files.Put(filepath.Join(a.root, a.provider.Credentials), sealed)
-	provider := declare.Provider{Name: a.name, Change: change, Infra: infra, Pinned: installed.Pinned, CanMakeZones: driver.Has(sdk.Zones)}
+	provider := declare.Provider{Root: a.root, Name: a.name, Change: change, Infra: infra, Pinned: installed.Pinned, CanMakeZones: driver.Has(sdk.Zones)}
 	var saved model.Saved
 	part, err := provider.Part(a.settings, a.files, func(written model.Saved) { saved = written })
 	if err != nil {
@@ -420,7 +420,7 @@ func (a *providerAdd) plan(env tool.Env, installed dns.Installed, driver *dns.Dr
 		}
 	}
 	return planrun.Run{
-		Plan: plan, Session: a.session, Subject: "DNS", Question: "make these changes?", Unchanged: "nothing changed",
+		Plan: plan, Session: a.session, Subject: "the project", Question: "make these changes?", Unchanged: "nothing changed",
 		Closing: func(ended syncplan.Results) []output.Part {
 			parts := report.Results(a.root, saved)
 			if ended.Err() != nil {

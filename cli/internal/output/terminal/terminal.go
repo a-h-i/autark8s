@@ -47,9 +47,16 @@ func (v *View) Question(q output.Question) {
 	v.print(v.diagnostics, "%s [y/N] ", printable.Text(q.Text))
 }
 
+var verbs = map[output.Action]struct{ plan, done string }{
+	output.Add:     {"add", "created"},
+	output.Update:  {"update", "changed"},
+	output.Replace: {"replace", "replaced"},
+	output.Remove:  {"remove", "removed"},
+	output.Restart: {"RESTART", "restarted"},
+}
+
 func (v *View) Result(r output.Result) {
-	verb := map[output.Action]string{output.Add: "created", output.Update: "changed", output.Replace: "replaced", output.Remove: "removed", output.Restart: "restarted"}
-	v.print(v.out, "%s %s\n", verb[r.Action], printable.Text(named(r.Kind, r.Name)))
+	v.print(v.out, "%s %s\n", verbs[r.Action].done, printable.Text(named(r.Kind, r.Name)))
 }
 
 func (v *View) Next(next output.Next) {
@@ -97,13 +104,13 @@ func (v *View) step(s output.Step, width int) {
 	v.print(v.out, "%2d. %s\n", s.Number, title)
 	for changes := s.Changes; len(changes) > 0; {
 		c := changes[0]
-		names := []string{named(c.Kind, c.Name)}
+		names := []string{c.Name}
 		changes = changes[1:]
 		for len(changes) > 0 && together(c, changes[0]) {
-			names = append(names, named(c.Kind, changes[0].Name))
+			names = append(names, changes[0].Name)
 			changes = changes[1:]
 		}
-		v.change(c, strings.Join(names, " and "))
+		v.change(c, named(c.Kind, printable.Enumerate(names)))
 	}
 }
 
@@ -113,6 +120,8 @@ func together(a, b output.Change) bool {
 
 func named(kind, name string) string {
 	switch kind {
+	case "machine config":
+		return kind + " of " + name
 	case output.File, output.Setting, "":
 		return name
 	default:
@@ -120,28 +129,24 @@ func named(kind, name string) string {
 	}
 }
 
-func (v *View) detail(text string) { v.print(v.out, "      would %s\n", printable.Text(text)) }
+func (v *View) detail(text string) { v.print(v.out, "      %s\n", printable.Text(text)) }
 
 func (v *View) change(c output.Change, name string) {
-	verb := string(c.Action)
+	verb := verbs[c.Action].plan
 	if c.Kind == output.File && c.Action == output.Add {
 		verb = "create"
 	}
-	loss := ""
 	if c.Loses {
-		loss = " (previous contents lost)"
+		verb = "LOSES DATA: " + verb
 	}
 	if c.Kind == output.Setting {
 		if c.Action != output.Update || c.Loses || len(c.Fields) == 0 {
-			v.detail(verb + " " + name + loss)
+			v.detail(verb + " " + name)
 		}
 		for _, field := range c.Fields {
 			v.detail(setting(name+"."+field.Name, field))
 		}
 		return
-	}
-	if c.Action == output.Update {
-		verb = "update"
 	}
 	var fields []string
 	for _, f := range c.Fields {
@@ -154,7 +159,7 @@ func (v *View) change(c output.Change, name string) {
 	if len(fields) > 0 {
 		name += " (" + strings.Join(fields, ", ") + ")"
 	}
-	v.detail(verb + " " + name + loss)
+	v.detail(verb + " " + name)
 }
 
 func setting(name string, field output.Field) string {

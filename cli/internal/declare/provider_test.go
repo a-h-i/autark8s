@@ -27,7 +27,7 @@ func TestProviderPlansOnlyWhatWillBeSaved(t *testing.T) {
 	}
 	files := model.NewFiles()
 	files.Put(filepath.Join(filepath.Dir(path), account.Credentials), []byte("sealed"))
-	part, err := (Provider{Name: "main", Change: change}).Part(settings, files, func(model.Saved) {})
+	part, err := (Provider{Root: filepath.Dir(path), Name: "main", Change: change}).Part(settings, files, func(model.Saved) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +35,9 @@ func TestProviderPlansOnlyWhatWillBeSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []output.Step{{Name: "DNS provider main in autark8s.yaml", Number: 1, Changes: []output.Change{
+	want := []output.Step{{Name: "DNS provider main", Number: 1, Changes: []output.Change{
 		{Action: output.Add, Kind: output.File, Name: account.Credentials},
+		{Action: output.Update, Kind: output.File, Name: project.File},
 		{Action: output.Update, Kind: output.Setting, Name: "dns.providers.main", Fields: []output.Field{{Name: "settings.port", Is: output.Known("5353")}}},
 	}}}
 	if got := plan.Steps(); !reflect.DeepEqual(got, want) {
@@ -82,5 +83,20 @@ func TestProviderRepairsWritersBeforeSyncingEachClusterOnce(t *testing.T) {
 	}
 	if got := p.Next(); !slices.Equal(got, want) {
 		t.Fatalf("next %+v, want %+v", got, want)
+	}
+}
+
+func TestProviderRecognisesOnlyItsOwnPaths(t *testing.T) {
+	p := Provider{Name: "main", Change: model.ProviderChange{Replaced: true}}
+	p.Change.Is.Credentials = "dns/main.sops.yaml"
+	p.Change.Was = p.Change.Is
+	other := model.Saved{Created: []string{"elsewhere/main.sops.yaml"}, Changed: []string{"elsewhere/mise.lock", "elsewhere/mise.toml"}}
+	if got := p.changes(other, false); len(got) != 0 {
+		t.Fatalf("unrelated changes %+v", got)
+	}
+	files := model.Saved{Changed: []string{"dns/main.sops.yaml"}}
+	want := []output.Change{{Kind: output.File, Name: "dns/main.sops.yaml", Action: output.Replace}}
+	if got := p.changes(files, false); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
