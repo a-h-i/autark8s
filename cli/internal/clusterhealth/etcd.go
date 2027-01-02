@@ -31,11 +31,12 @@ var errNotServices = errors.New("talosctl's answer is not a list of services")
 // No error of it repeats what talosctl printed.
 func EtcdHealth(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []Etcd {
 	answers := make([]Etcd, len(addresses))
-	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, err error) {
-		if err == nil {
-			answers[i].Healthy, err = etcdHealthy(raw)
+	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, failed *readError) {
+		if failed != nil {
+			answers[i].Err = failed.error
+			return
 		}
-		answers[i].Err = err
+		answers[i].Healthy, answers[i].Err = etcdHealthy(raw)
 	}, "get", "services", "--output", "yaml")
 	return answers
 }
@@ -43,11 +44,14 @@ func EtcdHealth(ctx context.Context, env tool.Env, talosconfig string, addresses
 // Statuses returns local member statuses in address order. A failed read wraps the tool's error.
 func Statuses(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []Status {
 	answers := make([]Status, len(addresses))
-	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, err error) {
-		if err == nil {
-			answers[i], err = readStatus(string(raw))
+	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, failed *readError) {
+		if failed != nil {
+			answers[i].Err = failed
+			return
 		}
-		answers[i].Err = err
+		status, err := readStatus(string(raw))
+		status.Err = err
+		answers[i] = status
 	}, "etcd", "status")
 	return answers
 }
@@ -59,11 +63,12 @@ type membership struct {
 
 func memberships(ctx context.Context, env tool.Env, talosconfig string, addresses []string) []membership {
 	answers := make([]membership, len(addresses))
-	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, err error) {
-		if err == nil {
-			answers[i].voters, err = readVoters(string(raw))
+	askAll(ctx, env, talosconfig, addresses, func(i int, raw []byte, failed *readError) {
+		if failed != nil {
+			answers[i].err = failed.error
+			return
 		}
-		answers[i].err = err
+		answers[i].voters, answers[i].err = readVoters(string(raw))
 	}, "etcd", "members")
 	return answers
 }
@@ -77,7 +82,7 @@ type readError struct {
 func (e readError) Unwrap() error { return e.cause }
 
 // askAll calls record once per address, concurrently, with its index and answer.
-func askAll(ctx context.Context, env tool.Env, talosconfig string, addresses []string, record func(int, []byte, error), args ...string) {
+func askAll(ctx context.Context, env tool.Env, talosconfig string, addresses []string, record func(int, []byte, *readError), args ...string) {
 	var wait sync.WaitGroup
 	for i, address := range addresses {
 		wait.Go(func() {
@@ -85,9 +90,10 @@ func askAll(ctx context.Context, env tool.Env, talosconfig string, addresses []s
 			defer cancel()
 			raw, err := env.Output(limited, nil, "talosctl", append([]string{"--talosconfig", talosconfig, "--nodes", address}, args...)...)
 			if err != nil {
-				err = readError{Unread(limited, "talosctl failed"), err}
+				record(i, nil, &readError{Unread(limited, "talosctl failed"), err})
+				return
 			}
-			record(i, raw, err)
+			record(i, raw, nil)
 		})
 	}
 	wait.Wait()
