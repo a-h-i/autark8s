@@ -238,7 +238,7 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 1. Prepare the notes on `main`, for a candidate or for the release.
 2. Create `release/vX.Y` at that commit, or move it up to it, and wait for the branch's CI. When it finds a fault, fix it on `main` and move the branch up again.
    Check that the last `host-vm-nightly` run on `main` is green. It tests the host upgrade from the last release, which the gate tests only after the tag; if it is red or predates a host change, start one with `gh workflow run host-vm-nightly.yaml --ref main` and wait for it.
-   Read the last `scan-cluster-images` run on `main`. It checks the cluster images, the ADI bridge and the newest released driver images, and fails when an image cannot be scanned, its findings cannot be parsed or a newer image clears a critical finding: take a newer image in this release, or leave it for the next. It never blocks the release.
+   Read the last `scan-cluster-images` run on `main`. It checks the cluster images, the ADI bridge and the newest released driver images, and fails when an image cannot be scanned, its findings cannot be parsed, its newest tag cannot be looked up for an image with a critical finding (including an unreadable `renovate.json` or invalid `allowedVersions` pattern), or a newer image clears a critical finding: take a newer image in this release, or leave it for the next. It never blocks the release.
 3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
 5. Once the release is published, `reference-update` opens its pull request into `main`.
@@ -298,7 +298,7 @@ Every platform release, a candidate, a minor or a patch, is tagged on its minor 
 - [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
-- **What stays on `main` only:** Renovate, publishing the RPM and deb packages (a push to `release/**` or a pull request into it starts no package check or publish test), and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
+- **What stays on `main` only:** Renovate, publishing the RPM and deb packages (a push to `release/**` or a pull request into it starts no package check or publish test), and the scheduled scans. A dependency bump on the branch is normally a cherry-pick of `main`'s. When a bump `main` has merged cannot be cherry-picked as one commit (several bumps since the line's version, a conflict, a workflow change, or a larger change), or for an upstream patch when `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
 - **The notes:** the branch has its own `docs/releases/unreleased/`, and the notes prepared on it land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
 
 ### A patch by fast-forward
@@ -368,11 +368,13 @@ Each part keeps its notes in its own folder, as the platform does, under the rul
 - **The 0.1.0 releases of the bridge and of the `azure`, `google`, `rfc2136` and `route53` drivers have no notes file.** Their tags run the gate they were made with, which needs none; any other tag needs one.
 - **The notes are the GitHub release's description,** followed by the image's reference and digest. A platform release never reads them.
 
+### How it releases
+
 - **The tags are the Go module tags** of `adi/bridge` and `adi/drivers/<driver>`. An image is for linux/amd64 and linux/arm64.
 - **The workflow,** [adi-release.yaml](../../.github/workflows/adi-release.yaml), checks the tag's signature as section 3 does, then runs [scripts/adi-release-gate](../../scripts/adi-release-gate): the tag's commit is on `main` and holds the part's notes for the version, and the newest push run, or run started by hand, of the part's live test on exactly that commit succeeded. That is `adi-live-bridge` for the bridge and `adi-live-<driver>` for a driver.
 - **It builds the image once, into a registry of the job's own,** scans it there for each platform with trivy, and stops on a finding with a fixed version; a driver's image must also answer `version` with the tag's version. Then it copies that same image to ghcr.io under its digest, signs it with cosign as the workflow, attests its provenance, and only then gives it the version. A driver's archives are attested too.
 - **An ADI GitHub release is never marked Latest,** which stays on autark8s's highest release.
-- **A run that failed is finished by re-running it.** Without the version on ghcr.io, the re-run builds, scans and signs its own image. With it, the re-run releases that digest, never moving the version, and only when [scripts/adi-published-image](../../scripts/adi-published-image) verifies that this workflow signed it on this tag. A tag whose release is published stops it; a draft release, left by a run that failed while uploading, is deleted first.
+- **A run that failed is finished by re-running it.** Without the version on ghcr.io, the re-run builds, scans and signs its own image. With it, the re-run releases that digest, never moving the version, and only when [scripts/adi-published-image](../../scripts/adi-published-image) verifies that this workflow signed it on this tag, at the tag's commit. A tag whose release is published stops it; a draft release, left by a run that failed while uploading, is deleted first.
 - **"cosign did not verify that adi-release.yaml signed it":** re-run it first, as cosign also fails when a server or the registry doesn't answer. If it fails again, keep the version and find out who put it there: the message names its digest, and cosign's own reason. Delete it from the package only once you know that it isn't this workflow's, then re-run.
 - **It runs on the tag only.** Started by hand on another ref, the gate refuses it, as the signature would name that ref.
 
