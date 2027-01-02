@@ -18,4 +18,4 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 set -euo pipefail
-scripts/go-coverage test-harness tests
+scripts/go-coverage test-harness tests --measure harness cluster devplatform
