@@ -150,7 +150,8 @@ jump_from() {
   expect "address" "$(standin_ssh ip -o -4 address show dev inst0)" '* inet 10.0.2.15/24 *'
   expect "default route" "$(standin_ssh ip -4 route show default)" 'default via 10.0.2.2 dev inst0 proto static*'
   if [[ $system == alma ]]; then
-    journal=$(standin_ssh journalctl -b -t driver-updates --output cat --no-pager) || vm_die "could not read the installer's driver journal"
+    journal=$(standin_ssh journalctl -b _COMM=driver-updates --output cat --no-pager) || vm_die "could not read the installer's driver journal"
+    [[ -n $journal ]] || vm_die "the installer's driver journal did not contain any driver-updates entries"
     grep -qF "Processing: $named_disk" <<<"$journal" || vm_die "the installer did not read the driver disk the arguments name"
     looked=$(awk -v named="$named_disk" '!index($0, named) && /OEMDRV|Examining|[Mm]ounting|Processing:/' <<<"$journal") \
       || vm_die "could not check the installer's driver journal"
