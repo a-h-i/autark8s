@@ -1080,7 +1080,7 @@ plaintext() {
   encrypted_bundle talos/ci/secrets.sops.yaml
   yq -i '.certs.os.key = null' "$fx/talos/ci/secrets.sops.yaml"
   printf 'tilde: ~\nnothing:\n' >>"$fx/talos/ci/secrets.sops.yaml"
-  run autark8s_check --root "$fx" --only sops-encrypted
+  run autark8s check --root "$fx" --only sops-encrypted
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -1089,7 +1089,7 @@ plaintext() {
 @test "sops-encrypted fails for a plaintext value tagged as a null" {
   encrypted_bundle talos/ci/secrets.sops.yaml
   printf 'password: !!null hunter2\n' >>"$fx/talos/ci/secrets.sops.yaml"
-  run autark8s_check --root "$fx" --only sops-encrypted
+  run autark8s check --root "$fx" --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"talos/ci/secrets.sops.yaml: password is not encrypted"* ]]
 }
