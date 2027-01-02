@@ -26,6 +26,7 @@ case "${0##*/}:$1 $2" in
     echo node >"$5/$4-control-plane/journal.log"
     echo excluded >"$5/$4-control-plane/kubeconfig"
     ;;
+  'kind:delete cluster') printf '%s\n' "${KUBECONFIG:-}" >"$CALLS.kubeconfig" ;;
   'docker:network inspect') exit 1 ;;
   docker:logs*) echo 'full sidecar log' ;;
   kubectl:*) echo '{"items":[]}' ;;
@@ -137,6 +138,7 @@ docker network inspect kt-fixture-123-456" ]
   [ "$(cat "$KIND_TEST_LOG_DIR/fixture/$name/nodes/$name-control-plane/pods/example/0.log")" = previous ]
   [ "$(cat "$KIND_TEST_LOG_DIR/fixture/$name/sidecars/test-sidecar.log")" = "full sidecar log" ]
   grep -qx "kind delete cluster --name $name" "$CALLS"
+  [ "$(cat "$CALLS.kubeconfig")" = "$work/kubeconfig" ]
 }
 
 @test "saves local logs and removes the cluster when the test process group is interrupted" {

@@ -427,7 +427,7 @@ collect_kind_logs() {
 
 remove_kind_resources() {
   local container left=0
-  kind delete cluster --name "$name" >"$work/removal" 2>&1 || left=1
+  KUBECONFIG=$work/kubeconfig kind delete cluster --name "$name" >"$work/removal" 2>&1 || left=1
   for container in "${containers[@]}"; do
     docker rm --force --volumes "$container" >>"$work/removal" 2>&1 || left=1
   done
