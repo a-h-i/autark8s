@@ -439,16 +439,42 @@ func (s *Settings) text(sections ...string) ([]byte, error) {
 // Save writes the changed file, unless it changed since it was read; with nothing changed it writes nothing.
 func (s *Settings) Save() error { return s.save(func() {}) }
 
-// save is Save, and calls begin once nothing is refused any more, just before it writes.
-func (s *Settings) save(begin func()) error {
-	if len(s.changed) == 0 {
-		return nil
+// SaveFile is Save, and gives the path it wrote.
+func (s *Settings) SaveFile() (Saved, error) {
+	if !s.Dirty() {
+		return Saved{}, nil
 	}
+	if err := s.Save(); err != nil {
+		return Saved{}, err
+	}
+	return Saved{Changed: []string{s.path}}, nil
+}
+
+// Dirty says there is a change to save.
+func (s *Settings) Dirty() bool { return len(s.changed) > 0 }
+
+// Check is what Save refuses, without writing: a changed section that breaks a rule, and a file that changed since it was read.
+func (s *Settings) Check() error {
+	_, err := s.checked()
+	return err
+}
+
+// checked is the file as the changes leave it, once nothing of it is refused.
+func (s *Settings) checked() ([]byte, error) {
 	text, err := s.text(s.changed...)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := s.checkUnchanged(); err != nil {
+	return text, s.checkUnchanged()
+}
+
+// save is Save, and calls begin once nothing is refused any more, just before it writes.
+func (s *Settings) save(begin func()) error {
+	if !s.Dirty() {
+		return nil
+	}
+	text, err := s.checked()
+	if err != nil {
 		return err
 	}
 	begin()
