@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  If a proxy keeps the terminal open after SSH exits, `autark8s host unlock` now reports a repeated passphrase prompt or an expired wait without waiting for the proxy to exit.
+custom:
+  Title: |-
+    `autark8s host unlock` no longer hangs on an SSH proxy after a failed unlock.

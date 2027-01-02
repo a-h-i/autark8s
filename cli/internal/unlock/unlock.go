@@ -273,8 +273,11 @@ func (s *session) stop() { s.cmd.Process.Signal(syscall.SIGTERM) }
 func (s *session) wait() int {
 	err := s.cmd.Wait()
 	s.terminal.Close()
-	for range s.chunks {
-	}
+	// A proxy that outlives ssh can keep the terminal read blocked even after Close.
+	go func() {
+		for range s.chunks {
+		}
+	}()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode()
