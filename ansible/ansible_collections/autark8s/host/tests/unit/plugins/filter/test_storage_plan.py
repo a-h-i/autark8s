@@ -3513,6 +3513,34 @@ def test_recorded_extents_are_overwritten_whatever_size_the_host_file_has_by_the
     assert overwrites(result)[0] == ("overwrite_moved", 2.0)
 
 
+# What lvm2 2.03.41 printed while a pvmove ran in a group with a snapshot, and with two ranges recorded.
+RECORDED_MOVE = """  1048576,4194304,0,64,kept,TAGS
+  1048576,4194304,64,336,,TAGS
+  1048576,4194304,400,64,disk,TAGS
+  1048576,4194304,464,136,,TAGS
+  1048576,4194304,600,16,before,TAGS
+  1048576,4194304,616,184,,TAGS
+  1048576,4194304,800,3072,[pvmove0],TAGS
+  1048576,4194304,3872,128,,TAGS
+  1048576,4194304,4000,3072,[pvmove0],TAGS
+  1048576,4194304,7072,607,,TAGS
+""".replace("TAGS", "autark8s.overwrite=4000-7071,autark8s.overwrite=420-620,ours")
+
+
+def test_a_volume_an_unfinished_move_or_a_snapshot_has_is_never_overwritten():
+    assert storage_moved(RECORDED_MOVE) == {
+        "ranges": ["464-599", "616-620"],
+        "count": 141,
+        "tags": ["autark8s.overwrite=4000-7071", "autark8s.overwrite=420-620"],
+    }
+    assert storage_overwriting(RECORDED_MOVE) == []
+    allocated = [
+        [MIB + first * EXTENT, count * EXTENT]
+        for first, count in ((0, 64), (400, 64), (464, 136), (600, 16), (616, 5), (800, 3072), (4000, 3072))
+    ]
+    assert storage_allocated(RECORDED_MOVE) == allocated
+
+
 def test_recorded_extents_that_a_volume_has_by_then_are_left_out_and_named():
     sc = plain_vms([lv("b", (0, 512)), lv("new", (20100, 56)), lv("[lvol0_pmspare]", (20200, 56))], "20000-20511")
     result = plan(sc, plain_declared())
