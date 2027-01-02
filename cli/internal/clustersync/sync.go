@@ -41,7 +41,7 @@ type Changes struct {
 	Upgraded func(Facts)
 }
 
-// Sync is the strategy of cluster sync: each kind of change that the facts call for, after the one before it.
+// Sync is the strategy of cluster sync: each kind of change that the facts call for, and what it waits for.
 func Sync(f Facts, c Changes) syncplan.Part {
 	facts := &timeline{[]Facts{f}}
 	upgrade := syncplan.Part{Name: KubernetesStep}
