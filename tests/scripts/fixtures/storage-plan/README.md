@@ -26,7 +26,7 @@ Real runs save observations with `-e storage_dump=<path>`; add them here as fixt
 | `crypttab`              | `cat /etc/crypttab`                                                                                                                       |
 | `pvs`                   | `pvs --reportformat json --units b --nosuffix -o pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count` |
 | `pvs-all`               | the same, with `--devicesfile ""`                                                                                                         |
-| `vgs`                   | `vgs --devicesfile "" --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count`                                |
+| `vgs`                   | `vgs --devicesfile "" --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count,vg_tags`                        |
 | `lvs`                   | `lvs -a --devicesfile "" --reportformat json --units b --nosuffix -o lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size`          |
 | `pvs-segments`          | `pvs --devicesfile "" --segments --reportformat json --units b --nosuffix -o pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name`              |
 | `mdadm-examine`         | `mdadm --examine --scan --verbose`                                                                                                        |
